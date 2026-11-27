@@ -1,60 +1,269 @@
 class_name HoleBuilder
 extends RefCounted
-## Builds playable geometry (floor with a real cup, walls, obstacles) from HoleData.
+## Builds a playable hole from HoleData: the tile floors, rails on every walled
+## edge, the cup, the tee, and placed objects. Collision is the same for every
+## theme; the theme only supplies materials, decor and the environment.
+##
+## All tile floors go into one CSGCombiner3D, so the hole gets a single merged
+## collision mesh (no seams for the ball to catch on between tiles) and the cup
+## is a real hole cut through it.
 
 const BALL_RADIUS := 0.02135   # regulation golf ball
 const CUP_RADIUS := 0.054      # regulation cup (108 mm)
 const CUP_DEPTH := 0.10
-const FLOOR_THICKNESS := 0.15
-const WALL_THICKNESS := 0.08
+const BASE_THICKNESS := 0.35   # stone under the lowest tiles
+const WALL_HEIGHT := 0.15      # low stone rail, about 15 cm as in the style guide
+const WALL_THICKNESS := 0.2
+const BANK_LEG := 0.75         # how far the corner bank block cuts in along each wall
+const MAX_TORCH_LIGHTS := 3    # Quest 2 budget: at most 2 to 3 real-time lights
 
 
-static func build(data: HoleData, parent: Node3D) -> Dictionary:
+static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Dictionary:
+	if theme == null:
+		theme = HoleTheme.get_theme(data.theme)
+	var layout := HoleLayout.new(data)
 	var root := Node3D.new()
 	root.name = "Hole"
 	parent.add_child(root)
 
-	var turf := _mat(Color(0.18, 0.55, 0.22), 0.9)
-	var wall_mat := _mat(Color(0.45, 0.3, 0.18), 0.7)
-	var cup_mat := _mat(Color(0.95, 0.95, 0.95), 0.5)
-	var block_mat := _mat(Color(0.55, 0.55, 0.6), 0.6)
-
-	var floor_phys := PhysicsMaterial.new()
-	floor_phys.friction = 0.6
-	floor_phys.bounce = 0.05
 	var wall_phys := PhysicsMaterial.new()
 	wall_phys.friction = 0.2
 	wall_phys.bounce = 0.65
+	var floor_phys := PhysicsMaterial.new()
+	floor_phys.friction = 0.6
+	floor_phys.bounce = 0.05
 
-	# Floor: CSG so the cup is an actual hole the ball can drop into.
+	# --- Floors ----------------------------------------------------------
 	var csg := CSGCombiner3D.new()
 	csg.name = "Floor"
 	csg.use_collision = true
 	csg.collision_layer = 1
 	root.add_child(csg)
-	for r in data.floor_rects:
-		var box := CSGBox3D.new()
-		box.size = Vector3(r.size.x, FLOOR_THICKNESS, r.size.y)
-		box.position = Vector3(r.position.x + r.size.x / 2, -FLOOR_THICKNESS / 2, r.position.y + r.size.y / 2)
-		box.material = turf
-		csg.add_child(box)
-	var cut := CSGCylinder3D.new()
-	cut.operation = CSGShape3D.OPERATION_SUBTRACTION
-	cut.radius = CUP_RADIUS
-	cut.height = FLOOR_THICKNESS * 3
-	cut.sides = 32
-	cut.position = data.cup
-	cut.material = cup_mat
-	csg.add_child(cut)
-	# CSG has no physics material slot, so friction comes from the ball's material.
+	var bottom := data.min_floor_y() - BASE_THICKNESS
+	for tile in data.tiles:
+		var def := TileCatalog.get_def(tile.t)
+		if def.is_empty():
+			continue
+		for c in def.cells:
+			var wc := HoleLayout.world_cell(tile, c)
+			var corners := _cell_corners(wc)
+			var heights: Array[float] = []
+			for p in corners:
+				heights.append(HoleLayout.floor_height(tile, p))
+			# One slab per cell: felt on top, stone on the sides and below.
+			var slab := CSGMesh3D.new()
+			slab.mesh = _slab_mesh(corners, heights, bottom, theme.material("felt"), theme.material("stone_light", 1))
+			csg.add_child(slab)
 
-	# Cup bottom and liner.
+	# --- Cups --------------------------------------------------------------
+	var sensor: Area3D = null
+	for tile in data.tiles:
+		if TileCatalog.get_def(tile.t).get("feature", "") != "cup":
+			continue
+		var cup_pos := HoleData.cell_center(tile.x, tile.y, tile.z)
+		var cut := CSGCylinder3D.new()
+		cut.operation = CSGShape3D.OPERATION_SUBTRACTION
+		cut.radius = CUP_RADIUS
+		cut.height = 2.0
+		cut.sides = 32
+		cut.position = cup_pos
+		cut.material = theme.material("stone_dark", 1)
+		csg.add_child(cut)
+		var s := _build_cup(root, cup_pos, theme, floor_phys)
+		if sensor == null:
+			sensor = s
+
+	# --- Rails, banks, posts ---------------------------------------------------
+	var walls := StaticBody3D.new()
+	walls.name = "Walls"
+	walls.physics_material_override = wall_phys
+	root.add_child(walls)
+	var posts := {}
+	var t := WALL_THICKNESS
+	for s in layout.sockets:
+		if not s.wall:
+			continue
+		var tile: Dictionary = data.tiles[s.tile]
+		var center := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
+		var dv: Vector2i = TileCatalog.DIR_VEC[s.d]
+		var n := Vector2(dv)
+		var tan := Vector2(-n.y, n.x)
+		var half := TileCatalog.CELL / 2
+		var mid := center + n * (half - t / 2)
+		var a := mid + tan * half
+		var b := mid - tan * half
+		_add_wall(walls, tile, a, b, theme)
+		for p in [a - tan * (t / 2), b + tan * (t / 2)]:
+			var key := Vector2i(roundi(p.x * 100), roundi(p.y * 100))
+			if not posts.has(key):
+				posts[key] = true
+				_add_post(root, p, HoleLayout.floor_height(tile, p), theme)
+	for tile in data.tiles:
+		var bank: String = TileCatalog.get_def(tile.t).get("bank", "")
+		if bank.is_empty():
+			continue
+		# Local corner, e.g. "nw" = (-1, -1); the bank runs across it at 45 degrees.
+		var sx := -1.0 if bank.contains("w") else 1.0
+		var sz := -1.0 if bank.contains("n") else 1.0
+		var half := TileCatalog.CELL / 2
+		var la := Vector2(sx * (half - BANK_LEG - t / 2), sz * (half - t))
+		var lb := Vector2(sx * (half - t), sz * (half - BANK_LEG - t / 2))
+		var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
+		_add_wall(walls, tile, origin + TileCatalog.rotate_point(la, tile.r), origin + TileCatalog.rotate_point(lb, tile.r), theme, 1)
+
+	# --- Tee -------------------------------------------------------------
+	for tile in data.tiles:
+		if TileCatalog.get_def(tile.t).get("feature", "") == "tee":
+			var plate := MeshInstance3D.new()
+			plate.name = "TeePlate"
+			var pm := CylinderMesh.new()
+			pm.top_radius = 0.13
+			pm.bottom_radius = 0.13
+			pm.height = 0.004
+			plate.mesh = pm
+			plate.position = HoleData.cell_center(tile.x, tile.y, tile.z) + Vector3(0, 0.0005, 0)
+			plate.material_override = theme.material("gold")
+			root.add_child(plate)
+
+	# --- Objects -----------------------------------------------------------
+	var lights := 0
+	for o in data.objects:
+		var params: Dictionary = o.get("params", {})
+		var off: Array = params.get("offset", [0, 0])
+		var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
+		var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
+		var base_y: float = o.y * TileCatalog.STEP
+		match o.type:
+			"block":
+				var sz: Array = params.get("size", [0.4, 0.12, 0.3])
+				var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))
+				var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y + size.y / 2, xz.y))
+				_add_box(walls, size, xf, theme.material("stone_dark"))
+				var rune := MeshInstance3D.new()
+				var rm := BoxMesh.new()
+				rm.size = Vector3(size.x * 0.6, 0.004, 0.025)
+				rune.mesh = rm
+				rune.transform = xf.translated_local(Vector3(0, size.y / 2 + 0.002, 0))
+				rune.material_override = theme.material("accent")
+				walls.add_child(rune)
+			"torch":
+				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
+				if lit:
+					lights += 1
+				var torch := theme.make_torch(lit)
+				torch.position = Vector3(xz.x, base_y, xz.y)
+				root.add_child(torch)
+			_:
+				push_warning("Unknown object type '%s' skipped" % o.type)
+
+	return {"root": root, "cup_sensor": sensor, "layout": layout}
+
+
+static func _cell_corners(wc: Vector3i) -> Array[Vector2]:
+	var c := Vector2(wc.x, wc.z) * TileCatalog.CELL
+	var h := TileCatalog.CELL / 2
+	# Clockwise seen from above (-Y looks down): nw, ne, se, sw.
+	return [c + Vector2(-h, -h), c + Vector2(h, -h), c + Vector2(h, h), c + Vector2(-h, h)]
+
+
+## Closed slab with a free top (one height per corner) and a flat bottom at
+## bottom_y. Two surfaces, so CSG keeps felt on top and stone elsewhere.
+static func _slab_mesh(corners: Array[Vector2], top_h: Array[float], bottom_y: float, top_mat: Material, side_mat: Material) -> ArrayMesh:
+	var top: Array[Vector3] = []
+	var bot: Array[Vector3] = []
+	for i in 4:
+		top.append(Vector3(corners[i].x, top_h[i], corners[i].y))
+		bot.append(Vector3(corners[i].x, bottom_y, corners[i].y))
+	var centre := Vector3.ZERO
+	for p in top + bot:
+		centre += p / 8.0
+	var mesh := ArrayMesh.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_quad(st, top[0], top[1], top[2], top[3], centre)
+	st.set_material(top_mat)
+	st.commit(mesh)
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_quad(st, bot[3], bot[2], bot[1], bot[0], centre)
+	for i in 4:
+		var j := (i + 1) % 4
+		_quad(st, top[i], bot[i], bot[j], top[j], centre)
+	st.set_material(side_mat)
+	st.commit(mesh)
+	return mesh
+
+
+## Adds a quad wound so it faces away from `centre` (Godot front faces are clockwise).
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, centre: Vector3) -> void:
+	var n := (b - a).cross(c - a)
+	var out := (a + b + c + d) / 4.0 - centre
+	if n.dot(out) > 0.0:
+		var tmp := b
+		b = d
+		d = tmp
+		n = -n
+	st.set_normal(-n.normalized())
+	for p in [a, b, c, a, c, d]:
+		st.add_vertex(p)
+
+
+## A rail from a to b (world XZ on its centre line), sitting on the tile's floor.
+static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vector2, theme: HoleTheme, shade := 0) -> void:
+	var p0 := Vector3(a.x, HoleLayout.floor_height(tile, a), a.y)
+	var p1 := Vector3(b.x, HoleLayout.floor_height(tile, b), b.y)
+	var x := (p1 - p0).normalized()
+	var y := (Vector3.UP - x * x.dot(Vector3.UP)).normalized()
+	var z := x.cross(y)
+	var length := p0.distance_to(p1)
+	var sink := 0.05   # reaches a little below the floor so no gap shows on slopes
+	var h := WALL_HEIGHT + sink
+	var basis := Basis(x, y, z)
+	var mid := (p0 + p1) / 2 + y * (WALL_HEIGHT - sink) / 2
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(length, h, WALL_THICKNESS)
+	cs.shape = shape
+	cs.transform = Transform3D(basis, mid)
+	body.add_child(cs)
+	# Visual: two or three chunky stone blocks per rail, with small gaps and a
+	# little height wobble so it looks hand-laid.
+	var blocks := maxi(1, roundi(length / 0.7))
+	var gap := 0.025
+	var seg := length / blocks
+	for i in blocks:
+		var seed_v := absi(hash(Vector3i(roundi(p0.x * 10 + i), roundi(p0.y * 10), roundi(p0.z * 10))))
+		var wobble := (seed_v % 7) * 0.004
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(seg - gap, h + wobble, WALL_THICKNESS)
+		mi.mesh = bm
+		var along := -length / 2 + seg * (i + 0.5)
+		mi.transform = Transform3D(basis, mid + x * along + y * wobble / 2)
+		mi.material_override = theme.material("stone_light", (seed_v % 3) if shade == 0 else shade)
+		body.add_child(mi)
+
+
+## Square stone post where rails end or meet. Visual only: the rails carry the collision.
+static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleTheme) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	var s := WALL_THICKNESS + 0.03
+	bm.size = Vector3(s, WALL_HEIGHT + 0.09, s)
+	mi.mesh = bm
+	mi.position = Vector3(p.x, floor_y + (WALL_HEIGHT + 0.09) / 2 - 0.03, p.y)
+	mi.material_override = theme.material("stone_light", 2)
+	parent.add_child(mi)
+
+
+static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys: PhysicsMaterial) -> Area3D:
+	# Cup bottom.
 	var cup_body := StaticBody3D.new()
 	cup_body.name = "Cup"
 	cup_body.physics_material_override = floor_phys
-	cup_body.position = data.cup + Vector3(0, -CUP_DEPTH, 0)
+	cup_body.position = cup + Vector3(0, -CUP_DEPTH, 0)
 	root.add_child(cup_body)
-	_add_box(cup_body, Vector3(CUP_RADIUS * 3, 0.02, CUP_RADIUS * 3), Vector3(0, -0.01, 0), cup_mat)
+	_add_box(cup_body, Vector3(CUP_RADIUS * 3, 0.02, CUP_RADIUS * 3), Transform3D(Basis.IDENTITY, Vector3(0, -0.01, 0)), theme.material("stone_dark", 1))
 
 	# Area that decides "holed": the ball centre has to be below the lip.
 	var sensor := Area3D.new()
@@ -68,12 +277,25 @@ static func build(data: HoleData, parent: Node3D) -> Dictionary:
 	cyl.height = CUP_DEPTH - BALL_RADIUS * 1.5
 	sshape.shape = cyl
 	sensor.add_child(sshape)
-	sensor.position = data.cup + Vector3(0, -CUP_DEPTH + cyl.height / 2, 0)
+	sensor.position = cup + Vector3(0, -CUP_DEPTH + cyl.height / 2, 0)
 	root.add_child(sensor)
 
-	# Flag so the cup is easy to find, especially in VR.
+	# Brass rim so the cup reads from the tee (visual only).
+	var rim := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = CUP_RADIUS
+	tm.outer_radius = CUP_RADIUS + 0.014
+	tm.rings = 32
+	rim.mesh = tm
+	rim.scale = Vector3(1, 0.25, 1)
+	rim.position = cup + Vector3(0, 0.001, 0)
+	rim.material_override = theme.material("gold")
+	root.add_child(rim)
+
+	# Flag: gold pole and pennant, easy to find in VR.
 	var flag := Node3D.new()
-	flag.position = data.cup
+	flag.name = "Flag"
+	flag.position = cup
 	root.add_child(flag)
 	var pole := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
@@ -82,68 +304,29 @@ static func build(data: HoleData, parent: Node3D) -> Dictionary:
 	pm.height = 1.2
 	pole.mesh = pm
 	pole.position = Vector3(0, 0.6 - CUP_DEPTH, 0)
-	pole.material_override = cup_mat
+	pole.material_override = theme.material("gold")
 	flag.add_child(pole)
 	var cloth := MeshInstance3D.new()
 	var cm := BoxMesh.new()
 	cm.size = Vector3(0.25, 0.16, 0.005)
 	cloth.mesh = cm
 	cloth.position = Vector3(0.125, 1.0 - CUP_DEPTH, 0)
-	cloth.material_override = _mat(Color(0.9, 0.15, 0.15), 0.8)
+	cloth.material_override = theme.material("gold", 1)
 	flag.add_child(cloth)
-
-	# Walls around every floor rect (simple: one wall per edge).
-	var walls := StaticBody3D.new()
-	walls.name = "Walls"
-	walls.physics_material_override = wall_phys
-	root.add_child(walls)
-	var h := data.wall_height
-	for r in data.floor_rects:
-		var x0 := r.position.x
-		var z0 := r.position.y
-		var w := r.size.x
-		var d := r.size.y
-		var t := WALL_THICKNESS
-		_add_box(walls, Vector3(w + 2 * t, h, t), Vector3(x0 + w / 2, h / 2, z0 - t / 2), wall_mat)
-		_add_box(walls, Vector3(w + 2 * t, h, t), Vector3(x0 + w / 2, h / 2, z0 + d + t / 2), wall_mat)
-		_add_box(walls, Vector3(t, h, d), Vector3(x0 - t / 2, h / 2, z0 + d / 2), wall_mat)
-		_add_box(walls, Vector3(t, h, d), Vector3(x0 + w + t / 2, h / 2, z0 + d / 2), wall_mat)
-
-	for o in data.obstacles:
-		_add_box(walls, o.size, o.position + o.size / 2, block_mat)
-
-	# Tee marker.
-	var tee := MeshInstance3D.new()
-	var tm := CylinderMesh.new()
-	tm.top_radius = 0.06
-	tm.bottom_radius = 0.06
-	tm.height = 0.002
-	tee.mesh = tm
-	tee.position = data.tee + Vector3(0, 0.001, 0)
-	tee.material_override = _mat(Color(0.12, 0.4, 0.15), 1.0)
-	root.add_child(tee)
-
-	return {"root": root, "cup_sensor": sensor}
+	return sensor
 
 
-static func _add_box(body: StaticBody3D, size: Vector3, pos: Vector3, mat: Material) -> void:
+static func _add_box(body: Node3D, size: Vector3, xf: Transform3D, mat: Material) -> void:
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
 	cs.shape = shape
-	cs.position = pos
+	cs.transform = xf
 	body.add_child(cs)
 	var mi := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	mi.mesh = mesh
-	mi.position = pos
+	mi.transform = xf
 	mi.material_override = mat
 	body.add_child(mi)
-
-
-static func _mat(c: Color, rough: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = rough
-	return m

@@ -1,0 +1,94 @@
+class_name HoleLayout
+extends RefCounted
+## Works out how the tiles of a HoleData fit together: which cells each tile
+## covers, every socket in world space, which open sockets join a neighbour,
+## and which edges get a rail. Shared by HoleBuilder and HoleValidator.
+
+## Socket records: {tile, cell: Vector3i(x, y, z), d, type, h (abs steps), key, connected, wall}
+var sockets: Array[Dictionary] = []
+## Vector3i(x, y, z) of each covered cell -> tile index. y is the tile's base level.
+var cells: Dictionary = {}
+## Pairs of tile indices joined through matching open sockets.
+var links: Array[Vector2i] = []
+var overlaps: Array[Vector3i] = []
+var hole: HoleData
+
+
+func _init(h: HoleData) -> void:
+	hole = h
+	var by_key := {}
+	for i in h.tiles.size():
+		var tile: Dictionary = h.tiles[i]
+		var def := TileCatalog.get_def(tile.t)
+		if def.is_empty():
+			continue
+		for c in def.cells:
+			var wc := world_cell(tile, c)
+			if cells.has(wc):
+				overlaps.append(wc)
+			cells[wc] = i
+		for s in def.sockets:
+			var wc := world_cell(tile, s.cell)
+			var d := TileCatalog.rotate_dir(s.d, tile.r)
+			var dv: Vector2i = TileCatalog.DIR_VEC[d]
+			var abs_h: float = tile.y + s.h
+			var key := Vector3i(wc.x * 2 + dv.x, roundi(abs_h * 2), wc.z * 2 + dv.y)
+			var rec := {"tile": i, "cell": wc, "d": d, "type": s.type, "h": abs_h, "key": key,
+					"connected": false, "wall": false}
+			sockets.append(rec)
+			if s.type == "open":
+				if not by_key.has(key):
+					by_key[key] = []
+				by_key[key].append(sockets.size() - 1)
+	for key in by_key:
+		var list: Array = by_key[key]
+		for a in list:
+			for b in list:
+				var sa: Dictionary = sockets[a]
+				var sb: Dictionary = sockets[b]
+				if a < b and sa.tile != sb.tile and TileCatalog.OPPOSITE[sa.d] == sb.d:
+					sa.connected = true
+					sb.connected = true
+					links.append(Vector2i(sa.tile, sb.tile))
+	for s in sockets:
+		var opened := h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d)
+		s.wall = not opened and (s.type == "wall" or not s.connected)
+
+
+static func world_cell(tile: Dictionary, local: Vector2i) -> Vector3i:
+	var c := TileCatalog.rotate_cell(local, tile.r)
+	return Vector3i(tile.x + c.x, tile.y, tile.z + c.y)
+
+
+## World floor height (metres) of a tile at a world XZ point.
+static func floor_height(tile: Dictionary, world_xz: Vector2) -> float:
+	var def := TileCatalog.get_def(tile.t)
+	var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
+	var local := TileCatalog.unrotate_point(world_xz - origin, tile.r)
+	return tile.y * TileCatalog.STEP + TileCatalog.local_floor_height(def, local)
+
+
+## Open sockets that lead nowhere and have no rail: places the ball can fall off.
+func open_drop_edges() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for s in sockets:
+		if not s.wall and not s.connected:
+			out.append(s)
+	return out
+
+
+## Tile indices reachable from `start` through joined sockets.
+func reachable_from(start: int) -> Dictionary:
+	var adj := {}
+	for l in links:
+		adj.get_or_add(l.x, []).append(l.y)
+		adj.get_or_add(l.y, []).append(l.x)
+	var seen := {start: true}
+	var queue := [start]
+	while not queue.is_empty():
+		var t: int = queue.pop_front()
+		for n in adj.get(t, []):
+			if not seen.has(n):
+				seen[n] = true
+				queue.append(n)
+	return seen

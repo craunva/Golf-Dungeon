@@ -29,6 +29,9 @@ var _meter: ProgressBar
 
 
 func _ready() -> void:
+	# Start looking down the fairway from the tee.
+	var d: Vector3 = game.hole.tee_direction()
+	yaw = atan2(-d.x, -d.z)
 	camera = Camera3D.new()
 	camera.fov = 65
 	camera.near = 0.02

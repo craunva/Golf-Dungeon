@@ -2,12 +2,19 @@ extends Node3D
 ## Entry point. Builds the hole, spawns the ball, picks desktop or VR controls
 ## and keeps score.
 ##
-## Run with `-- --desktop` to force desktop mode even with a headset connected.
+## Run with `-- --desktop` to force desktop mode even with a headset connected,
+## and `-- --hole=res://holes/crypt_sampler.json` (or a user:// path) to play
+## another hole file.
+
+const DEFAULT_HOLE := "res://holes/test_hole.json"
 
 signal stroke_taken(strokes: int)
 signal holed(strokes: int)
 
 var hole: HoleData
+var theme: HoleTheme
+## Set before adding to the tree to play a specific hole (tests, designer playtest).
+var hole_path := ""
 var ball: GolfBall
 var strokes := 0
 var is_holed := false
@@ -19,14 +26,17 @@ var _hud_3d: Label3D
 
 
 func _ready() -> void:
-	hole = HoleData.test_hole()
-	_build_environment()
-	var built := HoleBuilder.build(hole, self)
+	hole = _load_hole()
+	theme = HoleTheme.get_theme(hole.theme)
+	theme.build_environment(self, hole)
+	var built := HoleBuilder.build(hole, self, theme)
 	(built.cup_sensor as Area3D).body_entered.connect(_on_cup_body_entered)
 
 	ball = GolfBall.new()
 	ball.name = "Ball"
 	add_child(ball)
+	# Kill zone: anything that falls 2 m below the lowest floor is out.
+	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
 	ball.place(hole.tee)
 	ball.fell_out.connect(_on_ball_fell_out)
 
@@ -41,6 +51,23 @@ func _ready() -> void:
 
 	_build_hud()
 	_refresh_hud()
+
+
+func _load_hole() -> HoleData:
+	var path := hole_path
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--hole=") and path.is_empty():
+			path = arg.trim_prefix("--hole=")
+	if path.is_empty():
+		path = DEFAULT_HOLE
+	var h := HoleData.load_json(path)
+	if h == null:
+		push_error("Could not load %s, using the built-in test hole" % path)
+		h = HoleData.test_hole()
+	var report := HoleValidator.check(h)
+	for e in report.errors:
+		push_error("%s: %s" % [h.hole_name, e])
+	return h
 
 
 func _try_start_xr() -> bool:
@@ -125,33 +152,3 @@ func _refresh_hud() -> void:
 	if _hud_label:
 		var help := "\nLeft-drag back to fill the power meter, release to putt\nRight-drag or A/D to aim, wheel to zoom, R to reset"
 		_hud_label.text = score_text() + help
-
-
-func _build_environment() -> void:
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
-	e.background_mode = Environment.BG_SKY
-	e.sky = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.environment = e
-	add_child(env)
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, 30, 0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 20.0
-	add_child(sun)
-
-	# Big ground plane under the course so VR players are not floating in a void.
-	var ground := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(40, 40)
-	ground.mesh = pm
-	ground.position = Vector3(0, -0.4, -2.5)
-	var gm := StandardMaterial3D.new()
-	gm.albedo_color = Color(0.3, 0.42, 0.25)
-	ground.material_override = gm
-	add_child(ground)

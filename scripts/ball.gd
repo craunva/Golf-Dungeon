@@ -10,10 +10,11 @@ const RADIUS := HoleBuilder.BALL_RADIUS
 const MAX_PUTT_SPEED := 3.5          # m/s, a hard putt on a mini golf green
 const REST_SPEED := 0.03             # below this the ball counts as stopped
 const REST_TIME := 0.35              # for this long
-const OUT_OF_BOUNDS_Y := -2.0
 ## Rolling resistance as a constant deceleration (m/s^2). Lower = faster green.
 ## At 0.5 a 2 m/s putt rolls about 4 m.
 @export var roll_resistance := 0.5
+## Kill zone height; main.gd sets it from the hole (2 m below the lowest floor).
+var out_of_bounds_y := -2.0
 
 var at_rest := true
 var _slow_time := 0.0
@@ -50,8 +51,12 @@ func _init() -> void:
 	mesh.height = RADIUS * 2
 	mi.mesh = mesh
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1, 1, 1)
+	# Off-white with a faint glow so the ball never gets lost in crypt shadows.
+	mat.albedo_color = Color(0.97, 0.95, 0.9)
 	mat.roughness = 0.35
+	mat.emission_enabled = true
+	mat.emission = Color(1, 0.97, 0.9)
+	mat.emission_energy_multiplier = 0.25
 	mi.material_override = mat
 	add_child(mi)
 
@@ -82,7 +87,7 @@ func place(pos: Vector3) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if global_position.y < OUT_OF_BOUNDS_Y:
+	if global_position.y < out_of_bounds_y:
 		place(_last_safe_position)
 		fell_out.emit()
 		came_to_rest.emit()

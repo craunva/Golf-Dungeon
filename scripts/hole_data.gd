@@ -1,32 +1,221 @@
 class_name HoleData
 extends Resource
-## Plain description of one hole. The builder turns this into geometry.
-## Kept as data (not a hand-built scene) so the random hole generator and the
-## map designer can produce the same format later.
+## One hole as plain data: tiles on the grid plus objects placed on top.
+## This is the shared format the game, the map designer and the random
+## generator all read and write. It saves as versioned JSON (see save_json),
+## never as .tres/.tscn, because a Godot resource from a stranger can run code.
+##
+## JSON layout (format "golfdungeon.hole", version 1):
+##   tiles:      [{t, x, y, z, r}]  t = TileCatalog id, x/z = cell, y = height step, r = degrees
+##   objects:    [{type, x, y, z, r, params}]  e.g. "block" bumpers, "torch" decor
+##   open_edges: [{x, y, z, d}]  cell edges left without a rail (the ball can fall off)
 
-@export var hole_name := "Test Hole"
+const FORMAT := "golfdungeon.hole"
+const VERSION := 1
+## Size cap so a bad file cannot freeze the game (cells).
+const MAX_SIZE := Vector3i(64, 16, 64)
+const MAX_TILES := 2048
+const MAX_OBJECTS := 512
+
+@export var id := ""
+@export var hole_name := "Untitled Hole"
+@export var author := ""
+@export var theme := "dungeon"
+## "indoor" or "open_sky"; picks a ceiling/fog look or a sky from the theme.
+@export var enclosure := "indoor"
 @export var par := 2
-## Ball start position (top surface of the floor is y = 0).
-@export var tee := Vector3(0, 0, 0)
-@export var cup := Vector3(0, 0, -5)
-## Floor pieces as axis-aligned rectangles on the XZ plane: Rect2(x, z, width, depth).
-@export var floor_rects: Array[Rect2] = []
-## Solid blocks on the floor: AABB(position, size), position is the min corner.
-@export var obstacles: Array[AABB] = []
-@export var wall_height := 0.12
+@export var tiles: Array[Dictionary] = []
+@export var objects: Array[Dictionary] = []
+@export var open_edges: Array[Dictionary] = []
+
+## Derived from the tiles by refresh(): ball start point and cup centre (top of floor).
+var tee := Vector3.ZERO
+var cup := Vector3(0, 0, -5)
+## Problems found while loading (unknown tiles, bad values). Not fatal.
+var load_warnings: PackedStringArray = []
 
 
-## The single test hole for the prototype: a straight lane with a dog-leg
-## bumper so the shot is not completely trivial.
+func add_tile(t: String, x: int, y: int, z: int, r := 0) -> HoleData:
+	tiles.append({"t": t, "x": x, "y": y, "z": z, "r": posmod(r, 360)})
+	return self
+
+
+func add_object(type: String, x: int, y: int, z: int, r := 0, params := {}) -> HoleData:
+	objects.append({"type": type, "x": x, "y": y, "z": z, "r": posmod(r, 360), "params": params})
+	return self
+
+
+func add_open_edge(x: int, y: int, z: int, d: String) -> HoleData:
+	open_edges.append({"x": x, "y": y, "z": z, "d": d})
+	return self
+
+
+func is_edge_open(x: int, y: int, z: int, d: String) -> bool:
+	for e in open_edges:
+		if e.x == x and e.y == y and e.z == z and e.d == d:
+			return true
+	return false
+
+
+## Recompute tee and cup positions from the tiles.
+func refresh() -> void:
+	for tile in tiles:
+		var def := TileCatalog.get_def(tile.t)
+		var f: String = def.get("feature", "")
+		if f == "tee":
+			tee = cell_center(tile.x, tile.y, tile.z)
+		elif f == "cup":
+			cup = cell_center(tile.x, tile.y, tile.z)
+
+
+## Lowest floor in the hole (metres); the kill zone sits below this.
+func min_floor_y() -> float:
+	var lo := INF
+	for tile in tiles:
+		lo = minf(lo, tile.y * TileCatalog.STEP)
+	return 0.0 if lo == INF else lo
+
+
+static func cell_center(x: int, y: int, z: int) -> Vector3:
+	return Vector3(x * TileCatalog.CELL, y * TileCatalog.STEP, z * TileCatalog.CELL)
+
+
+## Facing of the tee tile's open edge, so cameras start looking down the fairway.
+func tee_direction() -> Vector3:
+	for tile in tiles:
+		if TileCatalog.get_def(tile.t).get("feature", "") == "tee":
+			var d := TileCatalog.rotate_dir("n", tile.r)
+			var v: Vector2i = TileCatalog.DIR_VEC[d]
+			return Vector3(v.x, 0, v.y)
+	return Vector3.FORWARD
+
+
+# --- JSON ------------------------------------------------------------------
+
+func to_dict() -> Dictionary:
+	return {
+		"format": FORMAT, "version": VERSION, "id": id, "name": hole_name,
+		"author": author, "theme": theme, "enclosure": enclosure, "par": par,
+		"catalog_version": TileCatalog.VERSION,
+		"tiles": tiles.duplicate(true), "objects": objects.duplicate(true),
+		"open_edges": open_edges.duplicate(true),
+	}
+
+
+func to_json() -> String:
+	# Compact one-line entries keep hand-edited files readable.
+	var lines := PackedStringArray()
+	lines.append("{")
+	var d := to_dict()
+	var keys := ["format", "version", "id", "name", "author", "theme", "enclosure", "par", "catalog_version"]
+	for k in keys:
+		lines.append('  "%s": %s,' % [k, JSON.stringify(d[k])])
+	for list_key in ["tiles", "objects", "open_edges"]:
+		var arr: Array = d[list_key]
+		var last: bool = list_key == "open_edges"
+		if arr.is_empty():
+			lines.append('  "%s": []%s' % [list_key, "" if last else ","])
+			continue
+		lines.append('  "%s": [' % list_key)
+		for i in arr.size():
+			lines.append("    %s%s" % [JSON.stringify(arr[i], "", false), "," if i < arr.size() - 1 else ""])
+		lines.append("  ]%s" % ("" if last else ","))
+	lines.append("}")
+	return "\n".join(lines) + "\n"
+
+
+func save_json(path: String) -> Error:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(to_json())
+	return OK
+
+
+## Strict loader: checks format and version, skips unknown tiles with a warning,
+## and enforces the size cap. Returns null if the file is not a hole at all.
+static func from_dict(d: Dictionary) -> HoleData:
+	if d.get("format", "") != FORMAT:
+		push_error("Not a hole file (format=%s)" % d.get("format", "?"))
+		return null
+	var ver := int(d.get("version", 0))
+	if ver < 1 or ver > VERSION:
+		push_error("Unsupported hole version %d (this build reads up to %d)" % [ver, VERSION])
+		return null
+	d = _migrate(d, ver)
+	var h := HoleData.new()
+	h.id = str(d.get("id", ""))
+	if h.id.is_empty():
+		h.id = _new_id()
+	h.hole_name = str(d.get("name", "Untitled Hole"))
+	h.author = str(d.get("author", ""))
+	h.theme = str(d.get("theme", "dungeon"))
+	h.enclosure = str(d.get("enclosure", "indoor"))
+	h.par = clampi(int(d.get("par", 2)), 1, 10)
+
+	var tiles_in: Array = d.get("tiles", [])
+	for t in tiles_in.slice(0, MAX_TILES):
+		if not (t is Dictionary) or not TileCatalog.has(str(t.get("t", ""))):
+			h.load_warnings.append("Skipped unknown tile %s" % [t])
+			continue
+		var x := int(t.get("x", 0))
+		var y := int(t.get("y", 0))
+		var z := int(t.get("z", 0))
+		if absi(x) > MAX_SIZE.x or absi(z) > MAX_SIZE.z or absi(y) > MAX_SIZE.y:
+			h.load_warnings.append("Skipped tile outside the size cap %s" % [t])
+			continue
+		h.add_tile(str(t.t), x, y, z, snappedi(int(t.get("r", 0)), 90))
+	if tiles_in.size() > MAX_TILES:
+		h.load_warnings.append("Too many tiles; kept the first %d" % MAX_TILES)
+
+	for o in (d.get("objects", []) as Array).slice(0, MAX_OBJECTS):
+		if not (o is Dictionary):
+			continue
+		var params: Variant = o.get("params", {})
+		h.add_object(str(o.get("type", "")), int(o.get("x", 0)), int(o.get("y", 0)), int(o.get("z", 0)),
+				int(o.get("r", 0)), params if params is Dictionary else {})
+	for e in (d.get("open_edges", []) as Array).slice(0, MAX_TILES * 4):
+		if e is Dictionary and str(e.get("d", "")) in TileCatalog.DIRS:
+			h.add_open_edge(int(e.get("x", 0)), int(e.get("y", 0)), int(e.get("z", 0)), str(e.d))
+	h.refresh()
+	for w in h.load_warnings:
+		push_warning(w)
+	return h
+
+
+static func from_json(text: String) -> HoleData:
+	var parsed: Variant = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		push_error("Hole file is not valid JSON")
+		return null
+	return from_dict(parsed)
+
+
+static func load_json(path: String) -> HoleData:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		push_error("Cannot open hole file %s" % path)
+		return null
+	return from_json(f.get_as_text())
+
+
+## Upgrade older versions in small steps. Nothing to do yet at version 1.
+static func _migrate(d: Dictionary, _from_version: int) -> Dictionary:
+	return d
+
+
+static func _new_id() -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	return "%08x%08x" % [rng.randi(), rng.randi()]
+
+
+## Fallback if the test hole file is missing: the same layout built in code.
 static func test_hole() -> HoleData:
 	var h := HoleData.new()
+	h.id = "test-hole"
 	h.hole_name = "Test Hole"
 	h.par = 2
-	h.tee = Vector3(0, 0, 0)
-	h.cup = Vector3(0, 0, -5)
-	h.floor_rects = [Rect2(-0.6, -5.6, 1.2, 6.2)]
-	h.obstacles = [
-		AABB(Vector3(0.15, 0, -2.7), Vector3(0.45, 0.1, 0.3)),
-		AABB(Vector3(-0.6, 0, -4.0), Vector3(0.35, 0.1, 0.2)),
-	]
+	h.add_tile("tee", 0, 0, 0).add_tile("straight", 0, 0, -1).add_tile("straight", 0, 0, -2).add_tile("cup", 0, 0, -3)
+	h.refresh()
 	return h
