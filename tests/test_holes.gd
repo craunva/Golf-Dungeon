@@ -20,6 +20,7 @@ func _run() -> void:
 	_test_sampler_layout()
 	await _test_ramp_climb()
 	await _test_fall_off_open_edge()
+	await _test_menu()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -151,4 +152,27 @@ func _test_fall_off_open_edge() -> void:
 	_check(fell[0] and main.strokes == 2, "ball off the open edge costs a stroke (strokes=%d)" % main.strokes)
 	_check(main.ball.global_position.distance_to(start + Vector3(0, GolfBall.RADIUS, 0)) < 0.01, "and goes back to where it was hit from")
 	main.queue_free()
+	await process_frame
+
+
+func _test_menu() -> void:
+	var listed: Array = (load("res://scripts/hole_menu.gd") as GDScript).list_holes()
+	var names: Array = listed.map(func(e): return e.hole.hole_name)
+	_check("Test Hole" in names and "Crypt Sampler" in names, "menu lists the hole files %s" % [names])
+	# Headless skips the menu on first load only when --hole is given, so this shows the list.
+	var menu: Node = load("res://menu.tscn").instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await process_frame
+	var buttons: Array = menu.find_children("*", "Button", true, false)
+	_check(buttons.size() == listed.size(), "menu shows one button per hole (%d)" % buttons.size())
+	var game: Node = menu.start_game("res://holes/crypt_sampler.json")
+	for i in 5:
+		await physics_frame
+	_check(current_scene == game and game.hole.hole_name == "Crypt Sampler" and not is_instance_valid(menu), "picking a hole loads it into the game")
+	game.back_to_menu()
+	for i in 3:
+		await process_frame
+	_check(current_scene != null and current_scene.scene_file_path == "res://menu.tscn", "M key path returns to the menu")
+	current_scene.queue_free()
 	await process_frame

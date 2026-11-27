@@ -6,9 +6,9 @@
 
 ## Run it
 
-1. Open the folder in Godot 4.7 (standard build, not .NET) and press Play.
+1. Open the folder in Godot 4.7 (standard build, not .NET) and press Play. A menu lists every hole file in `holes/` (and player-made ones in `user://holes/`) with a live preview; pick one to play it. Press M in a hole to come back to the menu.
 2. With a headset connected and an OpenXR runtime active (SteamVR, Meta Quest Link, WMR), it starts in VR. Otherwise it starts in desktop mode.
-3. To play another hole file, add `--hole=res://holes/crypt_sampler.json` to the run args (or `godot --path . -- --hole=...`). The default is `holes/test_hole.json`.
+3. To skip the menu and go straight into a hole, add `--hole=res://holes/crypt_sampler.json` to the run args (or `godot --path . -- --hole=...`). In VR the menu is skipped for now and the game starts on `holes/test_hole.json`.
 4. To look at a hole without playing it, run `tools/hole_preview.tscn` (1 to 9 pick a hole, A/D orbit, W/S tilt, Q/E zoom). It also shows validation errors and warnings.
 5. To force desktop mode with a headset plugged in, add `--desktop` under Project > Project Settings > Editor > Run > Main Run Args, or run `godot --path . -- --desktop`.
 
@@ -17,7 +17,7 @@
 **Desktop**
 - Left mouse: press, drag toward you to fill the power meter (the putter draws back with it), release to putt. Esc cancels.
 - Right-drag or A/D (arrow keys): aim. The camera orbits the ball.
-- Mouse wheel: zoom. R: reset the hole.
+- Mouse wheel: zoom. R: reset the hole. M: back to the hole menu.
 
 **VR** (right-handed by default)
 - Swing the putter. The ball leaves at the head's speed x 1.25, in the direction of the swing.
@@ -37,7 +37,9 @@
 | `scripts/tiles/hole_validator.gd` | One tee, a cup, no overlaps, a fairway path from tee to cup; warns about open edges |
 | `scripts/hole_builder.gd` | Turns `HoleData` into geometry. All tile floors go into one CSG combiner, so collision is one merged mesh (no seams) and the cup is a real hole |
 | `scripts/themes/hole_theme.gd` | The look: palette materials, torches, sky/fog/lighting. Dungeon ("cozy crypt") is the only theme so far |
+| `scripts/hole_menu.gd` | Start menu (`menu.tscn`, the main scene): lists hole files, previews the highlighted one, loads the pick |
 | `tools/hole_preview.gd` | Overview camera for any hole file |
+| `tools/screenshot.gd` | Renders a scene and saves a PNG (used for the docs screenshots) |
 | `scripts/ball.gd` | Real size and mass golf ball (42.7 mm, 45.9 g). Constant rolling resistance, rest detection, out of bounds reset |
 | `scripts/desktop_player.gd` | Orbit camera and pull-back putting |
 | `scripts/putter_model.gd` | The putter mesh. The club is the player's only visible body in both modes, so cosmetic putters swap this |
@@ -50,6 +52,8 @@ Physics notes:
 - Jolt caps spin at 47 rad/s by default. A real size ball rolling at 2 m/s spins at about 94 rad/s, so the cap is raised to 600 in project settings. Without it the ball brakes hard.
 - The ball is frozen while at rest so contact jitter can't make it creep.
 - `roll_resistance` on the ball (0.5 m/s^2) sets green speed: a 2 m/s putt rolls about 4 m.
+
+![Hole menu](docs/menu.png)
 
 ## Tile kit and hole files
 

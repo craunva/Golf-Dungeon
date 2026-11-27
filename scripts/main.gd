@@ -7,6 +7,7 @@ extends Node3D
 ## another hole file.
 
 const DEFAULT_HOLE := "res://holes/test_hole.json"
+const MENU_SCENE := "res://menu.tscn"
 
 signal stroke_taken(strokes: int)
 signal holed(strokes: int)
@@ -103,6 +104,15 @@ func reset_hole() -> void:
 	_refresh_hud()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_vr and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+		back_to_menu()
+
+
+func back_to_menu() -> void:
+	get_tree().change_scene_to_file(MENU_SCENE)
+
+
 func _on_cup_body_entered(body: Node) -> void:
 	if body != ball or is_holed:
 		return
@@ -150,5 +160,5 @@ func _refresh_hud() -> void:
 	if _hud_3d:
 		_hud_3d.text = score_text()
 	if _hud_label:
-		var help := "\nLeft-drag back to fill the power meter, release to putt\nRight-drag or A/D to aim, wheel to zoom, R to reset"
+		var help := "\nLeft-drag back to fill the power meter, release to putt\nRight-drag or A/D to aim, wheel to zoom, R to reset, M for the hole menu"
 		_hud_label.text = score_text() + help
