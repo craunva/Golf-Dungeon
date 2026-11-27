@@ -21,10 +21,12 @@
 
 **VR** (right-handed by default)
 - Swing the putter. The ball leaves at the head's speed x 1.25, in the direction of the swing.
-- Left trigger: jump beside the ball, side-on to the cup.
+- Left trigger (or X): jump beside the ball where it lies, side-on to the cup.
+- Left thumbstick: walk the way you are looking. The edge of view darkens while you move (comfort vignette); click the left thumbstick to turn it off or on.
 - Right thumbstick left/right: 30 degree snap turn.
 - B / Y: reset the hole.
 - Squeeze both grips: swap the putter to the other hand.
+- Grip angle, walk speed, vignette size and warp distance are constants at the top of `scripts/vr_player.gd`, marked GUESS until tuned on a headset.
 
 ## How it works
 

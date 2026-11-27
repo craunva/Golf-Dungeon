@@ -1,21 +1,66 @@
 extends XROrigin3D
-## VR controls (OpenXR). The putter is held in the right hand and hits the ball
-## by swinging it; the hit speed comes from how fast the putter head moves.
-##   Left trigger: jump to the ball, standing side-on and facing across the line to the cup
+## VR controls (OpenXR). The putter is held in one hand and hits the ball by
+## swinging it; the hit speed comes from how fast the putter head moves.
+##   Left thumbstick: walk (smooth locomotion, the way the headset is looking)
 ##   Right thumbstick left/right: snap turn
-##   Right B / Y button: reset the hole
+##   Left trigger (or X): jump to the ball, standing side-on to the line to the cup
+##   Left thumbstick click: comfort vignette on/off
+##   B / Y button: reset the hole
 ##   Left grip + right grip together: swap putter hand
+##
+## Everything marked GUESS was set without a headset on and is meant to be
+## tuned by playing. They are all near the top of this file.
 
 var game: Node   # set by main.gd before _ready
 
-## Tilt of the shaft relative to the controller's grip pose. A guess that needs
-## tuning on a headset: 0 means the shaft points straight out of the fist.
+# --- Putter grip -------------------------------------------------------------
+## Tilt of the shaft relative to the controller's grip pose. GUESS: 0 means the
+## shaft points straight out of the front of the fist, negative tips it down.
 const SHAFT_PITCH_DEG := -15.0
+## Roll of the putter around its shaft, so the face points out of the palm
+## (the way a right-handed golfer's right palm faces the target). GUESS: 90 for
+## the right hand; the left hand uses the mirror (-90). If the face is still
+## side-on in the headset, try 0 or 180.
+const FACE_ROLL_DEG := 90.0
+## Keep the putter head's sole flat on the floor however the controller is
+## tilted, so only the face direction follows the hand. Set false to have the
+## head follow the controller rigidly.
+const KEEP_HEAD_LEVEL := true
+
+# --- Hitting -----------------------------------------------------------------
 const HEAD_SIZE := PutterModel.HEAD_SIZE
 const HIT_GAIN := 1.25             # ball speed / head speed (a putter is ~1.3-1.7)
 const MIN_HIT_SPEED := 0.08
 const HIT_COOLDOWN := 0.6
+
+# --- Warp to ball --------------------------------------------------------------
+## How far to the side of the ball the headset lands (metres). GUESS.
+const WARP_SIDE_OFFSET := 0.35
+## true: stand side-on like a golfer, cup to your left (right-handed).
+## false: stand beside the ball looking straight at the cup.
+const WARP_SIDE_ON := true
+const TRIGGER_PRESS := 0.6         # analog trigger value that counts as a press
+const TRIGGER_RELEASE := 0.3
+
+# --- Movement ------------------------------------------------------------------
+## Walking speed with the left stick, m/s. GUESS: slow, for comfort.
+const MOVE_SPEED := 1.4
+const STICK_DEADZONE := 0.2
 const SNAP_TURN_DEG := 30.0
+## Highest step the floor-follow will climb onto (hole floors step by 0.5 m).
+const MAX_STEP_UP := 0.6
+## How fast the player's height eases to the floor below the headset (1/s).
+const FLOOR_FOLLOW_RATE := 12.0
+
+# --- Comfort vignette ------------------------------------------------------------
+## Darkens the edge of view while moving with the stick or snap turning.
+var vignette_enabled := true
+## How far the clear circle closes while moving. 1.0 = edge of view, smaller =
+## tighter tunnel. GUESS.
+const VIGNETTE_MOVING_RADIUS := 0.65
+const VIGNETTE_FADE := 0.25        # softness of the edge
+const VIGNETTE_SPEED := 6.0        # how quickly it opens and closes (1/s)
+const VIGNETTE_OPEN := 1.6         # radius at which it is fully off screen
 
 var camera: XRCamera3D
 var left: XRController3D
@@ -24,10 +69,16 @@ var putter_hand: XRController3D
 var putter: Node3D
 var head: Node3D
 
-var _last_head_pos := Vector3.ZERO
+var _last_head_local := Vector3.ZERO   # head position in origin space last step
 var _head_velocity := Vector3.ZERO
 var _cooldown := 0.0
 var _turn_ready := true
+var _warp_ready := true
+var _vignette: MeshInstance3D
+var _vignette_radius := VIGNETTE_OPEN
+var _comfort_pulse := 0.0             # keeps the vignette closed briefly after a snap turn
+var _toast: Label3D
+var _toast_time := 0.0
 
 
 func _ready() -> void:
@@ -38,8 +89,11 @@ func _ready() -> void:
 	right = _make_controller("right_hand", "RightHand")
 	left.button_pressed.connect(_on_button.bind(left))
 	right.button_pressed.connect(_on_button.bind(right))
-	putter = _build_putter()
+	putter = PutterModel.build()
+	head = putter.get_node("Head")
 	_attach_putter(right)
+	_build_vignette()
+	_build_toast()
 	# Start beside the tee, facing the cup.
 	await get_tree().process_frame
 	move_to_ball()
@@ -54,81 +108,176 @@ func _make_controller(tracker: String, node_name: String) -> XRController3D:
 	return c
 
 
-func _build_putter() -> Node3D:
-	var p := PutterModel.build()
-	p.rotation_degrees = Vector3(SHAFT_PITCH_DEG, 0, 0)
-	head = p.get_node("Head")
-	return p
-
-
 func _attach_putter(hand: XRController3D) -> void:
 	if putter.get_parent():
 		putter.get_parent().remove_child(putter)
 	hand.add_child(putter)
 	putter_hand = hand
-	_last_head_pos = head.global_position
+	var roll := FACE_ROLL_DEG if hand == right else -FACE_ROLL_DEG
+	# Euler order YXZ: roll around the shaft first, then tilt.
+	putter.rotation_degrees = Vector3(SHAFT_PITCH_DEG, 0, roll)
+	head.transform = Transform3D(Basis.IDENTITY, head.position)
+	_level_head()
+	_last_head_local = to_local(head.global_position)
 
 
-## Put the player 35 cm to the side of the ball, facing the cup (right-handed stance).
+## The way the putter face points (the swing direction it is set up for).
+## PutterModel's head has its face along +Y.
+func face_direction() -> Vector3:
+	return putter.global_basis.y.normalized()
+
+
+## Turn the head so its sole is flat and its face looks along the flattened
+## face direction. Only the look of the club changes; the hit test uses the
+## head's position and velocity.
+func _level_head() -> void:
+	if not KEEP_HEAD_LEVEL:
+		return
+	var face := face_direction()
+	face.y = 0
+	if face.length() < 0.2:
+		return   # face pointing at the floor or sky: leave it as it is
+	face = face.normalized()
+	head.global_basis = Basis(face.cross(Vector3.UP), face, Vector3.UP)
+
+
+## Floor height under the ball (the ball's centre sits one radius above it).
+func _ball_floor() -> Vector3:
+	var b: Vector3 = game.ball.global_position
+	return Vector3(b.x, b.y - GolfBall.RADIUS, b.z)
+
+
+## Put the player beside the ball where it lies now, on the floor it lies on,
+## facing for a putt at the cup.
 func move_to_ball() -> void:
-	var ball_pos: Vector3 = game.ball.global_position
+	var ball_pos := _ball_floor()
 	var to_cup: Vector3 = game.hole.cup - ball_pos
 	to_cup.y = 0
 	if to_cup.length() < 0.01:
 		to_cup = Vector3.FORWARD
 	to_cup = to_cup.normalized()
-	# Player stands side-on: the cup is to their left for a right-handed putter.
-	var facing := to_cup.cross(Vector3.UP) if putter_hand == right else -to_cup.cross(Vector3.UP)
-	var stand := ball_pos - facing * 0.35
-	stand.y = 0
-	# Rotate the origin so the headset looks along `facing`, then shift it so the
-	# headset is over `stand`.
+	var facing := to_cup
+	var stand := ball_pos
+	if WARP_SIDE_ON:
+		# Side-on: the cup is to the left for a right-handed putter, and the
+		# ball sits in front of the player's feet.
+		facing = to_cup.cross(Vector3.UP) if putter_hand == right else -to_cup.cross(Vector3.UP)
+		stand = ball_pos - facing * WARP_SIDE_OFFSET
+	else:
+		# Beside the ball on the putter side, looking down the line.
+		var side := to_cup.cross(Vector3.UP)   # player's right when facing the cup
+		stand = ball_pos + (side if putter_hand == right else -side) * WARP_SIDE_OFFSET
+	# Rotate the origin so the headset looks along `facing`, then shift it so
+	# the headset is over `stand`.
 	var head_yaw := camera.transform.basis.get_euler().y
 	var want_yaw := atan2(-facing.x, -facing.z)
-	rotation.y = want_yaw - head_yaw
+	rotation = Vector3(0, want_yaw - head_yaw, 0)
 	var cam_offset := global_basis * Vector3(camera.position.x, 0, camera.position.z)
-	global_position = Vector3(stand.x - cam_offset.x, 0, stand.z - cam_offset.z)
-	_last_head_pos = head.global_position
+	global_position = Vector3(stand.x - cam_offset.x, ball_pos.y, stand.z - cam_offset.z)
+	_last_head_local = to_local(head.global_position)
 
 
 func _on_button(button: String, hand: XRController3D) -> void:
 	match button:
-		"trigger_click":
+		"ax_button":
 			if hand == left:
 				move_to_ball()
 		"by_button":
 			game.reset_hole()
 			move_to_ball()
+		"primary_click":
+			if hand == left:
+				vignette_enabled = not vignette_enabled
+				_show_toast("Comfort vignette %s" % ("on" if vignette_enabled else "off"))
 		"grip_click":
 			var other := right if hand == left else left
 			if other.is_button_pressed("grip_click"):
 				_attach_putter(left if putter_hand == right else right)
 
 
+func _process(delta: float) -> void:
+	_level_head()
+	_update_vignette(delta)
+	if _toast_time > 0.0:
+		_toast_time -= delta
+		_toast.visible = _toast_time > 0.0
+
+
 func _physics_process(delta: float) -> void:
+	# Left trigger warps to the ball. Read the analog value with our own
+	# threshold rather than the trigger_click button, which some runtimes
+	# (Virtual Desktop) may not report as a press.
+	var trig := left.get_float("trigger")
+	if trig > TRIGGER_PRESS and _warp_ready:
+		_warp_ready = false
+		move_to_ball()
+	elif trig < TRIGGER_RELEASE:
+		_warp_ready = true
+
 	# Snap turn on the right thumbstick.
-	var stick := right.get_vector2("primary")
-	if absf(stick.x) > 0.7 and _turn_ready:
+	var turn := right.get_vector2("primary")
+	if absf(turn.x) > 0.7 and _turn_ready:
 		_turn_ready = false
-		_snap_turn(-signf(stick.x) * deg_to_rad(SNAP_TURN_DEG))
-	elif absf(stick.x) < 0.3:
+		_snap_turn(-signf(turn.x) * deg_to_rad(SNAP_TURN_DEG))
+	elif absf(turn.x) < 0.3:
 		_turn_ready = true
 
+	_move(left.get_vector2("primary"), delta)
+	_follow_floor(delta)
+
+	# Track the head in origin space so walking or turning does not count as a
+	# swing; only the hand moving does.
 	var pos := head.global_position
-	_head_velocity = (pos - _last_head_pos) / delta
+	var local := to_local(pos)
+	_head_velocity = global_basis * (local - _last_head_local) / delta
+	var from := to_global(_last_head_local)
 	_cooldown = maxf(0.0, _cooldown - delta)
 	if _cooldown == 0.0 and game.can_putt():
-		_check_hit(_last_head_pos, pos)
-	_last_head_pos = pos
+		_check_hit(from, pos)
+	_last_head_local = local
+
+
+## Smooth locomotion: push the stick and the player glides the way they look.
+func _move(stick: Vector2, delta: float) -> void:
+	if stick.length() < STICK_DEADZONE:
+		return
+	var fwd := -camera.global_basis.z
+	fwd.y = 0
+	if fwd.length() < 0.01:
+		fwd = -global_basis.z
+	fwd = fwd.normalized()
+	var right_dir := fwd.cross(Vector3.UP)
+	# Rescale so motion starts at zero at the deadzone edge.
+	var amount := clampf((stick.length() - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.0)
+	var dir := (fwd * stick.y + right_dir * stick.x).normalized()
+	global_position += dir * amount * MOVE_SPEED * delta
+
+
+## Keep the player's feet on the floor under the headset, so walking (with the
+## stick or for real) up a step or ramp lifts them. Never drops into the void.
+func _follow_floor(delta: float) -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var c := camera.global_position
+	var q := PhysicsRayQueryParameters3D.create(
+		Vector3(c.x, global_position.y + MAX_STEP_UP, c.z),
+		Vector3(c.x, global_position.y - 3.0, c.z), 1)
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return
+	var y: float = hit.position.y
+	global_position.y = lerpf(global_position.y, y, clampf(FLOOR_FOLLOW_RATE * delta, 0.0, 1.0))
 
 
 func _snap_turn(angle: float) -> void:
 	# Turn around the headset, not the origin, so the player does not slide.
 	var pivot := camera.global_position
+	var y := global_position.y
 	global_transform = Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -pivot) * global_transform
 	global_position += pivot
-	global_position.y = 0
-	_last_head_pos = head.global_position
+	global_position.y = y
+	_comfort_pulse = 0.25
 
 
 ## Swept test: did the putter head pass through the ball this physics step?
@@ -146,3 +295,72 @@ func _check_hit(from: Vector3, to: Vector3) -> void:
 	if game.take_putt(dir, flat_speed * HIT_GAIN):
 		_cooldown = HIT_COOLDOWN
 		putter_hand.trigger_haptic_pulse("haptic", 0.0, clampf(flat_speed, 0.2, 1.0), 0.08, 0.0)
+
+
+# --- Comfort vignette ------------------------------------------------------------
+
+const VIGNETTE_SHADER := """
+shader_type spatial;
+render_mode unshaded, depth_test_disabled, depth_draw_never, cull_disabled, skip_vertex_transform, shadows_disabled;
+uniform float radius = 1.6;
+uniform float fade = 0.25;
+void vertex() {
+	// Full-screen quad drawn straight in clip space, once per eye.
+	POSITION = vec4(VERTEX.xy, 0.5, 1.0);
+}
+void fragment() {
+	float d = length(SCREEN_UV - vec2(0.5)) * 2.0;
+	ALBEDO = vec3(0.0);
+	ALPHA = smoothstep(radius, radius + fade, d);
+}
+"""
+
+
+func _build_vignette() -> void:
+	var shader := Shader.new()
+	shader.code = VIGNETTE_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.render_priority = 100
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	_vignette = MeshInstance3D.new()
+	_vignette.name = "ComfortVignette"
+	_vignette.mesh = quad
+	_vignette.material_override = mat
+	_vignette.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_vignette.extra_cull_margin = 16384.0   # never frustum-culled
+	_vignette.visible = false
+	camera.add_child(_vignette)
+
+
+func _update_vignette(delta: float) -> void:
+	_comfort_pulse = maxf(0.0, _comfort_pulse - delta)
+	var moving := left.get_vector2("primary").length() >= STICK_DEADZONE
+	var target := VIGNETTE_OPEN
+	if vignette_enabled and (moving or _comfort_pulse > 0.0):
+		target = VIGNETTE_MOVING_RADIUS
+	_vignette_radius = move_toward(_vignette_radius, target, VIGNETTE_SPEED * delta)
+	_vignette.visible = _vignette_radius < VIGNETTE_OPEN - 0.01
+	var mat := _vignette.material_override as ShaderMaterial
+	mat.set_shader_parameter("radius", _vignette_radius)
+	mat.set_shader_parameter("fade", VIGNETTE_FADE)
+
+
+# --- Little message in front of the player ---------------------------------------
+
+func _build_toast() -> void:
+	_toast = Label3D.new()
+	_toast.font_size = 32
+	_toast.pixel_size = 0.001
+	_toast.outline_size = 8
+	_toast.no_depth_test = true
+	_toast.position = Vector3(0, -0.15, -0.8)
+	_toast.visible = false
+	camera.add_child(_toast)
+
+
+func _show_toast(text: String) -> void:
+	_toast.text = text
+	_toast.visible = true
+	_toast_time = 2.0

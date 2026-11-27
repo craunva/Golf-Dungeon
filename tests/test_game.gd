@@ -40,6 +40,7 @@ func _run() -> void:
 	await process_frame
 
 	await _test_vr_swing()
+	await _test_vr_warp_and_move()
 	await _test_desktop_swing()
 
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -105,6 +106,56 @@ func _test_vr_swing() -> void:
 	_check(main.strokes == 1, "VR putter swing hits the ball (1 stroke)")
 	var v: Vector3 = main.ball.linear_velocity
 	_check(v.z < -1.0 and absf(v.x) < 0.05, "ball leaves along the swing direction at about swing speed x gain (v=%s)" % v.snapped(Vector3.ONE * 0.01))
+	main.queue_free()
+	await process_frame
+
+
+## VR warp, locomotion and putter face, without a headset (the headset and
+## hands stay at the origin's centre).
+func _test_vr_warp_and_move() -> void:
+	var main := await _fresh_main()
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.game = main
+	main.add_child(vr)
+	await process_frame
+	await physics_frame
+	var cup: Vector3 = main.hole.cup
+
+	# Move the ball partway down the lane, then warp: we must land by the ball,
+	# not the tee.
+	var lie := Vector3(0.3, 0, -2.5)
+	main.ball.place(lie)
+	vr.move_to_ball()
+	var cam: Vector3 = vr.camera.global_position
+	var flat_dist := Vector2(cam.x - lie.x, cam.z - lie.z).length()
+	_check(absf(flat_dist - vr.WARP_SIDE_OFFSET) < 0.02, "warp lands beside the ball where it lies (%.2f m away)" % flat_dist)
+	var look: Vector3 = -vr.camera.global_basis.z
+	var to_cup := (cup - lie) * Vector3(1, 0, 1)
+	_check(absf(look.normalized().dot(to_cup.normalized())) < 0.05, "warp stands side-on to the line to the cup")
+	var to_ball := (lie - cam) * Vector3(1, 0, 1)
+	_check(look.dot(to_ball) > 0, "the ball is in front of the player after the warp")
+	# Right-handed, the cup should be on the player's left.
+	var right_dir: Vector3 = vr.camera.global_basis.x
+	_check(right_dir.dot(to_cup) < 0, "the cup is on the player's left")
+
+	# With the default roll the putter face points along the player's left
+	# (out of the right palm), i.e. down the line to the cup when the club
+	# hangs straight down.
+	vr.right.global_basis = vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(-90 - vr.SHAFT_PITCH_DEG))
+	var face: Vector3 = vr.face_direction()
+	_check(face.dot(-right_dir) > 0.9, "putter face points out of the right palm, toward the cup (face=%s)" % face.snapped(Vector3.ONE * 0.01))
+
+	# Smooth locomotion moves the origin forward and does not swing the club.
+	main.ball.place(Vector3(0, 0, 0))
+	var before: Vector3 = vr.global_position
+	for i in 45:
+		vr._move(Vector2(0, 1), 1.0 / Engine.physics_ticks_per_second)
+		await physics_frame
+	var moved: Vector3 = vr.global_position - before
+	var expect: float = vr.MOVE_SPEED * 45.0 / Engine.physics_ticks_per_second
+	_check(absf(Vector2(moved.x, moved.z).length() - expect) < 0.05, "left stick walks at MOVE_SPEED (%.2f m)" % Vector2(moved.x, moved.z).length())
+	_check((moved * Vector3(1, 0, 1)).normalized().dot((look * Vector3(1, 0, 1)).normalized()) > 0.99, "left stick forward walks the way the headset looks (moved=%s)" % moved.snapped(Vector3.ONE * 0.01))
+	_check(absf(vr._head_velocity.length()) < 0.01, "walking does not count as a putter swing")
 	main.queue_free()
 	await process_frame
 
