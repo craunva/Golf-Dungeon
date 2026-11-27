@@ -156,6 +156,12 @@ func _test_vr_warp_and_move() -> void:
 	_check(absf(Vector2(moved.x, moved.z).length() - expect) < 0.05, "left stick walks at MOVE_SPEED (%.2f m)" % Vector2(moved.x, moved.z).length())
 	_check((moved * Vector3(1, 0, 1)).normalized().dot((look * Vector3(1, 0, 1)).normalized()) > 0.99, "left stick forward walks the way the headset looks (moved=%s)" % moved.snapped(Vector3.ONE * 0.01))
 	_check(absf(vr._head_velocity.length()) < 0.01, "walking does not count as a putter swing")
+
+	# One-handed: the putter-hand stick walks forward/back and turns sideways.
+	var s: GDScript = vr.get_script()
+	_check(s.walk_input(Vector2(0.2, 0.9), Vector2.ZERO) == Vector2(0, 0.9), "putter stick forward walks straight ahead, ignoring a little sideways push")
+	_check(s.walk_input(Vector2(0.9, 0.3), Vector2.ZERO) == Vector2.ZERO and s.is_turn(Vector2(0.9, 0.3)), "putter stick sideways turns and does not walk")
+	_check(s.walk_input(Vector2.ZERO, Vector2(-0.8, 0.1)) == Vector2(-0.8, 0.1), "other stick still walks in any direction")
 	main.queue_free()
 	await process_frame
 

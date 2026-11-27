@@ -1,11 +1,15 @@
 extends XROrigin3D
 ## VR controls (OpenXR). The putter is held in one hand and hits the ball by
 ## swinging it; the hit speed comes from how fast the putter head moves.
-##   Left thumbstick: walk (smooth locomotion, the way the headset is looking)
-##   Right thumbstick left/right: snap turn
-##   Left trigger (or X): jump to the ball, standing side-on to the line to the cup
-##   Left thumbstick click: comfort vignette on/off
-##   B / Y button: reset the hole
+## Everything can be done with the putter hand alone (right by default):
+##   Putter-hand stick forward/back: walk the way the headset is looking
+##   Putter-hand stick left/right: snap turn
+##   A (or X): jump to the ball, standing side-on to the line to the cup
+##   B (or Y): reset the hole
+##   Either stick click: comfort vignette on/off
+## Extras for the other hand:
+##   Other stick: walk in any direction (strafe too)
+##   Left trigger: jump to the ball
 ##   Left grip + right grip together: swap putter hand
 ##
 ## Everything marked GUESS was set without a headset on and is meant to be
@@ -74,6 +78,7 @@ var _head_velocity := Vector3.ZERO
 var _cooldown := 0.0
 var _turn_ready := true
 var _warp_ready := true
+var _moving := false
 var _vignette: MeshInstance3D
 var _vignette_radius := VIGNETTE_OPEN
 var _comfort_pulse := 0.0             # keeps the vignette closed briefly after a snap turn
@@ -180,15 +185,13 @@ func move_to_ball() -> void:
 func _on_button(button: String, hand: XRController3D) -> void:
 	match button:
 		"ax_button":
-			if hand == left:
-				move_to_ball()
+			move_to_ball()
 		"by_button":
 			game.reset_hole()
 			move_to_ball()
 		"primary_click":
-			if hand == left:
-				vignette_enabled = not vignette_enabled
-				_show_toast("Comfort vignette %s" % ("on" if vignette_enabled else "off"))
+			vignette_enabled = not vignette_enabled
+			_show_toast("Comfort vignette %s" % ("on" if vignette_enabled else "off"))
 		"grip_click":
 			var other := right if hand == left else left
 			if other.is_button_pressed("grip_click"):
@@ -214,15 +217,19 @@ func _physics_process(delta: float) -> void:
 	elif trig < TRIGGER_RELEASE:
 		_warp_ready = true
 
-	# Snap turn on the right thumbstick.
-	var turn := right.get_vector2("primary")
-	if absf(turn.x) > 0.7 and _turn_ready:
+	# Putter-hand stick: left/right snap turns, forward/back walks. Whichever
+	# axis is pushed further wins, so walking never turns by accident.
+	var off_hand := left if putter_hand == right else right
+	var stick := putter_hand.get_vector2("primary")
+	var turning := is_turn(stick)
+	if turning and absf(stick.x) > 0.7 and _turn_ready:
 		_turn_ready = false
-		_snap_turn(-signf(turn.x) * deg_to_rad(SNAP_TURN_DEG))
-	elif absf(turn.x) < 0.3:
+		_snap_turn(-signf(stick.x) * deg_to_rad(SNAP_TURN_DEG))
+	elif absf(stick.x) < 0.3:
 		_turn_ready = true
-
-	_move(left.get_vector2("primary"), delta)
+	var walk := walk_input(stick, off_hand.get_vector2("primary"))
+	_moving = walk.length() >= STICK_DEADZONE
+	_move(walk, delta)
 	_follow_floor(delta)
 
 	# Track the head in origin space so walking or turning does not count as a
@@ -235,6 +242,18 @@ func _physics_process(delta: float) -> void:
 	if _cooldown == 0.0 and game.can_putt():
 		_check_hit(from, pos)
 	_last_head_local = local
+
+
+## True when the putter-hand stick is pushed more sideways than forward/back.
+static func is_turn(putter_stick: Vector2) -> bool:
+	return absf(putter_stick.x) > absf(putter_stick.y)
+
+
+## Walk input from both sticks: the putter-hand stick walks forward/back only
+## (its sideways push is for turning); the other stick walks any way.
+static func walk_input(putter_stick: Vector2, off_stick: Vector2) -> Vector2:
+	var walk := Vector2.ZERO if is_turn(putter_stick) else Vector2(0, putter_stick.y)
+	return off_stick if off_stick.length() > walk.length() else walk
 
 
 ## Smooth locomotion: push the stick and the player glides the way they look.
@@ -336,9 +355,8 @@ func _build_vignette() -> void:
 
 func _update_vignette(delta: float) -> void:
 	_comfort_pulse = maxf(0.0, _comfort_pulse - delta)
-	var moving := left.get_vector2("primary").length() >= STICK_DEADZONE
 	var target := VIGNETTE_OPEN
-	if vignette_enabled and (moving or _comfort_pulse > 0.0):
+	if vignette_enabled and (_moving or _comfort_pulse > 0.0):
 		target = VIGNETTE_MOVING_RADIUS
 	_vignette_radius = move_toward(_vignette_radius, target, VIGNETTE_SPEED * delta)
 	_vignette.visible = _vignette_radius < VIGNETTE_OPEN - 0.01
