@@ -1,14 +1,16 @@
 # Golf Dungeon (prototype)
 
-3D mini golf in Godot 4.6 that runs on desktop (mouse and keyboard) and in VR (OpenXR, putter held in hand). One test hole, par 2.
+3D mini golf in Godot 4.7 that runs on desktop (mouse and keyboard) and in VR (OpenXR, putter held in hand). Holes are built from a modular dungeon tile kit and saved as JSON files in `holes/`.
 
-![Desktop view](docs/desktop.png)
+![Test hole built from tiles](docs/tiles_test_hole_play.png)
 
 ## Run it
 
-1. Open the folder in Godot 4.6 (standard build, not .NET) and press Play.
+1. Open the folder in Godot 4.7 (standard build, not .NET) and press Play.
 2. With a headset connected and an OpenXR runtime active (SteamVR, Meta Quest Link, WMR), it starts in VR. Otherwise it starts in desktop mode.
-3. To force desktop mode with a headset plugged in, add `--desktop` under Project > Project Settings > Editor > Run > Main Run Args, or run `godot --path . -- --desktop`.
+3. To play another hole file, add `--hole=res://holes/crypt_sampler.json` to the run args (or `godot --path . -- --hole=...`). The default is `holes/test_hole.json`.
+4. To look at a hole without playing it, run `tools/hole_preview.tscn` (1 to 9 pick a hole, A/D orbit, W/S tilt, Q/E zoom). It also shows validation errors and warnings.
+5. To force desktop mode with a headset plugged in, add `--desktop` under Project > Project Settings > Editor > Run > Main Run Args, or run `godot --path . -- --desktop`.
 
 ## Controls
 
@@ -29,13 +31,19 @@
 | File | What it does |
 |---|---|
 | `scripts/main.gd` | Builds the hole, spawns the ball, picks VR or desktop, keeps score and the HUD |
-| `scripts/hole_data.gd` | A hole as plain data (tee, cup, floor rects, obstacles, par). The future random generator and map designer output this |
-| `scripts/hole_builder.gd` | Turns `HoleData` into geometry. The floor is CSG so the cup is a real hole the ball drops into |
+| `scripts/hole_data.gd` | A hole as data: tiles, objects, open edges, par, theme. Loads and saves versioned JSON (strict loader with a size cap) |
+| `scripts/tiles/tile_catalog.gd` | The logical tile kit: footprint, floor shape and sockets for each tile, plus grid and rotation helpers |
+| `scripts/tiles/hole_layout.gd` | Works out how placed tiles join: world sockets, links, which edges get rails, open drops |
+| `scripts/tiles/hole_validator.gd` | One tee, a cup, no overlaps, a fairway path from tee to cup; warns about open edges |
+| `scripts/hole_builder.gd` | Turns `HoleData` into geometry. All tile floors go into one CSG combiner, so collision is one merged mesh (no seams) and the cup is a real hole |
+| `scripts/themes/hole_theme.gd` | The look: palette materials, torches, sky/fog/lighting. Dungeon ("cozy crypt") is the only theme so far |
+| `tools/hole_preview.gd` | Overview camera for any hole file |
 | `scripts/ball.gd` | Real size and mass golf ball (42.7 mm, 45.9 g). Constant rolling resistance, rest detection, out of bounds reset |
 | `scripts/desktop_player.gd` | Orbit camera and pull-back putting |
 | `scripts/putter_model.gd` | The putter mesh. The club is the player's only visible body in both modes, so cosmetic putters swap this |
 | `scripts/vr_player.gd` | XR origin, controllers, putter model, swept hit test between putter head and ball |
 | `tests/test_game.gd` | Headless test of putting, cup detection, stroke counting, reset and a simulated VR swing |
+| `tests/test_holes.gd` | Hole format, loader, validator and tile tests, plus ramp climbing and falling off an open edge |
 
 Physics notes:
 - Jolt physics at 90 ticks per second (matches most headsets).
@@ -43,10 +51,35 @@ Physics notes:
 - The ball is frozen while at rest so contact jitter can't make it creep.
 - `roll_resistance` on the ball (0.5 m/s^2) sets green speed: a 2 m/s putt rolls about 4 m.
 
+## Tile kit and hole files
+
+![Crypt sampler hole](docs/tiles_crypt_sampler.png)
+
+- Grid: 2 m x 2 m cells, heights in 0.5 m steps. Directions: n = -Z, e = +X, s = +Z, w = -X. Rotation `r` is degrees around +Y, so `r: 90` turns a tile's north edge to face west.
+- Tiles: `tee`, `cup`, `straight`, `corner` (with a 45 degree bank block in the outer corner), `t_junction`, `cross`, `dead_end`, `plaza` (open floor; tile several into a room) and `ramp` (1 x 2 cells, up one step).
+- Each tile edge has a socket: open (fairway continues) or wall. Two open sockets join when they face each other at the same height. Any edge that does not join gets a 15 cm stone rail automatically.
+- `open_edges` lists edges that should have no rail, so the ball can fall off there (hard holes). Falling 2 m below the lowest floor costs one stroke and puts the ball back where it was hit from.
+- Objects sit on top of tiles: `block` (stone bumper, `params.size` and `params.offset` in metres) and `torch` (decor with a light; at most 3 lights per hole for Quest 2).
+- A theme only changes the look, never collision, so any hole can switch themes.
+
+```json
+{
+  "format": "golfdungeon.hole", "version": 1, "name": "Test Hole", "theme": "dungeon", "enclosure": "indoor", "par": 2,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-1,"r":0},
+    {"t":"cup","x":0,"y":0,"z":-2,"r":0}
+  ],
+  "objects": [{"type":"block","x":0,"y":0,"z":-1,"r":0,"params":{"offset":[0.45,-0.4],"size":[0.7,0.12,0.3]}}],
+  "open_edges": [{"x":0,"y":0,"z":-1,"d":"e"}]
+}
+```
+
 ## Tests
 
 ```
 godot --headless --fixed-fps 90 --path . -s res://tests/test_game.gd
+godot --headless --fixed-fps 90 --path . -s res://tests/test_holes.gd
 ```
 
 ## Planned later
@@ -62,7 +95,7 @@ godot --headless --fixed-fps 90 --path . -s res://tests/test_game.gd
 
 ## Development on Windows
 
-- Headless tests: `C:\Games\Godot\Godot_v4.7.2-stable_win64_console.exe --headless --fixed-fps 90 --path . -s res://tests/test_game.gd`
+- Headless tests: `C:\Games\Godot\Godot_v4.7.2-stable_win64_console.exe --headless --fixed-fps 90 --path . -s res://tests/test_game.gd` (and the same with `test_holes.gd`)
 - Claude drives the editor through the godot-ai addon (run, screenshot, simulated input, restart).
 - After adding new `class_name` scripts from outside the editor, rescan the filesystem (godot-ai `filesystem_manage` scan) before running headless tests.
 - `.claude/settings.local.json` is local to this PC and is not committed.
