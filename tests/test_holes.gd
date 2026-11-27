@@ -1,0 +1,154 @@
+extends SceneTree
+## Hole format and tile kit tests:
+##   godot --headless --fixed-fps 90 --path . -s res://tests/test_holes.gd
+## Covers rotation maths, JSON round trips, the strict loader, the validator,
+## and physics on the sampler hole (ramp climb and falling off an open edge).
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_test_rotation()
+	_test_files()
+	_test_round_trip()
+	_test_strict_loader()
+	_test_validator()
+	_test_sampler_layout()
+	await _test_ramp_climb()
+	await _test_fall_off_open_edge()
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _test_rotation() -> void:
+	_check(TileCatalog.rotate_dir("n", 90) == "w" and TileCatalog.rotate_dir("n", 270) == "e" and TileCatalog.rotate_dir("e", 180) == "w", "rotate_dir follows Godot +Y rotation")
+	_check(TileCatalog.rotate_cell(Vector2i(0, -1), 90) == Vector2i(-1, 0) and TileCatalog.rotate_cell(Vector2i(0, -1), 270) == Vector2i(1, 0), "rotate_cell matches rotate_dir")
+	var p := TileCatalog.rotate_point(Vector2(0, -1), 90)
+	_check(p.distance_to(Vector2(-1, 0)) < 1e-5, "rotate_point matches rotate_cell")
+
+
+func _test_files() -> void:
+	var dir := DirAccess.open("res://holes")
+	_check(dir != null, "holes folder exists")
+	if dir == null:
+		return
+	for f in dir.get_files():
+		if not f.ends_with(".json"):
+			continue
+		var h := HoleData.load_json("res://holes/" + f)
+		_check(h != null and h.load_warnings.is_empty(), "%s loads cleanly" % f)
+		if h:
+			var r := HoleValidator.check(h)
+			_check(r.ok, "%s passes validation %s" % [f, r.errors])
+
+
+func _test_round_trip() -> void:
+	var h := HoleData.load_json("res://holes/crypt_sampler.json")
+	var again := HoleData.from_json(h.to_json())
+	_check(again != null and JSON.stringify(again.to_dict()) == JSON.stringify(h.to_dict()), "JSON save -> load round trip keeps every field")
+	var path := "user://test_round_trip.json"
+	_check(h.save_json(path) == OK and HoleData.load_json(path).tiles.size() == h.tiles.size(), "save_json writes a loadable file")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var file := HoleData.load_json("res://holes/test_hole.json")
+	var code := HoleData.test_hole()
+	_check(JSON.stringify(file.tiles) == JSON.stringify(code.tiles), "test_hole.json matches the built-in fallback layout")
+	_check(file.tee == Vector3.ZERO and file.cup == Vector3(0, 0, -6), "tee and cup come from the tee and cup tiles")
+
+
+func _test_strict_loader() -> void:
+	_check(HoleData.from_dict({"format": "something.else", "version": 1}) == null, "rejects a file that is not a hole")
+	_check(HoleData.from_dict({"format": HoleData.FORMAT, "version": 99}) == null, "rejects a newer version")
+	var h := HoleData.from_dict({"format": HoleData.FORMAT, "version": 1, "tiles": [
+		{"t": "tee", "x": 0, "y": 0, "z": 0, "r": 0}, {"t": "laser_shark", "x": 0, "y": 0, "z": -1},
+		{"t": "straight", "x": 9999, "y": 0, "z": 0}]})
+	_check(h != null and h.tiles.size() == 1 and h.load_warnings.size() == 2, "skips unknown and out-of-range tiles with warnings")
+	_check(not h.id.is_empty(), "missing id gets a fresh one")
+
+
+func _test_validator() -> void:
+	var no_tee := HoleData.new().add_tile("straight", 0, 0, 0).add_tile("cup", 0, 0, -1)
+	_check(not HoleValidator.check(no_tee).ok, "hole without a tee fails")
+	var overlap := HoleData.test_hole().add_tile("straight", 0, 0, -1)
+	_check(not HoleValidator.check(overlap).ok, "overlapping tiles fail")
+	# Cup turned away from the fairway: walls block the only way in.
+	var blocked := HoleData.new().add_tile("tee", 0, 0, 0).add_tile("straight", 0, 0, -1).add_tile("cup", 0, 0, -2, 180)
+	_check(not HoleValidator.check(blocked).ok, "cup that does not join the fairway fails")
+	# Step without a ramp: the edges are at different heights, so they do not join.
+	var step := HoleData.new().add_tile("tee", 0, 0, 0).add_tile("cup", 0, 1, -1)
+	_check(not HoleValidator.check(step).ok, "a height step without a ramp does not join")
+	var ok := HoleValidator.check(HoleData.test_hole())
+	_check(ok.ok and ok.warnings.is_empty(), "test hole is valid with no warnings")
+
+
+func _test_sampler_layout() -> void:
+	var h := HoleData.load_json("res://holes/crypt_sampler.json")
+	var r := HoleValidator.check(h)
+	var layout: HoleLayout = r.layout
+	_check(layout.links.size() == 9, "sampler: all 10 tiles join up (%d links)" % layout.links.size())
+	_check(layout.open_drop_edges().size() == 2, "sampler: two open edges where the ball can fall off")
+	_check(r.warnings.size() == 1, "sampler: validator warns about the open edges %s" % [r.warnings])
+	var ramp: Dictionary = h.tiles[4]
+	var low := HoleLayout.floor_height(ramp, Vector2(3.0, -4.0))
+	var high := HoleLayout.floor_height(ramp, Vector2(7.0, -4.0))
+	_check(is_equal_approx(low, 0.0) and is_equal_approx(high, 0.5), "ramp climbs one 0.5 m step from west to east")
+
+
+func _fresh_main(path: String) -> Node:
+	var main: Node = load("res://main.tscn").instantiate()
+	main.hole_path = path
+	root.add_child(main)
+	for i in 20:
+		await physics_frame
+	return main
+
+
+func _wait_rest(main: Node, timeout: float) -> void:
+	var t := 0.0
+	while t < timeout:
+		await physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		if main.is_holed or (main.ball.at_rest and t > 0.2):
+			return
+
+
+func _test_ramp_climb() -> void:
+	var main := await _fresh_main("res://holes/crypt_sampler.json")
+	# Start just before the foot of the ramp and putt east, up it. The ball may
+	# bounce off the far rail and roll back, so track the highest point reached.
+	main.ball.place(Vector3(2.5, 0, -4))
+	main.take_putt(Vector3.RIGHT, 3.2)
+	var top := Vector3(-INF, -INF, 0)
+	var t := 0.0
+	while t < 6.0 and not main.ball.at_rest:
+		await physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		var p: Vector3 = main.ball.global_position
+		if p.y > top.y:
+			top = p
+	_check(top.x > 7.0 and absf(top.y - (0.5 + GolfBall.RADIUS)) < 0.03, "ball rolls up the ramp onto the upper level (highest %s)" % top.snapped(Vector3.ONE * 0.01))
+	main.queue_free()
+	await process_frame
+
+
+func _test_fall_off_open_edge() -> void:
+	var main := await _fresh_main("res://holes/crypt_sampler.json")
+	var start := Vector3(10.4, 0.5, -6.0)
+	main.ball.place(start)
+	main.take_putt(Vector3.RIGHT, 1.5)
+	var fell := [false]
+	main.ball.fell_out.connect(func(): fell[0] = true)
+	await _wait_rest(main, 10.0)
+	_check(fell[0] and main.strokes == 2, "ball off the open edge costs a stroke (strokes=%d)" % main.strokes)
+	_check(main.ball.global_position.distance_to(start + Vector3(0, GolfBall.RADIUS, 0)) < 0.01, "and goes back to where it was hit from")
+	main.queue_free()
+	await process_frame
