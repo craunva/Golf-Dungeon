@@ -1,0 +1,54 @@
+class_name PutterModel
+extends RefCounted
+## Builds the putter mesh. The player's only visible "body" is the club, in VR
+## and on desktop, so cosmetic putters later only need to swap this.
+## Origin is the grip; the shaft runs along -Z; the child "Head" sits at the end.
+## Head axes: X toe-to-heel, Y the swing direction, Z along the shaft.
+
+const LENGTH := 0.85
+const HEAD_SIZE := Vector3(0.10, 0.05, 0.03)   # toe-heel, front-back, height
+
+
+static func build() -> Node3D:
+	var p := Node3D.new()
+	p.name = "Putter"
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.75, 0.75, 0.8)
+	metal.metallic = 0.8
+	metal.roughness = 0.3
+
+	var shaft := MeshInstance3D.new()
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.007
+	sm.bottom_radius = 0.005
+	sm.height = LENGTH
+	shaft.mesh = sm
+	shaft.rotation_degrees = Vector3(90, 0, 0)   # cylinder is Y-up; lay it along -Z
+	shaft.position = Vector3(0, 0, -LENGTH / 2)
+	shaft.material_override = metal
+	p.add_child(shaft)
+
+	var grip := MeshInstance3D.new()
+	var gm := CylinderMesh.new()
+	gm.top_radius = 0.014
+	gm.bottom_radius = 0.012
+	gm.height = 0.25
+	grip.mesh = gm
+	grip.rotation_degrees = Vector3(90, 0, 0)
+	grip.position = Vector3(0, 0, -0.05)
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = Color(0.1, 0.1, 0.1)
+	grip.material_override = gmat
+	p.add_child(grip)
+
+	var head := Node3D.new()
+	head.name = "Head"
+	head.position = Vector3(0, 0, -LENGTH)
+	p.add_child(head)
+	var hm := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = HEAD_SIZE
+	hm.mesh = bm
+	hm.material_override = metal
+	head.add_child(hm)
+	return p

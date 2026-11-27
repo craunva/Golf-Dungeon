@@ -1,0 +1,112 @@
+class_name GolfBall
+extends RigidBody3D
+## The golf ball. Real-world size and mass so it feels right in VR.
+## Rolling resistance is faked with damping, plus a hard stop when it is slow.
+
+signal came_to_rest
+signal fell_out
+
+const RADIUS := HoleBuilder.BALL_RADIUS
+const MAX_PUTT_SPEED := 3.5          # m/s, a hard putt on a mini golf green
+const REST_SPEED := 0.03             # below this the ball counts as stopped
+const REST_TIME := 0.35              # for this long
+const OUT_OF_BOUNDS_Y := -2.0
+## Rolling resistance as a constant deceleration (m/s^2). Lower = faster green.
+## At 0.5 a 2 m/s putt rolls about 4 m.
+@export var roll_resistance := 0.5
+
+var at_rest := true
+var _slow_time := 0.0
+var _last_safe_position := Vector3.ZERO
+
+
+func _init() -> void:
+	mass = 0.0459
+	continuous_cd = true
+	can_sleep = false
+	# Frozen while at rest so contact jitter cannot make a stopped ball creep.
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	freeze = true
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	linear_damp = 0.02
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp = 0.2
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.5
+	pm.bounce = 0.4
+	physics_material_override = pm
+	collision_layer = 2
+	collision_mask = 1
+
+	var cs := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = RADIUS
+	cs.shape = shape
+	add_child(cs)
+
+	var mi := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = RADIUS
+	mesh.height = RADIUS * 2
+	mi.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1, 1, 1)
+	mat.roughness = 0.35
+	mi.material_override = mat
+	add_child(mi)
+
+
+## Hit the ball. Direction is flattened to the ground plane.
+func putt(direction: Vector3, speed: float) -> void:
+	var dir := Vector3(direction.x, 0, direction.z)
+	if dir.length_squared() < 1e-6:
+		return
+	_last_safe_position = global_position - Vector3(0, RADIUS, 0)
+	at_rest = false
+	_slow_time = 0.0
+	freeze = false
+	sleeping = false
+	linear_velocity = dir.normalized() * clampf(speed, 0.0, MAX_PUTT_SPEED)
+	# Start it already rolling (not skidding) so friction does not eat the putt.
+	angular_velocity = Vector3.UP.cross(linear_velocity) / RADIUS
+
+
+func place(pos: Vector3) -> void:
+	freeze = true
+	global_transform = Transform3D(Basis.IDENTITY, pos + Vector3(0, RADIUS, 0))
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_last_safe_position = pos
+	at_rest = true
+	_slow_time = 0.0
+
+
+func _physics_process(delta: float) -> void:
+	if global_position.y < OUT_OF_BOUNDS_Y:
+		place(_last_safe_position)
+		fell_out.emit()
+		came_to_rest.emit()
+		return
+	if at_rest:
+		return
+	# Rolling resistance: physics engines model sliding friction but not the
+	# drag of grass/carpet, so slow the ball by a constant amount while it rolls.
+	var v := linear_velocity
+	var flat := Vector3(v.x, 0, v.z)
+	var flat_speed := flat.length()
+	if absf(v.y) < 0.05 and flat_speed > 0.0:
+		var decel := roll_resistance * (3.0 if flat_speed < 0.12 else 1.0)
+		var new_speed := maxf(0.0, flat_speed - decel * delta)
+		var new_flat := flat * (new_speed / flat_speed)
+		linear_velocity = Vector3(new_flat.x, v.y, new_flat.z)
+		angular_velocity = Vector3.UP.cross(new_flat) / RADIUS
+	if linear_velocity.length() < REST_SPEED:
+		_slow_time += delta
+		if _slow_time >= REST_TIME:
+			linear_velocity = Vector3.ZERO
+			angular_velocity = Vector3.ZERO
+			at_rest = true
+			freeze = true
+			came_to_rest.emit()
+	else:
+		_slow_time = 0.0

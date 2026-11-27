@@ -1,0 +1,18 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Unused addon kept on disk only
+/addons/godot_mcp/
+
+# Local Claude Code permissions (machine-specific)
+.claude/settings.local.json
+
+# Temp files and export builds
+*.tmp
+/builds/
+/export/
+
+# OS junk
+Thumbs.db
+.DS_Store
