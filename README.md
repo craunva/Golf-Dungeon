@@ -59,3 +59,10 @@ godot --headless --fixed-fps 90 --path . -s res://tests/test_game.gd
 - Putter angle in the hand (`SHAFT_PITCH_DEG` in `vr_player.gd`) and length (0.85 m).
 - Hit gain and whether to use the putter face direction instead of swing direction.
 - Comfort options (smooth turn, vignette) and seated play.
+
+## Development on Windows
+
+- Headless tests: `C:\Games\Godot\Godot_v4.7.2-stable_win64_console.exe --headless --fixed-fps 90 --path . -s res://tests/test_game.gd`
+- Claude drives the editor through the godot-ai addon (run, screenshot, simulated input, restart).
+- After adding new `class_name` scripts from outside the editor, rescan the filesystem (godot-ai `filesystem_manage` scan) before running headless tests.
+- `.claude/settings.local.json` is local to this PC and is not committed.
