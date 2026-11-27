@@ -13,6 +13,8 @@ const HOLE_DIRS := ["res://holes", "user://holes"]
 
 ## Set after the first run so a `--hole` argument only skips the menu once.
 static var _skipped_once := false
+## Tests set this to exercise the skip path without command line args or a headset.
+static var force_skip := false
 
 var entries: Array[Dictionary] = []   # {path, hole, report}
 var _preview_root: Node3D
@@ -26,10 +28,12 @@ var _preview_path := ""
 
 
 func _ready() -> void:
-	if not _skipped_once:
+	if not _skipped_once or force_skip:
 		_skipped_once = true
-		if _cmdline_hole() != "" or _xr_available():
-			start_game(_cmdline_hole())
+		if force_skip or _cmdline_hole() != "" or _xr_available():
+			# Deferred: at boot the root is still busy adding this scene, so
+			# adding the game right now fails and leaves a black screen in VR.
+			start_game.call_deferred(_cmdline_hole())
 			return
 	_camera = Camera3D.new()
 	_camera.fov = 50

@@ -176,3 +176,21 @@ func _test_menu() -> void:
 	_check(current_scene != null and current_scene.scene_file_path == "res://menu.tscn", "M key path returns to the menu")
 	current_scene.queue_free()
 	await process_frame
+	await _test_menu_skip()
+
+
+## VR and --hole skip the menu straight from its _ready (the boot path).
+func _test_menu_skip() -> void:
+	var menu_script: GDScript = load("res://scripts/hole_menu.gd")
+	menu_script.force_skip = true
+	var menu: Node = load("res://menu.tscn").instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	for i in 5:
+		await process_frame
+	menu_script.force_skip = false
+	var game := current_scene
+	_check(game != null and game != menu and game.get("hole") != null and game.get_parent() == root, "skipping the menu at boot loads the game scene")
+	if game:
+		game.queue_free()
+	await process_frame
