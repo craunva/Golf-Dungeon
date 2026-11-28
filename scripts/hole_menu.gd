@@ -1,22 +1,40 @@
 extends Node3D
-## Start menu: lists every hole file and loads the one picked. The highlighted
-## hole is built behind the menu with a slowly orbiting camera as a preview.
+## Start menu: lists every hole file and loads the one picked.
+##
+## Desktop: a 2D panel on the left, with the highlighted hole built behind it
+## and a slowly orbiting camera. Mouse, keyboard (arrows + Enter) and gamepad
+## all work through normal UI focus.
+## VR: the same list on a floating panel, picked with a laser pointer from the
+## right controller (trigger selects, stick scrolls, A brings the menu back in
+## front of you). The highlighted hole sits beside it as a turning tabletop
+## model. The left controller points too once its trigger is pulled.
 ##
 ## Holes come from res://holes (shipped) and user://holes (player-made, where
-## the map designer will save). Mouse, keyboard (arrows + Enter) and gamepad
-## all work through normal UI focus. Running with `--hole=<path>` skips the
-## menu once and goes straight into that hole.
-## Desktop only for now: in VR the game starts on the default hole.
+## the map designer will save). Running with `--hole=<path>` skips the menu
+## once and goes straight into that hole.
 
 const GAME_SCENE := "res://main.tscn"
 const HOLE_DIRS := ["res://holes", "user://holes"]
+## Tabletop model of the highlighted hole in VR: its longest side, in metres.
+const DIORAMA_SIZE := 0.6
+const PEDESTAL_HEIGHT := 0.95
+## Where the VR panel and model stand, relative to the headset when the menu
+## is placed (metres: forward, sideways, below eye height). GUESS.
+const VR_PANEL_DISTANCE := 0.9
+const VR_PANEL_SIDE := -0.3
+const VR_PANEL_DROP := 0.15
+const VR_MODEL_DISTANCE := 1.1
+const VR_MODEL_SIDE := 0.55
 
 ## Set after the first run so a `--hole` argument only skips the menu once.
 static var _skipped_once := false
 ## Tests set this to exercise the skip path without command line args or a headset.
 static var force_skip := false
+## Tests set this to build the VR menu without a headset.
+static var force_vr := false
 
 var entries: Array[Dictionary] = []   # {path, hole, report}
+var is_vr := false
 var _preview_root: Node3D
 var _camera: Camera3D
 var _target := Vector3.ZERO
@@ -26,22 +44,46 @@ var _list: VBoxContainer
 var _details: Label
 var _preview_path := ""
 
+# VR only
+var vr_origin: XROrigin3D
+var vr_camera: XRCamera3D
+var vr_panel: VRPanel
+var pointers: Array[VRPointer] = []
+var _diorama: Node3D        # pedestal + turning holder, placed beside the panel
+var _diorama_spin: Node3D   # turns slowly; the hole model is built under it
+var _placed := false
+var _place_wait := 0.0
+
 
 func _ready() -> void:
 	if not _skipped_once or force_skip:
 		_skipped_once = true
-		if force_skip or _cmdline_hole() != "" or _xr_available():
+		if force_skip or _cmdline_hole() != "":
 			# Deferred: at boot the root is still busy adding this scene, so
 			# adding the game right now fails and leaves a black screen in VR.
 			start_game.call_deferred(_cmdline_hole())
 			return
-	_camera = Camera3D.new()
-	_camera.fov = 50
-	add_child(_camera)
 	entries = list_holes()
-	_build_ui()
+	is_vr = force_vr or _xr_available()
+	if is_vr:
+		_build_vr()
+	else:
+		_camera = Camera3D.new()
+		_camera.fov = 50
+		add_child(_camera)
+		var layer := CanvasLayer.new()
+		add_child(layer)
+		var panel := _build_list_panel()
+		panel.anchor_top = 0.0
+		panel.anchor_bottom = 1.0
+		panel.offset_left = 24
+		panel.offset_top = 24
+		panel.offset_bottom = -24
+		panel.custom_minimum_size = Vector2(380, 0)
+		layer.add_child(panel)
 	if entries.is_empty():
 		_details.text = "No hole files found in res://holes or user://holes."
+	_focus_first()
 
 
 ## Every readable hole file, shipped ones first, sorted by name within each folder.
@@ -88,38 +130,14 @@ func _xr_available() -> bool:
 	return xr != null and xr.is_initialized()
 
 
-func _build_ui() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	var panel := PanelContainer.new()
-	panel.anchor_top = 0.0
-	panel.anchor_bottom = 1.0
-	panel.offset_left = 24
-	panel.offset_top = 24
-	panel.offset_bottom = -24
-	panel.custom_minimum_size = Vector2(380, 0)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#1E1B2E", 0.88)
-	style.border_color = Color("#D4AF37")
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(10)
-	style.set_content_margin_all(18)
-	panel.add_theme_stylebox_override("panel", style)
-	layer.add_child(panel)
-
+## The list itself, used by both modes: title, one button per hole, details.
+func _build_list_panel() -> PanelContainer:
+	var panel := UIStyle.frame(0.92 if is_vr else 0.88)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
-	var title := Label.new()
-	title.text = "Golf Dungeon"
-	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", Color("#D4AF37"))
-	col.add_child(title)
-	var sub := Label.new()
-	sub.text = "Pick a hole"
-	sub.add_theme_font_size_override("font_size", 18)
-	sub.add_theme_color_override("font_color", Color("#8C8478"))
-	col.add_child(sub)
+	col.add_child(UIStyle.label("Golf Dungeon", 34, UIStyle.GOLD))
+	col.add_child(UIStyle.label("Pick a hole", 18, UIStyle.MUTED))
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -132,31 +150,26 @@ func _build_ui() -> void:
 
 	for e in entries:
 		var hole: HoleData = e.hole
-		var b := Button.new()
-		b.text = "%s   ·   par %d" % [hole.hole_name, hole.par]
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_font_size_override("font_size", 20)
-		b.custom_minimum_size = Vector2(0, 44)
+		var b := UIStyle.button("%s   ·   par %d" % [hole.hole_name, hole.par])
 		b.disabled = not e.report.ok
 		if e.path.begins_with("user://"):
 			b.text += "   (yours)"
 		b.focus_entered.connect(_preview.bind(e))
-		b.mouse_entered.connect(func(): b.grab_focus())
-		b.pressed.connect(func(): start_game(e.path))
+		b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())
+		b.pressed.connect(func(): start_game(e.path), CONNECT_DEFERRED)
 		_list.add_child(b)
 
-	_details = Label.new()
-	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_details.add_theme_font_size_override("font_size", 15)
-	_details.add_theme_color_override("font_color", Color(0.85, 0.83, 0.8))
+	_details = UIStyle.label("", 15, UIStyle.TEXT, true)
 	col.add_child(_details)
-	var hint := Label.new()
-	hint.text = "Arrows + Enter, mouse or gamepad.  In a hole, press M to come back here."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color("#8C8478"))
-	col.add_child(hint)
+	var hint := "Point with the controller and pull the trigger to play.  Stick up/down scrolls, A brings this menu in front of you." if is_vr \
+		else "Arrows + Enter, mouse or gamepad.  In a hole, press M to come back here."
+	col.add_child(UIStyle.label(hint, 13, UIStyle.MUTED, true))
+	return panel
 
+
+func _focus_first() -> void:
+	if _list == null:
+		return
 	for child in _list.get_children():
 		if not (child as Button).disabled:
 			(child as Button).grab_focus.call_deferred()
@@ -170,19 +183,25 @@ func _preview(e: Dictionary) -> void:
 	if _preview_root:
 		_preview_root.queue_free()
 	_preview_root = Node3D.new()
-	add_child(_preview_root)
+	_preview_root.name = "Preview"
 	var hole: HoleData = e.hole
 	var theme := HoleTheme.get_theme(hole.theme)
-	theme.build_environment(_preview_root, hole)
-	HoleBuilder.build(hole, _preview_root, theme)
 	var lo := Vector3(INF, INF, INF)
 	var hi := -lo
 	for c in (e.report.layout as HoleLayout).cells:
 		var p := HoleData.cell_center(c.x, c.y, c.z)
 		lo = lo.min(p)
 		hi = hi.max(p)
-	_target = (lo + hi) / 2
-	_distance = maxf(7.0, (hi - lo).length() * 1.15 + 4.0)
+	if is_vr:
+		_diorama_spin.add_child(_preview_root)
+		HoleBuilder.build(hole, _preview_root, theme)
+		_make_model(_preview_root, lo, hi)
+	else:
+		add_child(_preview_root)
+		theme.build_environment(_preview_root, hole)
+		HoleBuilder.build(hole, _preview_root, theme)
+		_target = (lo + hi) / 2
+		_distance = maxf(7.0, (hi - lo).length() * 1.15 + 4.0)
 	var lines := PackedStringArray()
 	lines.append("%d tiles%s" % [hole.tiles.size(), ("  ·  by " + hole.author) if hole.author != "" else ""])
 	lines.append_array(e.report.errors)
@@ -191,6 +210,9 @@ func _preview(e: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_vr:
+		_process_vr(delta)
+		return
 	if _camera == null:
 		return
 	_yaw += delta * 0.12
@@ -199,3 +221,141 @@ func _process(delta: float) -> void:
 	_camera.global_position = pos
 	_camera.look_at(_target, Vector3.UP)
 	_camera.h_offset = -_distance * 0.18
+
+
+# --- VR --------------------------------------------------------------------------
+
+func _build_vr() -> void:
+	if _xr_available():
+		get_viewport().use_xr = true
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	_build_vr_room()
+	vr_origin = XROrigin3D.new()
+	vr_origin.name = "XROrigin"
+	add_child(vr_origin)
+	vr_camera = XRCamera3D.new()
+	vr_camera.near = 0.02
+	vr_origin.add_child(vr_camera)
+	for hand in ["right_hand", "left_hand"]:
+		var p := VRPointer.new()
+		p.name = "Pointer_" + hand
+		p.tracker = hand
+		p.active = hand == "right_hand"
+		p.activated.connect(_use_pointer)
+		p.button_pressed.connect(_on_vr_button)
+		vr_origin.add_child(p)
+		pointers.append(p)
+
+	vr_panel = VRPanel.create(Vector2(460, 600), 0.8)
+	vr_panel.name = "MenuPanel"
+	add_child(vr_panel)
+	vr_panel.set_ui(_build_list_panel())
+
+	_diorama = Node3D.new()
+	_diorama.name = "HoleModel"
+	add_child(_diorama)
+	var pedestal := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = DIORAMA_SIZE * 0.55
+	pm.bottom_radius = DIORAMA_SIZE * 0.62
+	pm.height = PEDESTAL_HEIGHT
+	pedestal.mesh = pm
+	pedestal.position.y = PEDESTAL_HEIGHT * 0.5
+	pedestal.material_override = HoleTheme.get_theme("dungeon").material("stone_dark")
+	_diorama.add_child(pedestal)
+	_diorama_spin = Node3D.new()
+	_diorama_spin.position.y = PEDESTAL_HEIGHT
+	_diorama.add_child(_diorama_spin)
+	place_vr_menu()
+
+
+## Floor, light and backdrop for the VR menu, so the player is standing
+## somewhere rather than floating in a void.
+func _build_vr_room() -> void:
+	var theme := HoleTheme.get_theme("dungeon")
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = theme.palette.shadow
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color("#6A6390")
+	e.ambient_light_energy = 0.9
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.fog_enabled = true
+	e.fog_light_color = theme.palette.shadow
+	e.fog_density = 0.08
+	env.environment = e
+	add_child(env)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-55, 30, 0)
+	key.light_color = Color("#F2D7A8")
+	key.light_energy = 0.9
+	key.shadow_enabled = true
+	key.directional_shadow_max_distance = 10.0
+	add_child(key)
+	var ground := MeshInstance3D.new()
+	var gm := CylinderMesh.new()
+	gm.top_radius = 6.0
+	gm.bottom_radius = 6.0
+	gm.height = 0.1
+	ground.mesh = gm
+	ground.position.y = -0.05
+	ground.material_override = theme.material("stone_light", 1)
+	add_child(ground)
+
+
+## Stand the panel and the hole model in front of where the headset looks now.
+func place_vr_menu() -> void:
+	var cam := vr_camera.global_transform
+	var eye := cam.origin
+	if eye.y < 0.5:
+		eye.y = 1.6   # not tracking yet: assume standing height
+	var fwd := -cam.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var right_dir := fwd.cross(Vector3.UP)
+	var floor_y := vr_origin.global_position.y
+	var panel_pos := eye + fwd * VR_PANEL_DISTANCE + right_dir * VR_PANEL_SIDE + Vector3.DOWN * VR_PANEL_DROP
+	vr_panel.face(panel_pos, eye)
+	var model_pos := eye + fwd * VR_MODEL_DISTANCE + right_dir * VR_MODEL_SIDE
+	_diorama.global_position = Vector3(model_pos.x, floor_y, model_pos.z)
+
+
+## Shrink the hole under `root` to a tabletop model centred on the pedestal,
+## and switch off its collision (it is only to look at).
+func _make_model(root: Node3D, lo: Vector3, hi: Vector3) -> void:
+	var extent := maxf(hi.x - lo.x, hi.z - lo.z) + TileCatalog.CELL
+	var s := DIORAMA_SIZE / extent
+	var centre := Vector3((lo.x + hi.x) * 0.5, lo.y - HoleBuilder.BASE_THICKNESS, (lo.z + hi.z) * 0.5)
+	root.scale = Vector3.ONE * s
+	root.position = -centre * s
+	for n in root.find_children("*", "CollisionObject3D", true, false):
+		(n as CollisionObject3D).collision_layer = 0
+		(n as CollisionObject3D).collision_mask = 0
+	for n in root.find_children("*", "CSGCombiner3D", true, false):
+		(n as CSGCombiner3D).use_collision = false
+	# Torch lights blow out at this scale (and cost Quest lights); the room's
+	# key light is enough to read the model.
+	for n in root.find_children("*", "OmniLight3D", true, false):
+		n.queue_free()
+
+
+func _process_vr(delta: float) -> void:
+	_diorama_spin.rotate_y(delta * 0.25)
+	if not _placed:
+		# Wait for the headset to report a real pose before placing the menu.
+		_place_wait += delta
+		if vr_camera.position.y > 0.5 or _place_wait > 1.0:
+			_placed = true
+			place_vr_menu()
+
+
+## The player pulled the trigger on the hand that was not pointing: switch.
+func _use_pointer(p: VRPointer) -> void:
+	for other in pointers:
+		other.active = other == p
+
+
+func _on_vr_button(button: String) -> void:
+	if button == "ax_button":
+		place_vr_menu()

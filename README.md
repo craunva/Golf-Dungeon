@@ -7,8 +7,8 @@
 ## Run it
 
 1. Open the folder in Godot 4.7 (standard build, not .NET) and press Play. A menu lists every hole file in `holes/` (and player-made ones in `user://holes/`) with a live preview; pick one to play it. Press M in a hole to come back to the menu.
-2. With a headset connected and an OpenXR runtime active (SteamVR, Meta Quest Link, WMR), it starts in VR. Otherwise it starts in desktop mode.
-3. To skip the menu and go straight into a hole, add `--hole=res://holes/crypt_sampler.json` to the run args (or `godot --path . -- --hole=...`). In VR the menu is skipped for now and the game starts on `holes/test_hole.json`.
+2. With a headset connected and an OpenXR runtime active (SteamVR, Meta Quest Link, WMR), it starts in VR. Otherwise it starts in desktop mode. In VR the hole list floats in front of you with a turning model of the highlighted hole beside it: point with the right controller's laser and pull the trigger.
+3. To skip the menu and go straight into a hole, add `--hole=res://holes/crypt_sampler.json` to the run args (or `godot --path . -- --hole=...`). The editor's run args do this already.
 4. To look at a hole without playing it, run `tools/hole_preview.tscn` (1 to 9 pick a hole, A/D orbit, W/S tilt, Q/E zoom). It also shows validation errors and warnings.
 5. To force desktop mode with a headset plugged in, add `--desktop` under Project > Project Settings > Editor > Run > Main Run Args, or run `godot --path . -- --desktop`.
 
@@ -25,7 +25,8 @@ Everything works with the putter hand alone:
 - Putter-hand stick forward/back: walk the way that controller points (when it points down to putt, the way its top faces). Left/right: 30 degree snap turn.
 - A (or X): jump beside the ball where it lies, side-on to the cup. The left trigger does this too.
 - B (or Y): reset the hole.
-- Click either stick: comfort vignette (darkened edges while moving) on/off.
+- Click the putter-hand stick: open the menu (Resume, Reset hole, Comfort vignette, Swap putter hand, Choose another hole). The putter is put away and the same hand gets a laser pointer; trigger picks, stick click closes. The left controller's menu button opens it too.
+- Click the other stick: comfort vignette (darkened edges while moving) on/off.
 - The other hand's stick walks in any direction, including sideways, relative to where that controller points.
 - Squeeze both grips: swap the putter to the other hand.
 - The club stretches or shrinks so its head always rests on the floor, however high you hold your hand (turn off with `AUTO_LENGTH`).
@@ -42,7 +43,11 @@ Everything works with the putter hand alone:
 | `scripts/tiles/hole_validator.gd` | One tee, a cup, no overlaps, a fairway path from tee to cup; warns about open edges |
 | `scripts/hole_builder.gd` | Turns `HoleData` into geometry. All tile floors go into one CSG combiner, so collision is one merged mesh (no seams) and the cup is a real hole |
 | `scripts/themes/hole_theme.gd` | The look: palette materials, torches, sky/fog/lighting. Dungeon ("cozy crypt") is the only theme so far |
-| `scripts/hole_menu.gd` | Start menu (`menu.tscn`, the main scene): lists hole files, previews the highlighted one, loads the pick |
+| `scripts/hole_menu.gd` | Start menu (`menu.tscn`, the main scene): lists hole files, previews the highlighted one, loads the pick. Desktop panel or VR panel + tabletop model |
+| `scripts/vr_panel.gd` | A 2D UI on a floating quad in VR (SubViewport); turns pointer hits into mouse events |
+| `scripts/vr_pointer.gd` | VR laser pointer on a controller's aim pose: trigger clicks, stick scrolls |
+| `scripts/ui_style.gd` | Shared menu look (panel frame, labels, buttons) |
+| `tools/vr_screenshot.gd` | Renders the VR menus from a standing eye without a headset |
 | `tools/hole_preview.gd` | Overview camera for any hole file |
 | `tools/screenshot.gd` | Renders a scene and saves a PNG (used for the docs screenshots) |
 | `scripts/ball.gd` | Real size and mass golf ball (42.7 mm, 45.9 g). Constant rolling resistance, rest detection, out of bounds reset |
@@ -66,6 +71,8 @@ Physics notes:
 - Jolt ignores bounce below `bounce_velocity_threshold`, 1 m/s by default, which made slow balls slide along rails. Project settings lower it to 0.05 m/s.
 
 ![Hole menu](docs/menu.png)
+
+![VR hole menu](docs/vr_menu.png)
 
 ## Tile kit and hole files
 

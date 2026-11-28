@@ -6,11 +6,14 @@ extends XROrigin3D
 ##   Putter-hand stick left/right: snap turn
 ##   A (or X): jump to the ball, standing side-on to the line to the cup
 ##   B (or Y): reset the hole
-##   Either stick click: comfort vignette on/off
+##   Putter-hand stick click: open/close the menu (laser pointer on the putter
+##   hand, trigger picks; the putter is put away while it is open)
 ## Extras for the other hand:
 ##   Other stick: walk in any direction (strafe too)
+##   Other stick click: comfort vignette on/off (also in the menu)
 ##   Left trigger: jump to the ball
-##   Left grip + right grip together: swap putter hand
+##   Left menu button: open/close the menu
+##   Left grip + right grip together: swap putter hand (also in the menu)
 ##
 ## Everything marked GUESS was set without a headset on and is meant to be
 ## tuned by playing. They are all near the top of this file.
@@ -110,6 +113,16 @@ var _comfort_pulse := 0.0             # keeps the vignette closed briefly after 
 var _toast: Label3D
 var _toast_time := 0.0
 
+# --- In-hole menu ------------------------------------------------------------------
+## Where the menu opens, relative to the headset (metres). GUESS.
+const MENU_DISTANCE := 0.75
+const MENU_DROP := 0.2
+var menu_open := false
+var menu_panel: VRPanel
+var pointer: VRPointer
+var _menu_score: Label
+var _menu_vignette: Button
+
 
 func _ready() -> void:
 	camera = XRCamera3D.new()
@@ -121,9 +134,15 @@ func _ready() -> void:
 	right.button_pressed.connect(_on_button.bind(right))
 	putter = PutterModel.build()
 	head = putter.get_node("Head")
+	pointer = VRPointer.new()
+	pointer.name = "Pointer"
+	pointer.tracker = "right_hand"
+	pointer.enabled = false
+	add_child(pointer)
 	_attach_putter(right)
 	_build_vignette()
 	_build_toast()
+	_build_menu()
 	# Start beside the tee, facing the cup.
 	await get_tree().process_frame
 	move_to_ball()
@@ -146,6 +165,8 @@ func _attach_putter(hand: XRController3D) -> void:
 			putter.get_parent().remove_child(putter)
 		add_child(putter)
 	putter_hand = hand
+	if pointer:
+		pointer.tracker = hand.tracker
 	var roll := FACE_ROLL_DEG if hand == right else -FACE_ROLL_DEG
 	# Euler order YXZ: roll around the shaft first, then tilt.
 	_putter_offset = Transform3D(Basis.from_euler(Vector3(deg_to_rad(SHAFT_PITCH_DEG), 0, deg_to_rad(roll))), Vector3.ZERO)
@@ -247,6 +268,11 @@ func move_to_ball() -> void:
 
 
 func _on_button(button: String, hand: XRController3D) -> void:
+	if button == "menu_button" or (button == "primary_click" and hand == putter_hand):
+		toggle_menu()
+		return
+	if menu_open:
+		return   # A/B/grips do nothing while pointing at the menu
 	match button:
 		"ax_button":
 			move_to_ball()
@@ -255,12 +281,22 @@ func _on_button(button: String, hand: XRController3D) -> void:
 			# frame's XR/physics work, and the ball reset must not race it.
 			_reset_hole.call_deferred()
 		"primary_click":
-			vignette_enabled = not vignette_enabled
-			_show_toast("Comfort vignette %s" % ("on" if vignette_enabled else "off"))
+			toggle_vignette()
 		"grip_click":
 			var other := right if hand == left else left
 			if other.is_button_pressed("grip_click"):
-				_attach_putter(left if putter_hand == right else right)
+				swap_putter_hand()
+
+
+func toggle_vignette() -> void:
+	vignette_enabled = not vignette_enabled
+	_show_toast("Comfort vignette %s" % ("on" if vignette_enabled else "off"))
+	_refresh_menu()
+
+
+func swap_putter_hand() -> void:
+	_attach_putter(left if putter_hand == right else right)
+	_refresh_menu()
 
 
 func _reset_hole() -> void:
@@ -280,6 +316,11 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if menu_open:
+		# The putter is away and the sticks and trigger belong to the pointer.
+		_moving = false
+		_follow_floor(delta)
+		return
 	# Left trigger warps to the ball. Read the analog value with our own
 	# threshold rather than the trigger_click button, which some runtimes
 	# (Virtual Desktop) may not report as a press.
@@ -503,3 +544,86 @@ func _show_toast(text: String) -> void:
 	_toast.text = text
 	_toast.visible = true
 	_toast_time = 2.0
+
+
+# --- In-hole menu ------------------------------------------------------------------
+
+func _build_menu() -> void:
+	menu_panel = VRPanel.create(Vector2(400, 420), 0.6)
+	menu_panel.name = "Menu"
+	menu_panel.visible = false
+	# Parked out of reach of the pointer until opened.
+	menu_panel.body.collision_layer = 0
+	add_child(menu_panel)
+	var frame := UIStyle.frame(0.94)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	frame.add_child(col)
+	col.add_child(UIStyle.label("Paused", 30, UIStyle.GOLD))
+	_menu_score = UIStyle.label("", 16, UIStyle.TEXT, true)
+	col.add_child(_menu_score)
+	var items := [
+		["Resume", close_menu],
+		["Reset hole", func(): close_menu(); _reset_hole.call_deferred()],
+		["", toggle_vignette],
+		["Swap putter hand", swap_putter_hand],
+		["Choose another hole", func(): close_menu(); game.back_to_menu()],
+	]
+	for item in items:
+		var b := UIStyle.button(item[0])
+		# Deferred: the press arrives while the pointer is still feeding the panel.
+		b.pressed.connect(item[1], CONNECT_DEFERRED)
+		col.add_child(b)
+		if item[0] == "":
+			_menu_vignette = b
+	col.add_child(UIStyle.label("Point and pull the trigger.  Stick click closes.", 13, UIStyle.MUTED, true))
+	menu_panel.set_ui(frame)
+	_refresh_menu()
+
+
+func _refresh_menu() -> void:
+	if _menu_vignette == null:
+		return
+	_menu_vignette.text = "Comfort vignette: %s" % ("on" if vignette_enabled else "off")
+	if game and game.get("hole"):
+		_menu_score.text = game.score_text()
+
+
+func toggle_menu() -> void:
+	if menu_open:
+		close_menu()
+	else:
+		open_menu()
+
+
+## Float the menu in front of the headset, put the putter away and point.
+func open_menu() -> void:
+	if menu_open:
+		return
+	menu_open = true
+	_refresh_menu()
+	var eye := camera.position
+	var fwd := -camera.transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	menu_panel.visible = true
+	menu_panel.body.collision_layer = VRPanel.UI_LAYER
+	menu_panel.face(to_global(eye + fwd * MENU_DISTANCE + Vector3.DOWN * MENU_DROP), to_global(eye))
+	putter.visible = false
+	pointer.enabled = true
+	pointer.active = true
+
+
+func close_menu() -> void:
+	if not menu_open:
+		return
+	menu_open = false
+	menu_panel.visible = false
+	menu_panel.body.collision_layer = 0
+	pointer.enabled = false
+	putter.visible = true
+	# Bring the putter back without the jump counting as a swing.
+	snap_putter()
+	_last_head_local = to_local(head.global_position)
+	_cooldown = HIT_COOLDOWN
+	_warp_ready = false   # the trigger that clicked may still be held

@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-11-28.
+Last updated: 2026-11-28 (VR laser pointer and menus).
 
 ## State of the game
 
@@ -17,9 +17,10 @@ Engine: Godot 4.7.2 standard (not .NET), GDScript, Jolt physics at 90 ticks/s.
 ## Systems
 
 ### Game flow (`scripts/main.gd`, `scripts/hole_menu.gd`, `menu.tscn`, `main.tscn`)
-- `menu.tscn` is the main scene. It lists `res://holes/*.json` and `user://holes/*.json`, previews the highlighted hole, and loads the pick into `main.tscn`. M in a hole returns to the menu.
+- `menu.tscn` is the main scene. It lists `res://holes/*.json` and `user://holes/*.json`, previews the highlighted hole, and loads the pick into `main.tscn`. M in a hole returns to the menu (desktop); in VR the in-hole menu's "Choose another hole" does.
+- In VR the same list is built on a `VRPanel` floating in front of the headset (placed once tracking reports a pose, and again on A/X), with the highlighted hole as a turning tabletop model on a pedestal beside it (`_make_model`: scaled, collision off, torch lights removed). Both hands have a `VRPointer`; the right one is active, pulling the left trigger hands it over. A small dungeon floor and fog surround the player.
 - `main.gd` builds the hole, spawns the ball, picks VR (OpenXR starts) or desktop, counts strokes, handles reset (R / VR B) and the HUD. `take_putt(dir, speed, cap)` is the one entry point both players use to hit the ball.
-- Run args: `--hole=res://holes/x.json` skips the menu, `--desktop` forces desktop with a headset connected. VR skips the menu and starts `holes/test_hole.json` (the menu is not usable in VR yet).
+- Run args: `--hole=res://holes/x.json` skips the menu (the editor's main run args set this to the sampler), `--desktop` forces desktop with a headset connected.
 
 ### Ball and putting physics (`scripts/ball.gd`, `scripts/ball_physics.gd`)
 - Real ball: 42.7 mm, 45.9 g. Every feel number lives in `ball_physics.gd`; tune there and run the physics suite.
@@ -36,8 +37,14 @@ Orbit camera around the ball. Left mouse press and drag back fills a power meter
 - XR origin, two controllers, putter on the putter hand (right by default, both grips swap). The club is the player's only visible body in both modes; `putter_model.gd` builds it, so cosmetic putters swap that.
 - Hit test is a swept test between the putter head path and the ball. Ball speed = head speed x `HIT_GAIN` 1.25 along the swing direction, with a cooldown.
 - Putter smoothing (`putter_stability`) is speed-aware: steady when still, follows within 1 cm on a real swing. `AUTO_LENGTH` stretches the shaft each frame so the head rests on the floor.
-- Everything is playable one-handed with the putter hand (Casey's request): stick forward/back walks the way the controller points, left/right snap turns 30°, A/X warps beside the ball side-on to the cup, B/Y resets. Off-hand stick walks in any direction; left trigger also warps; stick click toggles the comfort vignette. Floor-follow keeps the origin on steps and ramps.
+- Everything is playable one-handed with the putter hand (Casey's request): stick forward/back walks the way the controller points, left/right snap turns 30°, A/X warps beside the ball side-on to the cup, B/Y resets, stick click opens the in-hole menu. Off-hand stick walks in any direction; off-hand stick click toggles the comfort vignette; left trigger also warps; left menu button also opens the menu. Floor-follow keeps the origin on steps and ramps.
+- In-hole menu (`open_menu`/`close_menu`): a `VRPanel` 0.75 m in front of the headset with Resume, Reset hole, Comfort vignette, Swap putter hand (one-handed alternative to both grips), Choose another hole. While open the putter is hidden, hits, walking, turning, warp and A/B are off, and the putter hand gets the `VRPointer`. Closing re-snaps the putter and sets the hit cooldown so the jump back is not a swing. Menu buttons connect deferred because they fire while the pointer is feeding the panel.
 - Constants at the top of `vr_player.gd` marked GUESS are untested on a headset. Tune them from Casey's feedback rather than restructuring.
+
+### VR menus (`scripts/vr_panel.gd`, `scripts/vr_pointer.gd`, `scripts/ui_style.gd`)
+- `VRPanel`: ordinary Controls in a SubViewport drawn on a quad (faces +Z). Laid out at a logical size and drawn at 2x (`UI_SCALE`, via the content Control's scale) so it is sharp and desktop sizes carry over. Its collision box is on physics layer 20 (`UI_LAYER`) only. `pointer_move/button/scroll/exit` push mouse events into the viewport, so hover, buttons and ScrollContainers work as on desktop.
+- `VRPointer` extends XRController3D on the "aim" pose. Raycasts layer 20 up to 4 m, draws a gold ray and a dot, analog trigger (0.6 press / 0.3 release) = left click, stick up/down = wheel notches. `enabled` hides it; an inactive pointer only emits `activated`. `step(trigger, stick, delta)` is the whole update, so tests drive it directly.
+- `UIStyle`: shared panel frame, labels, and buttons with strong gold hover/focus (also used by the desktop menu now).
 
 ### Tile kit and hole files (`scripts/hole_data.gd`, `scripts/tiles/*`, `scripts/hole_builder.gd`, `holes/*.json`)
 - Format `golfdungeon.hole` v1 (example in `README.md`). `HoleData` is the only reader/writer: strict loader (format and version check, size cap, unknown tiles skipped with warnings). Bump `VERSION` and add a migration step for any format change; the generator, designer and multiplayer must all use this format.
@@ -52,6 +59,7 @@ Only "dungeon" (cozy crypt): palette materials, torches, sky, fog, lighting. A t
 ### Tools
 - `tools/hole_preview.tscn`: orbit view of any hole with validation messages.
 - `tools/screenshot.gd`: renders a scene to a PNG (docs screenshots in `docs/`).
+- `tools/vr_screenshot.gd`: renders the VR start menu (`--what=menu`) or in-hole menu (`--what=pause`) from a standing eye, no headset needed.
 - `tools/run_tests.ps1`: runs every test suite (below).
 
 ## Tests
@@ -70,6 +78,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 Suites:
 - `test_game.gd`: straight putts and cup detection, strokes, reset, VR cap and no tunnelling, simulated VR swing, warp, walking, putter smoothing, auto length, stick mapping, desktop swing and aim line.
 - `test_physics.gd`: roll-out distances, rail rebounds head-on and at angles, rest against a wall, stroke 30 rolls as far as stroke 1.
+- `test_vr_menu.gd`: panel pixel mapping and facing, pointer click/miss/inactive/disabled, stick scroll, VR start menu (panel placement, tabletop model without collision, hand switching, picking a hole loads it), in-hole menu (open/close buttons, no hits while open, vignette, swap hand, resume, reset, back to the list).
 - `test_holes.gd`: rotation helpers, every hole file loads and validates, round trip, strict loader, validator cases, sampler layout, ramp climb and roll-back, falling off an open edge, menu listing and loading, menu skip.
 
 Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B/Y reset button and left-trigger warp (the warp itself is tested), VR floor-follow on ramps, `user://holes` listing in the menu, theme rules (torch light cap), the corner bank block's rebound.
@@ -96,7 +105,8 @@ Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B
 ## Known issues and open questions
 
 - VR GUESS constants (grip pitch, face roll, stability, warp offset, walk speed, vignette, hit gain) need headset tuning.
-- VR has no menu; it always starts on the test hole.
+- VR menus are untested on a headset. GUESSes: panel distances and sizes (`VR_PANEL_*`, `MENU_DISTANCE`, `MENU_DROP`), using the aim pose for the ray, putter-hand stick click as the menu button (easy to press by accident while walking? fallback idea: long-press B), Virtual Desktop reporting `menu_button` on the left controller.
+- `--import` from the test runner hung once with Casey's editor open (the editor already refreshes the class cache, so plain runs worked).
 - The sampler ramp needs about 3.8 m/s from its foot, which may feel too steep.
 - The CSG floor cannot take a PhysicsMaterial, so it is always friction 1 / bounce 0.
 - The felt-sinking fix is a workaround for Jolt behaviour; watch for long-session roll changes.
