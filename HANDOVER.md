@@ -85,7 +85,7 @@ Only "dungeon" (cozy crypt): palette materials, torches, sky, fog, lighting. A t
 
 ## Tests
 
-Run all suites after every change, and don't push with failures:
+Casey (2026-11-28): run the quick suite (`-Quick`, about 15 s, skips `test_generator`) after every change, and the full suite (about 80 s) before each push. Don't push with failures:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1

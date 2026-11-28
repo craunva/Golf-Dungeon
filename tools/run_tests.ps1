@@ -3,12 +3,14 @@
 #   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 #   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Import    # re-import first (after adding class_name scripts)
 #   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 physics    # only suites whose name contains "physics"
+#   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Quick     # everything except the slow generator suite
 #
 # Godot path: $env:GODOT, else the console build in C:\Games\Godot.
 # Exit code 0 when every suite passes, 1 otherwise. Full logs go to .godot/test_logs/.
 param(
 	[string]$Filter = "",
-	[switch]$Import
+	[switch]$Import,
+	[switch]$Quick
 )
 
 # Not "Stop": Windows PowerShell turns Godot's stderr warnings into errors.
@@ -26,6 +28,10 @@ if ($Import) {
 }
 
 $suites = Get-ChildItem (Join-Path $root "tests") -Filter "test_*.gd" | Where-Object { $_.BaseName -like "*$Filter*" } | Sort-Object Name
+# -Quick skips the slow suites (Casey, 2026-11-28: quick tests while working,
+# the full run before each push).
+$slow = @("test_generator")
+if ($Quick) { $suites = $suites | Where-Object { $slow -notcontains $_.BaseName } }
 if (-not $suites) { Write-Host "No test suites match '$Filter'"; exit 1 }
 
 $failed = @()
