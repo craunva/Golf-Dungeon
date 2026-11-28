@@ -26,6 +26,8 @@ func _run() -> void:
 	await _test_dip()
 	await _test_ledge()
 	await _test_gap()
+	await _test_wall_jump()
+	await _test_planner_and_bot(h)
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -122,6 +124,41 @@ func _test_gap() -> void:
 	await _until(func(): return main.ball.at_rest or main.is_holed, 900)
 	_check(falls[0] == 0 and main.ball.global_position.z < -22.3, "a firm putt jumps the gap (rests at z %.2f)" % main.ball.global_position.z)
 	main.ball.fell_out.disconnect(cb)
+
+
+## Kicker then a low wall: a soft putt is stopped by the wall, a firm one clears it.
+func _test_wall_jump() -> void:
+	main.ball.place(Vector3(0, 0, -22.6))
+	await _frames(4)
+	main.ball.putt(Vector3.FORWARD, 1.6)
+	await _until(func(): return main.ball.at_rest, 900)
+	_check(main.ball.global_position.z > -24.0, "a soft putt does not get over the low wall (z %.2f)" % main.ball.global_position.z)
+	main.ball.place(Vector3(0, 0, -22.6))
+	await _frames(4)
+	main.ball.putt(Vector3.FORWARD, 3.2)
+	await _until(func(): return main.ball.at_rest or main.is_holed, 900)
+	_check(main.ball.global_position.z < -24.1 or main.is_holed, "a firm putt jumps the low wall (z %.2f)" % main.ball.global_position.z)
+
+
+## The planner models jumps, drops and slopes: it finds a way round the
+## showroom, and the physics bot holes it.
+func _test_planner_and_bot(h: HoleData) -> void:
+	var planner := HolePlanner.new(h)
+	var shots := planner.tee_shots()
+	_check(shots > 0 and shots <= h.par + 1, "the planner gets round the Tile Showroom in %d lay-up putts" % shots)
+	var jump := planner.speed_for(Vector2(0, -20.0), Vector2(0, -22.8))
+	planner._stop_distance(Vector2(0, -20.0), Vector2(0, -1), jump, false, 2.8)
+	_check(jump > 0.0 and planner._sim_flew, "the roll model plans a jump over the gap (%.2f m/s)" % jump)
+	_check(planner._stop_distance(Vector2(0, -20.0), Vector2(0, -1), 1.0) > 0.0 and not planner._sim_flew, "and a 1 m/s putt just stops short")
+	_check(planner._stop_distance(Vector2(0, -20.6), Vector2(0, -1), 2.2) < 0.0, "a putt that reaches the kicker but not far enough falls in (-1)")
+	_check(planner._stop_distance(Vector2(0, -19.0), Vector2(0, 1), 3.0) < 0.0, "the ledge cannot be climbed from below")
+	var old := HoleBot.speed_up(4)
+	var bot := HoleBot.new()
+	root.add_child(bot)
+	var r: Dictionary = await bot.play(h, h.par + 3)
+	bot.queue_free()
+	HoleBot.restore(old)
+	_check(r.ok, "the bot holes the Tile Showroom in %d (par %d, %d falls) %s" % [r.strokes, h.par, r.falls, r.reason])
 
 
 func _frames(n: int) -> void:

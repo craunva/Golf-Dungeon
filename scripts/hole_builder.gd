@@ -145,8 +145,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 		var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
 		var base_y: float = o.y * TileCatalog.STEP
 		match o.type:
-			"block":
-				var sz: Array = params.get("size", [0.4, 0.12, 0.3])
+			"block", "low_wall":
+				# low_wall: a low stone wall across the lane, only cleared by a jump.
+				var sz: Array = params.get("size", [0.4, 0.12, 0.3] if o.type == "block" else [1.6, 0.08, 0.15])
 				var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))
 				var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y + size.y / 2, xz.y))
 				_add_box(walls, size, xf, theme.material("stone_dark"))

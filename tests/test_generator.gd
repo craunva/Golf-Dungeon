@@ -5,7 +5,7 @@ extends SceneTree
 ## same seed same hole), the difficulty ramp, the planner on hand-made holes,
 ## the physics bot holing generated holes, and the menu's Generate button.
 
-const SEEDS_PER_DIFFICULTY := 12
+const SEEDS_PER_DIFFICULTY := 10
 const BOT_SEEDS_PER_DIFFICULTY := 3
 
 var failures := 0

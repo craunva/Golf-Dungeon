@@ -25,6 +25,8 @@
   ],
   "objects": [
     {"type":"kicker","x":0,"y":0,"z":-11,"r":0,"params":{"offset":[0.0,0.45],"size":[1.6,0.12,0.4]}},
+    {"type":"kicker","x":0,"y":0,"z":-12,"r":0,"params":{"offset":[0.0,0.45],"size":[1.6,0.12,0.4]}},
+    {"type":"low_wall","x":0,"y":0,"z":-12,"r":0,"params":{"offset":[0.0,-0.05],"size":[1.6,0.06,0.12]}},
     {"type":"torch","x":0,"y":0,"z":0,"r":0,"params":{"offset":[-0.9,0.9]}},
     {"type":"torch","x":0,"y":1,"z":-8,"r":0,"params":{"offset":[0.9,0.0]}},
     {"type":"torch","x":0,"y":0,"z":-13,"r":0,"params":{"offset":[-0.9,-0.9]}}

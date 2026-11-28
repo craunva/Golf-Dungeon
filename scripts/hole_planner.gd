@@ -29,6 +29,7 @@ const SAMPLE := 0.1
 ## Hardest putt the planner asks for: a desktop putt with a little in hand.
 const MAX_SPEED := BallPhysics.MAX_PUTT_SPEED * 0.9
 const WAYPOINT_OFFSET := 0.55
+const EDGE_OFFSET := 0.85
 ## Cup shots aim to stop this far past the cup centre (it drops in on the way).
 const CUP_OVERSHOOT := 0.25
 ## A shot may stop at most this far past its target (downhill overshoot).
@@ -50,6 +51,18 @@ var cell_tile := {}
 var sides := {}
 ## {kind: "circle", c: Vector2, r} or {kind: "rect", c: Vector2, half: Vector2, rot: float}
 var obstacles: Array[Dictionary] = []
+## Things a putt can go up or over instead of round: full-width jump kickers
+## and low walls. {kind: "kicker" | "wall", c, half, rot, base (floor y),
+## height, axis (kicker: world XZ direction it climbs towards)}
+var jumpers: Array[Dictionary] = []
+## Kickers at least this wide fill the lane: the planner jumps them. Narrower
+## ones (the Physics Lab's) stay obstacles to go round.
+const JUMP_KICKER_WIDTH := 1.4
+## A putt must meet a jump kicker within this angle of straight on.
+const KICKER_MAX_ANGLE := 25.0
+## Set by _stop_distance: did the last simulated putt leave the ground?
+var _sim_flew := false
+var _min_floor := 0.0
 ## Floor points (x, floor height, z). Index 0 is the cup.
 var waypoints: Array[Vector3] = []
 var is_centre: Array[bool] = []
@@ -60,19 +73,39 @@ var shots_to_cup := PackedInt32Array()
 var flat_reach := 0.0
 ## Precomputed per cell (Vector2i -> GRID x GRID PackedFloat32Array):
 ## clearance() and floor height. Exact checks took seconds per hole.
-const GRID := 40
-const GRID_ERROR := 0.04
+const GRID := 32
+const GRID_ERROR := 0.05
 var _clear_grid := {}
 var _height_grid := {}
 var _ramp_cell := {}
+var _los_cache := {}
+var _cup2 := Vector2.ZERO
+var _EMPTY := PackedFloat32Array()
+## Vector2i cell -> floor height for plain flat cells (absent for shaped ones).
+var _flat_height := {}
+## Vector2i cell -> plane (h0, dh/dx, dh/dz) for ramp cells.
+var _plane := {}
 
 
 func _init(h: HoleData) -> void:
 	hole = h
 	layout = HoleLayout.new(h)
 	cup = h.cup
+	_cup2 = Vector2(cup.x, cup.z)
 	for c in layout.cells:
 		cell_tile[Vector2i(c.x, c.z)] = layout.cells[c]
+		var tile: Dictionary = h.tiles[layout.cells[c]]
+		var kind: String = TileCatalog.get_def(tile.t).get("floor", "flat")
+		var cc := Vector2i(c.x, c.z)
+		if kind == "flat":
+			_flat_height[cc] = tile.y * TileCatalog.STEP
+		elif kind == "ramp":
+			# Each ramp cell is one plane (the slope or the flat landing).
+			var o := Vector2(cc) * TileCatalog.CELL
+			var h0 := HoleLayout.floor_height(tile, o)
+			var gx := (HoleLayout.floor_height(tile, o + Vector2(0.5, 0)) - HoleLayout.floor_height(tile, o - Vector2(0.5, 0)))
+			var gz := (HoleLayout.floor_height(tile, o + Vector2(0, 0.5)) - HoleLayout.floor_height(tile, o - Vector2(0, 0.5)))
+			_plane[cc] = Vector3(h0 - gx * o.x - gz * o.y, gx, gz)
 	for s in layout.sockets:
 		var key := Vector3i(s.cell.x, s.cell.z, TileCatalog.DIRS.find(s.d))
 		if s.wall:
@@ -82,6 +115,7 @@ func _init(h: HoleData) -> void:
 		else:
 			sides[key] = "joined"
 	_collect_obstacles()
+	_min_floor = h.min_floor_y()
 	_build_grids()
 	# A little short of the real roll-out, so planned putts never need the
 	# very last of the power.
@@ -98,6 +132,12 @@ func tile_at(p: Vector2) -> int:
 
 func floor_y(p: Vector2) -> float:
 	var c := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
+	var flat_h: float = _flat_height.get(c, NAN)
+	if not is_nan(flat_h):
+		return flat_h   # most cells: no rotation maths needed
+	var plane: Vector3 = _plane.get(c, Vector3.INF)
+	if plane != Vector3.INF:
+		return plane.x + plane.y * p.x + plane.z * p.y
 	var t: int = cell_tile.get(c, -1)
 	if t < 0:
 		return NAN
@@ -215,12 +255,49 @@ func clearance(p: Vector2) -> float:
 	return room
 
 
+## The jumper (kicker or low wall) at p, or {}.
+func jumper_at(p: Vector2) -> Dictionary:
+	for j in jumpers:
+		var q: Vector2 = (p - j.c).rotated(-j.rot)
+		if absf(q.x) < j.half.x and absf(q.y) < j.half.y:
+			return j
+	return {}
+
+
+## What the ball rolls on at p: the floor, a kicker's slope, or a low wall's
+## top. NAN where there is nothing (a trench, off the hole).
+func surface_y(p: Vector2) -> float:
+	var j := jumper_at(p)
+	if j.is_empty():
+		return floor_y(p)
+	if j.kind == "wall":
+		return j.base + j.height
+	var q: Vector2 = (p - j.c).rotated(-j.rot)
+	var t := clampf((j.half.y - q.y) / (2.0 * j.half.y), 0.0, 1.0)   # 0 at the front, 1 at the lip
+	var f := floor_y(p)
+	return maxf(j.base + j.height * t, f if not is_nan(f) else -INF)
+
+
 ## Is a putt along a -> b clear? Returns {ok, slope: bool (crosses a ramp)}.
 func segment_clear(a: Vector2, b: Vector2, to_cup := false, relax := 0) -> Dictionary:
+	# Clear is the same both ways (unless a kicker is involved), and the graph
+	# asks for every pair twice.
+	var key := Vector4(a.x, a.y, b.x, b.y) if a < b else Vector4(b.x, b.y, a.x, a.y)
+	var cacheable := relax == 0 and not to_cup and jumpers.is_empty()
+	if cacheable and _los_cache.has(key):
+		return _los_cache[key]
+	var res := _segment_clear(a, b, to_cup, relax)
+	if cacheable:
+		_los_cache[key] = res
+	return res
+
+
+func _segment_clear(a: Vector2, b: Vector2, to_cup: bool, relax: int) -> Dictionary:
 	var len := a.distance_to(b)
 	var n := maxi(1, ceili(len / SAMPLE))
 	var slope := false
 	var h0 := floor_fast(a)
+	var dir := (b - a) / maxf(len, 1e-6)
 	for i in n + 1:
 		var s := len * i / n
 		var p := a.lerp(b, float(i) / n)
@@ -228,31 +305,102 @@ func segment_clear(a: Vector2, b: Vector2, to_cup := false, relax := 0) -> Dicti
 		if relax == 2 or (relax == 1 and s < START_RELAX):
 			if not clear(p, START_MARGIN, near_cup):
 				return {"ok": false, "slope": slope}
-		elif not clear_fast(p, PLAN_MARGIN if relax == 0 else MARGIN, near_cup):
-			return {"ok": false, "slope": slope}
-		slope = slope or absf(floor_fast(p) - h0) > 0.002
+		else:
+			# clear_fast() and floor_fast() inlined: this loop is most of the
+			# planner's time.
+			var c := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
+			var cg: PackedFloat32Array = _clear_grid.get(c, _EMPTY)
+			if cg.is_empty():
+				return {"ok": false, "slope": slope}
+			var gi := _grid_index(p, c)
+			var room := cg[gi]
+			var m := PLAN_MARGIN if relax == 0 else MARGIN
+			if room < m + GRID_ERROR and (room < m - GRID_ERROR or clearance(p) < m):
+				return {"ok": false, "slope": slope}
+			if not near_cup and p.distance_squared_to(_cup2) < CUP_KEEP_OUT * CUP_KEEP_OUT:
+				return {"ok": false, "slope": slope}
+			var fh0: float = (_height_grid[c] as PackedFloat32Array)[gi]
+			slope = slope or is_nan(fh0) or absf(fh0 - h0) > 0.002
+			if jumpers.is_empty():
+				continue
+		var fh := floor_fast(p)
+		slope = slope or is_nan(fh) or absf(fh - h0) > 0.002
+		if not jumpers.is_empty():
+			var j := jumper_at(p)
+			if not j.is_empty():
+				slope = true
+				if j.kind == "kicker" and dir.dot(j.axis) < cos(deg_to_rad(KICKER_MAX_ANGLE)):
+					return {"ok": false, "slope": slope}
 	return {"ok": true, "slope": slope}
 
 
 # --- Roll model ------------------------------------------------------------------
 
 ## How far (horizontally) a putt at v0 from a towards dir rolls before it
-## stops. -1 if it stalls on a slope (it would roll back).
-func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false) -> float:
+## stops. -1 if it stalls on a slope (it would roll back), runs into a step
+## or a low wall, or falls (into a trench, off an open edge). Follows the
+## floor, kickers and wall tops; where the surface drops away (a kicker's
+## lip, a ledge, a trench) the ball flies until it comes down again.
+## Sets _sim_flew.
+## With `until`, stops early once the ball has rolled that far (returns s).
+func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until := INF) -> float:
+	_sim_flew = false
 	var s := 0.0
 	var v := v0
-	var last_h := 0.0 if flat else floor_y(a)
+	if flat:
+		for i in 4000:
+			var decel := GolfBall.slow_decel(BallPhysics.ROLL_DECEL + BallPhysics.ROLL_DRAG * v, v)
+			v = maxf(0.0, v - decel * SIM_DT)
+			if v <= 0.0:
+				return s
+			s += v * SIM_DT
+			if s >= until:
+				return s
+		return s
+	var flying := false
+	var y := 0.0
+	var vx := 0.0
+	var vy := 0.0
 	for i in 4000:
+		if s >= until and not flying:
+			return s
+		var p := a + dir * s
+		if flying:
+			s += vx * SIM_DT
+			y += vy * SIM_DT
+			vy -= 9.81 * SIM_DT
+			p = a + dir * s
+			var hs := surface_y(p)
+			if not is_nan(hs) and y <= hs:
+				if not jumper_at(p).is_empty() and jumper_at(p).kind == "wall":
+					return -1.0   # flew into the wall
+				flying = false
+				v = vx   # landing keeps the forward speed
+			elif y < _min_floor - 0.3:
+				return -1.0
+			continue
+		var h := surface_y(p)
+		if is_nan(h):
+			return -1.0
+		var step := maxf(v * SIM_DT, 0.01)
+		var ahead := surface_y(p + dir * step)
+		if is_nan(ahead) or ahead < h - 0.02:
+			# The surface drops away: take off along the slope it leaves.
+			var back := surface_y(p - dir * 0.02)
+			var g0 := 0.0 if is_nan(back) else (h - back) / 0.02
+			var c0 := 1.0 / sqrt(1.0 + g0 * g0)
+			vx = v * c0
+			vy = v * g0 * c0
+			y = h
+			flying = true
+			_sim_flew = true
+			continue
+		if ahead > h + 0.02:
+			return -1.0   # a step up or a wall face
+		var h0 := surface_y(p - dir * 0.01)
+		var h1 := surface_y(p + dir * 0.01)
 		var g := 0.0
-		if not flat:
-			var p := a + dir * s
-			var h0 := floor_y(p - dir * 0.01)
-			var h1 := floor_y(p + dir * 0.01)
-			if is_nan(h0):
-				h0 = last_h
-			if is_nan(h1):
-				h1 = h0
-			last_h = h0
+		if not is_nan(h0) and not is_nan(h1) and absf(h1 - h0) < 0.01:
 			g = (h1 - h0) / 0.02
 		var sin_t := g / sqrt(1.0 + g * g)
 		var pull := 9.81 * 5.0 / 7.0 * sin_t   # positive = uphill
@@ -277,27 +425,32 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false) -> float
 func speed_for(a: Vector2, b: Vector2, extra := 0.0, flat := false) -> float:
 	var dir := (b - a).normalized()
 	var d := a.distance_to(b) + extra
-	if _stop_distance(a, dir, MAX_SPEED, flat) < d:
+	if _stop_distance(a, dir, MAX_SPEED, flat, d) < d:
 		return -1.0
 	var lo := 0.0
 	var hi := MAX_SPEED
 	for i in 11:
 		var mid := (lo + hi) / 2
-		if _stop_distance(a, dir, mid, flat) >= d:
+		if _stop_distance(a, dir, mid, flat, d) >= d:
 			hi = mid
 		else:
 			lo = mid
-	if _stop_distance(a, dir, hi, flat) > d + STOP_SLACK:
+	var rest := _stop_distance(a, dir, hi, flat)
+	if rest < 0.0 or rest > d + (DOWNHILL_SLACK if _sim_flew else STOP_SLACK):
 		return -1.0
+	_stop_distance(a, dir, hi, flat)
+	var flew := _sim_flew
 	var drop := 0.0 if flat else floor_fast(a) - floor_fast(b)
-	if absf(drop) < 0.01:
-		return minf(hi * 1.02, BallPhysics.MAX_PUTT_SPEED)
-	# Downhill, anything that crests runs on well past the foot of the ramp,
-	# so a longer run-on into the next rail is accepted.
-	var slack := DOWNHILL_SLACK if drop > 0.0 else STOP_SLACK * 1.5
+	if absf(drop) < 0.01 and not flew:
+		var flat_spare := minf(hi * 1.02, BallPhysics.MAX_PUTT_SPEED)
+		return flat_spare if _stop_distance(a, dir, flat_spare, flat) >= 0.0 else hi
+	# Downhill or over a jump, anything that makes it runs on well past, so a
+	# longer run-on into the next rail is accepted.
+	var slack := DOWNHILL_SLACK if drop > 0.0 or flew else STOP_SLACK * 1.5
 	for k in [SLOPE_SPARE, 1.04]:
 		var spare := minf(hi * k, BallPhysics.MAX_PUTT_SPEED)
-		if _stop_distance(a, dir, spare, flat) <= d + slack:
+		var r := _stop_distance(a, dir, spare, flat)
+		if r >= 0.0 and r <= d + slack:
 			return spare
 	return hi
 
@@ -316,10 +469,11 @@ func shot_ok(a: Vector2, b: Vector2, to_cup: bool, relax := 0) -> bool:
 	# Over a ramp: the hardest putt must get there, and (downhill) the
 	# softest must not run far past. In between, some speed stops close to it.
 	var dir := (b - a).normalized()
-	if _stop_distance(a, dir, MAX_SPEED / SLOPE_SPARE) < d:
+	if _stop_distance(a, dir, MAX_SPEED / SLOPE_SPARE, false, d) < d:
 		return false
 	if floor_fast(b) < floor_fast(a) - 0.01:
-		return _stop_distance(a, dir, 0.3) <= d + STOP_SLACK
+		var soft := _stop_distance(a, dir, 0.3)
+		return soft >= 0.0 and soft <= d + DOWNHILL_SLACK
 	return true
 
 
@@ -339,9 +493,17 @@ func _collect_obstacles() -> void:
 				var sz: Array = params.get("size", [0.4, 0.12, 0.3])
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(sz[0]), float(sz[2])) / 2, "rot": rot})
 			"kicker":
-				# Planned shots go round kickers (flying is not modelled).
 				var ks: Array = params.get("size", [0.8, 0.15, 0.45])
-				obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(ks[0]) / 2, float(ks[2]) / 2 + 0.06), "rot": rot})
+				if float(ks[0]) >= JUMP_KICKER_WIDTH:
+					jumpers.append({"kind": "kicker", "c": c, "half": Vector2(float(ks[0]), float(ks[2])) / 2, "rot": rot,
+							"base": o.y * TileCatalog.STEP, "height": float(ks[1]), "axis": TileCatalog.rotate_point(Vector2(0, -1), o.r)})
+				else:
+					# Narrow kickers: planned putts go round them.
+					obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(ks[0]) / 2, float(ks[2]) / 2 + 0.06), "rot": rot})
+			"low_wall":
+				var ws: Array = params.get("size", [1.6, 0.08, 0.15])
+				jumpers.append({"kind": "wall", "c": c, "half": Vector2(float(ws[0]), float(ws[2])) / 2, "rot": rot,
+						"base": o.y * TileCatalog.STEP, "height": float(ws[1])})
 
 
 func _build_waypoints() -> void:
@@ -350,10 +512,16 @@ func _build_waypoints() -> void:
 	var offs := [Vector2.ZERO, Vector2(WAYPOINT_OFFSET, 0), Vector2(-WAYPOINT_OFFSET, 0), Vector2(0, WAYPOINT_OFFSET), Vector2(0, -WAYPOINT_OFFSET)]
 	var cells := cell_tile.keys()
 	cells.sort()
+	# Cells whose middle is no place to stop (mound, dip, gap, kicker) get
+	# stopping points near their edges instead.
+	var edge_offs := [Vector2(0, EDGE_OFFSET), Vector2(0, -EDGE_OFFSET), Vector2(EDGE_OFFSET, 0), Vector2(-EDGE_OFFSET, 0)]
 	for c in cells:
-		for off in offs:
+		var list: Array = offs
+		if not _stop_spot(Vector2(c) * TileCatalog.CELL):
+			list = offs + edge_offs
+		for off in list:
 			var p: Vector2 = Vector2(c) * TileCatalog.CELL + off
-			if is_ramp_at(p) and _on_slope(p):
+			if not _stop_spot(p):
 				continue
 			if p.distance_to(Vector2(cup.x, cup.z)) < 0.3 or not clear(p, PLAN_MARGIN):
 				continue
@@ -361,9 +529,27 @@ func _build_waypoints() -> void:
 			is_centre.append(off == Vector2.ZERO)
 
 
+## Somewhere a ball can come to rest: floor, flat, not on a kicker or wall.
+## The bottom of a dip counts too: balls settle there.
+func _stop_spot(p: Vector2) -> bool:
+	var t := tile_at(p)
+	if t >= 0 and TileCatalog.get_def(hole.tiles[t].t).get("floor", "") == "dip":
+		var centre := Vector2(hole.tiles[t].x, hole.tiles[t].z) * TileCatalog.CELL
+		if p.distance_to(centre) < 0.05:
+			return true
+	return not is_nan(floor_y(p)) and not _on_slope(p) and jumper_at(p).is_empty()
+
+
+## Steeper than the ball can rest on, here or within 20 cm (so not the top
+## of a mound or the bottom of a dip), or next to a hole in the floor.
 func _on_slope(p: Vector2) -> bool:
-	return absf(floor_y(p + Vector2(0.05, 0)) - floor_y(p - Vector2(0.05, 0))) > 0.001 \
-		or absf(floor_y(p + Vector2(0, 0.05)) - floor_y(p - Vector2(0, 0.05))) > 0.001
+	for off in [Vector2.ZERO, Vector2(0.2, 0), Vector2(-0.2, 0), Vector2(0, 0.2), Vector2(0, -0.2)]:
+		var q: Vector2 = p + off
+		var dx := floor_y(q + Vector2(0.05, 0)) - floor_y(q - Vector2(0.05, 0))
+		var dz := floor_y(q + Vector2(0, 0.05)) - floor_y(q - Vector2(0, 0.05))
+		if is_nan(dx) or is_nan(dz) or Vector2(dx, dz).length() > FLAT_SLOPE * 0.1:
+			return true
+	return false
 
 
 func _build_graph() -> void:
