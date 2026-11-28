@@ -35,6 +35,15 @@ const KEEP_HEAD_LEVEL := true
 ## off as the head speeds up, so a real swing stays quick and keeps its speed.
 ## GUESS: 0.6.
 var putter_stability := 0.6
+## Stretch or shrink the shaft every frame so the head's sole rests on the
+## floor under it, however high the hand is held. false = fixed length.
+const AUTO_LENGTH := true
+const MIN_LENGTH := 0.35
+const MAX_LENGTH := 1.6
+## Below this downward tilt of the shaft (sine of the angle under horizontal,
+## 0.35 = about 20 degrees) the floor is too far along the shaft to reach, so the
+## club eases back to its normal length instead.
+const AUTO_LENGTH_MIN_DROP := 0.35
 ## Head speed (m/s) at and above which there is no smoothing at all.
 const STABILITY_FULL_SPEED := 0.5
 const SPEED_FILTER_RATE := 25.0    # how quickly the smoothing notices a swing (1/s)
@@ -92,6 +101,8 @@ var _warp_ready := true
 var _moving := false
 var _prev_head_target := Vector3.ZERO
 var _head_target_vel := Vector3.ZERO
+var _length := PutterModel.LENGTH
+var _floor_under_head := 0.0
 var _putter_offset := Transform3D.IDENTITY   # grip-pose -> putter, from the constants above
 var _vignette: MeshInstance3D
 var _vignette_radius := VIGNETTE_OPEN
@@ -260,6 +271,7 @@ func _reset_hole() -> void:
 
 func _process(delta: float) -> void:
 	_smooth_putter(delta)
+	_fit_length(delta)
 	_level_head()
 	_update_vignette(delta)
 	if _toast_time > 0.0:
@@ -294,6 +306,7 @@ func _physics_process(delta: float) -> void:
 	_moving = walk.length() >= STICK_DEADZONE
 	_move(walk, delta, walk_hand)
 	_follow_floor(delta)
+	_measure_floor_under_head()
 
 	# Track the head in origin space so walking or turning does not count as a
 	# swing; only the hand moving does.
@@ -331,6 +344,35 @@ static func controller_forward(b: Basis) -> Vector3:
 	var w := clampf(nose.length() / 0.5, 0.0, 1.0)
 	var fwd := nose.normalized() * w + (top.normalized() if top.length() > 0.001 else Vector3.ZERO) * (1.0 - w)
 	return fwd.normalized() if fwd.length() > 0.001 else Vector3.FORWARD
+
+
+## Pick the club length that puts the head's sole on the floor below it.
+func _fit_length(delta: float) -> void:
+	if not AUTO_LENGTH:
+		return
+	var grip := putter.global_position
+	var down := -(-putter.global_basis.z).y   # how steeply the shaft points down
+	var want := PutterModel.LENGTH
+	if down > AUTO_LENGTH_MIN_DROP:
+		var target_y := _floor_under_head + HEAD_SIZE.z * 0.5
+		want = clampf((grip.y - target_y) / down, MIN_LENGTH, MAX_LENGTH)
+		_length = want   # follow exactly, so the head never dips through the floor
+	else:
+		_length = move_toward(_length, want, 1.5 * delta)
+	PutterModel.set_length(putter, _length)
+
+
+## Floor height under the putter head, for _fit_length. Physics queries belong
+## in the physics step, so it is measured here and used every frame.
+func _measure_floor_under_head() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var h := head.global_position
+	var top := maxf(putter.global_position.y, h.y) + 0.1
+	var q := PhysicsRayQueryParameters3D.create(Vector3(h.x, top, h.z), Vector3(h.x, top - 4.0, h.z), 1)
+	var hit := space.intersect_ray(q)
+	_floor_under_head = hit.position.y if not hit.is_empty() else global_position.y
 
 
 ## Smooth locomotion: push the stick and the player glides the way they look.

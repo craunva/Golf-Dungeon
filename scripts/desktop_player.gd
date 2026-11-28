@@ -3,6 +3,7 @@ extends Node3D
 ##   Left mouse: press, drag toward you to fill the power meter, release to putt
 ##   Right mouse drag or A/D: aim (rotates the camera around the ball)
 ##   Mouse wheel: zoom.  R: reset.  Esc while charging: cancel.
+##   L: toggle the aim line (off by default; read the aim from the putter face).
 
 var game: Node   # set by main.gd before _ready
 
@@ -10,6 +11,7 @@ const MIN_DIST := 0.4
 const MAX_DIST := 4.0
 const DRAG_PIXELS_FOR_FULL := 300.0
 const AIM_KEY_SPEED := 1.6      # rad/s
+const SETTINGS_PATH := "user://settings.cfg"
 
 var yaw := 0.0                   # 0 = looking down -Z, toward the cup
 var pitch := deg_to_rad(-28.0)
@@ -26,12 +28,17 @@ var _putter: Node3D
 var _backswing := 0.0            # metres the putter head is drawn back
 var _swinging := false
 var _meter: ProgressBar
+## Off by default for a bit more challenge; L toggles it and the choice is saved.
+var show_aim_line := false
 
 
 func _ready() -> void:
 	# Start looking down the fairway from the tee.
 	var d: Vector3 = game.hole.tee_direction()
 	yaw = atan2(-d.x, -d.z)
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		show_aim_line = cfg.get_value("desktop", "show_aim_line", false)
 	camera = Camera3D.new()
 	camera.fov = 65
 	camera.near = 0.02
@@ -118,6 +125,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				charging = false
 				power = 0.0
+			KEY_L:
+				show_aim_line = not show_aim_line
+				var cfg := ConfigFile.new()
+				cfg.load(SETTINGS_PATH)   # keep any other saved settings
+				cfg.set_value("desktop", "show_aim_line", show_aim_line)
+				cfg.save(SETTINGS_PATH)
 
 
 ## Forward swing: the putter head travels to the ball, then the ball is hit.
@@ -149,11 +162,14 @@ func _process(delta: float) -> void:
 		_backswing = power * 0.3
 	_update_putter(target)
 
-	_aim.visible = game.can_putt()
+	_aim.visible = show_aim_line and game.can_putt()
 	if _aim.visible:
 		var length := 0.25 + power * 1.25
 		var dir := aim_direction()
-		_aim.global_basis = Basis.looking_at(dir, Vector3.UP).scaled(Vector3(1, 1, length))
+		# scaled_local stretches the line along its own length. Plain scaled()
+		# stretches along world Z, which skewed the line off the real aim
+		# (more so the further the aim turned from Z and the more power).
+		_aim.global_basis = Basis.looking_at(dir, Vector3.UP).scaled_local(Vector3(1, 1, length))
 		_aim.global_position = target + Vector3(0, -GolfBall.RADIUS + 0.003, 0) + dir * (length / 2 + GolfBall.RADIUS)
 		_aim_mat.albedo_color = Color(1, 1, 1, 0.8).lerp(Color(1, 0.2, 0.1, 0.9), power)
 
@@ -167,7 +183,9 @@ func _update_putter(ball_pos: Vector3) -> void:
 	var head_pos := ball_pos - dir * (GolfBall.RADIUS + PutterModel.HEAD_SIZE.y / 2 + 0.01 + _backswing)
 	head_pos.y = ball_pos.y - GolfBall.RADIUS + PutterModel.HEAD_SIZE.z / 2 + 0.002
 	var golfer_side := -dir.cross(Vector3.UP)
-	var grip_dir := (Vector3.UP * 0.9 + golfer_side * 0.35 - dir * 0.1).normalized()
+	# No forward/back shaft lean: with the shaft square to the aim the face
+	# points exactly along it, so the face can be read as the aim.
+	var grip_dir := (Vector3.UP * 0.9 + golfer_side * 0.35).normalized()
 	var grip_pos := head_pos + grip_dir * PutterModel.LENGTH
 	# -Z down the shaft to the head, +Y (head front-back axis) along the aim.
 	var z := (grip_pos - head_pos).normalized()

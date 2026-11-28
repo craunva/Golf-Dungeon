@@ -18,6 +18,7 @@ static func build() -> Node3D:
 	metal.roughness = 0.3
 
 	var shaft := MeshInstance3D.new()
+	shaft.name = "Shaft"
 	var sm := CylinderMesh.new()
 	sm.top_radius = 0.007
 	sm.bottom_radius = 0.005
@@ -52,3 +53,13 @@ static func build() -> Node3D:
 	hm.material_override = metal
 	head.add_child(hm)
 	return p
+
+
+## Change the club's length (grip to head), stretching the shaft. Used by VR to
+## keep the head on the floor whatever height the hand is at.
+static func set_length(p: Node3D, length: float) -> void:
+	var shaft := p.get_node("Shaft") as MeshInstance3D
+	(shaft.mesh as CylinderMesh).height = length
+	shaft.position = Vector3(0, 0, -length / 2)
+	var head := p.get_node("Head") as Node3D
+	head.position = Vector3(0, 0, -length)

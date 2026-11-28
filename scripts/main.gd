@@ -160,5 +160,5 @@ func _refresh_hud() -> void:
 	if _hud_3d:
 		_hud_3d.text = score_text()
 	if _hud_label:
-		var help := "\nLeft-drag back to fill the power meter, release to putt\nRight-drag or A/D to aim, wheel to zoom, R to reset, M for the hole menu"
+		var help := "\nLeft-drag back to fill the power meter, release to putt\nRight-drag or A/D to aim, wheel to zoom, R to reset, L for the aim line, M for the hole menu"
 		_hud_label.text = score_text() + help

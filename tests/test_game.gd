@@ -214,6 +214,18 @@ func _test_vr_warp_and_move() -> void:
 		var f: Vector3 = s0.controller_forward(yaw * Basis(Vector3.RIGHT, deg_to_rad(pitch)))
 		_check(f.dot(want) > 0.98, "controller pitched %d deg walks along its heading (%s)" % [pitch, f.snapped(Vector3.ONE * 0.01)])
 
+	# Auto length: whatever height the hand is at, the head sits on the floor.
+	main.ball.place(Vector3(0, 0, -4))   # keep the ball out of the way
+	var floor_y: float = vr.global_position.y
+	for hand_h in [0.6, 0.9, 1.2]:
+		vr.right.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-65)), Vector3(0.1, hand_h, -0.2))
+		vr.snap_putter()
+		for i in 3:
+			await physics_frame
+			vr._fit_length(dt)
+		var hy: float = vr.head.global_position.y - vr._floor_under_head
+		_check(absf(hy - PutterModel.HEAD_SIZE.z * 0.5) < 0.01, "hand at %.1f m: putter head rests on the floor (head centre %.3f m above the floor at %.3f, club %.2f m)" % [hand_h, hy, vr._floor_under_head - floor_y, vr._length])
+
 	# One-handed: the putter-hand stick walks forward/back and turns sideways.
 	var s: GDScript = vr.get_script()
 	_check(s.walk_input(Vector2(0.2, 0.9), Vector2.ZERO) == Vector2(0, 0.9), "putter stick forward walks straight ahead, ignoring a little sideways push")
@@ -235,5 +247,45 @@ func _test_desktop_swing() -> void:
 	_check(main.strokes == 1, "desktop swing hits the ball once")
 	var v: Vector3 = main.ball.linear_velocity
 	_check(v.z < -1.0, "desktop putt goes along the aim (v=%s)" % v.snapped(Vector3.ONE * 0.01))
+	main.queue_free()
+	await process_frame
+
+	# Turned well off the Z axis with full power: the aim line (when shown),
+	# the putter face and the ball's launch must all agree with the camera aim.
+	main = await _fresh_main()
+	dp = main.player
+	dp.show_aim_line = true
+	dp.yaw = 1.0
+	dp.charging = true
+	dp.power = 1.0
+	# process_frame fires before nodes process, so wait two to see an update.
+	await process_frame
+	await process_frame
+	var aim: Vector3 = dp.aim_direction()
+	var line_dir: Vector3 = -dp._aim.global_basis.z.normalized()
+	_check(line_dir.dot(aim) > 0.9999, "aim line points exactly along the aim (line=%s aim=%s)" % [line_dir.snapped(Vector3.ONE * 0.001), aim.snapped(Vector3.ONE * 0.001)])
+	var to_line: Vector3 = dp._aim.global_position - main.ball.global_position
+	to_line.y = 0
+	_check(to_line.normalized().dot(aim) > 0.9999, "aim line starts at the ball and runs straight out of it")
+	var face: Vector3 = dp._putter.global_basis.y.normalized()
+	_check(Vector3(face.x, 0, face.z).normalized().dot(aim) > 0.9999, "putter face squares to the aim")
+	var cam_fwd: Vector3 = -dp.camera.global_basis.z
+	_check(Vector3(cam_fwd.x, 0, cam_fwd.z).normalized().dot(aim) > 0.9999, "camera looks along the aim")
+	dp.charging = false
+	dp._swing(1.0)
+	for i in 30:
+		await physics_frame
+	v = main.ball.linear_velocity
+	_check(Vector3(v.x, 0, v.z).normalized().dot(aim) > 0.9999, "turned putt launches along the aim (v=%s)" % v.snapped(Vector3.ONE * 0.01))
+	dp.show_aim_line = false
+	main.queue_free()
+	await process_frame
+
+	# Aim line is hidden unless the player turns it on.
+	main = await _fresh_main()
+	dp = main.player
+	if not FileAccess.file_exists(dp.SETTINGS_PATH):
+		await process_frame
+		_check(not dp._aim.visible, "aim line is hidden by default")
 	main.queue_free()
 	await process_frame

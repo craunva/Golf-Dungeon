@@ -28,6 +28,7 @@ Everything works with the putter hand alone:
 - Click either stick: comfort vignette (darkened edges while moving) on/off.
 - The other hand's stick walks in any direction, including sideways, relative to where that controller points.
 - Squeeze both grips: swap the putter to the other hand.
+- The club stretches or shrinks so its head always rests on the floor, however high you hold your hand (turn off with `AUTO_LENGTH`).
 - Putter steadiness (`putter_stability`, 0 to 1), grip angle, walk speed, vignette size and warp distance are values at the top of `scripts/vr_player.gd`, marked GUESS until tuned on a headset.
 
 ## How it works
