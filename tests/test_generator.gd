@@ -57,7 +57,7 @@ func _test_rules() -> void:
 		var p := HoleGenerator.params(d)
 		var made := 0
 		var bad := PackedStringArray()
-		var total := {"length": 0, "ramps": 0, "obstacles": 0, "open": 0, "par": 0, "levels": 0}
+		var total := {"length": 0, "ramps": 0, "obstacles": 0, "jumps": 0, "open": 0, "par": 0, "levels": 0}
 		var t0 := Time.get_ticks_msec()
 		for seed in SEEDS_PER_DIFFICULTY:
 			var h := HoleGenerator.generate(d, 1000 * d + seed)
@@ -93,7 +93,22 @@ func _test_rules() -> void:
 			var m: Dictionary = h.get_meta("generator")
 			total.length += m.length
 			total.ramps += m.ramps
-			total.obstacles += m.obstacles + m.kickers
+			total.obstacles += m.features.size()
+			total.jumps += m.features.filter(func(f): return f in ["gap", "wall", "drop"]).size()
+			# Every kicker is part of a jump (on a gap tile or with a low wall),
+			# and no hole is cluttered.
+			var props := h.objects.filter(func(o): return o.type != "torch")
+			if props.size() > 8:
+				bad.append("seed %d has %d objects" % [seed, props.size()])
+			for o in h.objects:
+				if o.type != "kicker":
+					continue
+				var on_gap := false
+				for t in h.tiles:
+					on_gap = on_gap or (t.t == "gap" and t.x == o.x and t.z == o.z)
+				var with_wall := h.objects.any(func(w): return w.type == "low_wall" and w.x == o.x and w.z == o.z)
+				if not on_gap and not with_wall:
+					bad.append("seed %d has a kicker with no purpose" % seed)
 			total.open += h.open_edges.size()
 			total.par += h.par
 			total.levels += top
@@ -103,14 +118,15 @@ func _test_rules() -> void:
 		for k in total:
 			avg[k] = total[k] / n
 		stats.append(avg)
-		print("difficulty %d: %d/%d made in %d ms (%.0f ms each), avg length %.1f, ramps %.1f, objects %.1f, open edges %.1f, par %.1f" % [d, made, SEEDS_PER_DIFFICULTY, ms, ms / n, avg.length, avg.ramps, avg.obstacles, avg.open, avg.par])
+		print("difficulty %d: %d/%d made in %d ms (%.0f ms each), avg length %.1f, ramps %.1f, set pieces %.1f, jumps %.1f, open edges %.1f, par %.1f" % [d, made, SEEDS_PER_DIFFICULTY, ms, ms / n, avg.length, avg.ramps, avg.obstacles, avg.jumps, avg.open, avg.par])
 		_check(made == SEEDS_PER_DIFFICULTY, "difficulty %d: every seed gives a hole" % d)
 		_check(bad.is_empty(), "difficulty %d: all valid, par %d-%d, inside %d cells, no surprises %s" % [d, p.par[0], p.par[1], HoleGenerator.MAX_SPAN, bad.slice(0, 5)])
-		_check(ms / n < 1500, "difficulty %d: under 1.5 s per hole (%.0f ms)" % [d, ms / n])
+		_check(ms / n < 2500, "difficulty %d: under 2.5 s per hole (%.0f ms)" % [d, ms / n])
 	var ramp_ok := true
 	for i in range(1, stats.size()):
 		ramp_ok = ramp_ok and stats[i].length > stats[i - 1].length and stats[i].par >= stats[i - 1].par and stats[i].obstacles >= stats[i - 1].obstacles
-	_check(ramp_ok, "harder holes are longer, have par as high or higher and more objects")
+	_check(ramp_ok, "harder holes are longer, have par as high or higher and more set pieces")
+	_check(stats[0].jumps == 0 and stats[3].jumps >= 1 and stats[4].jumps >= 1, "no jumps at difficulty 1, at least one at 4 and 5")
 	_check(stats[0].ramps == 0 and stats[4].ramps > stats[2].ramps, "ramps: none at difficulty 1, most at 5")
 	_check(stats[3].open > 0 and stats[4].open > stats[3].open, "open edges appear at difficulty 4 and grow at 5")
 

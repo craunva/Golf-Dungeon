@@ -128,16 +128,16 @@ func _test_gap() -> void:
 
 ## Kicker then a low wall: a soft putt is stopped by the wall, a firm one clears it.
 func _test_wall_jump() -> void:
-	main.ball.place(Vector3(0, 0, -22.6))
+	main.ball.place(Vector3(0, 0, -24.6))
 	await _frames(4)
 	main.ball.putt(Vector3.FORWARD, 1.6)
 	await _until(func(): return main.ball.at_rest, 900)
-	_check(main.ball.global_position.z > -24.0, "a soft putt does not get over the low wall (z %.2f)" % main.ball.global_position.z)
-	main.ball.place(Vector3(0, 0, -22.6))
+	_check(main.ball.global_position.z > -26.0, "a soft putt does not get over the low wall (z %.2f)" % main.ball.global_position.z)
+	main.ball.place(Vector3(0, 0, -24.6))
 	await _frames(4)
 	main.ball.putt(Vector3.FORWARD, 3.2)
 	await _until(func(): return main.ball.at_rest or main.is_holed, 900)
-	_check(main.ball.global_position.z < -24.1 or main.is_holed, "a firm putt jumps the low wall (z %.2f)" % main.ball.global_position.z)
+	_check(main.ball.global_position.z < -26.1 or main.is_holed, "a firm putt jumps the low wall (z %.2f)" % main.ball.global_position.z)
 
 
 ## The planner models jumps, drops and slopes: it finds a way round the
@@ -146,8 +146,8 @@ func _test_planner_and_bot(h: HoleData) -> void:
 	var planner := HolePlanner.new(h)
 	var shots := planner.tee_shots()
 	_check(shots > 0 and shots <= h.par + 1, "the planner gets round the Tile Showroom in %d lay-up putts" % shots)
-	var jump := planner.speed_for(Vector2(0, -20.0), Vector2(0, -22.8))
-	planner._stop_distance(Vector2(0, -20.0), Vector2(0, -1), jump, false, 2.8)
+	var jump := planner.speed_for(Vector2(0, -20.9), Vector2(0, -22.8))
+	planner._stop_distance(Vector2(0, -20.9), Vector2(0, -1), jump, false, 1.9)
 	_check(jump > 0.0 and planner._sim_flew, "the roll model plans a jump over the gap (%.2f m/s)" % jump)
 	_check(planner._stop_distance(Vector2(0, -20.0), Vector2(0, -1), 1.0) > 0.0 and not planner._sim_flew, "and a 1 m/s putt just stops short")
 	_check(planner._stop_distance(Vector2(0, -20.6), Vector2(0, -1), 2.2) < 0.0, "a putt that reaches the kicker but not far enough falls in (-1)")

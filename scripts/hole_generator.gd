@@ -3,9 +3,11 @@ extends RefCounted
 ## Random hole generator, version 1 (see the design doc linked in HANDOVER.md).
 ##
 ## A seeded guided random walk lays the fairway from the tee: straights,
-## corners and curves, ramps up and down, and small 2x2 rooms. Then it adds
-## side branches, bumpers, pillars and kickers, open edges on hard holes, and
-## torches. Every attempt is checked with HoleValidator and HolePlanner: the
+## corners and curves, ramps up and down, small 2x2 rooms, and set pieces
+## (designed features, never scattered objects): side-hill lanes, a mound or
+## dip, a rock or brick (or a two-rock chicane), a jump over a gap, a jump
+## over a low wall, a drop off a ledge. Then side branches, open edges on hard
+## holes, and torches. Every attempt is checked with HoleValidator and HolePlanner: the
 ## planner must find a way to the cup using only desktop-strength putts, and
 ## par is its perfect-play shot count plus one. Attempts that fail, or whose
 ## par is outside the difficulty's range, are thrown away and the walk starts
@@ -29,17 +31,26 @@ const TURN_RIGHT := {"n": "e", "e": "s", "s": "w", "w": "n"}
 static func params(difficulty: int) -> Dictionary:
 	var i := clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY) - 1
 	return {
-		"par": [[2, 3], [3, 4], [3, 4], [4, 5], [4, 5]][i],
+		"par": [[2, 3], [3, 4], [3, 5], [4, 5], [4, 5]][i],
 		# Fairway cells between tee and cup (a ramp is 2, a room 2 to 3).
-		"length": [[2, 4], [4, 7], [6, 9], [7, 10], [9, 13]][i],
-		"ramps": [[0, 0], [0, 1], [1, 1], [1, 2], [2, 3]][i],
+		"length": [[2, 4], [4, 7], [5, 8], [6, 9], [6, 10]][i],
+		"ramps": [[0, 0], [0, 1], [0, 1], [1, 1], [1, 2]][i],
 		"max_level": [0, 1, 2, 2, 3][i],
 		"rooms": [[0, 0], [0, 1], [0, 1], [1, 1], [1, 2]][i],
-		"obstacles": [[0, 1], [1, 2], [2, 3], [3, 4], [4, 6]][i],
-		"kickers": [[0, 0], [0, 0], [0, 1], [1, 1], [1, 2]][i],
+		# Set pieces per hole, which kinds and how likely, and how many must be
+		# jumps (gap, wall, drop).
+		"features": [[0, 1], [1, 2], [2, 3], [2, 3], [3, 4]][i],
+		"feature_weights": [
+			{"hill": 1.0, "bump": 1.0, "rock": 1.0},
+			{"hill": 2.0, "bump": 2.0, "rock": 1.5, "chicane": 1.0, "gap": 0.7},
+			{"hill": 2.0, "bump": 1.5, "rock": 1.0, "chicane": 1.5, "gap": 1.5, "wall": 1.0, "drop": 1.5},
+			{"hill": 1.5, "bump": 1.0, "rock": 0.5, "chicane": 1.5, "gap": 2.0, "wall": 2.0, "drop": 2.0},
+			{"hill": 1.0, "bump": 1.0, "rock": 0.5, "chicane": 1.5, "gap": 2.5, "wall": 2.0, "drop": 2.0},
+		][i],
+		"jumps_min": [0, 0, 0, 1, 1][i],
 		"branch_chance": [0.0, 0.05, 0.12, 0.2, 0.3][i],
 		# Share of side rails on plain fairway that are left off (ball can fall).
-		"open_share": [0.0, 0.0, 0.0, 0.3, 0.55][i],
+		"open_share": [0.0, 0.0, 0.0, 0.3, 0.7][i],
 		"turn_weight": [1.5, 2.0, 2.5, 3.0, 3.0][i],
 	}
 
@@ -108,8 +119,8 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0) -> HoleDa
 	h.hole_name = "Random hole (difficulty %d)" % clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY)
 	h.author = "Generator"
 	h.set_meta("generator", {"seed": seed, "attempt": attempt, "difficulty": difficulty,
-			"planned_shots": shots, "ramps": g.ramps, "rooms": g.rooms, "obstacles": g.obstacle_count,
-			"kickers": g.kicker_count, "branches": g.branches, "length": g.length})
+			"planned_shots": shots, "ramps": g.ramps, "rooms": g.rooms, "features": g.features,
+			"branches": g.branches, "length": g.length})
 	return h
 
 
@@ -125,13 +136,14 @@ class _Walk:
 	## Plain straights on the fairway: {cell, heading, tile}
 	var straights: Array[Dictionary] = []
 	var room_cells: Array[Vector2i] = []
+	var rock_cells: Array[Vector2i] = []   # may lose a rail on hard holes too
 	var no_decor := {}    # cells kept clear of objects (tee, cup, before the cup, used ones)
 	var reserved := {}    # cells that always keep their rails
 	var ramps := 0
 	var rooms := 0
 	var branches := 0
-	var obstacle_count := 0
-	var kicker_count := 0
+	## Set pieces placed, in order ("hill", "gap", ...).
+	var features: Array[String] = []
 	var length := 0
 	var lo := Vector2i.ZERO
 	var hi := Vector2i.ZERO
@@ -180,14 +192,17 @@ class _Walk:
 		var target := _roll(p.length)
 		var ramps_left := _roll(p.ramps)
 		var rooms_left := _roll(p.rooms)
+		var features_left := maxi(_roll(p.features), p.jumps_min)
 		var since_ramp := 9
-		while length < target:
+		while length < target or features_left > 0:
 			var left := target - length
 			var moves := {"straight": 3.0, "turn": p.turn_weight}
-			if ramps_left > 0 and length >= 1 and left >= 3 and since_ramp >= 1:
-				moves["ramp"] = 3.0
+			if ramps_left > 0 and length >= 1 and since_ramp >= 1 and left >= 2:
+				moves["ramp"] = 5.0
 			if rooms_left > 0 and length >= 1 and left >= 3:
 				moves["room"] = 2.0
+			if features_left > 0 and length >= 1:
+				moves["feature"] = 4.0 if left <= features_left * 2 else 2.5
 			var placed := false
 			while not moves.is_empty() and not placed:
 				var m := _pick(moves)
@@ -202,6 +217,9 @@ class _Walk:
 						res = _ramp(cell, from, heading, level)
 					"room":
 						res = _room(cell, from, heading, level)
+					"feature":
+						var jumps_needed: bool = _jump_count() < p.jumps_min and features_left <= p.jumps_min - _jump_count()
+						res = _feature(cell, from, heading, level, jumps_needed)
 				if not res.is_empty():
 					placed = true
 					cell = res.cell
@@ -216,8 +234,14 @@ class _Walk:
 					elif m == "room":
 						rooms_left -= 1
 						rooms += 1
+					elif m == "feature":
+						features_left -= 1
 			if not placed:
 				return false
+			if length > target + 6:
+				return false
+		if _jump_count() < p.jumps_min:
+			return false
 		# The last fairway tile before the cup is a plain straight so the final
 		# putt has a clean run in.
 		if tiles[used[from]].t != "straight":
@@ -236,8 +260,7 @@ class _Walk:
 		reserved[cell] = true
 		reserved[from] = true
 		_branches()
-		_obstacles()
-		_kickers()
+		_room_decor()
 		_open_edges()
 		_torches()
 		return true
@@ -332,38 +355,167 @@ class _Walk:
 			straights.erase(s)
 			branches += 1
 
-	func _free_straights() -> Array:
-		return straights.filter(func(s): return not no_decor.has(s.cell))
+	func _jump_count() -> int:
+		return features.filter(func(f): return f in ["gap", "wall", "drop"]).size()
 
-	## Pillars and bumper blocks: on straights (off centre or in the middle)
-	## and in rooms. The planner decides later whether the hole still plays.
-	func _obstacles() -> void:
-		var want := _roll(p.obstacles)
-		var spots := []
-		for s in _free_straights():
-			spots.append({"cell": s.cell, "heading": s.heading, "room": false})
-		for c in room_cells:
-			spots.append({"cell": c, "heading": "n", "room": true})
-		_shuffle(spots)
-		for s in spots:
-			if obstacle_count >= want:
-				break
-			var fwd := Vector2(TileCatalog.DIR_VEC[s.heading])
-			var across := Vector2(-fwd.y, fwd.x)
-			var off: Vector2 = across * [-0.4, 0.0, 0.4][rng.randi() % 3] + fwd * rng.randf_range(-0.4, 0.4)
-			if s.room:
-				off = Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5))
-			var lvl: int = level_of[s.cell]
-			if rng.randf() < 0.5:
-				objects.append({"type": "pillar", "x": s.cell.x, "y": lvl, "z": s.cell.y, "r": 0,
-						"params": {"offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)], "radius": snappedf(rng.randf_range(0.1, 0.2), 0.01)}})
+	## Place one set piece at `cell`. With `jump`, only gap, wall or drop.
+	func _feature(cell: Vector2i, from: Vector2i, h: String, level: int, jump: bool) -> Dictionary:
+		var w: Dictionary = p.feature_weights.duplicate()
+		if jump:
+			for k in w.keys():
+				if not k in ["gap", "wall", "drop"]:
+					w.erase(k)
+		if level <= 0:
+			w.erase("drop")
+		elif w.has("drop"):
+			w["drop"] *= 2.0   # up a ramp: a ledge is a good way back down
+		while not w.is_empty():
+			var kind := _pick(w)
+			w.erase(kind)
+			var res := {}
+			match kind:
+				"hill": res = _hill_lane(cell, from, h, level)
+				"bump": res = _bump(cell, from, h, level)
+				"rock": res = _rocks(cell, from, h, level, 1)
+				"chicane": res = _rocks(cell, from, h, level, 2)
+				"gap": res = _gap_jump(cell, from, h, level)
+				"wall": res = _wall_jump(cell, from, h, level)
+				"drop": res = _drop(cell, from, h, level)
+			if not res.is_empty():
+				features.append(kind)
+				return res
+		return {}
+
+	func _axis_r(h: String) -> int:
+		return 0 if h in ["n", "s"] else 90
+
+	## Cells straight ahead from `cell`, or [] if they are not free.
+	func _run(cell: Vector2i, from: Vector2i, h: String, n: int) -> Array:
+		var cells := []
+		for i in n:
+			cells.append(cell + TileCatalog.DIR_VEC[h] * i)
+		return cells if _free(cells, from) else []
+
+	func _ahead(cells: Array, h: String, level: int) -> Dictionary:
+		var last: Vector2i = cells[cells.size() - 1]
+		return {"cell": last + TileCatalog.DIR_VEC[h], "from": last, "heading": h, "level": level, "cells": cells.size()}
+
+	## 1-3 cells banked against the rail: all one side, alternating, or both.
+	func _hill_lane(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var n := rng.randi_range(1, 3)
+		var cells := _run(cell, from, h, n)
+		if cells.is_empty():
+			return {}
+		var style := rng.randi() % 3
+		var first: String = ["hill_e", "hill_w"][rng.randi() % 2]
+		for i in n:
+			var id := first
+			if style == 1 and i % 2 == 1:
+				id = "hill_w" if first == "hill_e" else "hill_e"
+			elif style == 2:
+				id = "hill_both"
+			_add(id, cells[i], level, _axis_r(h), [cells[i]])
+			level_of[cells[i]] = level
+			no_decor[cells[i]] = true
+		return _ahead(cells, h, level)
+
+	## A mound or a dip in the middle of the lane.
+	func _bump(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var cells := _run(cell, from, h, 1)
+		if cells.is_empty():
+			return {}
+		_add("mound" if rng.randf() < 0.55 else "dip", cell, level, _axis_r(h), cells)
+		level_of[cell] = level
+		no_decor[cell] = true
+		return _ahead(cells, h, level)
+
+	## One rock or brick off to one side, or two on alternate sides (a
+	## chicane). Always leaves a clear line past each one.
+	func _rocks(cell: Vector2i, from: Vector2i, h: String, level: int, n: int) -> Dictionary:
+		var cells := _run(cell, from, h, n)
+		if cells.is_empty():
+			return {}
+		var fwd := Vector2(TileCatalog.DIR_VEC[h])
+		var across := Vector2(-fwd.y, fwd.x)
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		for c in cells:
+			_add("straight", c, level, _axis_r(h), [c])
+			level_of[c] = level
+			no_decor[c] = true
+			rock_cells.append(c)
+			var off: Vector2 = across * side * rng.randf_range(0.3, 0.45) + fwd * rng.randf_range(-0.3, 0.3)
+			if rng.randf() < 0.65:
+				objects.append({"type": "rock", "x": c.x, "y": level, "z": c.y, "r": rng.randi_range(0, 3) * 90,
+						"params": {"offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)], "radius": snappedf(rng.randf_range(0.14, 0.22), 0.01)}})
 			else:
-				var r: int = [0, 45, 90][rng.randi() % 3]
+				var r: int = [0, 30, 60, 90][rng.randi() % 4]
 				var lo_off := TileCatalog.unrotate_point(off, r)
-				objects.append({"type": "block", "x": s.cell.x, "y": lvl, "z": s.cell.y, "r": r,
-						"params": {"offset": [snappedf(lo_off.x, 0.01), snappedf(lo_off.y, 0.01)], "size": [0.4, 0.12, 0.3]}})
-			no_decor[s.cell] = true
-			obstacle_count += 1
+				objects.append({"type": "block", "x": c.x, "y": level, "z": c.y, "r": r,
+						"params": {"offset": [snappedf(lo_off.x, 0.01), snappedf(lo_off.y, 0.01)], "size": [0.36, 0.12, 0.24]}})
+			side = -side
+		return _ahead(cells, h, level)
+
+	## A trench across the lane with a full-width kicker in front of it, then
+	## a plain cell to land on.
+	func _gap_jump(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var cells := _run(cell, from, h, 2)
+		if cells.is_empty():
+			return {}
+		_add("gap", cells[0], level, _axis_r(h), [cells[0]])
+		objects.append({"type": "kicker", "x": cells[0].x, "y": level, "z": cells[0].y, "r": HoleGenerator.r_for(h),
+				"params": {"offset": [0.0, 0.45], "size": [1.6, 0.12, 0.4]}})
+		_add("straight", cells[1], level, _axis_r(h), [cells[1]])
+		for c in cells:
+			level_of[c] = level
+			no_decor[c] = true
+			reserved[c] = true
+		return _ahead(cells, h, level)
+
+	## A full-width kicker and, just past its lip, a low wall to jump.
+	func _wall_jump(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var cells := _run(cell, from, h, 1)
+		if cells.is_empty():
+			return {}
+		_add("straight", cell, level, _axis_r(h), cells)
+		var r := HoleGenerator.r_for(h)
+		objects.append({"type": "kicker", "x": cell.x, "y": level, "z": cell.y, "r": r,
+				"params": {"offset": [0.0, 0.45], "size": [1.6, 0.12, 0.4]}})
+		objects.append({"type": "low_wall", "x": cell.x, "y": level, "z": cell.y, "r": r,
+				"params": {"offset": [0.0, -0.05], "size": [1.6, 0.06, 0.12]}})
+		level_of[cell] = level
+		no_decor[cell] = true
+		reserved[cell] = true
+		return _ahead(cells, h, level)
+
+	## Roll off a ledge down one height step.
+	func _drop(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		if level <= 0:
+			return {}
+		var cells := _run(cell, from, h, 1)
+		if cells.is_empty():
+			return {}
+		_add("ledge", cell, level - 1, HoleGenerator.r_for(h), cells)
+		level_of[cell] = level - 1
+		no_decor[cell] = true
+		reserved[cell] = true
+		return _ahead(cells, h, level - 1)
+
+	## Rooms get one feature at most: a mound in one corner cell, or a pillar.
+	func _room_decor() -> void:
+		var rooms_seen := 0
+		for i in range(0, room_cells.size(), 4):
+			rooms_seen += 1
+			var c: Vector2i = room_cells[i + rng.randi_range(0, 3)]
+			var roll := rng.randf()
+			if difficulty >= 2 and roll < 0.4:
+				var t: int = used[c]
+				tiles[t] = {"t": "room_mound", "x": c.x, "y": tiles[t].y, "z": c.y, "r": 0}
+				features.append("room_mound")
+			elif difficulty >= 2 and roll < 0.75:
+				var off := Vector2(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.4, 0.4))
+				objects.append({"type": "pillar", "x": c.x, "y": level_of[c], "z": c.y, "r": 0,
+						"params": {"offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)], "radius": snappedf(rng.randf_range(0.12, 0.2), 0.01)}})
+				features.append("room_pillar")
 
 	## Fisher-Yates with our own RNG, so the same seed always gives the same hole.
 	func _shuffle(a: Array) -> void:
@@ -372,18 +524,6 @@ class _Walk:
 			var t = a[i]
 			a[i] = a[j]
 			a[j] = t
-
-	func _kickers() -> void:
-		var want := _roll(p.kickers)
-		var spots := _free_straights()
-		_shuffle(spots)
-		for s in spots:
-			if kicker_count >= want:
-				break
-			objects.append({"type": "kicker", "x": s.cell.x, "y": level_of[s.cell], "z": s.cell.y, "r": HoleGenerator.r_for(s.heading),
-					"params": {"size": [0.8, 0.15, 0.45]}})
-			no_decor[s.cell] = true
-			kicker_count += 1
 
 	## Hard holes: leave some side rails off along plain fairway and rooms
 	## (never at the tee, the cup, the cell before it or a junction).
@@ -395,6 +535,7 @@ class _Walk:
 			if not reserved.has(s.cell):
 				cells.append(s.cell)
 		cells.append_array(room_cells)
+		cells.append_array(rock_cells)
 		for c in cells:
 			for d in TileCatalog.DIRS:
 				if not used.has(c + TileCatalog.DIR_VEC[d]) and rng.randf() < p.open_share:

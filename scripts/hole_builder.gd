@@ -174,6 +174,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 				kb.physics_material_override = kphys
 				root.add_child(kb)
 				_add_kicker(kb, Vector3(xz.x, base_y, xz.y), o.r, float(ks[0]), float(ks[1]), float(ks[2]), theme)
+			"rock":
+				# A low lumpy boulder. Collision is a short cylinder so the ball
+				# bounces off it sideways rather than riding up a sphere.
+				_add_rock(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.18)), o.r, theme)
 			"pillar":
 				# Round post to bounce off or roll round.
 				_add_pillar(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.15)), float(params.get("height", WALL_HEIGHT + 0.05)), theme)
@@ -595,6 +599,41 @@ static func _add_kicker(body: StaticBody3D, pos: Vector3, r: int, width: float, 
 	lip.transform = xf.translated_local(Vector3(0, height - 0.002, -l + 0.015))
 	lip.material_override = theme.material("accent")
 	body.add_child(lip)
+
+
+static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, theme: HoleTheme) -> void:
+	var cs := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = radius * 0.9
+	shape.height = 0.16
+	cs.shape = shape
+	cs.position = pos + Vector3.UP * 0.08
+	body.add_child(cs)
+	# Visual: a squashed low-poly sphere with its top vertices nudged, so
+	# every rock looks a little different.
+	var sm := SphereMesh.new()
+	sm.radius = radius
+	sm.height = radius * 1.2
+	sm.radial_segments = 7
+	sm.rings = 4
+	var arrays := sm.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var seed_v := absi(hash(Vector3i(roundi(pos.x * 100), roundi(pos.y * 100), roundi(pos.z * 100))))
+	for i in verts.size():
+		var v := verts[i]
+		var k := float((seed_v / (i + 1) + i * 7) % 11) / 11.0
+		verts[i] = v * (0.85 + 0.3 * k)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = null
+	var st := SurfaceTool.new()
+	st.create_from_arrays(arrays)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.position = pos + Vector3.UP * radius * 0.35
+	mi.rotation.y = deg_to_rad(r)
+	mi.material_override = theme.material("stone_light", 2)
+	body.add_child(mi)
 
 
 static func _add_pillar(body: StaticBody3D, pos: Vector3, radius: float, height: float, theme: HoleTheme) -> void:

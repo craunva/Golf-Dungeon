@@ -58,6 +58,13 @@ var jumpers: Array[Dictionary] = []
 ## Kickers at least this wide fill the lane: the planner jumps them. Narrower
 ## ones (the Physics Lab's) stay obstacles to go round.
 const JUMP_KICKER_WIDTH := 1.4
+## Measured on the Tile Showroom (2026-11-28): a ball loses far more on a
+## kicker than on a ramp. It slides (the kicker has no friction, so its spin
+## is kept), taking about 15% off at the foot and feeling the full pull of
+## gravity going up. Lip speed from 3.0 / 3.6 / 4.0 m/s two metres out was
+## 1.47 / 2.24 / 2.71 m/s; these numbers give a little less.
+const KICKER_FOOT_KEEP := 0.85
+const KICKER_PULL := 1.0
 ## A putt must meet a jump kicker within this angle of straight on.
 const KICKER_MAX_ANGLE := 25.0
 ## Set by _stop_distance: did the last simulated putt leave the ground?
@@ -79,6 +86,10 @@ var _clear_grid := {}
 var _height_grid := {}
 var _ramp_cell := {}
 var _los_cache := {}
+## Vector2i cell -> [Vector2 post centres] (see _collect_posts).
+var _posts := {}
+const POST_HALF := (HoleBuilder.WALL_THICKNESS + 0.03) / 2
+var _touched_jumper := false
 var _cup2 := Vector2.ZERO
 var _EMPTY := PackedFloat32Array()
 ## Vector2i cell -> floor height for plain flat cells (absent for shaped ones).
@@ -115,6 +126,7 @@ func _init(h: HoleData) -> void:
 		else:
 			sides[key] = "joined"
 	_collect_obstacles()
+	_collect_posts()
 	_min_floor = h.min_floor_y()
 	_build_grids()
 	# A little short of the real roll-out, so planned putts never need the
@@ -246,6 +258,8 @@ func clearance(p: Vector2) -> float:
 		if n.dot(origin - la) < 0.0:
 			n = -n
 		room = minf(room, n.dot(p - la) - wt / 2)
+	for q in _posts.get(c, []):
+		room = minf(room, maxf(absf(p.x - q.x), absf(p.y - q.y)) - POST_HALF)
 	for o in obstacles:
 		if o.kind == "circle":
 			room = minf(room, p.distance_to(o.c) - o.r)
@@ -283,11 +297,12 @@ func segment_clear(a: Vector2, b: Vector2, to_cup := false, relax := 0) -> Dicti
 	# Clear is the same both ways (unless a kicker is involved), and the graph
 	# asks for every pair twice.
 	var key := Vector4(a.x, a.y, b.x, b.y) if a < b else Vector4(b.x, b.y, a.x, a.y)
-	var cacheable := relax == 0 and not to_cup and jumpers.is_empty()
+	var cacheable := relax == 0 and not to_cup
 	if cacheable and _los_cache.has(key):
 		return _los_cache[key]
+	_touched_jumper = false
 	var res := _segment_clear(a, b, to_cup, relax)
-	if cacheable:
+	if cacheable and not _touched_jumper:
 		_los_cache[key] = res
 	return res
 
@@ -302,6 +317,8 @@ func _segment_clear(a: Vector2, b: Vector2, to_cup: bool, relax: int) -> Diction
 		var s := len * i / n
 		var p := a.lerp(b, float(i) / n)
 		var near_cup := to_cup and s > len - CUP_KEEP_OUT - 0.01
+		if relax == 2 and s < START_RELAX:
+			continue   # getting unstuck: the ball may be touching a rail
 		if relax == 2 or (relax == 1 and s < START_RELAX):
 			if not clear(p, START_MARGIN, near_cup):
 				return {"ok": false, "slope": slope}
@@ -329,6 +346,7 @@ func _segment_clear(a: Vector2, b: Vector2, to_cup: bool, relax: int) -> Diction
 			var j := jumper_at(p)
 			if not j.is_empty():
 				slope = true
+				_touched_jumper = true
 				if j.kind == "kicker" and dir.dot(j.axis) < cos(deg_to_rad(KICKER_MAX_ANGLE)):
 					return {"ok": false, "slope": slope}
 	return {"ok": true, "slope": slope}
@@ -358,6 +376,7 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 				return s
 		return s
 	var flying := false
+	var on_kicker := false
 	var y := 0.0
 	var vx := 0.0
 	var vy := 0.0
@@ -374,6 +393,8 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 			if not is_nan(hs) and y <= hs:
 				if not jumper_at(p).is_empty() and jumper_at(p).kind == "wall":
 					return -1.0   # flew into the wall
+				if is_nan(surface_y(p - dir * HoleBuilder.BALL_RADIUS)):
+					return -1.0   # caught the far edge of the trench
 				flying = false
 				v = vx   # landing keeps the forward speed
 			elif y < _min_floor - 0.3:
@@ -406,6 +427,14 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 		var pull := 9.81 * 5.0 / 7.0 * sin_t   # positive = uphill
 		if pull > 0.0:
 			pull *= BallPhysics.RAMP_CLIMB_GRAVITY
+		if not jumpers.is_empty():
+			var jk := jumper_at(p)
+			var now_kicker: bool = not jk.is_empty() and jk.kind == "kicker"
+			if now_kicker and not on_kicker:
+				v *= KICKER_FOOT_KEEP
+			if now_kicker:
+				pull = 9.81 * sin_t * KICKER_PULL
+			on_kicker = now_kicker
 		v -= pull * SIM_DT
 		var decel := BallPhysics.ROLL_DECEL + BallPhysics.ROLL_DRAG * absf(v)
 		if absf(g) < FLAT_SLOPE:
@@ -479,6 +508,31 @@ func shot_ok(a: Vector2, b: Vector2, to_cup: bool, relax := 0) -> bool:
 
 # --- Graph -----------------------------------------------------------------------
 
+## Square stone posts where rails end (HoleBuilder puts them half a rail
+## thickness past each rail end). Where a rail stops at an open edge the post
+## sticks out into the lane, and putts between samples clipped it. Listed per
+## cell they reach into.
+func _collect_posts() -> void:
+	var t := HoleBuilder.WALL_THICKNESS
+	var half := TileCatalog.CELL / 2
+	for s in layout.sockets:
+		if not s.wall:
+			continue
+		var centre := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
+		var n := Vector2(TileCatalog.DIR_VEC[s.d])
+		var tan := Vector2(-n.y, n.x)
+		var mid := centre + n * (half - t / 2)
+		for q in [mid + tan * (half + t / 2), mid - tan * (half + t / 2)]:
+			for dx in [-1, 0, 1]:
+				for dz in [-1, 0, 1]:
+					var c := Vector2i(s.cell.x + dx, s.cell.z + dz)
+					var cc := Vector2(c) * TileCatalog.CELL
+					if absf(q.x - cc.x) < half + POST_HALF and absf(q.y - cc.y) < half + POST_HALF:
+						var list: Array = _posts.get_or_add(c, [])
+						if not q in list:
+							list.append(q)
+
+
 func _collect_obstacles() -> void:
 	for o in hole.objects:
 		var params: Dictionary = o.get("params", {})
@@ -489,6 +543,8 @@ func _collect_obstacles() -> void:
 		match o.type:
 			"pillar":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.15))})
+			"rock":
+				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.18)) * 1.15})
 			"block":
 				var sz: Array = params.get("size", [0.4, 0.12, 0.3])
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(sz[0]), float(sz[2])) / 2, "rot": rot})
@@ -636,9 +692,33 @@ func next_shot(p: Vector3) -> Dictionary:
 	var best := _best_target(p, 1, true)
 	if best.is_empty():
 		best = _best_target(p, 2, true)
-	if best.is_empty():
-		return {}
 	var a := Vector2(p.x, p.z)
+	if best.is_empty():
+		# Stuck somewhere odd (wedged by a curved rail or a rock): nudge it
+		# towards the nearest stopping point it has a clear line to.
+		var near := -1
+		for j in range(1, waypoints.size()):
+			var b := Vector2(waypoints[j].x, waypoints[j].z)
+			if shots_to_cup[j] >= 0 and segment_clear(a, b, false, 2).ok and (near < 0 or a.distance_to(b) < a.distance_to(Vector2(waypoints[near].x, waypoints[near].z))):
+				near = j
+		if near < 0:
+			return {}
+		var tb := Vector2(waypoints[near].x, waypoints[near].z)
+		var nd := (tb - a).normalized()
+		return {"dir": Vector3(nd.x, 0, nd.y), "speed": _flat_speed(a.distance_to(tb)), "target": waypoints[near], "shots_left": shots_to_cup[near] + 1}
 	var t: Vector3 = waypoints[best.j]
 	var dir := (Vector2(t.x, t.z) - a).normalized()
 	return {"dir": Vector3(dir.x, 0, dir.y), "speed": best.speed, "target": t, "shots_left": best.shots}
+
+
+## Speed that rolls d metres on flat felt.
+func _flat_speed(d: float) -> float:
+	var lo := 0.0
+	var hi := MAX_SPEED
+	for i in 12:
+		var mid := (lo + hi) / 2
+		if _stop_distance(Vector2.ZERO, Vector2(0, -1), mid, true) >= d:
+			hi = mid
+		else:
+			lo = mid
+	return hi * 1.02
