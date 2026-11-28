@@ -93,11 +93,13 @@ Physics notes:
 
 ## Tests
 
+Run every suite with one command (prints PASS/FAIL per suite, exits 1 on any failure):
+
 ```
-godot --headless --fixed-fps 90 --path . -s res://tests/test_game.gd
-godot --headless --fixed-fps 90 --path . -s res://tests/test_holes.gd
-godot --headless --fixed-fps 90 --path . -s res://tests/test_physics.gd
+powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 ```
+
+Or one suite directly: `godot --headless --fixed-fps 90 --path . -s res://tests/test_game.gd`. See `HANDOVER.md` for what each suite covers.
 
 ## Planned later
 

@@ -1,0 +1,103 @@
+# Golf Dungeon handover
+
+Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
+
+Last updated: 2026-11-28.
+
+## State of the game
+
+A playable prototype: pick a hand-made hole from a menu and putt it on desktop or in VR (Quest 3 over Virtual Desktop is Casey's test setup). Not built yet: random hole generator, map designer, courses and campaign, multiplayer, a second theme.
+
+Design docs (Casey's decisions are in these):
+- Hole generator: https://claude.ai/artifact/TGMxJFN7ptxiPFRQkLMghV
+- Map designer, themes, save format, multiplayer: https://claude.ai/artifact/EUZQf2SCEu92rnwL8JgnHJ
+
+Engine: Godot 4.7.2 standard (not .NET), GDScript, Jolt physics at 90 ticks/s.
+
+## Systems
+
+### Game flow (`scripts/main.gd`, `scripts/hole_menu.gd`, `menu.tscn`, `main.tscn`)
+- `menu.tscn` is the main scene. It lists `res://holes/*.json` and `user://holes/*.json`, previews the highlighted hole, and loads the pick into `main.tscn`. M in a hole returns to the menu.
+- `main.gd` builds the hole, spawns the ball, picks VR (OpenXR starts) or desktop, counts strokes, handles reset (R / VR B) and the HUD. `take_putt(dir, speed, cap)` is the one entry point both players use to hit the ball.
+- Run args: `--hole=res://holes/x.json` skips the menu, `--desktop` forces desktop with a headset connected. VR skips the menu and starts `holes/test_hole.json` (the menu is not usable in VR yet).
+
+### Ball and putting physics (`scripts/ball.gd`, `scripts/ball_physics.gd`)
+- Real ball: 42.7 mm, 45.9 g. Every feel number lives in `ball_physics.gd`; tune there and run the physics suite.
+- Rolling resistance is a constant 0.75 m/s² that follows the floor slope (ramps included). Script forces spin to match roll. The ball freezes at rest so contact jitter cannot make it creep, and it can only rest where the slope is gentle enough to hold it.
+- Putt speed caps: desktop 4 m/s, VR 9 m/s (`MAX_VR_PUTT_SPEED`, raised so hard swings feel hard).
+- Rails return 70% of the incoming speed with zero friction. Floor is friction 1, bounce 0.
+- Falling 2 m below the lowest floor costs one stroke and puts the ball back where it was hit from.
+- Jolt gotchas that drove these choices (all measured, see `README.md` physics notes): bounce combines as the SUM of both materials, so the ball is bounce 0 / friction 1 and surfaces decide; `bounce_velocity_threshold` lowered from 1 to 0.05 m/s; max angular velocity raised to 600 rad/s; rail friction makes a spinning ball hop; a resting ball sinks a few microns into the felt every roll, so `ball.gd` raycasts the floor and lifts it back each step.
+
+### Desktop player (`scripts/desktop_player.gd`)
+Orbit camera around the ball. Left mouse press and drag back fills a power meter (putter draws back with it), release putts, Esc cancels. Right-drag or A/D aims, wheel zooms. Aim line is hidden by default. Mouse-swing control is planned to replace the meter later.
+
+### VR player (`scripts/vr_player.gd`, `scripts/putter_model.gd`)
+- XR origin, two controllers, putter on the putter hand (right by default, both grips swap). The club is the player's only visible body in both modes; `putter_model.gd` builds it, so cosmetic putters swap that.
+- Hit test is a swept test between the putter head path and the ball. Ball speed = head speed x `HIT_GAIN` 1.25 along the swing direction, with a cooldown.
+- Putter smoothing (`putter_stability`) is speed-aware: steady when still, follows within 1 cm on a real swing. `AUTO_LENGTH` stretches the shaft each frame so the head rests on the floor.
+- Everything is playable one-handed with the putter hand (Casey's request): stick forward/back walks the way the controller points, left/right snap turns 30°, A/X warps beside the ball side-on to the cup, B/Y resets. Off-hand stick walks in any direction; left trigger also warps; stick click toggles the comfort vignette. Floor-follow keeps the origin on steps and ramps.
+- Constants at the top of `vr_player.gd` marked GUESS are untested on a headset. Tune them from Casey's feedback rather than restructuring.
+
+### Tile kit and hole files (`scripts/hole_data.gd`, `scripts/tiles/*`, `scripts/hole_builder.gd`, `holes/*.json`)
+- Format `golfdungeon.hole` v1 (example in `README.md`). `HoleData` is the only reader/writer: strict loader (format and version check, size cap, unknown tiles skipped with warnings). Bump `VERSION` and add a migration step for any format change; the generator, designer and multiplayer must all use this format.
+- Grid: 2 m cells, 0.5 m height steps; n = -Z, e = +X; `r` is degrees around +Y (r 90 turns north to face west).
+- `TileCatalog` defines each tile's footprint, floor and sockets (tee, cup, straight, corner with bank block, t_junction, cross, dead_end, plaza, ramp). `HoleLayout` joins sockets and decides rails and open drops. `HoleValidator` checks one tee, a cup, no overlaps and a tee-to-cup path; warns on open edges.
+- `HoleBuilder` builds geometry procedurally. All floors go into one CSG combiner, so collision is one seamless mesh and the cup is a real hole. Unjoined edges get 15 cm rails; `open_edges` leaves them off.
+- Objects: `block` bumper and `torch` (max 3 lights per hole, for Quest 2).
+
+### Themes (`scripts/themes/hole_theme.gd`)
+Only "dungeon" (cozy crypt): palette materials, torches, sky, fog, lighting. A theme changes looks only, never collision.
+
+### Tools
+- `tools/hole_preview.tscn`: orbit view of any hole with validation messages.
+- `tools/screenshot.gd`: renders a scene to a PNG (docs screenshots in `docs/`).
+- `tools/run_tests.ps1`: runs every test suite (below).
+
+## Tests
+
+Run all suites after every change, and don't push with failures:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
+```
+
+- Runs every `tests/test_*.gd` headless at `--fixed-fps 90`, prints PASS/FAIL per suite with the failing checks, and exits 1 on any failure. Full logs land in `.godot/test_logs/`. About 5 s in total.
+- Add `-Import` after creating new `class_name` scripts outside the editor (refreshes the class cache), and a word to run only matching suites (`... run_tests.ps1 physics`).
+- Godot path defaults to `C:\Games\Godot\Godot_v4.7.2-stable_win64_console.exe`; override with `$env:GODOT`.
+- New suite: add `tests/test_<name>.gd` (extends SceneTree, print `  ok   ` / `  FAIL ` per check, end with `PASS (0 failures)` or `FAIL (...)` and `quit(1 if failures else 0)`). The runner picks it up automatically.
+
+Suites:
+- `test_game.gd`: straight putts and cup detection, strokes, reset, VR cap and no tunnelling, simulated VR swing, warp, walking, putter smoothing, auto length, stick mapping, desktop swing and aim line.
+- `test_physics.gd`: roll-out distances, rail rebounds head-on and at angles, rest against a wall, stroke 30 rolls as far as stroke 1.
+- `test_holes.gd`: rotation helpers, every hole file loads and validates, round trip, strict loader, validator cases, sampler layout, ramp climb and roll-back, falling off an open edge, menu listing and loading, menu skip.
+
+Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B/Y reset button and left-trigger warp (the warp itself is tested), VR floor-follow on ramps, `user://holes` listing in the menu, theme rules (torch light cap), the corner bank block's rebound.
+
+## Working rules
+
+- After big changes, take screenshots (godot-ai `editor_screenshot` / running game, or `tools/screenshot.gd`) and look at them for visual problems.
+- godot-ai MCP drives Casey's editor only in sessions on the PC, not in cloud chat.
+- Several sessions may share this folder: stage only your own files, pull before pushing, push to `main`.
+
+## Decisions
+
+- Minigolf: walls, short holes, par 2 to 5; hard holes may leave edges open to fall off. Penalty for falling: one stroke, back to where it was hit (guess, from the designer doc).
+- Platforms: desktop and PC VR first (Steam), standalone Quest 2 last. Keep Quest 2 limits in mind (3 lights, merged collision).
+- Holes are JSON, never `.tres`/`.tscn`, so loading a stranger's hole cannot run code.
+- Tiles are procedural from a code catalog with flat palette materials, not a GridMap/MeshLibrary as the design doc says. Swap in modelled meshes per theme later.
+- Floors merged through CSG rather than baked; bake for Quest 2.
+- No ceiling on indoor holes yet, to keep the desktop orbit camera clear.
+- Generator: seeded guided random walk (not WFC), graph check then physics bot for solvability; no seed sharing for now.
+- Multiplayer: turn-based, host owns match state, the shooter simulates their own ball (Jolt is not deterministic across machines). ENet first, GodotSteam for internet play. Local hot-seat first.
+- Avatars are only the club; cosmetic putters later.
+- Ball physics changes after Casey's playtest are done; wait for Casey's feel check before retuning.
+
+## Known issues and open questions
+
+- VR GUESS constants (grip pitch, face roll, stability, warp offset, walk speed, vignette, hit gain) need headset tuning.
+- VR has no menu; it always starts on the test hole.
+- The sampler ramp needs about 3.8 m/s from its foot, which may feel too steep.
+- The CSG floor cannot take a PhysicsMaterial, so it is always friction 1 / bounce 0.
+- The felt-sinking fix is a workaround for Jolt behaviour; watch for long-session roll changes.
+- Desktop and VR fairness (real swing vs meter) is not addressed yet.

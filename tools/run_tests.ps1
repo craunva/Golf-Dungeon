@@ -1,0 +1,59 @@
+# Runs every headless test suite (tests/test_*.gd) and reports pass/fail.
+#
+#   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
+#   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Import    # re-import first (after adding class_name scripts)
+#   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 physics    # only suites whose name contains "physics"
+#
+# Godot path: $env:GODOT, else the console build in C:\Games\Godot.
+# Exit code 0 when every suite passes, 1 otherwise. Full logs go to .godot/test_logs/.
+param(
+	[string]$Filter = "",
+	[switch]$Import
+)
+
+# Not "Stop": Windows PowerShell turns Godot's stderr warnings into errors.
+$ErrorActionPreference = "Continue"
+$root = Split-Path -Parent $PSScriptRoot
+$godot = if ($env:GODOT) { $env:GODOT } else { "C:\Games\Godot\Godot_v4.7.2-stable_win64_console.exe" }
+if (-not (Test-Path $godot)) { Write-Host "Godot not found at $godot (set `$env:GODOT)"; exit 1 }
+
+$logDir = Join-Path $root ".godot\test_logs"
+New-Item -ItemType Directory -Force $logDir | Out-Null
+
+if ($Import) {
+	Write-Host "Importing project (refreshes the class_name cache)..."
+	& $godot --headless --path $root --import 2>&1 | ForEach-Object { "$_" } | Out-File -Encoding utf8 (Join-Path $logDir "import.log")
+}
+
+$suites = Get-ChildItem (Join-Path $root "tests") -Filter "test_*.gd" | Where-Object { $_.BaseName -like "*$Filter*" } | Sort-Object Name
+if (-not $suites) { Write-Host "No test suites match '$Filter'"; exit 1 }
+
+$failed = @()
+$total = [Diagnostics.Stopwatch]::StartNew()
+foreach ($s in $suites) {
+	$log = Join-Path $logDir "$($s.BaseName).log"
+	$sw = [Diagnostics.Stopwatch]::StartNew()
+	& $godot --headless --fixed-fps 90 --path $root -s "res://tests/$($s.Name)" 2>&1 | ForEach-Object { "$_" } | Out-File -Encoding utf8 $log
+	$code = $LASTEXITCODE
+	$sw.Stop()
+	$lines = Get-Content $log
+	$fails = @($lines | Where-Object { $_ -match "^\s*FAIL " })
+	$errors = @($lines | Where-Object { $_ -match "SCRIPT ERROR|Parse Error" })
+	$ok = ($code -eq 0) -and ($lines -match "^PASS \(").Count -gt 0
+	$status = if ($ok) { "PASS" } else { "FAIL" }
+	Write-Host ("{0}  {1,-20} {2,5:N1}s" -f $status, $s.BaseName, $sw.Elapsed.TotalSeconds)
+	if (-not $ok) {
+		$failed += $s.BaseName
+		($fails + $errors) | Select-Object -First 15 | ForEach-Object { Write-Host "      $_" }
+		if (-not $fails -and -not $errors) { Write-Host "      exit code $code, no PASS line; see $log" }
+	}
+}
+$total.Stop()
+
+Write-Host ""
+if ($failed) {
+	Write-Host ("FAILED: {0} of {1} suites ({2}) in {3:N0}s. Logs: .godot/test_logs/" -f $failed.Count, $suites.Count, ($failed -join ", "), $total.Elapsed.TotalSeconds)
+	exit 1
+}
+Write-Host ("ALL PASSED: {0} suites in {1:N0}s" -f $suites.Count, $total.Elapsed.TotalSeconds)
+exit 0
