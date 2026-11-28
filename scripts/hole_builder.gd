@@ -16,6 +16,10 @@ const WALL_HEIGHT := 0.15      # low stone rail, about 15 cm as in the style gui
 const WALL_THICKNESS := 0.2
 const BANK_LEG := 0.75         # how far the corner bank block cuts in along each wall
 const MAX_TORCH_LIGHTS := 3    # Quest 2 budget: at most 2 to 3 real-time lights
+## Extra physics layer (bit value) only the walkable tile floor is on, besides
+## layer 1. Lets VR raycast for "the floor" and ignore rails, blocks and the
+## ball: the auto-length putter and the player's floor-follow use it.
+const FLOOR_LAYER := 4         # layer 3
 
 
 static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Dictionary:
@@ -33,7 +37,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 	var csg := CSGCombiner3D.new()
 	csg.name = "Floor"
 	csg.use_collision = true
-	csg.collision_layer = 1
+	csg.collision_layer = 1 | FLOOR_LAYER
 	root.add_child(csg)
 	var bottom := data.min_floor_y() - BASE_THICKNESS
 	for tile in data.tiles:

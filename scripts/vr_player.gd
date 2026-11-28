@@ -439,7 +439,9 @@ func _measure_floor_under_head() -> void:
 		return
 	var h := head.global_position
 	var top := maxf(putter.global_position.y, h.y) + 0.1
-	var q := PhysicsRayQueryParameters3D.create(Vector3(h.x, top, h.z), Vector3(h.x, top - 4.0, h.z), 1)
+	# Floor layer only: rails and blocks are ignored, so the club never
+	# stretches down onto a rail top and stamps on a ball resting against it.
+	var q := PhysicsRayQueryParameters3D.create(Vector3(h.x, top, h.z), Vector3(h.x, top - 4.0, h.z), HoleBuilder.FLOOR_LAYER)
 	var hit := space.intersect_ray(q)
 	_floor_under_head = hit.position.y if not hit.is_empty() else global_position.y
 
@@ -471,7 +473,7 @@ func _follow_floor(delta: float) -> void:
 	var c := camera.global_position
 	var q := PhysicsRayQueryParameters3D.create(
 		Vector3(c.x, global_position.y + MAX_STEP_UP, c.z),
-		Vector3(c.x, global_position.y - 3.0, c.z), 1)
+		Vector3(c.x, global_position.y - 3.0, c.z), HoleBuilder.FLOOR_LAYER)
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
 		return

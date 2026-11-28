@@ -353,6 +353,26 @@ func _test_vr_warp_and_move() -> void:
 	_check(not vs.head_sweep_touches(Vector3(toe_gap + 0.015, hc_y, 0.2), Vector3(toe_gap + 0.015, hc_y, -0.2), hb, bp), "a stroke passing 1.5 cm beyond the toe misses")
 	_check(not vs.head_sweep_touches(Vector3(0, hc_y + 0.08, 0.2), Vector3(0, hc_y + 0.08, -0.2), hb, bp), "a stroke 8 cm above the ball misses")
 
+	# Auto length ignores rails: with the head over a rail it still reaches for
+	# the floor, so it cannot stamp down on a ball resting against the rail.
+	var walls: Node = main.get_node("Hole/Walls")
+	var rail: Vector3 = Vector3.ZERO
+	for c in walls.get_children():
+		if c is CollisionShape3D:
+			rail = c.global_position
+			break
+	vr.right.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-65)), Vector3(0.1, 0.9, -0.2))
+	vr.snap_putter()
+	var shift: Vector3 = rail - vr.head.global_position
+	vr.global_position += Vector3(shift.x, 0, shift.z)
+	vr.snap_putter()
+	await physics_frame
+	var space: PhysicsDirectSpaceState3D = vr.get_world_3d().direct_space_state
+	var any_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(rail + Vector3(0, 1, 0), rail - Vector3(0, 1, 0), 1))
+	_check(not any_hit.is_empty() and any_hit.position.y > 0.1, "test setup: the head is over a rail (rail top at %.2f m)" % (any_hit.position.y if not any_hit.is_empty() else -1.0))
+	_check(vr._floor_under_head < 0.05, "over a rail the putter reaches for the floor, not the rail top (floor %.3f m)" % vr._floor_under_head)
+	vr.global_position -= Vector3(shift.x, 0, shift.z)
+
 	# One-handed: the putter-hand stick walks forward/back and turns sideways.
 	var s: GDScript = vr.get_script()
 	_check(s.walk_input(Vector2(0.2, 0.9), Vector2.ZERO) == Vector2(0, 0.9), "putter stick forward walks straight ahead, ignoring a little sideways push")
