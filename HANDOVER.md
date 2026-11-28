@@ -103,6 +103,12 @@ Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B
 - Avatars are only the club; cosmetic putters later.
 - Ball physics changes after Casey's playtest are done; Casey is working through the polish backlog below, one item at a time with a headset check.
 
+## Casey's to-do from the headset (2026-11-28), tackle one at a time
+
+1. More ground resistance: the ball rolls too smoothly and too far.
+2. The putter hits the ball before the models seem to touch (hitbox bigger than the model, or jitter making stray hits).
+3. Auto length stretches the club down to the top of walls/rails as well as the floor, so next to a wall the head drops onto the ball and launches it. Casey's pick: extend only to the floor and ignore walls (not nudging the ball away from walls).
+
 ## Next up: physics polish backlog
 
 Casey wants all of these, in this order (item 1 done 2026-11-28, waiting for headset feel):
