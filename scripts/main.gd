@@ -83,11 +83,11 @@ func _try_start_xr() -> bool:
 
 
 ## Called by whichever player controller hits the ball.
-func take_putt(direction: Vector3, speed: float) -> bool:
+func take_putt(direction: Vector3, speed: float, max_speed := BallPhysics.MAX_PUTT_SPEED) -> bool:
 	if is_holed or not ball.at_rest:
 		return false
 	strokes += 1
-	ball.putt(direction, speed)
+	ball.putt(direction, speed, max_speed)
 	stroke_taken.emit(strokes)
 	_refresh_hud()
 	return true

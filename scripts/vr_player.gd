@@ -432,7 +432,7 @@ func _check_hit(from: Vector3, to: Vector3) -> void:
 	if Vector2(d.x, d.z).length() > reach or absf(d.y) > GolfBall.RADIUS + HEAD_SIZE.z:
 		return
 	var dir := Vector3(_head_velocity.x, 0, _head_velocity.z)
-	if game.take_putt(dir, flat_speed * HIT_GAIN):
+	if game.take_putt(dir, flat_speed * HIT_GAIN, BallPhysics.MAX_VR_PUTT_SPEED):
 		_cooldown = HIT_COOLDOWN
 		putter_hand.trigger_haptic_pulse("haptic", 0.0, clampf(flat_speed, 0.2, 1.0), 0.08, 0.0)
 

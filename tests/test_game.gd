@@ -53,6 +53,24 @@ func _run() -> void:
 	main.queue_free()
 	await process_frame
 
+	# Hardest VR hit down the closed test hole: it may bounce around a lot but
+	# must never tunnel through a rail or the floor.
+	main = await _fresh_main()
+	var fell := [false]
+	main.ball.fell_out.connect(func(): fell[0] = true)
+	main.take_putt(Vector3(0.3, 0, -1), 99.0, BallPhysics.MAX_VR_PUTT_SPEED)
+	var top_speed: float = main.ball.linear_velocity.length()
+	var low := INF
+	for i in 90 * 15:
+		await physics_frame
+		low = minf(low, main.ball.global_position.y)
+		if main.ball.at_rest or main.is_holed:
+			break
+	_check(is_equal_approx(top_speed, BallPhysics.MAX_VR_PUTT_SPEED), "VR putts are capped at %.1f m/s (got %.2f)" % [BallPhysics.MAX_VR_PUTT_SPEED, top_speed])
+	_check(not fell[0] and (low > 0.0 or main.is_holed), "max VR putt stays on the closed test hole (lowest y %.3f)" % low)
+	main.queue_free()
+	await process_frame
+
 	await _test_vr_swing()
 	await _test_vr_warp_and_move()
 	await _test_desktop_swing()

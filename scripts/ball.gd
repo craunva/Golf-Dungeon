@@ -60,8 +60,9 @@ func _init() -> void:
 	add_child(mi)
 
 
-## Hit the ball. Direction is flattened to the ground plane.
-func putt(direction: Vector3, speed: float) -> void:
+## Hit the ball. Direction is flattened to the ground plane. Speed is capped
+## at max_speed (the desktop limit unless the caller passes its own).
+func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void:
 	var dir := Vector3(direction.x, 0, direction.z)
 	if dir.length_squared() < 1e-6:
 		return
@@ -70,7 +71,7 @@ func putt(direction: Vector3, speed: float) -> void:
 	_slow_time = 0.0
 	freeze = false
 	sleeping = false
-	linear_velocity = dir.normalized() * clampf(speed, 0.0, MAX_PUTT_SPEED)
+	linear_velocity = dir.normalized() * clampf(speed, 0.0, max_speed)
 	# Start it already rolling (not skidding) so friction does not eat the putt.
 	angular_velocity = Vector3.UP.cross(linear_velocity) / RADIUS
 

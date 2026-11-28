@@ -16,8 +16,12 @@ extends RefCounted
 ## slow-speed brake takes a little off each). It was 0.5 before, which felt
 ## like ice.
 const ROLL_DECEL := 0.75
-## Hardest putt (m/s). Desktop full power and the VR swing clamp both use it.
+## Hardest putt (m/s) on desktop: a full power bar.
 const MAX_PUTT_SPEED := 4.0
+## Hardest putt in VR. A real swing can go much harder than the desktop bar,
+## so a slammed ball can fly back off the rails or off open edges. At 1.25x
+## head speed this is reached by a putter head moving about 7 m/s.
+const MAX_VR_PUTT_SPEED := 9.0
 ## Below this speed the ball brakes harder so it dies instead of creeping.
 const SLOW_SPEED := 0.12
 const SLOW_DECEL := 2.4

@@ -64,7 +64,7 @@ func _test_roll_distance() -> void:
 ## Straight into the rail: the ball always comes back, slower than it went in,
 ## at every speed from a gentle tap to a full putt.
 func _test_head_on_rebounds() -> void:
-	for speed in [0.15, 0.3, 0.6, 1.0, 1.5, 2.5, 3.5]:
+	for speed in [0.15, 0.3, 0.6, 1.0, 1.5, 2.5, 3.5, 6.0, BallPhysics.MAX_VR_PUTT_SPEED]:
 		var r := await _shoot_at_wall(speed, 0.0)
 		print("head-on %.2f m/s -> back %.2f m/s (ratio %.2f, peak %.2f, hop %.1f mm)" % [speed, r.out_speed, r.out_speed / r.in_speed, r.peak, r.hop * 1000])
 		_check(r.reflected, "%.2f m/s head-on: ball bounces back off the rail" % speed)
@@ -130,7 +130,7 @@ func _shoot_at_wall(speed: float, angle_deg: float) -> Dictionary:
 	var a := deg_to_rad(angle_deg)
 	var dir := Vector3(cos(a), 0, -sin(a))
 	var ball := await _new_ball(start)
-	ball.putt(dir, speed)
+	ball.putt(dir, speed, BallPhysics.MAX_VR_PUTT_SPEED)
 	var out := {"reflected": false, "in_vel": Vector3.ZERO, "out_vel": Vector3.ZERO, "in_speed": 0.0, "out_speed": 0.0, "peak": 0.0, "hop": 0.0}
 	var prev := ball.linear_velocity
 	var after := -1
