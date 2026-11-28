@@ -102,7 +102,10 @@ func _test_sampler_layout() -> void:
 	var ramp: Dictionary = h.tiles[4]
 	var low := HoleLayout.floor_height(ramp, Vector2(3.0, -4.0))
 	var high := HoleLayout.floor_height(ramp, Vector2(7.0, -4.0))
+	var mid := HoleLayout.floor_height(ramp, Vector2(4.0, -4.0))
+	var landing := HoleLayout.floor_height(ramp, Vector2(6.0, -4.0))
 	_check(is_equal_approx(low, 0.0) and is_equal_approx(high, 0.5), "ramp climbs one 0.5 m step from west to east")
+	_check(is_equal_approx(mid, 0.25) and is_equal_approx(landing, 0.5), "ramp slope is the first cell, then a flat landing")
 
 
 func _fresh_main(path: String) -> Node:
@@ -124,41 +127,64 @@ func _wait_rest(main: Node, timeout: float) -> void:
 
 
 func _test_ramp_climb() -> void:
+	# Start just before the foot of the ramp (x = 3, slope up to x = 5, landing
+	# to x = 7) and putt east. Find the softest putt that gets onto the landing.
+	var crest := INF
+	var speed := 2.6
+	while speed <= BallPhysics.MAX_PUTT_SPEED + 0.01 and crest == INF:
+		var top: Vector3 = await _ramp_top(speed)
+		if top.y > 0.5 + GolfBall.RADIUS - 0.03:
+			crest = speed
+		speed += 0.1
+	print("ramp: softest putt onto the upper level from 0.5 m out is %.1f m/s (desktop max %.1f)" % [crest, BallPhysics.MAX_PUTT_SPEED])
+	_check(crest <= 3.4, "a medium putt (%.1f m/s, about %d%% power) climbs the ramp" % [crest, roundi(crest / BallPhysics.MAX_PUTT_SPEED * 100)])
+
+
+## Highest point the ball reaches when putted east from the ramp's foot.
+func _ramp_top(speed: float) -> Vector3:
 	var main := await _fresh_main("res://holes/crypt_sampler.json")
-	# Start just before the foot of the ramp and putt east, up it. The ball may
-	# bounce off the far rail and roll back, so track the highest point reached.
 	main.ball.place(Vector3(2.5, 0, -4))
-	# Rolling resistance now also works on slopes, so it takes a firm putt.
-	main.take_putt(Vector3.RIGHT, BallPhysics.MAX_PUTT_SPEED)
+	main.take_putt(Vector3.RIGHT, speed)
 	var top := Vector3(-INF, -INF, 0)
 	var t := 0.0
-	while t < 6.0 and not main.ball.at_rest:
+	while t < 8.0 and not main.ball.at_rest:
 		await physics_frame
 		t += 1.0 / Engine.physics_ticks_per_second
 		var p: Vector3 = main.ball.global_position
 		if p.y > top.y:
 			top = p
-	_check(top.x > 7.0 and absf(top.y - (0.5 + GolfBall.RADIUS)) < 0.03, "ball rolls up the ramp onto the upper level (highest %s)" % top.snapped(Vector3.ONE * 0.01))
 	main.queue_free()
 	await process_frame
+	return top
 
 
-## A putt too soft to crest the ramp must roll back down, never stop halfway up.
+## A putt too soft to crest the ramp rolls straight back down (within 2 s of
+## stalling) and never stops on the slope.
 func _test_ramp_roll_back() -> void:
-	for speed in [1.2, 1.8, 2.2, 2.5]:
+	for speed in [1.2, 1.8, 2.4, 3.0]:
 		var main := await _fresh_main("res://holes/crypt_sampler.json")
 		main.ball.place(Vector3(2.5, 0, -4))
 		main.take_putt(Vector3.RIGHT, speed)
 		var top_x := -INF
+		var stall_t := -1.0
+		var back_t := -1.0
 		var t := 0.0
 		while t < 20.0 and not main.ball.at_rest:
 			await physics_frame
 			t += 1.0 / Engine.physics_ticks_per_second
-			top_x = maxf(top_x, main.ball.global_position.x)
+			var p: Vector3 = main.ball.global_position
+			if p.x > top_x:
+				top_x = p.x
+				stall_t = t
+			if back_t < 0.0 and top_x > 3.1 and p.x < 3.0:
+				back_t = t
 		var p: Vector3 = main.ball.global_position
-		var on_slope := p.x > 3.05 and p.x < 6.95
-		print("ramp %.1f m/s: up to x=%.2f, rests at %s after %.1f s" % [speed, top_x, p.snapped(Vector3.ONE * 0.01), t])
+		var on_slope := p.x > 3.05 and p.x < 4.95
+		var took := back_t - stall_t if back_t > 0.0 else INF
+		print("ramp %.1f m/s: up to x=%.2f, back at the foot %.1f s after stalling, rests at %s" % [speed, top_x, took, p.snapped(Vector3.ONE * 0.01)])
 		_check(main.ball.at_rest and not on_slope, "%.1f m/s up the ramp: ball does not stop on the slope (rests at x=%.2f)" % [speed, p.x])
+		if top_x > 3.1 and top_x < 4.95:
+			_check(took <= 2.0, "%.1f m/s up the ramp: rolls back to the foot within 2 s of stalling (%.1f s)" % [speed, took])
 		main.queue_free()
 		await process_frame
 

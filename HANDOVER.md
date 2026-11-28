@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-11-28 (heavier VR putter smoothing; VR putts aim from the putter face; physics polish backlog).
+Last updated: 2026-11-28 (ramps: steeper short slope, climb assist, roll back promptly).
 
 ## State of the game
 
@@ -24,7 +24,8 @@ Engine: Godot 4.7.2 standard (not .NET), GDScript, Jolt physics at 90 ticks/s.
 
 ### Ball and putting physics (`scripts/ball.gd`, `scripts/ball_physics.gd`)
 - Real ball: 42.7 mm, 45.9 g. Every feel number lives in `ball_physics.gd`; tune there and run the physics suite.
-- Rolling resistance is `ROLL_DECEL` 0.8 m/s² plus `ROLL_DRAG` 0.15/s x speed, along the floor slope (ramps included). Keep `ROLL_DECEL` under 5/7 g sin(slope) of the steepest ramp (0.87 on the sampler) or balls stop halfway up; the speed part does most of the drag. `BallPhysics.roll_distance()` gives the expected roll-out. Script forces spin to match roll. The ball freezes at rest so contact jitter cannot make it creep, and it can only rest where the slope is gentle enough to hold it.
+- Rolling resistance is `ROLL_DECEL` 0.8 m/s² plus `ROLL_DRAG` 0.15/s x speed, along the floor slope (ramps included). The speed part does most of the drag. `BallPhysics.roll_distance()` gives the expected roll-out. Script forces spin to match roll. The ball freezes at rest so contact jitter cannot make it creep, and it only counts as stopped on ground flatter than `MAX_REST_SLOPE_DEG` 2° (or a slope too gentle for gravity to beat the felt, none in the kit), so it never parks on a ramp.
+- Ramps: the felt drag is the same everywhere (Casey did not want ramps to feel slippery). Two things make them playable instead: the ramp tile's slope is all in its first cell (0.5 m over 2 m, 14°) with a flat landing cell, so there is half as much slope to drag over and gravity clearly beats the felt on the way back; and `RAMP_CLIMB_GRAVITY` 0.7 means a ball rolling uphill feels 70% of gravity's pull (100% rolling down). Result on the sampler: the softest putt that crests from 0.5 m out is 3.3 m/s (73% desktop power, was a full 4.5), and a stalled ball is back at the foot within 2 s (was up to 8). Tradeoff: the climb assist is not real physics (a ball comes back down faster than it went up); set it to 1.0 for pure physics, which needs about 3.6 m/s. The sharp crest launches fast balls: 2 cm hop at 4.5 m/s, 18 cm at a 9 m/s VR slam (see backlog item 6).
 - Putt speed caps: desktop 4.5 m/s, VR 9 m/s (`MAX_VR_PUTT_SPEED`, raised so hard swings feel hard).
 - Rails return 70% of the incoming speed with zero friction. Floor is friction 1, bounce 0.
 - Falling 2 m below the lowest floor costs one stroke and puts the ball back where it was hit from.
@@ -105,7 +106,7 @@ Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B
 
 ## Casey's to-do from the headset (2026-11-28), tackle one at a time
 
-1. ~~More ground resistance~~ Done 2026-11-28, waiting for headset feel: felt drag is now 0.8 m/s² plus 0.15/s x speed (was 0.75 constant), so medium and long putts roll 25-35% shorter. Desktop max raised 4.0 -> 4.5 m/s. Side effect: the sampler ramp now needs a full desktop putt from its foot (backlog item 3 below).
+1. ~~More ground resistance~~ Done 2026-11-28, waiting for headset feel: felt drag is now 0.8 m/s² plus 0.15/s x speed (was 0.75 constant), so medium and long putts roll 25-35% shorter. Desktop max raised 4.0 -> 4.5 m/s. Side effect: the sampler ramp needed a full desktop putt from its foot (fixed by item 3).
 2. ~~Putter hits before the models touch~~ Done 2026-11-28: the hit test treated the head as a 6 cm-radius disc, so the ball went when the face was still up to 5 cm away. Now `head_sweep_touches` sweeps the real blade box (12 x 2.2 x 3 cm, 2 mm margin) in 4 mm steps, using the smoothed head the player sees.
 3. ~~Auto length reaches for rail tops~~ Done 2026-11-28 (Casey's pick, floor only): the tile floor CSG is also on physics layer 3 (`HoleBuilder.FLOOR_LAYER`), and the putter's floor ray and the player's floor-follow only look at that layer, so rails and blocks are ignored.
 
@@ -114,17 +115,16 @@ Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B
 Casey wants all of these, in this order (item 1 done 2026-11-28, waiting for headset feel):
 1. ~~VR aim from the putter face angle.~~ Done, see VR player above.
 2. Cup lip and capture: dead-centre putts only drop under about 1.4 m/s and faster ones skim over; no rim, so no lip-outs, edge drops or rattles. Add a lip model with speed and offset dependent capture.
-3. Ramp steepness: the sampler ramp needs about 90% desktop power from its foot, and a short putt takes up to 8 s to roll back (gravity barely beats the felt). Easier climb, quicker roll-back.
+3. ~~Ramp steepness~~ Done 2026-11-28, waiting for headset feel: shorter steeper slope plus a climb assist, see Ramps above.
 4. The stop: below 0.12 m/s the `SLOW_DECEL` brake can look like hitting glue. Softer, longer fade; maybe a shorter `REST_TIME` (0.35 s) before the next hit.
 5. Speed-dependent rails: every hit returns 70% now. Real rails absorb more of a slam and less of a tap, and a little grip along the rail slows glancing shots. Matters more with 9 m/s VR hits.
-6. Seams and ramp edges: check for hops where tiles join and where ramps meet flat floor, with a test, before generated holes arrive.
+6. Seams and ramp edges: check for hops where tiles join and where ramps meet flat floor, with a test, before generated holes arrive. Known: the ramp crest is a sharp 14° edge, so fast balls launch off it (2 cm at 4.5 m/s, 18 cm at 9 m/s, enough to clear a rail). Rounding it needs the slab mesh to support more than one plane per cell.
 
 ## Known issues and open questions
 
 - VR GUESS constants (grip pitch, face roll, stability, warp offset, walk speed, vignette, hit gain) need headset tuning.
 - VR menus are untested on a headset. GUESSes: panel distances and sizes (`VR_PANEL_*`, `MENU_DISTANCE`, `MENU_DROP`), using the aim pose for the ray, putter-hand stick click as the menu button (easy to press by accident while walking? fallback idea: long-press B), Virtual Desktop reporting `menu_button` on the left controller.
 - `--import` from the test runner hung once with Casey's editor open (the editor already refreshes the class cache, so plain runs worked).
-- The sampler ramp needs about 3.8 m/s from its foot, which may feel too steep.
 - The CSG floor cannot take a PhysicsMaterial, so it is always friction 1 / bounce 0.
 - The felt-sinking fix is a workaround for Jolt behaviour; watch for long-session roll changes.
 - Desktop and VR fairness (real swing vs meter) is not addressed yet.

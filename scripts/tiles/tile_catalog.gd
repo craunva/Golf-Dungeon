@@ -73,8 +73,10 @@ static func unrotate_point(p: Vector2, r: int) -> Vector2:
 ## Floor height (metres, relative to the tile's base level) at a local XZ point.
 static func local_floor_height(def: Dictionary, local: Vector2) -> float:
 	if def.get("floor", "flat") == "ramp":
-		# The ramp climbs northward over its whole footprint (local z from +1 to -3).
-		var t := clampf((1.0 - local.y) / (CELL * def.cells.size()), 0.0, 1.0)
+		# The ramp climbs northward from its south edge (local z = +1) over
+		# `slope_cells` cells, then the rest of the footprint is a flat landing.
+		var run: float = CELL * def.get("slope_cells", def.cells.size())
+		var t := clampf((1.0 - local.y) / run, 0.0, 1.0)
 		return t * def.rise * STEP
 	return 0.0
 
@@ -101,10 +103,14 @@ static func _build_defs() -> Dictionary:
 		# Plain open floor; lay several side by side to make a room.
 		_flat("plaza", "Room floor", ["n", "e", "s", "w"]),
 	]
-	# Ramp: 1 x 2 cells, climbs one height step from its south edge to its north edge.
+	# Ramp: 1 x 2 cells, climbs one height step from its south edge to its north
+	# edge. The slope is all in the south cell (0.5 m over 2 m, 14 degrees) and
+	# the north cell is a flat landing. Spread over both cells (7 degrees) the
+	# felt drag over 4 m of slope needed a near full power putt to climb, and
+	# gravity only just beat the felt, so short putts crept back for 8 s.
 	list.append({
 		"id": "ramp", "name": "Ramp (up 1)", "cells": [Vector2i(0, 0), Vector2i(0, -1)],
-		"floor": "ramp", "rise": 1,
+		"floor": "ramp", "rise": 1, "slope_cells": 1,
 		"sockets": [
 			{"cell": Vector2i(0, 0), "d": "s", "type": "open", "h": 0},
 			{"cell": Vector2i(0, -1), "d": "n", "type": "open", "h": 1},

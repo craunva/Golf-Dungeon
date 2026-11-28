@@ -67,7 +67,7 @@ Physics notes:
 - Jolt adds the two materials' bounce together (clamped to 1) and takes the lower friction, so the ball's own material is bounce 0, friction 1 and the surface decides.
 - Rails return 70% of the speed going into them and have no friction (friction made a spinning ball hop off the rail).
 - Jolt lets a resting ball sink a few hundredths of a millimetre into the felt on every roll and never pushes it back, and the drag grows with it. The ball lifts itself back onto the surface each step, and `test_physics.gd` checks that stroke 30 rolls as far as stroke 1.
-- Rolling resistance follows the floor, ramps included. The ball can only come to rest where the slope is gentle enough to hold it, so a soft putt up a ramp always rolls back down. Cresting the 0.5 m sampler ramp from its foot takes about 3.8 m/s.
+- Rolling resistance is the same on ramps as on flat felt. The ball only counts as stopped on flat ground, so a soft putt up a ramp always rolls back down. Ramps slope over their first cell (14°) and then level out, and a ball rolling uphill feels 70% of gravity (`RAMP_CLIMB_GRAVITY`), so cresting the sampler ramp from just before its foot takes about 3.3 m/s.
 - Jolt ignores bounce below `bounce_velocity_threshold`, 1 m/s by default, which made slow balls slide along rails. Project settings lower it to 0.05 m/s.
 
 ![Hole menu](docs/menu.png)
@@ -79,7 +79,7 @@ Physics notes:
 ![Crypt sampler hole](docs/tiles_crypt_sampler.png)
 
 - Grid: 2 m x 2 m cells, heights in 0.5 m steps. Directions: n = -Z, e = +X, s = +Z, w = -X. Rotation `r` is degrees around +Y, so `r: 90` turns a tile's north edge to face west.
-- Tiles: `tee`, `cup`, `straight`, `corner` (with a 45 degree bank block in the outer corner), `t_junction`, `cross`, `dead_end`, `plaza` (open floor; tile several into a room) and `ramp` (1 x 2 cells, up one step).
+- Tiles: `tee`, `cup`, `straight`, `corner` (with a 45 degree bank block in the outer corner), `t_junction`, `cross`, `dead_end`, `plaza` (open floor; tile several into a room) and `ramp` (1 x 2 cells, up one step: slope in the first cell, flat landing in the second).
 - Each tile edge has a socket: open (fairway continues) or wall. Two open sockets join when they face each other at the same height. Any edge that does not join gets a 15 cm stone rail automatically.
 - `open_edges` lists edges that should have no rail, so the ball can fall off there (hard holes). Falling 2 m below the lowest floor costs one stroke and puts the ball back where it was hit from.
 - Objects sit on top of tiles: `block` (stone bumper, `params.size` and `params.offset` in metres) and `torch` (decor with a light; at most 3 lights per hole for Quest 2).

@@ -30,6 +30,14 @@ const MAX_PUTT_SPEED := 4.5
 ## so a slammed ball can fly back off the rails or off open edges. At 1.25x
 ## head speed this is reached by a putter head moving about 7 m/s.
 const MAX_VR_PUTT_SPEED := 9.0
+## Climb assist: share of gravity's downhill pull a ball feels while rolling
+## UP a slope (rolling back down always gets all of it). 1 = real physics.
+## Below 1 a medium putt makes it up a ramp; felt drag stays the same
+## everywhere. GUESS: 0.7 (a crest putt drops from about 3.6 to 3.25 m/s).
+const RAMP_CLIMB_GRAVITY := 0.7
+## The ball only counts as stopped where the floor is flatter than this, so it
+## never parks on a slope.
+const MAX_REST_SLOPE_DEG := 2.0
 ## Below this speed the ball brakes harder so it dies instead of creeping.
 const SLOW_SPEED := 0.12
 const SLOW_DECEL := 2.4

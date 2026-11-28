@@ -127,19 +127,26 @@ func _physics_process(delta: float) -> void:
 		# drag of felt, so slow the ball while it rolls: a constant part plus a
 		# part that grows with speed.
 		var along := v - n * v.dot(n)
+		# Climb assist: give back part of gravity's pull while rolling uphill.
+		if slope_accel > 0.01 and BallPhysics.RAMP_CLIMB_GRAVITY < 1.0:
+			var downhill := (Vector3.DOWN - n * Vector3.DOWN.dot(n)).normalized()
+			if along.dot(downhill) < 0.0:
+				along -= downhill * slope_accel * (1.0 - BallPhysics.RAMP_CLIMB_GRAVITY) * delta
+				v = along + n * v.dot(n)
 		var speed := along.length()
 		if speed > 0.0:
 			var decel := roll_resistance + BallPhysics.ROLL_DRAG * speed
 			# Extra brake to kill a creeping ball, only where it could really
 			# stop. On a ramp it would hold the ball halfway up.
-			if speed < BallPhysics.SLOW_SPEED and slope_accel < roll_resistance * 0.5:
+			if speed < BallPhysics.SLOW_SPEED and n.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)):
 				decel = maxf(decel, BallPhysics.SLOW_DECEL)
 			var new_along := along * (maxf(0.0, speed - decel * delta) / speed)
 			linear_velocity = v - along + new_along
 			angular_velocity = n.cross(new_along) / RADIUS
-	# Only stop on ground the ball could rest on: anywhere steeper, gravity beats
-	# rolling resistance and the ball has to roll back down.
-	var can_rest := not ground.is_empty() and slope_accel < roll_resistance
+	# Only stop on flat ground, so a ball on a ramp always rolls back down. The
+	# one exception is a slope too gentle for gravity to beat the felt (none in
+	# the tile kit yet), where the ball would otherwise never count as stopped.
+	var can_rest: bool = not ground.is_empty() and (ground.normal.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)) or slope_accel < roll_resistance * 0.9)
 	if can_rest and linear_velocity.length() < REST_SPEED:
 		_slow_time += delta
 		if _slow_time >= REST_TIME:
