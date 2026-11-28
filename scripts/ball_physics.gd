@@ -39,9 +39,15 @@ const RAMP_CLIMB_GRAVITY := 0.7
 ## The ball only counts as stopped where the floor is flatter than this, so it
 ## never parks on a slope.
 const MAX_REST_SLOPE_DEG := 2.0
-## Below this speed the ball brakes harder so it dies instead of creeping.
-const SLOW_SPEED := 0.12
-const SLOW_DECEL := 2.4
+## Below SLOW_SPEED the felt drag eases up towards SLOW_DECEL (m/s^2) as the
+## ball slows (a smoothstep), so it settles instead of creeping. It used to
+## jump straight from 0.8 to 2.4 at 0.12 m/s, which looked like hitting glue;
+## the eased version stops in the same distance.
+const SLOW_SPEED := 0.3
+const SLOW_DECEL := 1.6
+## How long the ball must stay nearly still (s) before it counts as stopped and
+## can be hit again. Was 0.35.
+const REST_TIME := 0.15
 ## The ball counts as on the ground when the floor is within this gap.
 const GROUND_PROBE := 0.004
 ## If the ball sinks into the felt more than this (m), it is lifted back out.

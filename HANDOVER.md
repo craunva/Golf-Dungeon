@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-11-28 (cup lip: drops, rattles, lip-outs, skims).
+Last updated: 2026-11-28 (softer final stop, shorter wait before the next hit).
 
 ## State of the game
 
@@ -81,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 Suites:
 - `test_game.gd`: straight putts and cup detection, strokes, reset, VR cap and no tunnelling, simulated VR swing, putter face aim (unit and a turned-face swing), warp, walking, putter smoothing, auto length, stick mapping, desktop swing and aim line.
 - `test_cup.gd`: cup outcome map, slow putts near the centre always drop, a firm centred putt rattles in, a slightly fast off-centre putt lips out to its own side and slower, a very fast putt skims straight over.
-- `test_physics.gd`: roll-out distances, rail rebounds head-on and at angles, rest against a wall, stroke 30 rolls as far as stroke 1.
+- `test_physics.gd`: roll-out distances, soft stop (no braking jolt, ready within REST_TIME), rail rebounds head-on and at angles, rest against a wall, stroke 30 rolls as far as stroke 1.
 - `test_vr_menu.gd`: panel pixel mapping and facing, pointer click/miss/inactive/disabled, stick scroll, VR start menu (panel placement, tabletop model without collision, hand switching, picking a hole loads it), in-hole menu (open/close buttons, no hits while open, vignette, swap hand, resume, reset, back to the list).
 - `test_holes.gd`: rotation helpers, every hole file loads and validates, round trip, strict loader, validator cases, sampler layout, ramp climb and roll-back, falling off an open edge, menu listing and loading, menu skip.
 
@@ -118,7 +118,7 @@ Casey wants all of these, in this order (item 1 done 2026-11-28, waiting for hea
 1. ~~VR aim from the putter face angle.~~ Done, see VR player above.
 2. ~~Cup lip and capture~~ Done 2026-11-28, waiting for headset feel, see Cup lip above. Not done: balls brushing the edge with their centre outside the rim get no horseshoe deflection, and nothing visual marks a lip-out beyond the ball's path.
 3. ~~Ramp steepness~~ Done 2026-11-28, waiting for headset feel: shorter steeper slope plus a climb assist, see Ramps above.
-4. The stop: below 0.12 m/s the `SLOW_DECEL` brake can look like hitting glue. Softer, longer fade; maybe a shorter `REST_TIME` (0.35 s) before the next hit.
+4. ~~The stop~~ Done 2026-11-28, waiting for headset feel: below `SLOW_SPEED` 0.3 m/s the drag eases up to `SLOW_DECEL` 1.6 m/s² (smoothstep, `GolfBall.slow_decel`) instead of jumping to 2.4 at 0.12 m/s; same stopping distance. `REST_TIME` 0.35 -> 0.15 s, so the ball is ready to hit about 0.2 s sooner.
 5. Speed-dependent rails: every hit returns 70% now. Real rails absorb more of a slam and less of a tap, and a little grip along the rail slows glancing shots. Matters more with 12 m/s VR hits.
 6. Seams and ramp edges: check for hops where tiles join and where ramps meet flat floor, with a test, before generated holes arrive. Known: the ramp crest is a sharp 14° edge, so fast balls launch off it (2 cm at 4.5 m/s, 18 cm at 9 m/s, enough to clear a rail). Rounding it needs the slab mesh to support more than one plane per cell.
 

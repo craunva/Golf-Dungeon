@@ -59,6 +59,36 @@ func _test_roll_distance() -> void:
 		last = s
 	_check(not grew, "speed never increases while rolling on flat felt")
 	b.queue_free()
+	await _test_soft_stop()
+
+
+## The ball eases to a stop (no sudden jump in braking) and can be hit again
+## soon after.
+func _test_soft_stop() -> void:
+	var b := await _new_ball(Vector3(-15, 0, 0))
+	b.putt(Vector3(0, 0, -1), 1.0)
+	var prev_speed := 1.0
+	var prev_decel := -1.0
+	var max_jump := 0.0
+	var still_t := -1.0
+	var t := 0.0
+	while not b.at_rest and t < 10.0:
+		await physics_frame
+		t += 1.0 / 90.0
+		var s := b.linear_velocity.length()
+		var decel := (prev_speed - s) * 90.0
+		# Skip the last frame or two: the ball has less speed left than one
+		# frame of braking would take.
+		if prev_decel >= 0.0 and s > 0.01:
+			max_jump = maxf(max_jump, absf(decel - prev_decel))
+		prev_decel = decel
+		prev_speed = s
+		if still_t < 0.0 and s < GolfBall.REST_SPEED:
+			still_t = t
+	print("soft stop: biggest frame-to-frame change in braking %.2f m/s^2, ready %.2f s after going still" % [max_jump, t - still_t])
+	_check(max_jump < 0.3, "braking eases in, no sudden jolt (%.2f m/s^2 per frame)" % max_jump)
+	_check(b.at_rest and t - still_t <= BallPhysics.REST_TIME + 0.03, "ball can be hit again %.2f s after it goes still" % (t - still_t))
+	b.queue_free()
 
 
 ## Straight into the rail: the ball always comes back, slower than it went in,

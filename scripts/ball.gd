@@ -9,7 +9,7 @@ signal fell_out
 const RADIUS := HoleBuilder.BALL_RADIUS
 const MAX_PUTT_SPEED := BallPhysics.MAX_PUTT_SPEED
 const REST_SPEED := 0.03             # below this the ball counts as stopped
-const REST_TIME := 0.35              # for this long
+const REST_TIME := BallPhysics.REST_TIME   # for this long
 const SOLID_MASK := 1                # floors, rails and blocks
 ## Rolling resistance as a constant deceleration (m/s^2). Lower = faster green.
 ## Default and the other ball numbers live in ball_physics.gd.
@@ -148,10 +148,10 @@ func _physics_process(delta: float) -> void:
 		var speed := along.length()
 		if speed > 0.0:
 			var decel := roll_resistance + BallPhysics.ROLL_DRAG * speed
-			# Extra brake to kill a creeping ball, only where it could really
-			# stop. On a ramp it would hold the ball halfway up.
-			if speed < BallPhysics.SLOW_SPEED and n.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)):
-				decel = maxf(decel, BallPhysics.SLOW_DECEL)
+			# Ease into a stop, only where the ball could really stop. On a ramp
+			# the extra brake would hold the ball halfway up.
+			if n.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)):
+				decel = slow_decel(decel, speed)
 			var new_along := along * (maxf(0.0, speed - decel * delta) / speed)
 			linear_velocity = v - along + new_along
 			angular_velocity = n.cross(new_along) / RADIUS
@@ -182,6 +182,16 @@ func _probe_ground() -> Dictionary:
 	if hit.is_empty() or hit.normal.y < 0.5:
 		return {}
 	return {"normal": hit.normal, "distance": from.distance_to(hit.position) * hit.normal.y}
+
+
+## Felt drag near a stop: from `decel` at SLOW_SPEED easing up to SLOW_DECEL
+## at a standstill (smoothstep), so there is no sudden jolt of braking.
+static func slow_decel(decel: float, speed: float) -> float:
+	if speed >= BallPhysics.SLOW_SPEED:
+		return decel
+	var k := 1.0 - speed / BallPhysics.SLOW_SPEED
+	k = k * k * (3.0 - 2.0 * k)
+	return lerpf(decel, maxf(decel, BallPhysics.SLOW_DECEL), k)
 
 
 ## Outcome for a ball whose centre has just crossed the cup rim, from its
