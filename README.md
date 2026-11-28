@@ -50,13 +50,18 @@ Everything works with the putter hand alone:
 | `scripts/putter_model.gd` | The putter mesh. The club is the player's only visible body in both modes, so cosmetic putters swap this |
 | `scripts/vr_player.gd` | XR origin, controllers, putter model, swept hit test between putter head and ball |
 | `tests/test_game.gd` | Headless test of putting, cup detection, stroke counting, reset and a simulated VR swing |
+| `tests/test_physics.gd` | Ball physics: roll-out distance, rail rebounds head-on and at angles (always reflect, never gain speed, no hop) |
 | `tests/test_holes.gd` | Hole format, loader, validator and tile tests, plus ramp climbing and falling off an open edge |
 
 Physics notes:
 - Jolt physics at 90 ticks per second (matches most headsets).
 - Jolt caps spin at 47 rad/s by default. A real size ball rolling at 2 m/s spins at about 94 rad/s, so the cap is raised to 600 in project settings. Without it the ball brakes hard.
 - The ball is frozen while at rest so contact jitter can't make it creep.
-- `roll_resistance` on the ball (0.5 m/s^2) sets green speed: a 2 m/s putt rolls about 4 m.
+- All ball feel numbers live in `scripts/ball_physics.gd` (roll-out, max putt speed, wall bounce and friction, floor). Tune there, then run `tests/test_physics.gd`.
+- Rolling resistance is a constant 0.75 m/s^2 deceleration: a 1 m/s putt rolls about 0.65 m, 2 m/s about 2.5 m, a full 4 m/s putt about 9.5 m.
+- Jolt adds the two materials' bounce together (clamped to 1) and takes the lower friction, so the ball's own material is bounce 0, friction 1 and the surface decides.
+- Rails return 70% of the speed going into them and have no friction (friction made a spinning ball hop off the rail).
+- Jolt ignores bounce below `bounce_velocity_threshold`, 1 m/s by default, which made slow balls slide along rails. Project settings lower it to 0.05 m/s.
 
 ![Hole menu](docs/menu.png)
 
@@ -89,6 +94,7 @@ Physics notes:
 ```
 godot --headless --fixed-fps 90 --path . -s res://tests/test_game.gd
 godot --headless --fixed-fps 90 --path . -s res://tests/test_holes.gd
+godot --headless --fixed-fps 90 --path . -s res://tests/test_physics.gd
 ```
 
 ## Planned later

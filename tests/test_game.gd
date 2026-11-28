@@ -16,7 +16,7 @@ func _run() -> void:
 	_check(vr_script != null and vr_script.can_instantiate(), "vr_player.gd compiles")
 
 	var holed_speeds: Array[float] = []
-	var speeds: Array[float] = [0.8, 1.2, 1.6, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.4, 4.0]
+	var speeds: Array[float] = [0.8, 1.2, 1.6, 2.0, 2.4, 2.8, 3.0, 3.1, 3.2, 3.3, 3.4, 3.6, 4.0]
 	for speed in speeds:
 		var result := await _putt_once(speed)
 		print("speed %.1f m/s -> %s" % [speed, result])

@@ -26,12 +26,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 	root.name = "Hole"
 	parent.add_child(root)
 
-	var wall_phys := PhysicsMaterial.new()
-	wall_phys.friction = 0.2
-	wall_phys.bounce = 0.65
-	var floor_phys := PhysicsMaterial.new()
-	floor_phys.friction = 0.6
-	floor_phys.bounce = 0.05
+	var wall_phys := BallPhysics.wall_material()
+	var floor_phys := BallPhysics.floor_material()
 
 	# --- Floors ----------------------------------------------------------
 	var csg := CSGCombiner3D.new()

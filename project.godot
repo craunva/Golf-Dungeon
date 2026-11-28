@@ -39,6 +39,7 @@ enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")
 common/physics_ticks_per_second=90
 common/max_physics_steps_per_frame=12
 3d/physics_engine="Jolt Physics"
+jolt_physics_3d/simulation/bounce_velocity_threshold=0.05
 jolt_physics_3d/limits/max_angular_velocity=600.0
 
 [rendering]

@@ -7,12 +7,12 @@ signal came_to_rest
 signal fell_out
 
 const RADIUS := HoleBuilder.BALL_RADIUS
-const MAX_PUTT_SPEED := 3.5          # m/s, a hard putt on a mini golf green
+const MAX_PUTT_SPEED := BallPhysics.MAX_PUTT_SPEED
 const REST_SPEED := 0.03             # below this the ball counts as stopped
 const REST_TIME := 0.35              # for this long
 ## Rolling resistance as a constant deceleration (m/s^2). Lower = faster green.
-## At 0.5 a 2 m/s putt rolls about 4 m.
-@export var roll_resistance := 0.5
+## Default and the other ball numbers live in ball_physics.gd.
+@export var roll_resistance := BallPhysics.ROLL_DECEL
 ## Kill zone height; main.gd sets it from the hole (2 m below the lowest floor).
 var out_of_bounds_y := -2.0
 
@@ -31,13 +31,10 @@ func _init() -> void:
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = true
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
-	linear_damp = 0.02
+	linear_damp = BallPhysics.LINEAR_DAMP
 	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
-	angular_damp = 0.2
-	var pm := PhysicsMaterial.new()
-	pm.friction = 0.5
-	pm.bounce = 0.4
-	physics_material_override = pm
+	angular_damp = BallPhysics.ANGULAR_DAMP
+	physics_material_override = BallPhysics.ball_material()
 	collision_layer = 2
 	collision_mask = 1
 
@@ -118,7 +115,9 @@ func _physics_process(delta: float) -> void:
 	var flat := Vector3(v.x, 0, v.z)
 	var flat_speed := flat.length()
 	if absf(v.y) < 0.05 and flat_speed > 0.0:
-		var decel := roll_resistance * (3.0 if flat_speed < 0.12 else 1.0)
+		var decel := roll_resistance
+		if flat_speed < BallPhysics.SLOW_SPEED:
+			decel = maxf(decel, BallPhysics.SLOW_DECEL)
 		var new_speed := maxf(0.0, flat_speed - decel * delta)
 		var new_flat := flat * (new_speed / flat_speed)
 		linear_velocity = Vector3(new_flat.x, v.y, new_flat.z)

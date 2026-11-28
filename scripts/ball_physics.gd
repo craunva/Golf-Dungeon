@@ -1,0 +1,80 @@
+class_name BallPhysics
+extends RefCounted
+## Every number that sets how the ball rolls and bounces, in one place.
+## Used by the ball (ball.gd), the hole builder (floor, walls, cup) and the
+## physics tests. Tune here, then run tests/test_physics.gd.
+##
+## How Godot's Jolt combines two touching materials (measured, Godot 4.7):
+## bounce is the SUM of both (clamped to 1) and friction is the smaller of
+## the two. So the ball's own material is bounce 0 and friction 1, and the
+## surface it touches decides everything.
+
+# --- Rolling on felt ------------------------------------------------------
+## Rolling resistance as a constant deceleration (m/s^2). Higher = slower green.
+## Roll-out distance is v^2 / (2 * ROLL_DECEL): at 0.75 a 1 m/s putt rolls
+## about 0.65 m, 2 m/s about 2.5 m and a full 4 m/s putt about 9.5 m (the
+## slow-speed brake takes a little off each). It was 0.5 before, which felt
+## like ice.
+const ROLL_DECEL := 0.75
+## Hardest putt (m/s). Desktop full power and the VR swing clamp both use it.
+const MAX_PUTT_SPEED := 4.0
+## Below this speed the ball brakes harder so it dies instead of creeping.
+const SLOW_SPEED := 0.12
+const SLOW_DECEL := 2.4
+## Small air drag on top (Jolt linear damping, per second).
+const LINEAR_DAMP := 0.02
+## Zero on purpose: ball.gd keeps the spin matched to the roll, and any spin
+## damping turns into floor friction that brakes fast putts much harder than
+## slow ones (0.2 cost a 4 m/s putt a quarter of its roll).
+const ANGULAR_DAMP := 0.0
+
+# --- Ball material (leave the surface to decide, see above) ---------------
+const BALL_FRICTION := 1.0
+const BALL_BOUNCE := 0.0
+
+# --- Felt floor and cup bottom -------------------------------------------
+## The tile floor is one CSG mesh, and CSG cannot take a physics material, so
+## it always has Godot's default (friction 1, bounce 0). The cup bottom uses
+## the same numbers so a ball behaves the same on both. Roll-out is set by
+## ROLL_DECEL above, not by this friction.
+const FLOOR_FRICTION := 1.0
+## No bounce, so drops into the cup or off a ledge land dead.
+const FLOOR_BOUNCE := 0.0
+
+# --- Rails, banks, bumpers --------------------------------------------------
+## Fraction of the speed into the wall that comes back out (coefficient of
+## restitution). Felt mini golf rails are about 0.6 to 0.75.
+const WALL_BOUNCE := 0.7
+## Low on purpose: a rolling ball's spin rubs on the rail and friction there
+## turns into a hop. With 0.1 the ball keeps its speed along the rail.
+const WALL_FRICTION := 0.0
+
+# --- Jolt engine settings (set in project.godot, checked by the tests) ----
+## Jolt ignores bounce below this impact speed. Its default of 1 m/s made the
+## ball slide along any rail it hit slower than that, which is most of them.
+const JOLT_BOUNCE_THRESHOLD := 0.05
+
+
+static func ball_material() -> PhysicsMaterial:
+	return _material(BALL_FRICTION, BALL_BOUNCE)
+
+
+static func floor_material() -> PhysicsMaterial:
+	return _material(FLOOR_FRICTION, FLOOR_BOUNCE)
+
+
+static func wall_material() -> PhysicsMaterial:
+	return _material(WALL_FRICTION, WALL_BOUNCE)
+
+
+## Expected roll-out on flat felt from a given speed, ignoring the slow-speed
+## brake and damping (both make it a little shorter).
+static func roll_distance(speed: float) -> float:
+	return speed * speed / (2.0 * ROLL_DECEL)
+
+
+static func _material(friction: float, bounce: float) -> PhysicsMaterial:
+	var pm := PhysicsMaterial.new()
+	pm.friction = friction
+	pm.bounce = bounce
+	return pm
