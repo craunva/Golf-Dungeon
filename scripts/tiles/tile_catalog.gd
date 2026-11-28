@@ -83,6 +83,8 @@ const DIP_DEPTH := 0.06
 const DIP_RADIUS := 0.7
 ## Gap: a trench straight across the lane, this wide (m), centred in the cell.
 const GAP_WIDTH := 0.4
+## Spike pit: a square hole this wide (m) in the middle of a room cell.
+const PIT_SIZE := 1.0
 
 
 ## Floor height (metres, relative to the tile's base level) at a local XZ
@@ -109,6 +111,8 @@ static func local_floor_height(def: Dictionary, local: Vector2) -> float:
 			return _bump(local, -DIP_DEPTH, DIP_RADIUS)
 		"gap":
 			return NAN if absf(local.y) < GAP_WIDTH / 2 else 0.0
+		"pit":
+			return NAN if absf(local.x) < PIT_SIZE / 2 and absf(local.y) < PIT_SIZE / 2 else 0.0
 	return 0.0
 
 
@@ -153,6 +157,10 @@ static func _build_defs() -> Dictionary:
 		# A trench across the lane: jump it (kicker before it) or fall in.
 		_flat("gap", "Gap", ["n", "s"], {"floor": "gap", "mesh": 10}),
 		_flat("room_mound", "Room floor with mound", ["n", "e", "s", "w"], {"floor": "mound", "mesh": 12}),
+		# Room cell with a spike pit in the middle: fall in and it costs a stroke.
+		_flat("pit", "Spike pit", ["n", "e", "s", "w"], {"floor": "pit", "mesh": 4, "pit": true}),
+		# The cup out on open room floor (reach it from any side).
+		_flat("room_cup", "Room floor with cup", ["n", "e", "s", "w"], {"feature": "cup"}),
 	]
 	# Ledge: the lane drops one height step at its south edge. Enter from the
 	# higher tile to the south and fall onto this tile's floor; one way only.

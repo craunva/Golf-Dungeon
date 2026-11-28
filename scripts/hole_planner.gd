@@ -258,10 +258,16 @@ func clearance(p: Vector2) -> float:
 		if n.dot(origin - la) < 0.0:
 			n = -n
 		room = minf(room, n.dot(p - la) - wt / 2)
+	if def.get("pit", false):
+		# Keep well clear of a spike pit's edge, like an open drop.
+		var lq := p - origin
+		room = minf(room, maxf(absf(lq.x), absf(lq.y)) - TileCatalog.PIT_SIZE / 2 - (OPEN_MARGIN - MARGIN))
 	for q in _posts.get(c, []):
 		room = minf(room, maxf(absf(p.x - q.x), absf(p.y - q.y)) - POST_HALF)
 	for o in obstacles:
-		if o.kind == "circle":
+		if o.kind == "segment":
+			room = minf(room, Geometry2D.get_closest_point_to_segment(p, o.a, o.b).distance_to(p) - HoleBuilder.WALL_THICKNESS / 2)
+		elif o.kind == "circle":
 			room = minf(room, p.distance_to(o.c) - o.r)
 		else:
 			var q: Vector2 = (p - o.c).rotated(-o.rot)
@@ -543,6 +549,14 @@ func _collect_obstacles() -> void:
 		match o.type:
 			"pillar":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.15))})
+			"rail":
+				var cc := Vector2(o.x, o.z) * TileCatalog.CELL
+				var pa: Array = params.get("a", [-0.5, 0.0])
+				var pb: Array = params.get("b", [0.5, 0.0])
+				obstacles.append({"kind": "segment", "a": cc + Vector2(float(pa[0]), float(pa[1])), "b": cc + Vector2(float(pb[0]), float(pb[1]))})
+				# Its end posts are a little wider than the rail.
+				for e in [pa, pb]:
+					obstacles.append({"kind": "rect", "c": cc + Vector2(float(e[0]), float(e[1])), "half": Vector2.ONE * POST_HALF, "rot": 0.0})
 			"rock":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.18)) * 1.15})
 			"block":

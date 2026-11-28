@@ -1,0 +1,31 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 1,
+  "id": "v-room",
+  "name": "The V",
+  "author": "Casey",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 3,
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-2,"r":0},
+    {"t":"room_cup","x":0,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-3,"r":0}
+  ],
+  "objects": [
+    {"type":"rail","x":0,"y":0,"z":-2,"r":0,"params":{"a":[0.0,0.5],"b":[-1.3,-0.8]}},
+    {"type":"rail","x":0,"y":0,"z":-2,"r":0,"params":{"a":[0.0,0.5],"b":[1.3,-0.8]}},
+    {"type":"torch","x":0,"y":0,"z":0,"r":0,"params":{"offset":[-0.9,0.9]}},
+    {"type":"torch","x":-1,"y":0,"z":-3,"r":0,"params":{"offset":[-0.9,-0.9]}},
+    {"type":"torch","x":1,"y":0,"z":-3,"r":0,"params":{"offset":[0.9,-0.9]}}
+  ],
+  "open_edges": []
+}
