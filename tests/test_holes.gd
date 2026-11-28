@@ -19,6 +19,7 @@ func _run() -> void:
 	_test_validator()
 	_test_sampler_layout()
 	await _test_ramp_climb()
+	await _test_ramp_roll_back()
 	await _test_fall_off_open_edge()
 	await _test_menu()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -127,7 +128,8 @@ func _test_ramp_climb() -> void:
 	# Start just before the foot of the ramp and putt east, up it. The ball may
 	# bounce off the far rail and roll back, so track the highest point reached.
 	main.ball.place(Vector3(2.5, 0, -4))
-	main.take_putt(Vector3.RIGHT, 3.2)
+	# Rolling resistance now also works on slopes, so it takes a firm putt.
+	main.take_putt(Vector3.RIGHT, 3.8)
 	var top := Vector3(-INF, -INF, 0)
 	var t := 0.0
 	while t < 6.0 and not main.ball.at_rest:
@@ -139,6 +141,26 @@ func _test_ramp_climb() -> void:
 	_check(top.x > 7.0 and absf(top.y - (0.5 + GolfBall.RADIUS)) < 0.03, "ball rolls up the ramp onto the upper level (highest %s)" % top.snapped(Vector3.ONE * 0.01))
 	main.queue_free()
 	await process_frame
+
+
+## A putt too soft to crest the ramp must roll back down, never stop halfway up.
+func _test_ramp_roll_back() -> void:
+	for speed in [1.2, 1.8, 2.2, 2.5]:
+		var main := await _fresh_main("res://holes/crypt_sampler.json")
+		main.ball.place(Vector3(2.5, 0, -4))
+		main.take_putt(Vector3.RIGHT, speed)
+		var top_x := -INF
+		var t := 0.0
+		while t < 20.0 and not main.ball.at_rest:
+			await physics_frame
+			t += 1.0 / Engine.physics_ticks_per_second
+			top_x = maxf(top_x, main.ball.global_position.x)
+		var p: Vector3 = main.ball.global_position
+		var on_slope := p.x > 3.05 and p.x < 6.95
+		print("ramp %.1f m/s: up to x=%.2f, rests at %s after %.1f s" % [speed, top_x, p.snapped(Vector3.ONE * 0.01), t])
+		_check(main.ball.at_rest and not on_slope, "%.1f m/s up the ramp: ball does not stop on the slope (rests at x=%.2f)" % [speed, p.x])
+		main.queue_free()
+		await process_frame
 
 
 func _test_fall_off_open_edge() -> void:

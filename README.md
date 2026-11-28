@@ -61,6 +61,8 @@ Physics notes:
 - Rolling resistance is a constant 0.75 m/s^2 deceleration: a 1 m/s putt rolls about 0.65 m, 2 m/s about 2.5 m, a full 4 m/s putt about 9.5 m.
 - Jolt adds the two materials' bounce together (clamped to 1) and takes the lower friction, so the ball's own material is bounce 0, friction 1 and the surface decides.
 - Rails return 70% of the speed going into them and have no friction (friction made a spinning ball hop off the rail).
+- Jolt lets a resting ball sink a few hundredths of a millimetre into the felt on every roll and never pushes it back, and the drag grows with it. The ball lifts itself back onto the surface each step, and `test_physics.gd` checks that stroke 30 rolls as far as stroke 1.
+- Rolling resistance follows the floor, ramps included. The ball can only come to rest where the slope is gentle enough to hold it, so a soft putt up a ramp always rolls back down. Cresting the 0.5 m sampler ramp from its foot takes about 3.8 m/s.
 - Jolt ignores bounce below `bounce_velocity_threshold`, 1 m/s by default, which made slow balls slide along rails. Project settings lower it to 0.05 m/s.
 
 ![Hole menu](docs/menu.png)

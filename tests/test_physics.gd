@@ -26,6 +26,7 @@ func _run() -> void:
 	await _test_head_on_rebounds()
 	await _test_angled_rebounds()
 	await _test_rest_against_wall()
+	await _test_same_roll_every_stroke()
 
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -96,6 +97,31 @@ func _test_rest_against_wall() -> void:
 	await _wait_rest(ball, 10.0)
 	_check(ball.at_rest, "ball tapped into the rail comes to rest")
 	ball.queue_free()
+
+
+## On the real hole floor, the same putt rolls the same distance on stroke 30
+## as on stroke 1. Jolt used to let the resting ball sink a little more each
+## roll, so it dragged harder every stroke.
+func _test_same_roll_every_stroke() -> void:
+	var main: Node = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	for i in 20:
+		await physics_frame
+	var dir := Vector3.FORWARD
+	var first := 0.0
+	var last := 0.0
+	for n in 30:
+		var p0: Vector3 = main.ball.global_position
+		main.ball.putt(dir, 1.5)
+		await _wait_rest(main.ball, 10.0)
+		last = p0.distance_to(main.ball.global_position)
+		if n == 0:
+			first = last
+		dir = -dir
+	print("stroke 1 rolled %.3f m, stroke 30 rolled %.3f m" % [first, last])
+	_check(absf(last - first) < first * 0.02, "30th stroke rolls as far as the first (%.3f vs %.3f m)" % [last, first])
+	main.queue_free()
+	await process_frame
 
 
 func _shoot_at_wall(speed: float, angle_deg: float) -> Dictionary:

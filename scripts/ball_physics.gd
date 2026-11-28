@@ -21,6 +21,10 @@ const MAX_PUTT_SPEED := 4.0
 ## Below this speed the ball brakes harder so it dies instead of creeping.
 const SLOW_SPEED := 0.12
 const SLOW_DECEL := 2.4
+## The ball counts as on the ground when the floor is within this gap.
+const GROUND_PROBE := 0.004
+## If the ball sinks into the felt more than this (m), it is lifted back out.
+const MAX_SINK := 0.000005
 ## Small air drag on top (Jolt linear damping, per second).
 const LINEAR_DAMP := 0.02
 ## Zero on purpose: ball.gd keeps the spin matched to the roll, and any spin

@@ -109,20 +109,36 @@ func _physics_process(delta: float) -> void:
 		return
 	if at_rest:
 		return
-	# Rolling resistance: physics engines model sliding friction but not the
-	# drag of grass/carpet, so slow the ball by a constant amount while it rolls.
 	var v := linear_velocity
-	var flat := Vector3(v.x, 0, v.z)
-	var flat_speed := flat.length()
-	if absf(v.y) < 0.05 and flat_speed > 0.0:
-		var decel := roll_resistance
-		if flat_speed < BallPhysics.SLOW_SPEED:
-			decel = maxf(decel, BallPhysics.SLOW_DECEL)
-		var new_speed := maxf(0.0, flat_speed - decel * delta)
-		var new_flat := flat * (new_speed / flat_speed)
-		linear_velocity = Vector3(new_flat.x, v.y, new_flat.z)
-		angular_velocity = Vector3.UP.cross(new_flat) / RADIUS
-	if linear_velocity.length() < REST_SPEED:
+	var ground := _probe_ground()
+	var slope_accel := 0.0
+	if not ground.is_empty():
+		var n: Vector3 = ground.normal
+		# Jolt lets a resting contact sink a little each roll and never pushes it
+		# back out, so over a round the ball dug into the felt and dragged harder
+		# on every stroke. Lift it back onto the surface.
+		var sink: float = RADIUS - ground.distance
+		if sink > BallPhysics.MAX_SINK:
+			global_position += n * sink
+		# Downhill pull of gravity on a rolling ball (5/7 g sin(slope)).
+		slope_accel = 9.81 * sqrt(maxf(0.0, 1.0 - n.y * n.y)) * 5.0 / 7.0
+		# Rolling resistance: physics engines model sliding friction but not the
+		# drag of felt, so slow the ball by a constant amount while it rolls.
+		var along := v - n * v.dot(n)
+		var speed := along.length()
+		if speed > 0.0:
+			var decel := roll_resistance
+			# Extra brake to kill a creeping ball, only where it could really
+			# stop. On a ramp it would hold the ball halfway up.
+			if speed < BallPhysics.SLOW_SPEED and slope_accel < roll_resistance * 0.5:
+				decel = maxf(decel, BallPhysics.SLOW_DECEL)
+			var new_along := along * (maxf(0.0, speed - decel * delta) / speed)
+			linear_velocity = v - along + new_along
+			angular_velocity = n.cross(new_along) / RADIUS
+	# Only stop on ground the ball could rest on: anywhere steeper, gravity beats
+	# rolling resistance and the ball has to roll back down.
+	var can_rest := not ground.is_empty() and slope_accel < roll_resistance
+	if can_rest and linear_velocity.length() < REST_SPEED:
 		_slow_time += delta
 		if _slow_time >= REST_TIME:
 			linear_velocity = Vector3.ZERO
@@ -132,3 +148,16 @@ func _physics_process(delta: float) -> void:
 			came_to_rest.emit()
 	else:
 		_slow_time = 0.0
+
+
+## The floor under the ball, if it is touching it: {normal, distance} where
+## distance is from the ball centre to the surface. Empty when airborne.
+func _probe_ground() -> Dictionary:
+	var from := global_position
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * (RADIUS + BallPhysics.GROUND_PROBE))
+	q.collision_mask = collision_mask
+	q.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty() or hit.normal.y < 0.5:
+		return {}
+	return {"normal": hit.normal, "distance": from.distance_to(hit.position) * hit.normal.y}
