@@ -58,10 +58,14 @@ const ANGULAR_DAMP := 0.0
 ## over the rim, from its speed and how far off centre its path is. Rather
 ## than leaving it to how the engine happens to clip the sharp cut edge (which
 ## threw balls sideways at random), ball.gd plays out one of four outcomes.
-## Capture speed straight through the centre (m/s). Off centre it shrinks with
-## the chord the ball has to cross: CUP_CAPTURE_SPEED * sqrt(1 - (d / R)^2).
-## About 1.6 m/s for a real cup.
-const CUP_CAPTURE_SPEED := 1.6
+## Capture speed straight through the centre (m/s). Off centre it shrinks:
+## CUP_CAPTURE_SPEED * (1 - (d / R)^2) ^ CUP_OFFSET_FALLOFF.
+## A real cup catches about 1.6 m/s at the centre, falling off with the chord
+## (falloff 0.5). Casey found that too hard to sink (2026-11-28), so the game
+## cup is friendlier: 2.0 m/s at the centre, and it keeps more of that off
+## centre (a ball 2/3 of the way to the edge still drops at up to 1.7 m/s).
+const CUP_CAPTURE_SPEED := 2.0
+const CUP_OFFSET_FALLOFF := 0.3
 ## Below this share of the capture speed the ball drops cleanly. Between it
 ## and the capture speed it hits the back of the cup, pops up and drops.
 const CUP_RATTLE_FROM := 0.7

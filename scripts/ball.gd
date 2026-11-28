@@ -189,7 +189,7 @@ func _probe_ground() -> Dictionary:
 ## [mode, lip turn in radians]. Static so the tests can map it out.
 static func cup_outcome(speed: float, offset: float, side: float) -> Array:
 	var r := HoleBuilder.CUP_RADIUS
-	var cap := BallPhysics.CUP_CAPTURE_SPEED * sqrt(maxf(0.0, 1.0 - pow(offset / r, 2)))
+	var cap := BallPhysics.CUP_CAPTURE_SPEED * pow(maxf(0.0, 1.0 - pow(offset / r, 2)), BallPhysics.CUP_OFFSET_FALLOFF)
 	if speed < BallPhysics.CUP_ALWAYS_DROP_SPEED or speed < cap * BallPhysics.CUP_RATTLE_FROM:
 		return [CupMode.DROP, 0.0]
 	if speed < cap:
@@ -236,18 +236,33 @@ func _update_cup() -> void:
 	var over := rel.length() < HoleBuilder.CUP_RADIUS
 	match _cup_mode:
 		CupMode.DROP, CupMode.RATTLE:
-			# The ball falls in. If it reaches the far side still at the rim, it
-			# hits the back of the cup and bounces back in: a rattle.
-			var outward := flat.dot(rel.normalized()) if rel.length() > 1e-4 else 0.0
-			var near_wall := rel.length() > HoleBuilder.CUP_RADIUS - RADIUS * 0.8
-			if near_wall and outward > 0.0 and p.y > _cup.y - HoleBuilder.CUP_DEPTH + RADIUS:
-				var n := rel.normalized()
-				var back := flat - n * outward * (1.0 + BallPhysics.CUP_RIM_BOUNCE)
-				var pop := 0.0 if _rattled or _cup_mode == CupMode.DROP else 0.25
-				linear_velocity = Vector3(back.x, maxf(v.y, pop), back.z)
-				_rattled = true
-			if p.y < _cup.y - HoleBuilder.CUP_DEPTH * 0.5 and not over:
-				_cup_mode = CupMode.NONE   # escaped somehow; let normal play resume
+			# The ball is going in. Until it has sunk below the rim it falls
+			# with collisions off (the sharp cut edge would otherwise flick it
+			# out), and if it reaches the far side it bounces off the back of
+			# the cup: a rattle. Once below the rim the real cup walls and
+			# bottom take over.
+			var sunk := p.y < _cup.y - RADIUS
+			if rel.length() > HoleBuilder.CUP_RADIUS + RADIUS:
+				# Should not happen, but never leave a ball loose without collisions.
+				collision_mask = SOLID_MASK
+				_cup_mode = CupMode.NONE
+			elif not sunk:
+				collision_mask = 0
+				var dist := rel.length()
+				var outward := flat.dot(rel / dist) if dist > 1e-4 else 0.0
+				if dist > HoleBuilder.CUP_RADIUS - RADIUS * 0.5 and outward > 0.0:
+					var n := rel / dist
+					var back := flat - n * outward * (1.0 + BallPhysics.CUP_RIM_BOUNCE)
+					var pop := 0.0 if _rattled or _cup_mode == CupMode.DROP else 0.25
+					linear_velocity = Vector3(back.x, maxf(v.y, pop), back.z)
+					_rattled = true
+			elif collision_mask == 0:
+				# Tuck it clear of the cup wall before collisions come back.
+				var max_r := HoleBuilder.CUP_RADIUS - RADIUS - 0.001
+				if rel.length() > max_r:
+					var tucked := rel.normalized() * max_r
+					global_position = Vector3(_cup.x + tucked.x, p.y, _cup.z + tucked.z)
+				collision_mask = SOLID_MASK
 		CupMode.LIP_OUT, CupMode.SKIM:
 			if over and flat.length() < BallPhysics.CUP_ALWAYS_DROP_SPEED:
 				_cup_mode = CupMode.DROP   # slowed to a crawl over the hole: it falls
