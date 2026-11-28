@@ -94,22 +94,16 @@ func _test_soft_stop() -> void:
 ## Straight into the rail: the ball always comes back, slower than it went in,
 ## at every speed from a gentle tap to a full putt.
 func _test_head_on_rebounds() -> void:
-	var ratios := {}
 	for speed in [0.15, 0.3, 0.6, 1.0, 1.5, 2.5, 3.5, 6.0, BallPhysics.MAX_VR_PUTT_SPEED]:
 		var r := await _shoot_at_wall(speed, 0.0)
-		ratios[speed] = r.out_speed / maxf(r.in_speed, 1e-4)
 		print("head-on %.2f m/s -> back %.2f m/s (ratio %.2f, peak %.2f, hop %.1f mm)" % [speed, r.out_speed, r.out_speed / r.in_speed, r.peak, r.hop * 1000])
 		_check(r.reflected, "%.2f m/s head-on: ball bounces back off the rail" % speed)
 		_check(r.out_speed < r.in_speed, "%.2f m/s head-on: comes back slower (%.2f < %.2f)" % [speed, r.out_speed, r.in_speed])
 		# Very slow taps hit the slow-speed brake straight away, so only check
 		# how much comes back once the ball is properly rolling.
-		_check(r.in_speed < 0.25 or r.out_speed > r.in_speed * 0.4, "%.2f m/s head-on: keeps some energy (%.2f > 40%% of %.2f)" % [speed, r.out_speed, r.in_speed])
+		_check(r.in_speed < 0.25 or r.out_speed > r.in_speed * 0.5, "%.2f m/s head-on: keeps some energy (%.2f > 50%% of %.2f)" % [speed, r.out_speed, r.in_speed])
 		_check(r.peak <= speed + 0.005, "%.2f m/s head-on: never faster than the putt (peak %.3f)" % [speed, r.peak])
 		_check(r.hop < 0.01, "%.2f m/s head-on: stays on the felt (hop %.1f mm)" % [speed, r.hop * 1000])
-	# Rails give back more of a tap than of a slam.
-	_check(absf(ratios[0.3] - BallPhysics.WALL_BOUNCE_SOFT) < 0.08, "a gentle tap comes back at about %d%% (%.2f)" % [roundi(BallPhysics.WALL_BOUNCE_SOFT * 100), ratios[0.3]])
-	_check(absf(ratios[6.0] - BallPhysics.WALL_BOUNCE_HARD) < 0.06, "a slam comes back at about %d%% (%.2f)" % [roundi(BallPhysics.WALL_BOUNCE_HARD * 100), ratios[6.0]])
-	_check(ratios[1.0] >= ratios[2.5] and ratios[2.5] >= ratios[6.0], "harder hits lose a bigger share (%.2f, %.2f, %.2f)" % [ratios[1.0], ratios[2.5], ratios[6.0]])
 
 
 ## At an angle: the speed across the rail flips and drops, the speed along it
@@ -124,8 +118,6 @@ func _test_angled_rebounds() -> void:
 			_check(r.out_speed < r.in_speed, "%d deg %.1f m/s: slower after the rail (%.2f < %.2f)" % [angle, speed, r.out_speed, r.in_speed])
 			_check(r.peak <= speed + 0.005, "%d deg %.1f m/s: never faster than the putt (peak %.3f)" % [angle, speed, r.peak])
 			_check(r.out_vel.z < r.in_vel.z * 0.7, "%d deg %.1f m/s: keeps going along the rail (%.2f)" % [angle, speed, r.out_vel.z])
-			if speed > 0.5:
-				_check(r.out_vel.z > r.in_vel.z + 0.005, "%d deg %.1f m/s: the rail's grip takes a little off the slide (%.2f -> %.2f)" % [angle, speed, r.in_vel.z, r.out_vel.z])
 
 
 ## A ball that dies against the rail settles there instead of buzzing.

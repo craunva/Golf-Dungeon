@@ -27,7 +27,6 @@ var _cup_mode := CupMode.NONE
 var _cup := Vector3.ZERO
 var _lip_turn := 0.0
 var _rattled := false
-var _prev_velocity := Vector3.ZERO
 var _was_grounded := false
 var _last_ground_normal := Vector3.UP
 var _last_safe_position := Vector3.ZERO
@@ -86,7 +85,6 @@ func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void
 	linear_velocity = dir.normalized() * clampf(speed, 0.0, max_speed)
 	# Start it already rolling (not skidding) so friction does not eat the putt.
 	angular_velocity = Vector3.UP.cross(linear_velocity) / RADIUS
-	_prev_velocity = linear_velocity
 
 
 func place(pos: Vector3) -> void:
@@ -100,7 +98,6 @@ func place(pos: Vector3) -> void:
 	# so keep teleporting it until the server agrees.
 	_place_hold = 3
 	_cup_mode = CupMode.NONE
-	_prev_velocity = Vector3.ZERO
 	_was_grounded = false
 	collision_mask = SOLID_MASK
 	_last_safe_position = pos
@@ -127,8 +124,6 @@ func _physics_process(delta: float) -> void:
 		return
 	if at_rest:
 		return
-	if _cup_mode == CupMode.NONE:
-		_reshape_wall_hit()
 	_update_cup()
 	var v := linear_velocity
 	var ground := _probe_ground()
@@ -201,7 +196,6 @@ func _physics_process(delta: float) -> void:
 			came_to_rest.emit()
 	else:
 		_slow_time = 0.0
-	_prev_velocity = linear_velocity
 
 
 ## The floor under the ball, if it is touching it: {normal, distance} where
@@ -215,32 +209,6 @@ func _probe_ground(gap := BallPhysics.GROUND_PROBE) -> Dictionary:
 	if hit.is_empty() or hit.normal.y < 0.5:
 		return {}
 	return {"normal": hit.normal, "distance": from.distance_to(hit.position) * hit.normal.y}
-
-
-## Rails: Jolt bounces the ball with one fixed restitution. Re-shape each fresh
-## wall hit so a soft tap comes back livelier than a slam, and take a little
-## speed off the slide along the rail. A hit shows up as a sudden horizontal
-## kick against the direction of travel since the last step; its direction is
-## the wall normal. (Contact reports arrive a step late, so they cannot be used.)
-func _reshape_wall_hit() -> void:
-	var v := linear_velocity
-	var kick := Vector3(_prev_velocity.x - v.x, 0, _prev_velocity.z - v.z)
-	if kick.length() < 0.03:
-		return
-	var n := -kick.normalized()                 # points from the wall to the ball
-	var into := -_prev_velocity.dot(n)          # speed into the wall before
-	var out := Vector3(v.x, 0, v.z).dot(n)      # speed away from it now
-	if into < 0.02 or out <= 0.0:
-		return   # not a bounce (braking, a lip-out turn, a cup rattle)
-	var flat := Vector3(v.x, 0, v.z)
-	var tangent := flat - n * out
-	var rebound := BallPhysics.wall_rebound(into)
-	var tspeed := tangent.length()
-	if tspeed > 1e-4:
-		var grip := minf(tspeed, BallPhysics.WALL_GRIP * (into + rebound))
-		tangent *= (tspeed - grip) / tspeed
-	var new_flat := n * rebound + tangent
-	linear_velocity = Vector3(new_flat.x, v.y, new_flat.z)
 
 
 ## Felt drag near a stop: from `decel` at SLOW_SPEED easing up to SLOW_DECEL

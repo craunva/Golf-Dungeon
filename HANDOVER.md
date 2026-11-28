@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-11-28 (physics polish backlog finished: ramp crest hold, seam test).
+Last updated: 2026-11-28 (physics polish backlog finished; speed-dependent rails reverted at Casey's request).
 
 ## State of the game
 
@@ -81,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 Suites:
 - `test_game.gd`: straight putts and cup detection, strokes, reset, VR cap and no tunnelling, simulated VR swing, putter face aim (unit and a turned-face swing), warp, walking, putter smoothing, auto length, stick mapping, desktop swing and aim line.
 - `test_cup.gd`: cup outcome map, slow putts near the centre always drop, a firm centred putt rattles in, a slightly fast off-centre putt lips out to its own side and slower, a very fast putt skims straight over.
-- `test_physics.gd`: roll-out distances, soft stop (no braking jolt, ready within REST_TIME), rail rebounds head-on and at angles (tap 75%, slam 50%, grip slows the slide), rest against a wall, stroke 30 rolls as far as stroke 1.
+- `test_physics.gd`: roll-out distances, soft stop (no braking jolt, ready within REST_TIME), rail rebounds head-on and at angles, rest against a wall, stroke 30 rolls as far as stroke 1.
 - `test_vr_menu.gd`: panel pixel mapping and facing, pointer click/miss/inactive/disabled, stick scroll, VR start menu (panel placement, tabletop model without collision, hand switching, picking a hole loads it), in-hole menu (open/close buttons, no hits while open, vignette, swap hand, resume, reset, back to the list).
 - `test_holes.gd`: rotation helpers, every hole file loads and validates, round trip, strict loader, validator cases, sampler layout, ramp climb and roll-back, no hops at tile seams, ramp crest hop limits, falling off an open edge, menu listing and loading, menu skip.
 
@@ -119,7 +119,7 @@ Casey wants all of these, in this order (item 1 done 2026-11-28, waiting for hea
 2. ~~Cup lip and capture~~ Done 2026-11-28, waiting for headset feel, see Cup lip above. Not done: balls brushing the edge with their centre outside the rim get no horseshoe deflection, and nothing visual marks a lip-out beyond the ball's path.
 3. ~~Ramp steepness~~ Done 2026-11-28, waiting for headset feel: shorter steeper slope plus a climb assist, see Ramps above.
 4. ~~The stop~~ Done 2026-11-28, waiting for headset feel: below `SLOW_SPEED` 0.3 m/s the drag eases up to `SLOW_DECEL` 1.6 m/s² (smoothstep, `GolfBall.slow_decel`) instead of jumping to 2.4 at 0.12 m/s; same stopping distance. `REST_TIME` 0.35 -> 0.15 s, so the ball is ready to hit about 0.2 s sooner.
-5. ~~Speed-dependent rails~~ Done 2026-11-28, waiting for headset feel: `GolfBall._reshape_wall_hit` re-sets each rail bounce from `BallPhysics.wall_rebound()`: 75% back at 0.5 m/s into the rail or less, easing to 50% at 4 m/s and above, plus a little grip along the rail (`WALL_GRIP` 0.06, grows with how hard it hits). A hit is detected as a sudden horizontal kick against the travel direction since the last step (Jolt contact reports arrive a step late, so `_integrate_forces` could not see the hit). Jolt friction on rails stays 0 to avoid the spin hop.
+5. ~~Speed-dependent rails~~ Tried 2026-11-28 (75% back from a tap easing to 50% from a slam, plus a little grip along the rail) and reverted the same day: Casey felt the flat 70% bounce played better. Do not redo without asking.
 6. ~~Seams and ramp edges~~ Done 2026-11-28: flat tile seams were already smooth (merged CSG floor, 0 mm hop at 12 m/s, now tested). The ramp crest is still a sharp edge in the mesh, but `ball.gd` folds up to `CREST_HOLD_SPEED` 1.2 m/s of take-off speed back along the new floor (keeping the ball's speed), like a rounded crest: full desktop putt 14 -> 5 mm hop, 9 m/s 173 -> 27 mm, 12 m/s 348 -> 113 mm. Hard VR slams can still clear a rail off the crest. A real rounded crest in the mesh would need the slab mesh to support more than one plane per cell.
 
 ## Known issues and open questions
