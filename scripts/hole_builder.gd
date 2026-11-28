@@ -46,13 +46,17 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 			continue
 		for c in def.cells:
 			var wc := HoleLayout.world_cell(tile, c)
-			var corners := _cell_corners(wc)
-			var heights: Array[float] = []
-			for p in corners:
-				heights.append(HoleLayout.floor_height(tile, p))
 			# One slab per cell: felt on top, stone on the sides and below.
 			var slab := CSGMesh3D.new()
-			slab.mesh = _slab_mesh(corners, heights, bottom, theme.material("felt"), theme.material("stone_light", 1))
+			if def.get("mesh", 1) > 1:
+				slab.mesh = _shaped_slab_mesh(tile, wc, def.mesh, bottom, theme.material("felt"), theme.material("stone_light", 1))
+				root.add_child(_felt_overlay(tile, wc, def.mesh, theme))
+			else:
+				var corners := _cell_corners(wc)
+				var heights: Array[float] = []
+				for p in corners:
+					heights.append(HoleLayout.floor_height(tile, p))
+				slab.mesh = _slab_mesh(corners, heights, bottom, theme.material("felt"), theme.material("stone_light", 1))
 			csg.add_child(slab)
 
 	# --- Cups --------------------------------------------------------------
@@ -220,6 +224,104 @@ static func _slab_mesh(corners: Array[Vector2], top_h: Array[float], bottom_y: f
 	return mesh
 
 
+## Slab for a shaped floor (hills, mounds, dips, gaps): the top sampled on an
+## n x n grid, a column per grid square down to bottom_y, sides only where a
+## square meets the cell edge or a hole (NAN floor), so the union is closed.
+static func _shaped_slab_mesh(tile: Dictionary, wc: Vector3i, n: int, bottom_y: float, top_mat: Material, side_mat: Material) -> ArrayMesh:
+	var c := Vector2(wc.x, wc.z) * TileCatalog.CELL
+	var half := TileCatalog.CELL / 2
+	var step := TileCatalog.CELL / n
+	var pts := []      # (n+1) x (n+1) top points, null where there is no floor
+	for iz in n + 1:
+		for ix in n + 1:
+			var p := c + Vector2(-half + ix * step, -half + iz * step)
+			var h := HoleLayout.floor_height(tile, p)
+			pts.append(null if is_nan(h) else Vector3(p.x, h, p.y))
+	var solid := func(ix: int, iz: int) -> bool:
+		if ix < 0 or iz < 0 or ix >= n or iz >= n:
+			return false
+		for k in [iz * (n + 1) + ix, iz * (n + 1) + ix + 1, (iz + 1) * (n + 1) + ix, (iz + 1) * (n + 1) + ix + 1]:
+			if pts[k] == null:
+				return false
+		# A square whose middle has no floor is part of a hole too.
+		return not is_nan(HoleLayout.floor_height(tile, c + Vector2(-half + (ix + 0.5) * step, -half + (iz + 0.5) * step)))
+	var mesh := ArrayMesh.new()
+	var top := SurfaceTool.new()
+	top.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides := SurfaceTool.new()
+	sides.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz in n:
+		for ix in n:
+			if not solid.call(ix, iz):
+				continue
+			var a: Vector3 = pts[iz * (n + 1) + ix]
+			var b: Vector3 = pts[iz * (n + 1) + ix + 1]
+			var d: Vector3 = pts[(iz + 1) * (n + 1) + ix]
+			var e: Vector3 = pts[(iz + 1) * (n + 1) + ix + 1]
+			var mid := (a + b + d + e) / 4.0
+			var below := Vector3(mid.x, bottom_y - 1.0, mid.z)
+			_quad(top, a, b, e, d, below)
+			var down := func(p: Vector3) -> Vector3: return Vector3(p.x, bottom_y, p.z)
+			_quad(sides, down.call(a), down.call(b), down.call(e), down.call(d), mid + Vector3.UP)
+			var inside := Vector3(mid.x, (mid.y + bottom_y) / 2, mid.z)
+			if not solid.call(ix, iz - 1):
+				_quad(sides, a, b, down.call(b), down.call(a), inside)
+			if not solid.call(ix, iz + 1):
+				_quad(sides, d, e, down.call(e), down.call(d), inside)
+			if not solid.call(ix - 1, iz):
+				_quad(sides, a, d, down.call(d), down.call(a), inside)
+			if not solid.call(ix + 1, iz):
+				_quad(sides, b, e, down.call(e), down.call(b), inside)
+	top.set_material(top_mat)
+	top.commit(mesh)
+	sides.set_material(side_mat)
+	sides.commit(mesh)
+	return mesh
+
+
+## Visual only, for shaped floors: a smooth-shaded copy of the felt 2 mm above
+## it, lighter where it rises and darker where it dips, so hills, mounds and
+## dips read from the tee (flat-shaded felt barely showed them).
+const FELT_TINT_PER_M := 2.5
+const FELT_HIGH := Color("#7FA656")   # sunlit moss for the tops
+static func _felt_overlay(tile: Dictionary, wc: Vector3i, n: int, theme: HoleTheme) -> MeshInstance3D:
+	var c := Vector2(wc.x, wc.z) * TileCatalog.CELL
+	var half := TileCatalog.CELL / 2
+	var step := TileCatalog.CELL / n
+	var base_y: float = tile.y * TileCatalog.STEP
+	var felt: Color = theme.palette.felt
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var vert := func(ix: int, iz: int) -> Variant:
+		var p := c + Vector2(-half + ix * step, -half + iz * step)
+		var h := HoleLayout.floor_height(tile, p)
+		if is_nan(h):
+			return null
+		return Vector3(p.x, h + 0.002, p.y)
+	for iz in n:
+		for ix in n:
+			var mid_h := HoleLayout.floor_height(tile, c + Vector2(-half + (ix + 0.5) * step, -half + (iz + 0.5) * step))
+			var q: Array = [vert.call(ix, iz), vert.call(ix + 1, iz), vert.call(ix + 1, iz + 1), vert.call(ix, iz + 1)]
+			if is_nan(mid_h) or q.has(null):
+				continue
+			for k in [0, 1, 2, 0, 2, 3]:
+				var v: Vector3 = q[k]
+				var lift: float = (v.y - base_y) * FELT_TINT_PER_M
+				st.set_color(felt.lerp(FELT_HIGH, minf(1.0, lift * 2.5)) if lift > 0.0 else felt.darkened(-lift * 1.5))
+				st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "FeltShape"
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.95
+	mi.material_override = m
+	return mi
+
+
 ## Adds a quad wound so it faces away from `centre` (Godot front faces are clockwise).
 static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, centre: Vector3) -> void:
 	var n := (b - a).cross(c - a)
@@ -238,14 +340,32 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vector2, theme: HoleTheme, shade := 0) -> void:
 	var p0 := Vector3(a.x, HoleLayout.floor_height(tile, a), a.y)
 	var p1 := Vector3(b.x, HoleLayout.floor_height(tile, b), b.y)
+	var sink := 0.05   # reaches a little below the floor so no gap shows on slopes
+	var h := WALL_HEIGHT + sink
+	var lift := 0.0
+	if TileCatalog.get_def(tile.t).get("mesh", 1) > 1:
+		# Shaped floor (hill against this rail, or a gap under it): a level
+		# rail from below the lowest floor to WALL_HEIGHT above the highest.
+		var lo := INF
+		var hi := -INF
+		for i in 21:
+			var fh := HoleLayout.floor_height(tile, a.lerp(b, i / 20.0))
+			if not is_nan(fh):
+				lo = minf(lo, fh)
+				hi = maxf(hi, fh)
+		if lo == INF:
+			lo = 0.0
+			hi = 0.0
+		p0.y = lo
+		p1.y = lo
+		h = hi - lo + WALL_HEIGHT + sink
+		lift = hi - lo
 	var x := (p1 - p0).normalized()
 	var y := (Vector3.UP - x * x.dot(Vector3.UP)).normalized()
 	var z := x.cross(y)
 	var length := p0.distance_to(p1)
-	var sink := 0.05   # reaches a little below the floor so no gap shows on slopes
-	var h := WALL_HEIGHT + sink
 	var basis := Basis(x, y, z)
-	var mid := (p0 + p1) / 2 + y * (WALL_HEIGHT - sink) / 2
+	var mid := (p0 + p1) / 2 + y * (WALL_HEIGHT + lift - sink) / 2
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(length, h, WALL_THICKNESS)

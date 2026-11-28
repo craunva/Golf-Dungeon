@@ -1,0 +1,33 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 1,
+  "id": "tile-showroom",
+  "name": "Tile Showroom",
+  "author": "Casey",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 6,
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"hill_e","x":0,"y":0,"z":-1,"r":0},
+    {"t":"hill_w","x":0,"y":0,"z":-2,"r":0},
+    {"t":"hill_both","x":0,"y":0,"z":-3,"r":0},
+    {"t":"mound","x":0,"y":0,"z":-4,"r":0},
+    {"t":"dip","x":0,"y":0,"z":-5,"r":0},
+    {"t":"ramp","x":0,"y":0,"z":-6,"r":0},
+    {"t":"straight","x":0,"y":1,"z":-8,"r":0},
+    {"t":"ledge","x":0,"y":0,"z":-9,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-10,"r":0},
+    {"t":"gap","x":0,"y":0,"z":-11,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-12,"r":0},
+    {"t":"cup","x":0,"y":0,"z":-13,"r":0}
+  ],
+  "objects": [
+    {"type":"kicker","x":0,"y":0,"z":-11,"r":0,"params":{"offset":[0.0,0.45],"size":[1.6,0.12,0.4]}},
+    {"type":"torch","x":0,"y":0,"z":0,"r":0,"params":{"offset":[-0.9,0.9]}},
+    {"type":"torch","x":0,"y":1,"z":-8,"r":0,"params":{"offset":[0.9,0.0]}},
+    {"type":"torch","x":0,"y":0,"z":-13,"r":0,"params":{"offset":[-0.9,-0.9]}}
+  ],
+  "open_edges": []
+}

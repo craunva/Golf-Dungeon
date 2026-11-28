@@ -2,13 +2,15 @@ extends SceneTree
 ## Renders generated holes to PNGs, one per difficulty, for eyeballing:
 ##   godot --path . -s res://tools/gen_render.gd -- --difficulties=1,3,5 --seed=1 --out=res://docs/generated
 ## Writes <out>_d<difficulty>.png. Needs a window (not --headless).
+## --hole=res://holes/x.json renders that hole instead (with --difficulties=0);
+## --cam=x,y,z --look=x,y,z place the camera by hand.
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 
 func _run() -> void:
-	var args := {"difficulties": "1,3,5", "seed": "1", "out": "user://generated"}
+	var args := {"difficulties": "1,3,5", "seed": "1", "out": "user://generated", "hole": "", "view": "1.3", "cam": "", "look": ""}
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--") and a.contains("="):
 			var kv := a.trim_prefix("--").split("=", true, 1)
@@ -16,7 +18,7 @@ func _run() -> void:
 	root.size = Vector2i(1280, 800)
 	for ds in str(args.difficulties).split(","):
 		var d := int(ds)
-		var h := HoleGenerator.generate(d, int(args.seed) * 100 + d)
+		var h := HoleGenerator.generate(d, int(args.seed) * 100 + d) if args.hole == "" else HoleData.load_json(args.hole)
 		var scene := Node3D.new()
 		root.add_child(scene)
 		var theme := HoleTheme.get_theme(h.theme)
@@ -33,7 +35,12 @@ func _run() -> void:
 		var cam := Camera3D.new()
 		cam.fov = 45
 		scene.add_child(cam)
-		cam.global_position = centre + Vector3(0.3, 1.2, 0.7).normalized() * span * 1.3
+		cam.global_position = centre + Vector3(0.3, 1.2, 0.7).normalized() * span * float(args.view)
+		if args.cam != "":
+			var c3 := str(args.cam).split_floats(",")
+			var l3 := str(args.look).split_floats(",")
+			cam.global_position = Vector3(c3[0], c3[1], c3[2])
+			centre = Vector3(l3[0], l3[1], l3[2])
 		cam.look_at(centre, Vector3.UP)
 		var label := Label.new()
 		label.text = "Difficulty %d  ·  par %d  ·  %d tiles" % [d, h.par, h.tiles.size()]
@@ -49,7 +56,7 @@ func _run() -> void:
 		await RenderingServer.frame_post_draw
 		var path := "%s_d%d.png" % [args.out, d]
 		var err := root.get_texture().get_image().save_png(ProjectSettings.globalize_path(path))
-		print("saved %s (%s) %s" % [path, error_string(err), h.get_meta("generator")])
+		print("saved %s (%s) %s" % [path, error_string(err), h.get_meta("generator", {})])
 		scene.queue_free()
 		await process_frame
 	quit(0)
