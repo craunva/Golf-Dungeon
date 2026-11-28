@@ -36,7 +36,18 @@ static func params(difficulty: int) -> Dictionary:
 		"length": [[2, 4], [4, 7], [5, 8], [6, 9], [6, 10]][i],
 		"ramps": [[0, 0], [0, 1], [0, 1], [1, 1], [1, 2]][i],
 		"max_level": [0, 1, 2, 2, 3][i],
-		"rooms": [[0, 0], [0, 1], [0, 1], [1, 1], [1, 2]][i],
+		"rooms": [[0, 1], [1, 1], [1, 2], [1, 2], [1, 2]][i],
+		# Room kinds (see _big_room) and how likely each is.
+		"room_weights": [
+			{"small": 1.0, "open": 2.0, "loop": 1.0},
+			{"small": 0.3, "open": 2.0, "loop": 1.5, "pit": 1.0, "divider": 1.0},
+			{"small": 0.2, "open": 1.5, "loop": 1.5, "pit": 2.0, "divider": 1.5},
+			{"small": 0.2, "open": 1.0, "loop": 1.5, "pit": 2.0, "divider": 1.5},
+			{"small": 0.2, "open": 1.0, "loop": 2.0, "pit": 2.5, "divider": 1.5},
+		][i],
+		# Chance the hole ends in a cup room (the V, or round a pit) rather
+		# than a cup at the end of a lane.
+		"cup_room": [0.4, 0.45, 0.5, 0.5, 0.5][i],
 		# Set pieces per hole, which kinds and how likely, and how many must be
 		# jumps (gap, wall, drop).
 		"features": [[0, 1], [1, 2], [2, 3], [2, 3], [3, 4]][i],
@@ -136,6 +147,7 @@ class _Walk:
 	## Plain straights on the fairway: {cell, heading, tile}
 	var straights: Array[Dictionary] = []
 	var room_cells: Array[Vector2i] = []
+	var small_rooms: Array = []   # 2x2 rooms (each an Array of 4 cells) for _room_decor
 	var rock_cells: Array[Vector2i] = []   # may lose a rail on hard holes too
 	var no_decor := {}    # cells kept clear of objects (tee, cup, before the cup, used ones)
 	var reserved := {}    # cells that always keep their rails
@@ -199,8 +211,8 @@ class _Walk:
 			var moves := {"straight": 3.0, "turn": p.turn_weight}
 			if ramps_left > 0 and length >= 1 and since_ramp >= 1 and left >= 2:
 				moves["ramp"] = 5.0
-			if rooms_left > 0 and length >= 1 and left >= 3:
-				moves["room"] = 2.0
+			if rooms_left > 0 and length >= 1 and left >= 2:
+				moves["room"] = 5.0
 			if features_left > 0 and length >= 1:
 				moves["feature"] = 4.0 if left <= features_left * 2 else 2.5
 			var placed := false
@@ -216,7 +228,7 @@ class _Walk:
 					"ramp":
 						res = _ramp(cell, from, heading, level)
 					"room":
-						res = _room(cell, from, heading, level)
+						res = _big_room(cell, from, heading, level)
 					"feature":
 						var jumps_needed: bool = _jump_count() < p.jumps_min and features_left <= p.jumps_min - _jump_count()
 						res = _feature(cell, from, heading, level, jumps_needed)
@@ -242,6 +254,13 @@ class _Walk:
 				return false
 		if _jump_count() < p.jumps_min:
 			return false
+		reserved[Vector2i.ZERO] = true
+		if rng.randf() < p.cup_room and _cup_room(cell, from, heading, level):
+			_branches()
+			_room_decor()
+			_open_edges()
+			_torches()
+			return true
 		# The last fairway tile before the cup is a plain straight so the final
 		# putt has a clean run in.
 		if tiles[used[from]].t != "straight":
@@ -322,6 +341,7 @@ class _Walk:
 		var cells := [cell, cell + fv, cell + sv, cell + fv + sv]
 		if not _free(cells, from):
 			return {}
+		small_rooms.append(cells)
 		for c in cells:
 			_add("plaza", c, level, 0, [c])
 			room_cells.append(c)
@@ -334,6 +354,123 @@ class _Walk:
 		]
 		var e: Dictionary = exits[rng.randi() % exits.size()]
 		return {"cell": e.cell, "from": e.from, "heading": e.heading, "level": level, "cells": 2}
+
+	## A room grid entered at `cell` (row 0, column `entry`), `w` columns
+	## across and `d` rows deep in direction h. {cells: {Vector2i(col,row):
+	## cell}, side: across direction} or {} if it does not fit.
+	func _grid(cell: Vector2i, from: Vector2i, h: String, w: int, d: int, entry: int, skip := []) -> Dictionary:
+		var side: String = HoleGenerator.TURN_RIGHT[h]
+		var fv: Vector2i = TileCatalog.DIR_VEC[h]
+		var sv: Vector2i = TileCatalog.DIR_VEC[side]
+		var cells := {}
+		for row in d:
+			for col in w:
+				if Vector2i(col, row) in skip:
+					continue
+				cells[Vector2i(col, row)] = cell + fv * row + sv * (col - entry)
+		if not _free(cells.values(), from):
+			return {}
+		return {"cells": cells, "fv": fv, "sv": sv}
+
+	func _lay_room(g: Dictionary, level: int, special := {}) -> void:
+		for k in g.cells:
+			var c: Vector2i = g.cells[k]
+			_add(special.get(k, "plaza"), c, level, 0, [c])
+			room_cells.append(c)
+			level_of[c] = level
+			no_decor[c] = true
+
+	## Rooms that open the hole up:
+	##   small:   the old 2x2.
+	##   open:    3 wide, 2-3 deep, maybe a pillar in it.
+	##   loop:    a ring of 8 cells round a solid block: two ways round.
+	##   pit:     3x3 with a spike pit in the middle: go left or right of it.
+	##   divider: 3x3 with a rail down the middle: two lanes that meet again.
+	func _big_room(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var w: Dictionary = p.room_weights.duplicate()
+		while not w.is_empty():
+			var kind := _pick(w)
+			w.erase(kind)
+			var res := {}
+			match kind:
+				"small":
+					res = _room(cell, from, h, level)
+				"open":
+					var d := rng.randi_range(2, 3)
+					var g := _grid(cell, from, h, 3, d, rng.randi_range(0, 2))
+					if not g.is_empty():
+						_lay_room(g, level)
+						if rng.randf() < 0.5:
+							var c: Vector2i = g.cells[Vector2i(1, d - 1 if d == 2 else 1)]
+							var off := Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3))
+							objects.append({"type": "pillar", "x": c.x, "y": level, "z": c.y, "r": 0,
+									"params": {"offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)], "radius": snappedf(rng.randf_range(0.15, 0.25), 0.01)}})
+						res = _room_exit(g, d, h, level)
+				"loop":
+					var g := _grid(cell, from, h, 3, 3, 1, [Vector2i(1, 1)])
+					if not g.is_empty():
+						# Sometimes one side of the ring is a pit room: the short
+						# way round is risky.
+						var special := {}
+						if difficulty >= 3 and rng.randf() < 0.5:
+							special[Vector2i([0, 2][rng.randi() % 2], 1)] = "pit"
+						_lay_room(g, level, special)
+						res = {"cell": g.cells[Vector2i(1, 2)] + g.fv, "from": g.cells[Vector2i(1, 2)], "heading": h, "level": level, "cells": 3}
+				"pit":
+					var g := _grid(cell, from, h, 3, 3, 1)
+					if not g.is_empty():
+						_lay_room(g, level, {Vector2i(1, 1): "pit"})
+						res = _room_exit(g, 3, h, level)
+				"divider":
+					var g := _grid(cell, from, h, 3, 3, 1)
+					if not g.is_empty():
+						_lay_room(g, level)
+						# A rail down the middle from just inside the entry row to
+						# just short of the far row: two lanes either side.
+						var mid: Vector2i = g.cells[Vector2i(1, 1)]
+						var fvf := Vector2(g.fv)
+						var a := -fvf * 1.0
+						var b := fvf * 1.2
+						objects.append({"type": "rail", "x": mid.x, "y": level, "z": mid.y, "r": 0,
+								"params": {"a": [a.x, a.y], "b": [b.x, b.y]}})
+						res = {"cell": g.cells[Vector2i(1, 2)] + g.fv, "from": g.cells[Vector2i(1, 2)], "heading": h, "level": level, "cells": 3}
+			if not res.is_empty():
+				features.append("room_" + kind)
+				return res
+		return {}
+
+	## Leave a room grid ahead from one of its far-row cells.
+	func _room_exit(g: Dictionary, d: int, h: String, level: int) -> Dictionary:
+		var col := rng.randi_range(0, 2)
+		var last: Vector2i = g.cells[Vector2i(col, d - 1)]
+		return {"cell": last + g.fv, "from": last, "heading": h, "level": level, "cells": d}
+
+	## End the hole in a room with the cup out on its floor:
+	##   v:   Casey's drawing. The cup sits in a V of rails that opens away
+	##        from the entrance, so you go round an arm and come back down.
+	##   pit: the cup beyond a spike pit, go round either side.
+	func _cup_room(cell: Vector2i, from: Vector2i, h: String, level: int) -> bool:
+		var g := _grid(cell, from, h, 3, 3, 1)
+		if g.is_empty():
+			return false
+		var fvf := Vector2(g.fv)
+		var svf := Vector2(g.sv)
+		if rng.randf() < 0.6:
+			_lay_room(g, level, {Vector2i(1, 1): "room_cup"})
+			var cup: Vector2i = g.cells[Vector2i(1, 1)]
+			var apex := -fvf * rng.randf_range(0.45, 0.55)
+			var arm := rng.randf_range(1.1, 1.4)
+			for sgn in [-1.0, 1.0]:
+				var end: Vector2 = apex + fvf * arm + svf * arm * sgn
+				objects.append({"type": "rail", "x": cup.x, "y": level, "z": cup.y, "r": 0,
+						"params": {"a": [snappedf(apex.x, 0.01), snappedf(apex.y, 0.01)], "b": [snappedf(end.x, 0.01), snappedf(end.y, 0.01)]}})
+			features.append("cup_v")
+		else:
+			_lay_room(g, level, {Vector2i(1, 1): "pit", Vector2i(1, 2): "room_cup"})
+			features.append("cup_pit")
+		for c in g.cells.values():
+			reserved[c] = true
+		return true
 
 	## Turn some straights into T-junctions with a short dead-end spur.
 	func _branches() -> void:
@@ -502,10 +639,8 @@ class _Walk:
 
 	## Rooms get one feature at most: a mound in one corner cell, or a pillar.
 	func _room_decor() -> void:
-		var rooms_seen := 0
-		for i in range(0, room_cells.size(), 4):
-			rooms_seen += 1
-			var c: Vector2i = room_cells[i + rng.randi_range(0, 3)]
+		for room in small_rooms:
+			var c: Vector2i = room[rng.randi_range(0, 3)]
 			var roll := rng.randf()
 			if difficulty >= 2 and roll < 0.4:
 				var t: int = used[c]
@@ -537,6 +672,8 @@ class _Walk:
 		cells.append_array(room_cells)
 		cells.append_array(rock_cells)
 		for c in cells:
+			if reserved.has(c):
+				continue
 			for d in TileCatalog.DIRS:
 				if not used.has(c + TileCatalog.DIR_VEC[d]) and rng.randf() < p.open_share:
 					open_edges.append({"x": c.x, "y": level_of[c], "z": c.y, "d": d})
