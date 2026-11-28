@@ -55,6 +55,7 @@ Everything works with the putter hand alone:
 | `scripts/putter_model.gd` | The putter mesh. The club is the player's only visible body in both modes, so cosmetic putters swap this |
 | `scripts/vr_player.gd` | XR origin, controllers, putter model, swept hit test between putter head and ball |
 | `tests/test_game.gd` | Headless test of putting, cup detection, stroke counting, reset and a simulated VR swing |
+| `tests/test_lab.gd` | Physics Lab hole: grinding round curved rails, jumping off the kicker, pillar bounce |
 | `tests/test_cup.gd` | Cup lip: clean drops, rattles, lip-outs and skims at the test hole's cup |
 | `tests/test_physics.gd` | Ball physics: roll-out distance, rail rebounds head-on and at angles (always reflect, never gain speed, no hop) |
 | `tests/test_holes.gd` | Hole format, loader, validator and tile tests, plus ramp climbing and falling off an open edge |
@@ -80,10 +81,10 @@ Physics notes:
 ![Crypt sampler hole](docs/tiles_crypt_sampler.png)
 
 - Grid: 2 m x 2 m cells, heights in 0.5 m steps. Directions: n = -Z, e = +X, s = +Z, w = -X. Rotation `r` is degrees around +Y, so `r: 90` turns a tile's north edge to face west.
-- Tiles: `tee`, `cup`, `straight`, `corner` (with a 45 degree bank block in the outer corner), `t_junction`, `cross`, `dead_end`, `plaza` (open floor; tile several into a room) and `ramp` (1 x 2 cells, up one step: slope in the first cell, flat landing in the second).
+- Tiles: `tee`, `cup`, `straight`, `corner` (with a 45 degree bank block in the outer corner), `curve` (turns round a quarter-circle rail), `t_junction`, `cross`, `dead_end`, `plaza` (open floor; tile several into a room) and `ramp` (1 x 2 cells, up one step: slope in the first cell, flat landing in the second).
 - Each tile edge has a socket: open (fairway continues) or wall. Two open sockets join when they face each other at the same height. Any edge that does not join gets a 15 cm stone rail automatically.
 - `open_edges` lists edges that should have no rail, so the ball can fall off there (hard holes). Falling 2 m below the lowest floor costs one stroke and puts the ball back where it was hit from.
-- Objects sit on top of tiles: `block` (stone bumper, `params.size` and `params.offset` in metres) and `torch` (decor with a light; at most 3 lights per hole for Quest 2).
+- Objects sit on top of tiles: `block` (stone bumper, `params.size` and `params.offset` in metres), `kicker` (jump wedge, `params.size` = [width, height, run]), `pillar` (round post, `params.radius`) and `torch` (decor with a light; at most 3 lights per hole for Quest 2).
 - A theme only changes the look, never collision, so any hole can switch themes.
 
 ```json

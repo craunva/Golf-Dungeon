@@ -1,0 +1,147 @@
+extends SceneTree
+## Physics Lab hole tests: godot --headless --fixed-fps 90 --path . -s res://tests/test_lab.gd
+## The curved rails (grinding), the kicker (jumping) and the round pillars.
+
+var failures := 0
+var main: Node
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var h := HoleData.load_json("res://holes/physics_lab.json")
+	var report := HoleValidator.check(h)
+	_check(h != null and report.ok and report.warnings.is_empty(), "Physics Lab loads and validates with no warnings")
+	var listed: Array = (load("res://scripts/hole_menu.gd") as GDScript).list_holes()
+	_check(listed.any(func(e): return e.hole.hole_name == "Physics Lab"), "Physics Lab is in the hole picker")
+	main = load("res://main.tscn").instantiate()
+	main.hole_path = "res://holes/physics_lab.json"
+	root.add_child(main)
+	for i in 20:
+		await physics_frame
+	await _test_grind()
+	await _test_kicker_jump()
+	await _test_kicker_too_slow()
+	await _test_pillar()
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _floor_gap(p: Vector3) -> float:
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP, p + Vector3.DOWN * 2)
+	q.collision_mask = 1
+	q.exclude = [main.ball.get_rid()]
+	var hit: Dictionary = main.ball.get_world_3d().direct_space_state.intersect_ray(q)
+	return INF if hit.is_empty() else p.y - hit.position.y - GolfBall.RADIUS
+
+
+## Roll along the west rail into the first curve: the ball should ride round
+## the quarter circle smoothly (no snag where facets meet, no hop) and leave
+## heading east.
+func _test_grind() -> void:
+	var centre := Vector3(1.0, 0, -5.0)   # inner corner of the curve tile at (0, -3)
+	var r_face := TileCatalog.CELL - HoleBuilder.WALL_THICKNESS
+	for speed in [1.5, 3.0]:
+		main.ball.place(Vector3(-r_face + 1.0 + GolfBall.RADIUS + 0.003, 0, -4.4))
+		for i in 4:
+			await physics_frame
+		main.ball.putt(Vector3.FORWARD, speed)
+		var worst_drop := 0.0
+		var hop := 0.0
+		var on_arc := 0
+		var closest := INF
+		var prev: float = speed
+		for i in 240:
+			await physics_frame
+			var p: Vector3 = main.ball.global_position
+			var s: float = main.ball.linear_velocity.length()
+			var rel := Vector2(p.x - centre.x, p.z - centre.z)
+			if rel.x < 0.0 and rel.y < 0.0:   # inside the curve's quarter
+				on_arc += 1
+				closest = minf(closest, r_face - rel.length())
+				worst_drop = maxf(worst_drop, prev - s)
+				hop = maxf(hop, _floor_gap(p))
+			prev = s
+			if p.x > 1.2 or main.ball.at_rest:
+				break
+		var v: Vector3 = main.ball.linear_velocity
+		var heading := rad_to_deg(Vector3.RIGHT.angle_to(Vector3(v.x, 0, v.z)))
+		print("grind %.1f m/s: %d frames on the curve, worst one-frame speed drop %.3f m/s, hop %.1f mm, closest to rail face %.1f mm, leaves %.0f deg off east" % [speed, on_arc, worst_drop, hop * 1000, closest * 1000, heading])
+		_check(on_arc > 10, "%.1f m/s: ball rides round the curve" % speed)
+		_check(worst_drop < 0.05, "%.1f m/s: no snag on the curve (worst one-frame drop %.3f m/s)" % [speed, worst_drop])
+		_check(hop < 0.003, "%.1f m/s: stays on the felt round the curve (%.1f mm)" % [speed, hop * 1000])
+		_check(closest > GolfBall.RADIUS - 0.004, "%.1f m/s: never sinks into the rail (%.1f mm from the face)" % [speed, closest * 1000])
+		_check(heading < 20.0, "%.1f m/s: comes out heading east (%.0f deg off)" % [speed, heading])
+
+
+## A firm putt up the kicker leaves it in the air and lands further down.
+func _test_kicker_jump() -> void:
+	main.ball.place(Vector3(0, 0, 0))
+	for i in 4:
+		await physics_frame
+	main.ball.putt(Vector3.FORWARD, 3.5)
+	var air := 0.0
+	var top := 0.0
+	var land_z := INF
+	var airborne := false
+	for i in 300:
+		await physics_frame
+		var p: Vector3 = main.ball.global_position
+		var gap := _floor_gap(p)
+		top = maxf(top, p.y - GolfBall.RADIUS)
+		# Off the back of the kicker (z < -2.03) and clear of the floor.
+		if p.z < -2.03 and gap > 0.01:
+			airborne = true
+			air += 1.0 / 90.0
+		elif airborne and land_z == INF and gap < 0.003:
+			land_z = p.z
+		if main.ball.at_rest:
+			break
+	print("kicker 3.5 m/s: %.2f s in the air, top %.2f m above the floor, lands at z=%.2f" % [air, top, land_z])
+	_check(airborne and air > 0.1, "a firm putt jumps off the kicker (%.2f s in the air)" % air)
+	_check(land_z < -2.4, "and lands well past it (z=%.2f)" % land_z)
+	# A ball leaving an 18 degree, 15 cm lip at speed v rises at most
+	# (v sin a)^2 / 2g above it. Any higher and the physics added energy.
+	var a := atan(0.15 / 0.45)
+	_check(top < 0.15 + pow(3.5 * sin(a), 2) / 19.62 + 0.01, "no higher than real physics allows (%.2f m)" % top)
+
+
+## Too soft to clear the kicker: the ball rolls back off it and stops on the floor.
+func _test_kicker_too_slow() -> void:
+	main.ball.place(Vector3(0, 0, -0.9))
+	for i in 4:
+		await physics_frame
+	main.ball.putt(Vector3.FORWARD, 1.1)
+	for i in 600:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+	var p: Vector3 = main.ball.global_position
+	print("kicker 1.1 m/s: rests at %s" % p.snapped(Vector3.ONE * 0.01))
+	_check(main.ball.at_rest and absf(p.y - GolfBall.RADIUS) < 0.003, "a soft putt rolls back off the kicker and stops on the felt")
+
+
+## Straight into the big pillar: the ball comes back, slower.
+func _test_pillar() -> void:
+	var pillar := Vector3(2, 0, -6)
+	main.ball.place(pillar + Vector3(-0.6, 0, 0))
+	for i in 4:
+		await physics_frame
+	main.ball.putt(Vector3.RIGHT, 1.5)
+	var back := 0.0
+	for i in 120:
+		await physics_frame
+		var v: Vector3 = main.ball.linear_velocity
+		if v.x < -0.05:
+			back = Vector3(v.x, 0, v.z).length()
+			break
+	print("pillar: comes back at %.2f m/s" % back)
+	_check(back > 0.3 and back < 1.5, "the pillar bounces the ball back, slower (%.2f m/s)" % back)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1

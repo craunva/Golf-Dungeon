@@ -97,6 +97,8 @@ static func _build_defs() -> Dictionary:
 		_flat("straight", "Straight", ["n", "s"]),
 		# Corner enters from the south and turns east; a bank block cuts the outer corner.
 		_flat("corner", "Corner", ["s", "e"], {"bank": "nw"}),
+		# Curve enters from the south and turns east round a quarter-circle rail.
+		_flat("curve", "Curve", ["s", "e"], {"curve": "nw"}),
 		_flat("t_junction", "T-junction", ["w", "e", "s"]),
 		_flat("cross", "Cross", ["n", "e", "s", "w"]),
 		_flat("dead_end", "Dead end", ["s"]),

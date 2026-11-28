@@ -1,0 +1,33 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 1,
+  "id": "physics-lab",
+  "name": "Physics Lab",
+  "author": "Casey",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 4,
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-1,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-2,"r":0},
+    {"t":"curve","x":0,"y":0,"z":-3,"r":0},
+    {"t":"straight","x":1,"y":0,"z":-3,"r":90},
+    {"t":"curve","x":2,"y":0,"z":-3,"r":180},
+    {"t":"straight","x":2,"y":0,"z":-4,"r":0},
+    {"t":"curve","x":2,"y":0,"z":-5,"r":270},
+    {"t":"straight","x":1,"y":0,"z":-5,"r":90},
+    {"t":"cup","x":0,"y":0,"z":-5,"r":90}
+  ],
+  "objects": [
+    {"type":"kicker","x":0,"y":0,"z":-1,"r":0,"params":{"offset":[0.0,0.2],"size":[0.8,0.15,0.45]}},
+    {"type":"pillar","x":1,"y":0,"z":-3,"r":0,"params":{"radius":0.2}},
+    {"type":"pillar","x":2,"y":0,"z":-4,"r":0,"params":{"offset":[-0.4,0.3],"radius":0.1}},
+    {"type":"pillar","x":2,"y":0,"z":-4,"r":0,"params":{"offset":[0.4,-0.3],"radius":0.1}},
+    {"type":"torch","x":0,"y":0,"z":0,"r":0,"params":{"offset":[-0.9,0.9]}},
+    {"type":"torch","x":2,"y":0,"z":-4,"r":0,"params":{"offset":[0.9,0.0]}},
+    {"type":"torch","x":0,"y":0,"z":-5,"r":0,"params":{"offset":[-0.9,-0.9]}}
+  ],
+  "open_edges": []
+}

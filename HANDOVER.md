@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-11-28 (physics polish backlog finished; speed-dependent rails reverted at Casey's request).
+Last updated: 2026-11-28 (Physics Lab test hole: curve tile, kicker and pillar objects).
 
 ## State of the game
 
@@ -52,7 +52,9 @@ Orbit camera around the ball. Left mouse press and drag back fills a power meter
 ### Tile kit and hole files (`scripts/hole_data.gd`, `scripts/tiles/*`, `scripts/hole_builder.gd`, `holes/*.json`)
 - Format `golfdungeon.hole` v1 (example in `README.md`). `HoleData` is the only reader/writer: strict loader (format and version check, size cap, unknown tiles skipped with warnings). Bump `VERSION` and add a migration step for any format change; the generator, designer and multiplayer must all use this format.
 - Grid: 2 m cells, 0.5 m height steps; n = -Z, e = +X; `r` is degrees around +Y (r 90 turns north to face west).
-- `TileCatalog` defines each tile's footprint, floor and sockets (tee, cup, straight, corner with bank block, t_junction, cross, dead_end, plaza, ramp). `HoleLayout` joins sockets and decides rails and open drops. `HoleValidator` checks one tee, a cup, no overlaps and a tee-to-cup path; warns on open edges.
+- `TileCatalog` defines each tile's footprint, floor and sockets (tee, cup, straight, corner with bank block, curve with a quarter-circle rail, t_junction, cross, dead_end, plaza, ramp).
+- Curve tile (`curve`, def key `curve: "nw"`): `HoleBuilder._add_curved_rail` builds a quarter-circle rail centred on the inner corner, 32 facets, as one trimesh (`ConcavePolygonShape3D`, backface collision on) so there are no box joints to snag on; its face meets the straight rails' inner faces. The straight rails on the walled edges stay behind it. The visual is double-sided because triangle winding flips with tile rotation.
+- Objects: `block` (box bumper), `kicker` (jump wedge, `params.size` [width, height, run], default [0.8, 0.15, 0.45] = 18°; climbs towards local -Z; own body with no bounce or friction; its front edge is buried 3 cm below the floor because Jolt treated a floor-level edge as a wall and killed half the ball's speed), `pillar` (round post, `params.radius`, `params.height`), `torch` (decor). `HoleLayout` joins sockets and decides rails and open drops. `HoleValidator` checks one tee, a cup, no overlaps and a tee-to-cup path; warns on open edges.
 - `HoleBuilder` builds geometry procedurally. All floors go into one CSG combiner, so collision is one seamless mesh and the cup is a real hole. Unjoined edges get 15 cm rails; `open_edges` leaves them off.
 - Objects: `block` bumper and `torch` (max 3 lights per hole, for Quest 2).
 
@@ -80,6 +82,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 
 Suites:
 - `test_game.gd`: straight putts and cup detection, strokes, reset, VR cap and no tunnelling, simulated VR swing, putter face aim (unit and a turned-face swing), warp, walking, putter smoothing, auto length, stick mapping, desktop swing and aim line.
+- `test_lab.gd`: Physics Lab validates and is listed, grinding round a curved rail (no snag, no hop, exits on line), jumping off the kicker (airborne, lands past it, no higher than ballistics), soft putt rolls back off the kicker, pillar bounce.
 - `test_cup.gd`: cup outcome map, slow putts near the centre always drop, a firm centred putt rattles in, a slightly fast off-centre putt lips out to its own side and slower, a very fast putt skims straight over.
 - `test_physics.gd`: roll-out distances, soft stop (no braking jolt, ready within REST_TIME), rail rebounds head-on and at angles, rest against a wall, stroke 30 rolls as far as stroke 1.
 - `test_vr_menu.gd`: panel pixel mapping and facing, pointer click/miss/inactive/disabled, stick scroll, VR start menu (panel placement, tabletop model without collision, hand switching, picking a hole loads it), in-hole menu (open/close buttons, no hits while open, vignette, swap hand, resume, reset, back to the list).

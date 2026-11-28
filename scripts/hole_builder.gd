@@ -113,6 +113,11 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 		var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
 		_add_wall(walls, tile, origin + TileCatalog.rotate_point(la, tile.r), origin + TileCatalog.rotate_point(lb, tile.r), theme, 1)
 
+	for tile in data.tiles:
+		var curve: String = TileCatalog.get_def(tile.t).get("curve", "")
+		if not curve.is_empty():
+			_add_curved_rail(walls, tile, curve, theme)
+
 	# --- Tee -------------------------------------------------------------
 	for tile in data.tiles:
 		if TileCatalog.get_def(tile.t).get("feature", "") == "tee":
@@ -148,6 +153,25 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 				rune.transform = xf.translated_local(Vector3(0, size.y / 2 + 0.002, 0))
 				rune.material_override = theme.material("accent")
 				walls.add_child(rune)
+			"kicker":
+				# Jump ramp: a wedge climbing towards local -Z (north at r = 0),
+				# with a sheer back so the ball leaves it in the air.
+				var ks: Array = params.get("size", [0.8, 0.15, 0.45])   # width, height, run
+				# Its own body: on the rails' body it bounced balls back like a
+				# wall. No bounce and no friction: the felt drag is applied by
+				# ball.gd, and contact friction at the foot of the wedge took a
+				# third of the ball's speed.
+				var kb := StaticBody3D.new()
+				kb.name = "Kicker"
+				var kphys := PhysicsMaterial.new()
+				kphys.friction = 0.0
+				kphys.bounce = 0.0
+				kb.physics_material_override = kphys
+				root.add_child(kb)
+				_add_kicker(kb, Vector3(xz.x, base_y, xz.y), o.r, float(ks[0]), float(ks[1]), float(ks[2]), theme)
+			"pillar":
+				# Round post to bounce off or roll round.
+				_add_pillar(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.15)), float(params.get("height", WALL_HEIGHT + 0.05)), theme)
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
 				if lit:
@@ -331,4 +355,142 @@ static func _add_box(body: Node3D, size: Vector3, xf: Transform3D, mat: Material
 	mi.mesh = mesh
 	mi.transform = xf
 	mi.material_override = mat
+	body.add_child(mi)
+
+
+## Quarter-circle rail across a corner of a curve tile. `corner` names the outer
+## corner (e.g. "nw"); the arc is centred on the opposite (inner) corner, and
+## its face meets the inner faces of the straight rails on the two walled
+## edges, so a ball runs off a straight rail onto the curve without a step.
+## Collision is one smooth trimesh strip (many short facets, no box joints to
+## snag on).
+const CURVE_SEGMENTS := 32
+
+static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: String, theme: HoleTheme) -> void:
+	var half := TileCatalog.CELL / 2
+	var sx := -1.0 if corner.contains("w") else 1.0
+	var sz := -1.0 if corner.contains("n") else 1.0
+	var centre := Vector2(-sx * half, -sz * half)   # inner corner, local
+	var r_in := TileCatalog.CELL - WALL_THICKNESS
+	var r_out := TileCatalog.CELL
+	var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
+	var floor_y := HoleLayout.floor_height(tile, origin)
+	var sink := 0.05
+	var y0 := floor_y - sink
+	var y1 := floor_y + WALL_HEIGHT
+	# The arc sweeps from the outer corner's x side to its z side.
+	var a0 := atan2(0.0, sx)          # pointing along +-x from the centre
+	var a1 := atan2(sz, 0.0)          # pointing along +-z from the centre
+	if absf(a1 - a0) > PI:
+		a1 += TAU if a1 < a0 else -TAU
+	var inner: Array[Vector3] = []
+	var outer: Array[Vector3] = []
+	for i in CURVE_SEGMENTS + 1:
+		var a := lerpf(a0, a1, float(i) / CURVE_SEGMENTS)
+		var dir := Vector2(cos(a), sin(a))
+		var pi_ := origin + TileCatalog.rotate_point(centre + dir * r_in, tile.r)
+		var po := origin + TileCatalog.rotate_point(centre + dir * r_out, tile.r)
+		inner.append(Vector3(pi_.x, 0, pi_.y))
+		outer.append(Vector3(po.x, 0, po.y))
+	var faces := PackedVector3Array()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in CURVE_SEGMENTS:
+		var i0 := inner[i]
+		var i1 := inner[i + 1]
+		var o0 := outer[i]
+		var o1 := outer[i + 1]
+		var quads := [
+			[i0 + Vector3.UP * y0, i1 + Vector3.UP * y0, i1 + Vector3.UP * y1, i0 + Vector3.UP * y1],   # inner face
+			[i0 + Vector3.UP * y1, i1 + Vector3.UP * y1, o1 + Vector3.UP * y1, o0 + Vector3.UP * y1],   # top
+			[o0 + Vector3.UP * y1, o1 + Vector3.UP * y1, o1 + Vector3.UP * y0, o0 + Vector3.UP * y0],   # outer face
+		]
+		for q in quads:
+			for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]:
+				faces.append_array(PackedVector3Array(tri))
+				for v in tri:
+					st.add_vertex(v)
+	var cs := CollisionShape3D.new()
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true   # winding differs by rotation; collide from both sides
+	shape.set_faces(faces)
+	cs.shape = shape
+	body.add_child(cs)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	# Triangle winding flips with the tile's rotation, so draw both sides.
+	var mat: BaseMaterial3D = theme.material("stone_light", 1).duplicate()
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	body.add_child(mi)
+
+
+## Wedge jump ramp. `pos` is the middle of its footprint on the floor; it
+## climbs `height` over `run` towards local -Z, `width` across.
+static func _add_kicker(body: StaticBody3D, pos: Vector3, r: int, width: float, height: float, run: float, theme: HoleTheme) -> void:
+	var w := width / 2
+	var l := run / 2
+	# The slope runs on below the floor so its front edge is buried. An edge
+	# at floor level is what the ball meets first, and Jolt's contact
+	# prediction treated it as a wall: a 2.75 m/s ball lost over half its speed.
+	var sink := 0.03
+	var front := l + sink * run / height
+	var pts := PackedVector3Array([
+		Vector3(-w, -sink, front), Vector3(w, -sink, front),  # buried front edge
+		Vector3(-w, -sink, -l), Vector3(w, -sink, -l),        # back, under the floor
+		Vector3(-w, height, -l), Vector3(w, height, -l),      # high back edge
+	])
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(r)), pos)
+	var cs := CollisionShape3D.new()
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = pts
+	cs.shape = shape
+	cs.transform = xf
+	body.add_child(cs)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tris := [
+		[0, 4, 1], [1, 4, 5],     # slope
+		[2, 3, 4], [3, 5, 4],     # back
+		[0, 2, 4], [1, 5, 3],     # sides
+	]
+	for t in tris:
+		for i in t:
+			st.add_vertex(pts[i])
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.transform = xf
+	var kmat: BaseMaterial3D = theme.material("stone_dark").duplicate()
+	kmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = kmat
+	body.add_child(mi)
+	# A gold stripe along the lip so the kicker reads from the tee.
+	var lip := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(width, 0.01, 0.03)
+	lip.mesh = lm
+	lip.transform = xf.translated_local(Vector3(0, height - 0.002, -l + 0.015))
+	lip.material_override = theme.material("accent")
+	body.add_child(lip)
+
+
+static func _add_pillar(body: StaticBody3D, pos: Vector3, radius: float, height: float, theme: HoleTheme) -> void:
+	var cs := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	cs.shape = shape
+	cs.position = pos + Vector3.UP * height / 2
+	body.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = height
+	cm.radial_segments = 32
+	mi.mesh = cm
+	mi.position = cs.position
+	mi.material_override = theme.material("stone_dark")
 	body.add_child(mi)
