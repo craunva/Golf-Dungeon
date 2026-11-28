@@ -92,6 +92,7 @@ func _test_vr_swing() -> void:
 	await physics_frame
 	var hand: Node3D = vr.right
 	hand.global_transform = Transform3D.IDENTITY
+	vr.snap_putter()
 	var head_offset: Vector3 = vr.head.global_position - hand.global_position
 	var ball_pos: Vector3 = main.ball.global_position
 	var speed := 1.5
@@ -142,6 +143,7 @@ func _test_vr_warp_and_move() -> void:
 	# (out of the right palm), i.e. down the line to the cup when the club
 	# hangs straight down.
 	vr.right.global_basis = vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(-90 - vr.SHAFT_PITCH_DEG))
+	vr.snap_putter()
 	var face: Vector3 = vr.face_direction()
 	_check(face.dot(-right_dir) > 0.9, "putter face points out of the right palm, toward the cup (face=%s)" % face.snapped(Vector3.ONE * 0.01))
 
@@ -156,6 +158,39 @@ func _test_vr_warp_and_move() -> void:
 	_check(absf(Vector2(moved.x, moved.z).length() - expect) < 0.05, "left stick walks at MOVE_SPEED (%.2f m)" % Vector2(moved.x, moved.z).length())
 	_check((moved * Vector3(1, 0, 1)).normalized().dot((look * Vector3(1, 0, 1)).normalized()) > 0.99, "left stick forward walks the way the headset looks (moved=%s)" % moved.snapped(Vector3.ONE * 0.01))
 	_check(absf(vr._head_velocity.length()) < 0.01, "walking does not count as a putter swing")
+
+	# Stability: a held-still hand with tracking jitter gives a calmer head,
+	# while a steady swing-speed move is followed closely.
+	vr.right.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-75)), Vector3(0, 1, -0.3))
+	vr.snap_putter()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var raw_spread := 0.0
+	var smooth_spread := 0.0
+	var prev_raw: Vector3 = vr.head.global_position
+	var prev_smooth: Vector3 = prev_raw
+	var base_t: Transform3D = vr.right.transform
+	var dt := 1.0 / 90.0
+	for i in 90:
+		var jitter := Basis.from_euler(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), 0) * deg_to_rad(0.5))
+		vr.right.transform = Transform3D(base_t.basis * jitter, base_t.origin)
+		var raw: Vector3 = vr.to_global(vr._putter_target() * vr.head.position)
+		vr._smooth_putter(dt)
+		var sm: Vector3 = vr.head.global_position
+		raw_spread += raw.distance_to(prev_raw)
+		smooth_spread += sm.distance_to(prev_smooth)
+		prev_raw = raw
+		prev_smooth = sm
+	_check(smooth_spread < raw_spread * 0.5, "putter stability cuts head jitter (%.3f m -> %.3f m of wobble)" % [raw_spread, smooth_spread])
+	vr.right.transform = base_t
+	vr.snap_putter()
+	var lag := 0.0
+	for i in 30:
+		vr.right.transform.origin += Vector3(-1.5 * dt, 0, 0)
+		vr._smooth_putter(dt)
+		var want: Vector3 = vr.to_global(vr._putter_target() * vr.head.position)
+		lag = want.distance_to(vr.head.global_position)
+	_check(lag < 0.01, "a 1.5 m/s swing is followed within 1 cm (%.4f m)" % lag)
 
 	# One-handed: the putter-hand stick walks forward/back and turns sideways.
 	var s: GDScript = vr.get_script()

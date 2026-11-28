@@ -30,6 +30,14 @@ const FACE_ROLL_DEG := 90.0
 ## tilted, so only the face direction follows the hand. Set false to have the
 ## head follow the controller rigidly.
 const KEEP_HEAD_LEVEL := true
+## Steadies the putter against tracking jitter, which the long shaft magnifies.
+## 0 = rigidly follows the controller, 1 = heavy smoothing. The smoothing backs
+## off as the head speeds up, so a real swing stays quick and keeps its speed.
+## GUESS: 0.6.
+var putter_stability := 0.6
+## Head speed (m/s) at and above which there is no smoothing at all.
+const STABILITY_FULL_SPEED := 0.5
+const SPEED_FILTER_RATE := 25.0    # how quickly the smoothing notices a swing (1/s)
 
 # --- Hitting -----------------------------------------------------------------
 const HEAD_SIZE := PutterModel.HEAD_SIZE
@@ -79,6 +87,9 @@ var _cooldown := 0.0
 var _turn_ready := true
 var _warp_ready := true
 var _moving := false
+var _prev_head_target := Vector3.ZERO
+var _head_target_vel := Vector3.ZERO
+var _putter_offset := Transform3D.IDENTITY   # grip-pose -> putter, from the constants above
 var _vignette: MeshInstance3D
 var _vignette_radius := VIGNETTE_OPEN
 var _comfort_pulse := 0.0             # keeps the vignette closed briefly after a snap turn
@@ -114,16 +125,55 @@ func _make_controller(tracker: String, node_name: String) -> XRController3D:
 
 
 func _attach_putter(hand: XRController3D) -> void:
-	if putter.get_parent():
-		putter.get_parent().remove_child(putter)
-	hand.add_child(putter)
+	# The putter lives under the origin (so walking and turning carry it
+	# rigidly) and chases the hand in _process, smoothed.
+	if putter.get_parent() != self:
+		if putter.get_parent():
+			putter.get_parent().remove_child(putter)
+		add_child(putter)
 	putter_hand = hand
 	var roll := FACE_ROLL_DEG if hand == right else -FACE_ROLL_DEG
 	# Euler order YXZ: roll around the shaft first, then tilt.
-	putter.rotation_degrees = Vector3(SHAFT_PITCH_DEG, 0, roll)
+	_putter_offset = Transform3D(Basis.from_euler(Vector3(deg_to_rad(SHAFT_PITCH_DEG), 0, deg_to_rad(roll))), Vector3.ZERO)
 	head.transform = Transform3D(Basis.IDENTITY, head.position)
-	_level_head()
+	snap_putter()
 	_last_head_local = to_local(head.global_position)
+
+
+## Where the putter would be if it were held rigidly, in origin space.
+func _putter_target() -> Transform3D:
+	return putter_hand.transform * _putter_offset
+
+
+## Put the putter exactly in the hand, with no smoothing.
+func snap_putter() -> void:
+	putter.transform = _putter_target()
+	_prev_head_target = putter.transform * head.position
+	_head_target_vel = Vector3.ZERO
+	_level_head()
+
+
+## Low-pass the putter toward the hand. The follow rate rises with how fast the
+## head is moving, so small jitter is filtered but a swing is not damped.
+func _smooth_putter(delta: float) -> void:
+	var target := _putter_target()
+	if putter_stability <= 0.0 or delta <= 0.0:
+		putter.transform = target
+		return
+	# Speed of the hand's head point, itself low-passed: jitter averages out to
+	# almost nothing, a swing does not (the "one euro filter" idea).
+	var head_target := target * head.position
+	var raw_vel := (head_target - _prev_head_target) / delta
+	_prev_head_target = head_target
+	_head_target_vel = _head_target_vel.lerp(raw_vel, 1.0 - exp(-SPEED_FILTER_RATE * delta))
+	var fast := clampf(_head_target_vel.length() / STABILITY_FULL_SPEED, 0.0, 1.0)
+	# Follow rate per second: slow when still (heavier with more stability),
+	# effectively instant at swing speed.
+	var still_rate := lerpf(60.0, 6.0, clampf(putter_stability, 0.0, 1.0))
+	var rate := lerpf(still_rate, 400.0, fast * fast)
+	var a := 1.0 - exp(-rate * delta)
+	var b := putter.transform.basis.get_rotation_quaternion().slerp(target.basis.get_rotation_quaternion(), a)
+	putter.transform = Transform3D(Basis(b), putter.transform.origin.lerp(target.origin, a))
 
 
 ## The way the putter face points (the swing direction it is set up for).
@@ -199,6 +249,7 @@ func _on_button(button: String, hand: XRController3D) -> void:
 
 
 func _process(delta: float) -> void:
+	_smooth_putter(delta)
 	_level_head()
 	_update_vignette(delta)
 	if _toast_time > 0.0:
