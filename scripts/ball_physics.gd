@@ -48,6 +48,14 @@ const SLOW_DECEL := 1.6
 ## How long the ball must stay nearly still (s) before it counts as stopped and
 ## can be hit again. Was 0.35.
 const REST_TIME := 0.15
+## Ramp crests are a sharp edge in the mesh, so a ball going over one would
+## take off at the full slope angle. ball.gd folds up to this much of the
+## take-off speed (m/s, across the new floor) back along it, like a rounded
+## crest: a full 4.5 m/s desktop putt stays on the felt, a 12 m/s VR slam
+## hops about 15 cm instead of 35. CREST_PROBE is how far below the ball (m)
+## it looks for the floor that tilted away.
+const CREST_HOLD_SPEED := 1.2
+const CREST_PROBE := 0.05
 ## The ball counts as on the ground when the floor is within this gap.
 const GROUND_PROBE := 0.004
 ## If the ball sinks into the felt more than this (m), it is lifted back out.

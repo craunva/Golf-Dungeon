@@ -28,6 +28,8 @@ var _cup := Vector3.ZERO
 var _lip_turn := 0.0
 var _rattled := false
 var _prev_velocity := Vector3.ZERO
+var _was_grounded := false
+var _last_ground_normal := Vector3.UP
 var _last_safe_position := Vector3.ZERO
 var _place_transform := Transform3D.IDENTITY
 var _place_hold := 0
@@ -99,6 +101,7 @@ func place(pos: Vector3) -> void:
 	_place_hold = 3
 	_cup_mode = CupMode.NONE
 	_prev_velocity = Vector3.ZERO
+	_was_grounded = false
 	collision_mask = SOLID_MASK
 	_last_safe_position = pos
 	at_rest = true
@@ -129,6 +132,30 @@ func _physics_process(delta: float) -> void:
 	_update_cup()
 	var v := linear_velocity
 	var ground := _probe_ground()
+	if _was_grounded:
+		# Over a crest (the top of a ramp) the floor tilts away. Fold up to
+		# CREST_HOLD_SPEED of the take-off speed back along the new floor, as a
+		# rounded crest would, keeping the ball's speed. Slow and medium balls
+		# stay on the felt; only hard hits still hop.
+		var under := ground if not ground.is_empty() else _probe_ground(BallPhysics.CREST_PROBE)
+		if not under.is_empty() and (under.normal as Vector3).dot(_last_ground_normal) < 0.9999:
+			var n2: Vector3 = under.normal
+			var lift := v.dot(n2)
+			if lift > 0.0:
+				var keep := maxf(0.0, lift - BallPhysics.CREST_HOLD_SPEED)
+				var speed := v.length()
+				var nv := v - n2 * (lift - keep)
+				if nv.length() > 1e-4:
+					nv = nv.normalized() * speed
+				linear_velocity = nv
+				v = nv
+				if keep == 0.0:
+					if under.distance > RADIUS:
+						global_position -= n2 * (under.distance - RADIUS)
+					ground = under
+	_was_grounded = not ground.is_empty()
+	if _was_grounded:
+		_last_ground_normal = ground.normal
 	var slope_accel := 0.0
 	if not ground.is_empty():
 		var n: Vector3 = ground.normal
@@ -179,9 +206,9 @@ func _physics_process(delta: float) -> void:
 
 ## The floor under the ball, if it is touching it: {normal, distance} where
 ## distance is from the ball centre to the surface. Empty when airborne.
-func _probe_ground() -> Dictionary:
+func _probe_ground(gap := BallPhysics.GROUND_PROBE) -> Dictionary:
 	var from := global_position
-	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * (RADIUS + BallPhysics.GROUND_PROBE))
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * (RADIUS + gap))
 	q.collision_mask = SOLID_MASK
 	q.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)

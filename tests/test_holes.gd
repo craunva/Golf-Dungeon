@@ -20,6 +20,7 @@ func _run() -> void:
 	_test_sampler_layout()
 	await _test_ramp_climb()
 	await _test_ramp_crest_at_vr_cap()
+	await _test_seams_and_crest_hops()
 	await _test_ramp_roll_back()
 	await _test_fall_off_open_edge()
 	await _test_menu()
@@ -220,6 +221,40 @@ func _test_ramp_roll_back() -> void:
 			_check(took <= 2.0, "%.1f m/s up the ramp: rolls back to the foot within 2 s of stalling (%.1f s)" % [speed, took])
 		main.queue_free()
 		await process_frame
+
+
+## Highest the ball gets above the floor under it on one putt.
+func _max_hop(path: String, start: Vector3, dir: Vector3, speed: float) -> float:
+	var main := await _fresh_main(path)
+	main.ball.place(start)
+	main.ball.putt(dir, speed, 20.0)
+	var hop := 0.0
+	for i in 150:
+		await physics_frame
+		var p: Vector3 = main.ball.global_position
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP, p + Vector3.DOWN * 2)
+		q.collision_mask = 1
+		q.exclude = [main.ball.get_rid()]
+		var hit: Dictionary = main.ball.get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			hop = maxf(hop, p.y - hit.position.y - GolfBall.RADIUS)
+		if main.ball.at_rest:
+			break
+	main.queue_free()
+	await process_frame
+	return hop
+
+
+## Tile seams are smooth at any speed, and the ramp crest only launches hard hits.
+func _test_seams_and_crest_hops() -> void:
+	for speed in [4.5, 12.0]:
+		var h := await _max_hop("res://holes/test_hole.json", Vector3(-0.6, 0, 0.5), Vector3.FORWARD, speed)
+		_check(h < 0.002, "%.1f m/s down the test hole: no hop at tile seams (%.1f mm)" % [speed, h * 1000])
+	var crest_desktop := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, BallPhysics.MAX_PUTT_SPEED)
+	var crest_slam := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, 12.0)
+	print("ramp crest hop: %.1f mm at a full desktop putt, %.0f mm at 12 m/s (was 14 and 348 before the crest hold)" % [crest_desktop * 1000, crest_slam * 1000])
+	_check(crest_desktop < 0.008, "a full desktop putt stays on the felt over the ramp crest (%.1f mm)" % (crest_desktop * 1000))
+	_check(crest_slam < 0.15, "a 12 m/s slam hops less than 15 cm off the crest (%.0f mm)" % (crest_slam * 1000))
 
 
 func _test_fall_off_open_edge() -> void:
