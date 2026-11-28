@@ -105,10 +105,22 @@ const FLOOR_BOUNCE := 0.0
 
 # --- Rails, banks, bumpers --------------------------------------------------
 ## Fraction of the speed into the wall that comes back out (coefficient of
-## restitution). Felt mini golf rails are about 0.6 to 0.75.
+## restitution) for Jolt's own solve. ball.gd then re-sets the rebound from
+## the speed-dependent numbers below, so this only matters if that is off.
 const WALL_BOUNCE := 0.7
-## Low on purpose: a rolling ball's spin rubs on the rail and friction there
-## turns into a hop. With 0.1 the ball keeps its speed along the rail.
+## Rails give back more of a gentle tap than of a slam, as real rubber and
+## wood rails do: WALL_BOUNCE_SOFT at or below WALL_SOFT_SPEED (m/s into the
+## rail), easing down to WALL_BOUNCE_HARD at WALL_HARD_SPEED and above.
+const WALL_BOUNCE_SOFT := 0.75
+const WALL_BOUNCE_HARD := 0.5
+const WALL_SOFT_SPEED := 0.5
+const WALL_HARD_SPEED := 4.0
+## A little grip along the rail during the hit (Coulomb style: grows with how
+## hard the ball hits). Slows glancing shots slightly; never stops or reverses
+## the slide. Applied in script, not as Jolt friction, so it adds no spin hop.
+const WALL_GRIP := 0.06
+## Jolt friction stays zero: a rolling ball's spin rubs on the rail and Jolt
+## friction there turns into a hop (14 mm at 3.5 m/s with 0.1).
 const WALL_FRICTION := 0.0
 
 # --- Jolt engine settings (set in project.godot, checked by the tests) ----
@@ -138,6 +150,13 @@ static func roll_distance(speed: float) -> float:
 	var a := ROLL_DECEL
 	var k := ROLL_DRAG
 	return (speed - (a / k) * log(1.0 + k * speed / a)) / k
+
+
+## Rebound speed off a rail for a ball hitting it at `into` m/s (normal part).
+static func wall_rebound(into: float) -> float:
+	var t := clampf((into - WALL_SOFT_SPEED) / (WALL_HARD_SPEED - WALL_SOFT_SPEED), 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	return into * lerpf(WALL_BOUNCE_SOFT, WALL_BOUNCE_HARD, t)
 
 
 static func _material(friction: float, bounce: float) -> PhysicsMaterial:
