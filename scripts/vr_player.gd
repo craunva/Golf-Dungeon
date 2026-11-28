@@ -53,7 +53,21 @@ const SPEED_FILTER_RATE := 25.0    # how quickly the smoothing notices a swing (
 
 # --- Hitting -----------------------------------------------------------------
 const HEAD_SIZE := PutterModel.HEAD_SIZE
-const HIT_GAIN := 1.25             # ball speed / head speed (a putter is ~1.3-1.7)
+## Swing power curve: ball speed = HIT_GAIN * head_speed ^ HIT_CURVE (m/s).
+## Roll-out grows with the square of ball speed, so the old straight 1.25x
+## multiplier made distance jump with every bit of extra swing (soft barely
+## moved, a little more flew). The curve evens that out: soft taps go a bit
+## further than before, firm swings a bit less far. Roughly: 0.2 m/s head ->
+## 0.25 m roll, 0.5 -> 0.7 m, 1 -> 1.5 m, 2 -> 3.5 m. GUESS: tune in headset.
+## HIT_GAIN is the ball speed from a 1 m/s swing.
+const HIT_GAIN := 1.53
+## 1 = straight multiplier (the old feel), lower = more even. GUESS: 0.58.
+const HIT_CURVE := 0.58
+## Above this head speed (m/s) every extra 1 m/s of swing adds HIT_SLAM_GAIN
+## m/s of ball speed, so a real slam still reaches the VR cap (9 m/s ball) at
+## about 8.7 m/s head speed.
+const HIT_CURVE_END := 2.0
+const HIT_SLAM_GAIN := 1.0
 const MIN_HIT_SPEED := 0.08
 const HIT_COOLDOWN := 0.6
 ## How much the putter face, rather than the path of the swing, decides where
@@ -468,6 +482,14 @@ func _snap_turn(angle: float) -> void:
 	_comfort_pulse = 0.25
 
 
+## Ball speed from putter head speed (m/s), before the VR speed cap.
+static func hit_speed(head_speed: float) -> float:
+	var h := maxf(head_speed, 0.0)
+	if h <= HIT_CURVE_END:
+		return HIT_GAIN * pow(h, HIT_CURVE)
+	return HIT_GAIN * pow(HIT_CURVE_END, HIT_CURVE) + HIT_SLAM_GAIN * (h - HIT_CURVE_END)
+
+
 ## Where a putt starts: mostly where the face points, partly along the swing
 ## path. Both are flattened. Mini golf blades hit off either side, so a face
 ## pointing back along the swing counts as the other side of the blade.
@@ -498,7 +520,7 @@ func _check_hit(from: Vector3, to: Vector3) -> void:
 	if Vector2(d.x, d.z).length() > reach or absf(d.y) > GolfBall.RADIUS + HEAD_SIZE.z:
 		return
 	var dir := aim_direction(Vector3(_head_velocity.x, 0, _head_velocity.z), head.global_basis.y)
-	if game.take_putt(dir, flat_speed * HIT_GAIN, BallPhysics.MAX_VR_PUTT_SPEED):
+	if game.take_putt(dir, hit_speed(flat_speed), BallPhysics.MAX_VR_PUTT_SPEED):
 		_cooldown = HIT_COOLDOWN
 		putter_hand.trigger_haptic_pulse("haptic", 0.0, clampf(flat_speed, 0.2, 1.0), 0.08, 0.0)
 

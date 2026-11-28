@@ -73,6 +73,7 @@ func _run() -> void:
 
 	await _test_vr_swing()
 	_test_face_aim()
+	_test_swing_power_curve()
 	await _test_vr_closed_face_swing()
 	await _test_vr_warp_and_move()
 	await _test_desktop_swing()
@@ -144,6 +145,26 @@ func _test_vr_swing() -> void:
 	_check(v.z < -1.0 and absf(v.x) < 0.05, "ball leaves along the swing direction at about swing speed x gain (v=%s)" % v.snapped(Vector3.ONE * 0.01))
 	main.queue_free()
 	await process_frame
+
+
+## Swing speed to roll-out is even: no swing step makes the distance jump.
+func _test_swing_power_curve() -> void:
+	var vr: GDScript = load("res://scripts/vr_player.gd")
+	var heads := [0.1, 0.2, 0.35, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0]
+	var line := ""
+	for h in heads:
+		var roll := BallPhysics.roll_distance(minf(vr.hit_speed(h), BallPhysics.MAX_VR_PUTT_SPEED))
+		line += " %.2f->%.2fm" % [h, roll]
+	print("swing -> roll:" + line)
+	_check(BallPhysics.roll_distance(vr.hit_speed(0.5)) > 0.6, "a soft 0.5 m/s swing rolls over half a metre")
+	_check(BallPhysics.roll_distance(vr.hit_speed(1.0)) < 4.0, "a medium 1 m/s swing stays under 4 m")
+	# Across the putting range (up to a 2 m/s swing), doubling the swing should
+	# much less than quadruple the roll. Above that is slam territory.
+	for h in [0.25, 0.5, 1.0]:
+		var r := BallPhysics.roll_distance(vr.hit_speed(h * 2)) / BallPhysics.roll_distance(vr.hit_speed(h))
+		_check(r < 2.8, "doubling a %.2f m/s swing multiplies the roll by %.2f (under 2.8, was 4)" % [h, r])
+	_check(vr.hit_speed(9.0) >= BallPhysics.MAX_VR_PUTT_SPEED, "a 9 m/s slam reaches the VR cap (%.1f m/s)" % vr.hit_speed(9.0))
+	_check(vr.hit_speed(2.01) > vr.hit_speed(2.0) and absf(vr.hit_speed(2.001) - vr.hit_speed(1.999)) < 0.01, "the power curve has no step where it turns straight")
 
 
 ## The putter face decides most of where the ball goes.
