@@ -53,6 +53,33 @@ const LINEAR_DAMP := 0.02
 ## slow ones (0.2 cost a 4 m/s putt a quarter of its roll).
 const ANGULAR_DAMP := 0.0
 
+# --- Cup lip -----------------------------------------------------------------
+## What a ball does crossing the cup is decided when its centre first passes
+## over the rim, from its speed and how far off centre its path is. Rather
+## than leaving it to how the engine happens to clip the sharp cut edge (which
+## threw balls sideways at random), ball.gd plays out one of four outcomes.
+## Capture speed straight through the centre (m/s). Off centre it shrinks with
+## the chord the ball has to cross: CUP_CAPTURE_SPEED * sqrt(1 - (d / R)^2).
+## About 1.6 m/s for a real cup.
+const CUP_CAPTURE_SPEED := 1.6
+## Below this share of the capture speed the ball drops cleanly. Between it
+## and the capture speed it hits the back of the cup, pops up and drops.
+const CUP_RATTLE_FROM := 0.7
+## How much speed comes back off the back wall of the cup in a rattle.
+const CUP_RIM_BOUNCE := 0.3
+## Up to this many times the capture speed the ball lips out: it catches the
+## rim, swings round it and leaves at an angle, slower. Faster than that it
+## skims straight over.
+const CUP_LIP_OUT_RATIO := 1.8
+## Lip-out turn (degrees): biggest for a ball only just too fast.
+const CUP_LIP_MAX_DEG := 70.0
+const CUP_LIP_MIN_DEG := 12.0
+## Share of the speed a ball keeps after lipping out, and after skimming over.
+const CUP_LIP_KEEP := 0.6
+const CUP_SKIM_KEEP := 0.9
+## A ball over the hole slower than this always falls in.
+const CUP_ALWAYS_DROP_SPEED := 0.15
+
 # --- Ball material (leave the surface to decide, see above) ---------------
 const BALL_FRICTION := 1.0
 const BALL_BOUNCE := 0.0

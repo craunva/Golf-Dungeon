@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-11-28 (ramps: steeper short slope, climb assist, roll back promptly).
+Last updated: 2026-11-28 (cup lip: drops, rattles, lip-outs, skims).
 
 ## State of the game
 
@@ -25,6 +25,7 @@ Engine: Godot 4.7.2 standard (not .NET), GDScript, Jolt physics at 90 ticks/s.
 ### Ball and putting physics (`scripts/ball.gd`, `scripts/ball_physics.gd`)
 - Real ball: 42.7 mm, 45.9 g. Every feel number lives in `ball_physics.gd`; tune there and run the physics suite.
 - Rolling resistance is `ROLL_DECEL` 0.8 m/s² plus `ROLL_DRAG` 0.15/s x speed, along the floor slope (ramps included). The speed part does most of the drag. `BallPhysics.roll_distance()` gives the expected roll-out. Script forces spin to match roll. The ball freezes at rest so contact jitter cannot make it creep, and it only counts as stopped on ground flatter than `MAX_REST_SLOPE_DEG` 2° (or a slope too gentle for gravity to beat the felt, none in the kit), so it never parks on a ramp.
+- Cup lip (`GolfBall.cup_outcome`, `_update_cup`; numbers `CUP_*` in `ball_physics.gd`): when the ball's centre first crosses the rim, its speed and how far its path is off centre pick one outcome. Capture speed is `CUP_CAPTURE_SPEED` 1.6 m/s through the centre, shrinking with the chord off centre. Under 70% of it: clean drop. 70-100%: hits the back of the cup, pops and drops (rattle). Up to 1.8x: lip-out, swings 70° (just too fast) to 12° round the rim to the ball's own side and keeps 60% of its speed. Faster: skims straight over keeping 90%. Any ball crawling over the hole (< 0.15 m/s) drops. During a lip-out or skim the ball is carried level across the opening with collisions off (`collision_mask` 0) until it clears the far edge, because Jolt's speculative contacts treat the sharp cut edge as a wall and launched it (1.35 m/s straight up at 3.3 m/s). Balls whose centre stays outside the rim are left to the engine. `main.gd` gives the ball the cup positions (`HoleBuilder.build` returns `cups`).
 - Ramps: the felt drag is the same everywhere (Casey did not want ramps to feel slippery). Two things make them playable instead: the ramp tile's slope is all in its first cell (0.5 m over 2 m, 14°) with a flat landing cell, so there is half as much slope to drag over and gravity clearly beats the felt on the way back; and `RAMP_CLIMB_GRAVITY` 0.7 means a ball rolling uphill feels 70% of gravity's pull (100% rolling down). Result on the sampler: the softest putt that crests from 0.5 m out is 3.3 m/s (73% desktop power, was a full 4.5), and a stalled ball is back at the foot within 2 s (was up to 8). Tradeoff: the climb assist is not real physics (a ball comes back down faster than it went up); set it to 1.0 for pure physics, which needs about 3.6 m/s. The sharp crest launches fast balls: 2 cm hop at 4.5 m/s, 18 cm at 9 m/s and 36 cm at the 12 m/s VR cap, enough to fly off the hole (see backlog item 6). `test_holes` checks the hop never beats real ballistics.
 - Putt speed caps: desktop 4.5 m/s, VR 12 m/s (`MAX_VR_PUTT_SPEED`, raised 9 -> 12 at Casey's request 2026-11-28; reached only by a ~12.6 m/s head slam).
 - Rails return 70% of the incoming speed with zero friction. Floor is friction 1, bounce 0.
@@ -79,6 +80,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 
 Suites:
 - `test_game.gd`: straight putts and cup detection, strokes, reset, VR cap and no tunnelling, simulated VR swing, putter face aim (unit and a turned-face swing), warp, walking, putter smoothing, auto length, stick mapping, desktop swing and aim line.
+- `test_cup.gd`: cup outcome map, slow putts near the centre always drop, a firm centred putt rattles in, a slightly fast off-centre putt lips out to its own side and slower, a very fast putt skims straight over.
 - `test_physics.gd`: roll-out distances, rail rebounds head-on and at angles, rest against a wall, stroke 30 rolls as far as stroke 1.
 - `test_vr_menu.gd`: panel pixel mapping and facing, pointer click/miss/inactive/disabled, stick scroll, VR start menu (panel placement, tabletop model without collision, hand switching, picking a hole loads it), in-hole menu (open/close buttons, no hits while open, vignette, swap hand, resume, reset, back to the list).
 - `test_holes.gd`: rotation helpers, every hole file loads and validates, round trip, strict loader, validator cases, sampler layout, ramp climb and roll-back, falling off an open edge, menu listing and loading, menu skip.
@@ -114,7 +116,7 @@ Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B
 
 Casey wants all of these, in this order (item 1 done 2026-11-28, waiting for headset feel):
 1. ~~VR aim from the putter face angle.~~ Done, see VR player above.
-2. Cup lip and capture: dead-centre putts only drop under about 1.4 m/s and faster ones skim over; no rim, so no lip-outs, edge drops or rattles. Add a lip model with speed and offset dependent capture.
+2. ~~Cup lip and capture~~ Done 2026-11-28, waiting for headset feel, see Cup lip above. Not done: balls brushing the edge with their centre outside the rim get no horseshoe deflection, and nothing visual marks a lip-out beyond the ball's path.
 3. ~~Ramp steepness~~ Done 2026-11-28, waiting for headset feel: shorter steeper slope plus a climb assist, see Ramps above.
 4. The stop: below 0.12 m/s the `SLOW_DECEL` brake can look like hitting glue. Softer, longer fade; maybe a shorter `REST_TIME` (0.35 s) before the next hit.
 5. Speed-dependent rails: every hit returns 70% now. Real rails absorb more of a slam and less of a tap, and a little grip along the rail slows glancing shots. Matters more with 12 m/s VR hits.

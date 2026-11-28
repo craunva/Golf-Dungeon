@@ -38,6 +38,7 @@ func _ready() -> void:
 	add_child(ball)
 	# Kill zone: anything that falls 2 m below the lowest floor is out.
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
+	ball.cups = built.cups
 	ball.place(hole.tee)
 	ball.fell_out.connect(_on_ball_fell_out)
 

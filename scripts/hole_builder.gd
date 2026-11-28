@@ -57,6 +57,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 
 	# --- Cups --------------------------------------------------------------
 	var sensor: Area3D = null
+	var cups: Array[Vector3] = []
 	for tile in data.tiles:
 		if TileCatalog.get_def(tile.t).get("feature", "") != "cup":
 			continue
@@ -67,6 +68,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 		cut.height = 2.0
 		cut.sides = 32
 		cut.position = cup_pos
+		cups.append(cup_pos)
 		cut.material = theme.material("stone_dark", 1)
 		csg.add_child(cut)
 		var s := _build_cup(root, cup_pos, theme, floor_phys)
@@ -156,7 +158,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 			_:
 				push_warning("Unknown object type '%s' skipped" % o.type)
 
-	return {"root": root, "cup_sensor": sensor, "layout": layout}
+	return {"root": root, "cup_sensor": sensor, "cups": cups, "layout": layout}
 
 
 static func _cell_corners(wc: Vector3i) -> Array[Vector2]:

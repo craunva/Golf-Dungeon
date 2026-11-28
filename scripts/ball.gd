@@ -10,14 +10,23 @@ const RADIUS := HoleBuilder.BALL_RADIUS
 const MAX_PUTT_SPEED := BallPhysics.MAX_PUTT_SPEED
 const REST_SPEED := 0.03             # below this the ball counts as stopped
 const REST_TIME := 0.35              # for this long
+const SOLID_MASK := 1                # floors, rails and blocks
 ## Rolling resistance as a constant deceleration (m/s^2). Lower = faster green.
 ## Default and the other ball numbers live in ball_physics.gd.
 @export var roll_resistance := BallPhysics.ROLL_DECEL
 ## Kill zone height; main.gd sets it from the hole (2 m below the lowest floor).
 var out_of_bounds_y := -2.0
 
+## Cup centres (at floor level); main.gd sets them from the hole.
+var cups: Array[Vector3] = []
+
 var at_rest := true
 var _slow_time := 0.0
+enum CupMode { NONE, DROP, RATTLE, LIP_OUT, SKIM }
+var _cup_mode := CupMode.NONE
+var _cup := Vector3.ZERO
+var _lip_turn := 0.0
+var _rattled := false
 var _last_safe_position := Vector3.ZERO
 var _place_transform := Transform3D.IDENTITY
 var _place_hold := 0
@@ -36,7 +45,7 @@ func _init() -> void:
 	angular_damp = BallPhysics.ANGULAR_DAMP
 	physics_material_override = BallPhysics.ball_material()
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = SOLID_MASK
 
 	var cs := CollisionShape3D.new()
 	var shape := SphereShape3D.new()
@@ -86,6 +95,8 @@ func place(pos: Vector3) -> void:
 	# the ball where it was (the physics server handed back its old position),
 	# so keep teleporting it until the server agrees.
 	_place_hold = 3
+	_cup_mode = CupMode.NONE
+	collision_mask = SOLID_MASK
 	_last_safe_position = pos
 	at_rest = true
 	_slow_time = 0.0
@@ -110,6 +121,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if at_rest:
 		return
+	_update_cup()
 	var v := linear_velocity
 	var ground := _probe_ground()
 	var slope_accel := 0.0
@@ -164,9 +176,97 @@ func _physics_process(delta: float) -> void:
 func _probe_ground() -> Dictionary:
 	var from := global_position
 	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * (RADIUS + BallPhysics.GROUND_PROBE))
-	q.collision_mask = collision_mask
+	q.collision_mask = SOLID_MASK
 	q.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.is_empty() or hit.normal.y < 0.5:
 		return {}
 	return {"normal": hit.normal, "distance": from.distance_to(hit.position) * hit.normal.y}
+
+
+## Outcome for a ball whose centre has just crossed the cup rim, from its
+## horizontal speed and how far its path passes from the cup centre. Returns
+## [mode, lip turn in radians]. Static so the tests can map it out.
+static func cup_outcome(speed: float, offset: float, side: float) -> Array:
+	var r := HoleBuilder.CUP_RADIUS
+	var cap := BallPhysics.CUP_CAPTURE_SPEED * sqrt(maxf(0.0, 1.0 - pow(offset / r, 2)))
+	if speed < BallPhysics.CUP_ALWAYS_DROP_SPEED or speed < cap * BallPhysics.CUP_RATTLE_FROM:
+		return [CupMode.DROP, 0.0]
+	if speed < cap:
+		return [CupMode.RATTLE, 0.0]
+	var ratio := speed / maxf(cap, 0.01)
+	if ratio < BallPhysics.CUP_LIP_OUT_RATIO:
+		var k := (ratio - 1.0) / (BallPhysics.CUP_LIP_OUT_RATIO - 1.0)
+		var deg := lerpf(BallPhysics.CUP_LIP_MAX_DEG, BallPhysics.CUP_LIP_MIN_DEG, k)
+		return [CupMode.LIP_OUT, deg_to_rad(deg) * (1.0 if side >= 0.0 else -1.0)]
+	return [CupMode.SKIM, 0.0]
+
+
+## Cup lip. Decides an outcome as the ball's centre first crosses the rim,
+## then plays it out until the ball drops or leaves the hole.
+func _update_cup() -> void:
+	var p := global_position
+	var v := linear_velocity
+	var flat := Vector3(v.x, 0, v.z)
+	if _cup_mode == CupMode.NONE:
+		for c in cups:
+			var rel := Vector3(p.x - c.x, 0, p.z - c.z)
+			# Only a ball at floor level rolling over the opening counts.
+			if rel.length() >= HoleBuilder.CUP_RADIUS or absf(p.y - RADIUS - c.y) > RADIUS:
+				continue
+			_cup = c
+			var dir := flat.normalized() if flat.length() > 1e-4 else Vector3.ZERO
+			# Signed distance of the path from the centre: positive when the
+			# cup is to the ball's left. A lip-out swings round the rim on the
+			# ball's own side, so it turns away from the cup.
+			var side := -dir.cross(-rel).y
+			var out := cup_outcome(flat.length(), absf(side), side)
+			_cup_mode = out[0]
+			_lip_turn = out[1]
+			_rattled = false
+			if _cup_mode == CupMode.LIP_OUT or _cup_mode == CupMode.SKIM:
+				# Crossing on the rim is played out here, so stop colliding for
+				# a moment: the engine's contact prediction treats the sharp
+				# far edge as a wall and launched the ball off it.
+				collision_mask = 0
+			break
+		if _cup_mode == CupMode.NONE:
+			return
+	var rel := Vector3(p.x - _cup.x, 0, p.z - _cup.z)
+	var over := rel.length() < HoleBuilder.CUP_RADIUS
+	match _cup_mode:
+		CupMode.DROP, CupMode.RATTLE:
+			# The ball falls in. If it reaches the far side still at the rim, it
+			# hits the back of the cup and bounces back in: a rattle.
+			var outward := flat.dot(rel.normalized()) if rel.length() > 1e-4 else 0.0
+			var near_wall := rel.length() > HoleBuilder.CUP_RADIUS - RADIUS * 0.8
+			if near_wall and outward > 0.0 and p.y > _cup.y - HoleBuilder.CUP_DEPTH + RADIUS:
+				var n := rel.normalized()
+				var back := flat - n * outward * (1.0 + BallPhysics.CUP_RIM_BOUNCE)
+				var pop := 0.0 if _rattled or _cup_mode == CupMode.DROP else 0.25
+				linear_velocity = Vector3(back.x, maxf(v.y, pop), back.z)
+				_rattled = true
+			if p.y < _cup.y - HoleBuilder.CUP_DEPTH * 0.5 and not over:
+				_cup_mode = CupMode.NONE   # escaped somehow; let normal play resume
+		CupMode.LIP_OUT, CupMode.SKIM:
+			if over and flat.length() < BallPhysics.CUP_ALWAYS_DROP_SPEED:
+				_cup_mode = CupMode.DROP   # slowed to a crawl over the hole: it falls
+				collision_mask = SOLID_MASK
+				return
+			if not over and not _rattled:
+				# Leaving the opening: swing round the rim (lip-out) or carry on.
+				var keep := BallPhysics.CUP_LIP_KEEP if _cup_mode == CupMode.LIP_OUT else BallPhysics.CUP_SKIM_KEEP
+				flat = flat.rotated(Vector3.UP, _lip_turn) * keep
+				_rattled = true   # reused here as "exit applied"
+			# Carry the ball across the opening level with the felt, cancelling
+			# this step's gravity, until it is clear of the far edge. Left to the
+			# engine it dips and clips the sharp cut edge, which threw it up or
+			# sideways at random.
+			if rel.length() < HoleBuilder.CUP_RADIUS + RADIUS:
+				global_position.y = _cup.y + RADIUS
+				var g: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+				linear_velocity = Vector3(flat.x, maxf(v.y, 0.0) + g * get_physics_process_delta_time(), flat.z)
+			else:
+				linear_velocity = Vector3(flat.x, v.y, flat.z)
+				_cup_mode = CupMode.NONE
+				collision_mask = SOLID_MASK

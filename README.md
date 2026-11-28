@@ -55,6 +55,7 @@ Everything works with the putter hand alone:
 | `scripts/putter_model.gd` | The putter mesh. The club is the player's only visible body in both modes, so cosmetic putters swap this |
 | `scripts/vr_player.gd` | XR origin, controllers, putter model, swept hit test between putter head and ball |
 | `tests/test_game.gd` | Headless test of putting, cup detection, stroke counting, reset and a simulated VR swing |
+| `tests/test_cup.gd` | Cup lip: clean drops, rattles, lip-outs and skims at the test hole's cup |
 | `tests/test_physics.gd` | Ball physics: roll-out distance, rail rebounds head-on and at angles (always reflect, never gain speed, no hop) |
 | `tests/test_holes.gd` | Hole format, loader, validator and tile tests, plus ramp climbing and falling off an open edge |
 
