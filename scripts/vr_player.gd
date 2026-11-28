@@ -2,7 +2,7 @@ extends XROrigin3D
 ## VR controls (OpenXR). The putter is held in one hand and hits the ball by
 ## swinging it; the hit speed comes from how fast the putter head moves.
 ## Everything can be done with the putter hand alone (right by default):
-##   Putter-hand stick forward/back: walk the way the headset is looking
+##   Putter-hand stick forward/back: walk the way that controller points
 ##   Putter-hand stick left/right: snap turn
 ##   A (or X): jump to the ball, standing side-on to the line to the cup
 ##   B (or Y): reset the hole
@@ -57,6 +57,9 @@ const TRIGGER_RELEASE := 0.3
 # --- Movement ------------------------------------------------------------------
 ## Walking speed with the left stick, m/s. GUESS: slow, for comfort.
 const MOVE_SPEED := 1.4
+## true: the stick walks the way the controller holding it points.
+## false: the way the headset is looking.
+const MOVE_WITH_CONTROLLER := true
 const STICK_DEADZONE := 0.2
 const SNAP_TURN_DEG := 30.0
 ## Highest step the floor-follow will climb onto (hole floors step by 0.5 m).
@@ -237,8 +240,9 @@ func _on_button(button: String, hand: XRController3D) -> void:
 		"ax_button":
 			move_to_ball()
 		"by_button":
-			game.reset_hole()
-			move_to_ball()
+			# Deferred: controller signals can arrive in the middle of the
+			# frame's XR/physics work, and the ball reset must not race it.
+			_reset_hole.call_deferred()
 		"primary_click":
 			vignette_enabled = not vignette_enabled
 			_show_toast("Comfort vignette %s" % ("on" if vignette_enabled else "off"))
@@ -246,6 +250,12 @@ func _on_button(button: String, hand: XRController3D) -> void:
 			var other := right if hand == left else left
 			if other.is_button_pressed("grip_click"):
 				_attach_putter(left if putter_hand == right else right)
+
+
+func _reset_hole() -> void:
+	game.reset_hole()
+	await get_tree().physics_frame
+	move_to_ball()
 
 
 func _process(delta: float) -> void:
@@ -278,9 +288,11 @@ func _physics_process(delta: float) -> void:
 		_snap_turn(-signf(stick.x) * deg_to_rad(SNAP_TURN_DEG))
 	elif absf(stick.x) < 0.3:
 		_turn_ready = true
-	var walk := walk_input(stick, off_hand.get_vector2("primary"))
+	var off_stick := off_hand.get_vector2("primary")
+	var walk := walk_input(stick, off_stick)
+	var walk_hand := off_hand if walk == off_stick and walk != Vector2.ZERO else putter_hand
 	_moving = walk.length() >= STICK_DEADZONE
-	_move(walk, delta)
+	_move(walk, delta, walk_hand)
 	_follow_floor(delta)
 
 	# Track the head in origin space so walking or turning does not count as a
@@ -307,11 +319,27 @@ static func walk_input(putter_stick: Vector2, off_stick: Vector2) -> Vector2:
 	return off_stick if off_stick.length() > walk.length() else walk
 
 
+## The flat direction a controller is pointing. Uses the controller's nose
+## (-Z of the grip pose); when it points nearly straight down, as it does while
+## putting, the nose's flat direction is tiny and noisy, so it blends to where
+## the top of the controller faces instead.
+static func controller_forward(b: Basis) -> Vector3:
+	var nose := -b.z
+	nose.y = 0
+	var top := b.y * signf(b.z.y if b.z.y != 0.0 else 1.0)
+	top.y = 0
+	var w := clampf(nose.length() / 0.5, 0.0, 1.0)
+	var fwd := nose.normalized() * w + (top.normalized() if top.length() > 0.001 else Vector3.ZERO) * (1.0 - w)
+	return fwd.normalized() if fwd.length() > 0.001 else Vector3.FORWARD
+
+
 ## Smooth locomotion: push the stick and the player glides the way they look.
-func _move(stick: Vector2, delta: float) -> void:
+func _move(stick: Vector2, delta: float, hand: XRController3D = null) -> void:
 	if stick.length() < STICK_DEADZONE:
 		return
 	var fwd := -camera.global_basis.z
+	if MOVE_WITH_CONTROLLER and hand != null:
+		fwd = controller_forward(hand.global_basis)
 	fwd.y = 0
 	if fwd.length() < 0.01:
 		fwd = -global_basis.z

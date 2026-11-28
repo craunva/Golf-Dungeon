@@ -22,11 +22,11 @@
 **VR** (right-handed by default)
 - Swing the putter. The ball leaves at the head's speed x 1.25, in the direction of the swing.
 Everything works with the putter hand alone:
-- Putter-hand stick forward/back: walk the way you are looking. Left/right: 30 degree snap turn.
+- Putter-hand stick forward/back: walk the way that controller points (when it points down to putt, the way its top faces). Left/right: 30 degree snap turn.
 - A (or X): jump beside the ball where it lies, side-on to the cup. The left trigger does this too.
 - B (or Y): reset the hole.
 - Click either stick: comfort vignette (darkened edges while moving) on/off.
-- The other hand's stick walks in any direction, including sideways.
+- The other hand's stick walks in any direction, including sideways, relative to where that controller points.
 - Squeeze both grips: swap the putter to the other hand.
 - Putter steadiness (`putter_stability`, 0 to 1), grip angle, walk speed, vignette size and warp distance are values at the top of `scripts/vr_player.gd`, marked GUESS until tuned on a headset.
 

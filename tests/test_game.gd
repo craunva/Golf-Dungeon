@@ -39,6 +39,20 @@ func _run() -> void:
 	main.queue_free()
 	await process_frame
 
+	# Reset after holing out must bring the ball back to the tee and keep it there.
+	main = await _fresh_main()
+	main.take_putt(main.hole.cup - main.ball.global_position, 3.0)
+	await _wait_rest(main, 20.0)
+	for i in 60:
+		await physics_frame
+	await process_frame
+	main.reset_hole()
+	for i in 10:
+		await physics_frame
+	_check(main.ball.global_position.distance_to(main.hole.tee + Vector3(0, GolfBall.RADIUS, 0)) < 0.01, "reset after holing puts the ball back on the tee and it stays")
+	main.queue_free()
+	await process_frame
+
 	await _test_vr_swing()
 	await _test_vr_warp_and_move()
 	await _test_desktop_swing()
@@ -151,12 +165,12 @@ func _test_vr_warp_and_move() -> void:
 	main.ball.place(Vector3(0, 0, 0))
 	var before: Vector3 = vr.global_position
 	for i in 45:
-		vr._move(Vector2(0, 1), 1.0 / Engine.physics_ticks_per_second)
+		vr._move(Vector2(0, 1), 1.0 / Engine.physics_ticks_per_second, vr.right)
 		await physics_frame
 	var moved: Vector3 = vr.global_position - before
 	var expect: float = vr.MOVE_SPEED * 45.0 / Engine.physics_ticks_per_second
 	_check(absf(Vector2(moved.x, moved.z).length() - expect) < 0.05, "left stick walks at MOVE_SPEED (%.2f m)" % Vector2(moved.x, moved.z).length())
-	_check((moved * Vector3(1, 0, 1)).normalized().dot((look * Vector3(1, 0, 1)).normalized()) > 0.99, "left stick forward walks the way the headset looks (moved=%s)" % moved.snapped(Vector3.ONE * 0.01))
+	_check((moved * Vector3(1, 0, 1)).normalized().dot((look * Vector3(1, 0, 1)).normalized()) > 0.99, "stick forward walks the way the controller points, even pointing down to putt (moved=%s)" % moved.snapped(Vector3.ONE * 0.01))
 	_check(absf(vr._head_velocity.length()) < 0.01, "walking does not count as a putter swing")
 
 	# Stability: a held-still hand with tracking jitter gives a calmer head,
@@ -191,6 +205,14 @@ func _test_vr_warp_and_move() -> void:
 		var want: Vector3 = vr.to_global(vr._putter_target() * vr.head.position)
 		lag = want.distance_to(vr.head.global_position)
 	_check(lag < 0.01, "a 1.5 m/s swing is followed within 1 cm (%.4f m)" % lag)
+
+	# Controller pointing: level, down (putting) and tilted all give its heading.
+	var s0: GDScript = vr.get_script()
+	var yaw := Basis(Vector3.UP, deg_to_rad(40))
+	var want := yaw * Vector3.FORWARD
+	for pitch in [0.0, -30.0, -88.0, -90.0, 45.0]:
+		var f: Vector3 = s0.controller_forward(yaw * Basis(Vector3.RIGHT, deg_to_rad(pitch)))
+		_check(f.dot(want) > 0.98, "controller pitched %d deg walks along its heading (%s)" % [pitch, f.snapped(Vector3.ONE * 0.01)])
 
 	# One-handed: the putter-hand stick walks forward/back and turns sideways.
 	var s: GDScript = vr.get_script()

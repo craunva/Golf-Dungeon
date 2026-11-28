@@ -19,6 +19,8 @@ var out_of_bounds_y := -2.0
 var at_rest := true
 var _slow_time := 0.0
 var _last_safe_position := Vector3.ZERO
+var _place_transform := Transform3D.IDENTITY
+var _place_hold := 0
 
 
 func _init() -> void:
@@ -78,15 +80,31 @@ func putt(direction: Vector3, speed: float) -> void:
 
 func place(pos: Vector3) -> void:
 	freeze = true
-	global_transform = Transform3D(Basis.IDENTITY, pos + Vector3(0, RADIUS, 0))
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	_place_transform = Transform3D(Basis.IDENTITY, pos + Vector3(0, RADIUS, 0))
+	_apply_place()
+	# Re-assert the spot for a few physics steps. In VR a reset sometimes left
+	# the ball where it was (the physics server handed back its old position),
+	# so keep teleporting it until the server agrees.
+	_place_hold = 3
 	_last_safe_position = pos
 	at_rest = true
 	_slow_time = 0.0
 
 
+func _apply_place() -> void:
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, _place_transform)
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
+	global_transform = _place_transform
+
+
 func _physics_process(delta: float) -> void:
+	if _place_hold > 0:
+		_place_hold -= 1
+		if at_rest and freeze:
+			_apply_place()
 	if global_position.y < out_of_bounds_y:
 		place(_last_safe_position)
 		fell_out.emit()
