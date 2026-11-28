@@ -36,8 +36,8 @@ const KEEP_HEAD_LEVEL := true
 ## Steadies the putter against tracking jitter, which the long shaft magnifies.
 ## 0 = rigidly follows the controller, 1 = heavy smoothing. The smoothing backs
 ## off as the head speeds up, so a real swing stays quick and keeps its speed.
-## GUESS: 0.6.
-var putter_stability := 0.6
+## GUESS: 0.8 (0.6 was better than nothing but still shook, Casey 2026-11-28).
+var putter_stability := 0.8
 ## Stretch or shrink the shaft every frame so the head's sole rests on the
 ## floor under it, however high the hand is held. false = fixed length.
 const AUTO_LENGTH := true
@@ -48,8 +48,11 @@ const MAX_LENGTH := 1.6
 ## club eases back to its normal length instead.
 const AUTO_LENGTH_MIN_DROP := 0.35
 ## Head speed (m/s) at and above which there is no smoothing at all.
-const STABILITY_FULL_SPEED := 0.5
-const SPEED_FILTER_RATE := 25.0    # how quickly the smoothing notices a swing (1/s)
+const STABILITY_FULL_SPEED := 0.6
+## Head speed (m/s) treated as jitter, not movement: below it the smoothing
+## stays fully on. GUESS.
+const STABILITY_JITTER_SPEED := 0.12
+const SPEED_FILTER_RATE := 18.0    # how quickly the smoothing notices a swing (1/s)
 
 # --- Hitting -----------------------------------------------------------------
 const HEAD_SIZE := PutterModel.HEAD_SIZE
@@ -222,14 +225,18 @@ func _smooth_putter(delta: float) -> void:
 	var raw_vel := (head_target - _prev_head_target) / delta
 	_prev_head_target = head_target
 	_head_target_vel = _head_target_vel.lerp(raw_vel, 1.0 - exp(-SPEED_FILTER_RATE * delta))
-	var fast := clampf(_head_target_vel.length() / STABILITY_FULL_SPEED, 0.0, 1.0)
+	var fast := clampf((_head_target_vel.length() - STABILITY_JITTER_SPEED) / (STABILITY_FULL_SPEED - STABILITY_JITTER_SPEED), 0.0, 1.0)
 	# Follow rate per second: slow when still (heavier with more stability),
-	# effectively instant at swing speed.
-	var still_rate := lerpf(60.0, 6.0, clampf(putter_stability, 0.0, 1.0))
-	var rate := lerpf(still_rate, 400.0, fast * fast)
-	var a := 1.0 - exp(-rate * delta)
-	var b := putter.transform.basis.get_rotation_quaternion().slerp(target.basis.get_rotation_quaternion(), a)
-	putter.transform = Transform3D(Basis(b), putter.transform.origin.lerp(target.origin, a))
+	# effectively instant at swing speed. Rotation gets the heavier filter:
+	# a tiny wrist tremble swings the head a long way at the end of the shaft,
+	# while the grip position itself barely shakes.
+	var s := clampf(putter_stability, 0.0, 1.0)
+	var pos_rate := lerpf(lerpf(60.0, 10.0, s), 400.0, fast * fast)
+	var rot_rate := lerpf(lerpf(60.0, 5.0, s), 400.0, fast * fast)
+	var a_pos := 1.0 - exp(-pos_rate * delta)
+	var a_rot := 1.0 - exp(-rot_rate * delta)
+	var b := putter.transform.basis.get_rotation_quaternion().slerp(target.basis.get_rotation_quaternion(), a_rot)
+	putter.transform = Transform3D(Basis(b), putter.transform.origin.lerp(target.origin, a_pos))
 
 
 ## The way the putter face points (the swing direction it is set up for).

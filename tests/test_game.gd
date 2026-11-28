@@ -299,7 +299,7 @@ func _test_vr_warp_and_move() -> void:
 		smooth_spread += sm.distance_to(prev_smooth)
 		prev_raw = raw
 		prev_smooth = sm
-	_check(smooth_spread < raw_spread * 0.5, "putter stability cuts head jitter (%.3f m -> %.3f m of wobble)" % [raw_spread, smooth_spread])
+	_check(smooth_spread < raw_spread * 0.25, "putter stability cuts head jitter by at least three quarters (%.3f m -> %.3f m of wobble)" % [raw_spread, smooth_spread])
 	vr.right.transform = base_t
 	vr.snap_putter()
 	var lag := 0.0
@@ -309,6 +309,15 @@ func _test_vr_warp_and_move() -> void:
 		var want: Vector3 = vr.to_global(vr._putter_target() * vr.head.position)
 		lag = want.distance_to(vr.head.global_position)
 	_check(lag < 0.01, "a 1.5 m/s swing is followed within 1 cm (%.4f m)" % lag)
+	# A gentle tap putt (0.4 m/s head) must not lag far behind the hand either.
+	vr.right.transform = base_t
+	vr.snap_putter()
+	for i in 45:
+		vr.right.transform.origin += Vector3(-0.4 * dt, 0, 0)
+		vr._smooth_putter(dt)
+		var want2: Vector3 = vr.to_global(vr._putter_target() * vr.head.position)
+		lag = want2.distance_to(vr.head.global_position)
+	_check(lag < 0.02, "a 0.4 m/s tap is followed within 2 cm (%.4f m)" % lag)
 
 	# Controller pointing: level, down (putting) and tilted all give its heading.
 	var s0: GDScript = vr.get_script()

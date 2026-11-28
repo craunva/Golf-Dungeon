@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-11-28 (VR putts aim from the putter face; physics polish backlog).
+Last updated: 2026-11-28 (heavier VR putter smoothing; VR putts aim from the putter face; physics polish backlog).
 
 ## State of the game
 
@@ -37,7 +37,7 @@ Orbit camera around the ball. Left mouse press and drag back fills a power meter
 - XR origin, two controllers, putter on the putter hand (right by default, both grips swap). The club is the player's only visible body in both modes; `putter_model.gd` builds it, so cosmetic putters swap that.
 - Hit test is a swept test between the putter head path and the ball. Ball speed comes from `hit_speed()`: `HIT_GAIN` 1.53 x head speed ^ `HIT_CURVE` 0.58 up to 2 m/s, then +1 m/s ball per 1 m/s head (`HIT_SLAM_GAIN`) (Casey found a plain 1.25x multiplier too touchy, since roll-out grows with the square of ball speed). Capped at `BallPhysics.MAX_VR_PUTT_SPEED` (9 m/s, desktop is 4), with a cooldown.
 - Direction comes mostly from the putter face (`aim_direction`): the ball starts `FACE_AIM_WEIGHT` 0.85 of the way from the swing path to the face direction, at most `FACE_AIM_MAX_DEG` 30° off the path. Either side of the blade hits. Both are GUESSes; if VR putts fly off sideways, `FACE_ROLL_DEG` is probably wrong, and `FACE_AIM_WEIGHT = 0` restores path-only aim.
-- Putter smoothing (`putter_stability`) is speed-aware: steady when still, follows within 1 cm on a real swing. `AUTO_LENGTH` stretches the shaft each frame so the head rests on the floor.
+- Putter smoothing (`putter_stability`, 0.8 since Casey still saw shake at 0.6) is speed-aware: filtered head speed under `STABILITY_JITTER_SPEED` 0.12 m/s counts as jitter and gets full smoothing, fading out by `STABILITY_FULL_SPEED` 0.6 m/s. Rotation is filtered harder than position, since wrist tremble is what the shaft magnifies. Tests: jitter cut by about 87%, a 1.5 m/s swing within 1 cm and a 0.4 m/s tap within 2 cm of the hand. `AUTO_LENGTH` stretches the shaft each frame so the head rests on the floor.
 - Everything is playable one-handed with the putter hand (Casey's request): stick forward/back walks the way the controller points, left/right snap turns 30°, A/X warps beside the ball side-on to the cup, B/Y resets, stick click opens the in-hole menu. Off-hand stick walks in any direction; off-hand stick click toggles the comfort vignette; left trigger also warps; left menu button also opens the menu. Floor-follow keeps the origin on steps and ramps.
 - In-hole menu (`open_menu`/`close_menu`): a `VRPanel` 0.75 m in front of the headset with Resume, Reset hole, Comfort vignette, Swap putter hand (one-handed alternative to both grips), Choose another hole. While open the putter is hidden, hits, walking, turning, warp and A/B are off, and the putter hand gets the `VRPointer`. Closing re-snaps the putter and sets the hit cooldown so the jump back is not a swing. Menu buttons connect deferred because they fire while the pointer is feeding the panel.
 - Constants at the top of `vr_player.gd` marked GUESS are untested on a headset. Tune them from Casey's feedback rather than restructuring.
