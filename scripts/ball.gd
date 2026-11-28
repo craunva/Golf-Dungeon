@@ -28,6 +28,8 @@ var _cup := Vector3.ZERO
 var _lip_turn := 0.0
 var _rattled := false
 var _was_grounded := false
+var _last_velocity := Vector3.ZERO
+var _air_frames := 0
 var _last_ground_normal := Vector3.UP
 var _last_safe_position := Vector3.ZERO
 var _place_transform := Transform3D.IDENTITY
@@ -99,6 +101,7 @@ func place(pos: Vector3) -> void:
 	_place_hold = 3
 	_cup_mode = CupMode.NONE
 	_was_grounded = false
+	_last_velocity = Vector3.ZERO
 	collision_mask = SOLID_MASK
 	_last_safe_position = pos
 	at_rest = true
@@ -148,7 +151,22 @@ func _physics_process(delta: float) -> void:
 					if under.distance > RADIUS:
 						global_position -= n2 * (under.distance - RADIUS)
 					ground = under
+	# Landing bounce: the felt (and so the engine) has no bounce at all, which
+	# made a ball dropping off a kicker land dead. If it came down onto the
+	# floor fast enough, send part of that speed back up.
+	# Only after a real flight (a few steps off the floor), so rolling onto or
+	# off a ramp, where the floor tilts under the ball, never counts.
+	if not ground.is_empty() and _cup_mode == CupMode.NONE and _air_frames >= 3:
+		var ln: Vector3 = ground.normal
+		# Either still falling onto the floor just below, or the engine has
+		# just stopped the fall (then last step's speed tells how hard).
+		var into := maxf(-v.dot(ln), -_last_velocity.dot(ln))
+		if into > BallPhysics.LANDING_MIN_SPEED:
+			v += ln * (into * BallPhysics.LANDING_BOUNCE - v.dot(ln))
+			linear_velocity = v
+			ground = {}   # it is in the air again
 	_was_grounded = not ground.is_empty()
+	_air_frames = 0 if _was_grounded else _air_frames + 1
 	if _was_grounded:
 		_last_ground_normal = ground.normal
 	var slope_accel := 0.0
@@ -196,6 +214,7 @@ func _physics_process(delta: float) -> void:
 			came_to_rest.emit()
 	else:
 		_slow_time = 0.0
+	_last_velocity = linear_velocity
 
 
 ## The floor under the ball, if it is touching it: {normal, distance} where

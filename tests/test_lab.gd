@@ -23,8 +23,10 @@ func _run() -> void:
 		await physics_frame
 	await _test_grind()
 	await _test_kicker_jump()
+	await _test_landing_bounce()
 	await _test_kicker_too_slow()
 	await _test_pillar()
+	await _test_no_bounce_rolling_off_ramp()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -106,6 +108,68 @@ func _test_kicker_jump() -> void:
 	# (v sin a)^2 / 2g above it. Any higher and the physics added energy.
 	var a := atan(0.15 / 0.45)
 	_check(top < 0.15 + pow(3.5 * sin(a), 2) / 19.62 + 0.01, "no higher than real physics allows (%.2f m)" % top)
+
+
+## After the jump the ball bounces a little on landing, then rolls on.
+func _test_landing_bounce() -> void:
+	main.ball.place(Vector3(0, 0, 0))
+	for i in 4:
+		await physics_frame
+	main.ball.putt(Vector3.FORWARD, 3.5)
+	var flying := false
+	var landed := false
+	var bounces: Array[float] = []
+	var peak := 0.0
+	var prev_vy := 0.0
+	for i in 400:
+		await physics_frame
+		var p: Vector3 = main.ball.global_position
+		var vy: float = main.ball.linear_velocity.y
+		if p.z < -2.03 and _floor_gap(p) > 0.01:
+			flying = true
+		if flying and not landed and _floor_gap(p) < 0.003:
+			landed = true
+		if landed:
+			if vy > 0.05 and prev_vy <= 0.05:
+				peak = 0.0
+			if vy > 0.0:
+				peak = maxf(peak, _floor_gap(p))
+			elif prev_vy > 0.0 and peak > 0.0005:
+				bounces.append(peak)
+				peak = 0.0
+		prev_vy = vy
+		if main.ball.at_rest:
+			break
+	var mm: Array = bounces.map(func(b): return snappedf(b * 1000, 0.1))
+	print("landing bounce heights after the jump (mm): %s" % [mm])
+	_check(bounces.size() >= 1 and bounces[0] > 0.008 and bounces[0] < 0.05, "the ball bounces once clearly on landing (%s mm)" % [mm])
+	_check(bounces.size() <= 4 and (bounces.size() < 2 or bounces[1] < bounces[0] * 0.5), "then the bounces die away quickly")
+	_check(main.ball.at_rest, "and it comes to rest")
+
+
+## Rolling down a ramp onto flat felt is not a landing: no bounce at the foot.
+func _test_no_bounce_rolling_off_ramp() -> void:
+	main.queue_free()
+	await process_frame
+	main = load("res://main.tscn").instantiate()
+	main.hole_path = "res://holes/crypt_sampler.json"
+	root.add_child(main)
+	for i in 20:
+		await physics_frame
+	main.ball.place(Vector3(6.0, 0.5, -4))
+	for i in 4:
+		await physics_frame
+	main.ball.putt(Vector3.LEFT, 2.0)
+	var hop := 0.0
+	for i in 200:
+		await physics_frame
+		var p: Vector3 = main.ball.global_position
+		if p.x < 3.4 and p.x > 2.0:
+			hop = maxf(hop, _floor_gap(p))
+		if main.ball.at_rest:
+			break
+	print("rolling down the sampler ramp: hop at the foot %.1f mm" % (hop * 1000))
+	_check(hop < 0.003, "rolling down a ramp gives no bounce at the foot (%.1f mm)" % (hop * 1000))
 
 
 ## Too soft to clear the kicker: the ball rolls back off it and stops on the floor.

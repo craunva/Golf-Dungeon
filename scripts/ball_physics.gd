@@ -56,6 +56,14 @@ const REST_TIME := 0.15
 ## it looks for the floor that tilted away.
 const CREST_HOLD_SPEED := 1.2
 const CREST_PROBE := 0.05
+## Landing bounce. The felt has no bounce in the engine (it cannot take a
+## material, and it keeps putts and cup drops clean), so ball.gd adds one: a
+## ball coming down onto the floor faster than LANDING_MIN_SPEED (m/s) goes
+## back up with LANDING_BOUNCE of that speed. A 15 cm drop off a kicker lands
+## at about 1.7 m/s and bounces about 2.5 cm, then a few mm, then rolls on.
+## Rolling never comes down that fast, and drops into the cup are left alone.
+const LANDING_BOUNCE := 0.4
+const LANDING_MIN_SPEED := 0.3
 ## The ball counts as on the ground when the floor is within this gap.
 const GROUND_PROBE := 0.004
 ## If the ball sinks into the felt more than this (m), it is lifted back out.
