@@ -72,6 +72,8 @@ func _run() -> void:
 	await process_frame
 
 	await _test_vr_swing()
+	_test_face_aim()
+	await _test_vr_closed_face_swing()
 	await _test_vr_warp_and_move()
 	await _test_desktop_swing()
 
@@ -125,6 +127,7 @@ func _test_vr_swing() -> void:
 	var hand: Node3D = vr.right
 	hand.global_transform = Transform3D.IDENTITY
 	vr.snap_putter()
+	await _aim_face(vr, Vector3.FORWARD, 0.0)
 	var head_offset: Vector3 = vr.head.global_position - hand.global_position
 	var ball_pos: Vector3 = main.ball.global_position
 	var speed := 1.5
@@ -139,6 +142,68 @@ func _test_vr_swing() -> void:
 	_check(main.strokes == 1, "VR putter swing hits the ball (1 stroke)")
 	var v: Vector3 = main.ball.linear_velocity
 	_check(v.z < -1.0 and absf(v.x) < 0.05, "ball leaves along the swing direction at about swing speed x gain (v=%s)" % v.snapped(Vector3.ONE * 0.01))
+	main.queue_free()
+	await process_frame
+
+
+## The putter face decides most of where the ball goes.
+func _test_face_aim() -> void:
+	var vr: GDScript = load("res://scripts/vr_player.gd")
+	var w: float = vr.FACE_AIM_WEIGHT
+	var path := Vector3.FORWARD
+	var face10 := Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(10))
+	var d: Vector3 = vr.aim_direction(path, face10)
+	_check(absf(rad_to_deg(path.signed_angle_to(d, Vector3.UP)) - 10.0 * w) < 0.01, "face 10 deg open: ball starts %.1f deg off the path" % (10.0 * w))
+	d = vr.aim_direction(path, -face10)
+	_check(absf(rad_to_deg(path.signed_angle_to(d, Vector3.UP)) - 10.0 * w) < 0.01, "back of the blade aims the same way as the front")
+	d = vr.aim_direction(path, Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(80)))
+	_check(absf(rad_to_deg(path.signed_angle_to(d, Vector3.UP))) <= vr.FACE_AIM_MAX_DEG * w + 0.01, "a face turned way off is capped at %d deg" % vr.FACE_AIM_MAX_DEG)
+	d = vr.aim_direction(path, Vector3.DOWN)
+	_check(d.is_equal_approx(path), "face pointing at the floor: ball follows the swing")
+	d = vr.aim_direction(path + Vector3(0, -0.3, 0), path)
+	_check(is_zero_approx(d.y) and is_equal_approx(d.length(), 1.0), "aim stays flat on the ground")
+
+
+## Turn the putter hand about the head so the face points along `dir`, then
+## `extra_deg` more to the left.
+func _aim_face(vr: Node, dir: Vector3, extra_deg: float) -> void:
+	var hand: Node3D = vr.right
+	await physics_frame
+	var face: Vector3 = vr.head.global_basis.y
+	face.y = 0
+	var turn := face.normalized().signed_angle_to(dir, Vector3.UP) + deg_to_rad(extra_deg)
+	var pivot: Vector3 = vr.head.global_position
+	hand.global_transform = Transform3D(Basis(Vector3.UP, turn) * hand.global_basis, pivot + (hand.global_position - pivot).rotated(Vector3.UP, turn))
+	vr.snap_putter()
+	await physics_frame
+
+
+## A square swing with the face turned: the ball follows the face, not the path.
+func _test_vr_closed_face_swing() -> void:
+	var main := await _fresh_main()
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.game = main
+	main.add_child(vr)
+	await physics_frame
+	await physics_frame
+	var hand: Node3D = vr.right
+	hand.global_transform = Transform3D.IDENTITY
+	vr.snap_putter()
+	await _aim_face(vr, Vector3.FORWARD, 8.0)
+	var face: Vector3 = vr.head.global_basis.y
+	var head_offset: Vector3 = vr.head.global_position - hand.global_position
+	var ball_pos: Vector3 = main.ball.global_position
+	var start := ball_pos + Vector3(0, 0, 0.25)
+	for i in 40:
+		hand.global_position = start + Vector3(0, 0, -1.5 * i / Engine.physics_ticks_per_second) - head_offset
+		await physics_frame
+		if main.strokes > 0:
+			break
+	var v: Vector3 = main.ball.linear_velocity
+	var want: Vector3 = vr.aim_direction(Vector3.FORWARD, face)
+	var got := Vector3(v.x, 0, v.z).normalized()
+	print("closed face swing: face %s, ball %s, expected %s" % [face.snapped(Vector3.ONE * 0.01), got.snapped(Vector3.ONE * 0.01), want.snapped(Vector3.ONE * 0.01)])
+	_check(main.strokes == 1 and got.angle_to(want) < deg_to_rad(1.5) and absf(rad_to_deg(got.angle_to(Vector3.FORWARD)) - 8.0 * vr.FACE_AIM_WEIGHT) < 1.5, "turned face sends a straight swing off line, along the face")
 	main.queue_free()
 	await process_frame
 

@@ -56,6 +56,13 @@ const HEAD_SIZE := PutterModel.HEAD_SIZE
 const HIT_GAIN := 1.25             # ball speed / head speed (a putter is ~1.3-1.7)
 const MIN_HIT_SPEED := 0.08
 const HIT_COOLDOWN := 0.6
+## How much the putter face, rather than the path of the swing, decides where
+## the ball goes. Real putts start about 80 to 90% along the face. GUESS: 0.85.
+## 0 = ball follows the swing path only (the old behaviour), 1 = face only.
+const FACE_AIM_WEIGHT := 0.85
+## The face can turn the ball at most this far off the swing path (degrees),
+## so a wild wrist flick cannot send it sideways.
+const FACE_AIM_MAX_DEG := 30.0
 
 # --- Warp to ball --------------------------------------------------------------
 ## How far to the side of the ball the headset lands (metres). GUESS.
@@ -461,6 +468,24 @@ func _snap_turn(angle: float) -> void:
 	_comfort_pulse = 0.25
 
 
+## Where a putt starts: mostly where the face points, partly along the swing
+## path. Both are flattened. Mini golf blades hit off either side, so a face
+## pointing back along the swing counts as the other side of the blade.
+static func aim_direction(swing: Vector3, face: Vector3, weight := FACE_AIM_WEIGHT, max_deg := FACE_AIM_MAX_DEG) -> Vector3:
+	var path := Vector3(swing.x, 0, swing.z)
+	var f := Vector3(face.x, 0, face.z)
+	if path.length_squared() < 1e-8:
+		return path
+	path = path.normalized()
+	if f.length_squared() < 0.04:
+		return path   # face pointing at the floor or sky: just follow the swing
+	f = f.normalized()
+	if f.dot(path) < 0.0:
+		f = -f
+	var off := clampf(path.signed_angle_to(f, Vector3.UP), -deg_to_rad(max_deg), deg_to_rad(max_deg))
+	return path.rotated(Vector3.UP, off * weight)
+
+
 ## Swept test: did the putter head pass through the ball this physics step?
 func _check_hit(from: Vector3, to: Vector3) -> void:
 	var ball_pos: Vector3 = game.ball.global_position
@@ -472,7 +497,7 @@ func _check_hit(from: Vector3, to: Vector3) -> void:
 	var d := closest - ball_pos
 	if Vector2(d.x, d.z).length() > reach or absf(d.y) > GolfBall.RADIUS + HEAD_SIZE.z:
 		return
-	var dir := Vector3(_head_velocity.x, 0, _head_velocity.z)
+	var dir := aim_direction(Vector3(_head_velocity.x, 0, _head_velocity.z), head.global_basis.y)
 	if game.take_putt(dir, flat_speed * HIT_GAIN, BallPhysics.MAX_VR_PUTT_SPEED):
 		_cooldown = HIT_COOLDOWN
 		putter_hand.trigger_haptic_pulse("haptic", 0.0, clampf(flat_speed, 0.2, 1.0), 0.08, 0.0)

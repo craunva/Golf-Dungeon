@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-11-28 (VR laser pointer and menus).
+Last updated: 2026-11-28 (VR putts aim from the putter face; physics polish backlog).
 
 ## State of the game
 
@@ -35,7 +35,8 @@ Orbit camera around the ball. Left mouse press and drag back fills a power meter
 
 ### VR player (`scripts/vr_player.gd`, `scripts/putter_model.gd`)
 - XR origin, two controllers, putter on the putter hand (right by default, both grips swap). The club is the player's only visible body in both modes; `putter_model.gd` builds it, so cosmetic putters swap that.
-- Hit test is a swept test between the putter head path and the ball. Ball speed = head speed x `HIT_GAIN` 1.25 along the swing direction, with a cooldown.
+- Hit test is a swept test between the putter head path and the ball. Ball speed = head speed x `HIT_GAIN` 1.25, capped at `BallPhysics.MAX_VR_PUTT_SPEED` (9 m/s, desktop is 4), with a cooldown.
+- Direction comes mostly from the putter face (`aim_direction`): the ball starts `FACE_AIM_WEIGHT` 0.85 of the way from the swing path to the face direction, at most `FACE_AIM_MAX_DEG` 30° off the path. Either side of the blade hits. Both are GUESSes; if VR putts fly off sideways, `FACE_ROLL_DEG` is probably wrong, and `FACE_AIM_WEIGHT = 0` restores path-only aim.
 - Putter smoothing (`putter_stability`) is speed-aware: steady when still, follows within 1 cm on a real swing. `AUTO_LENGTH` stretches the shaft each frame so the head rests on the floor.
 - Everything is playable one-handed with the putter hand (Casey's request): stick forward/back walks the way the controller points, left/right snap turns 30°, A/X warps beside the ball side-on to the cup, B/Y resets, stick click opens the in-hole menu. Off-hand stick walks in any direction; off-hand stick click toggles the comfort vignette; left trigger also warps; left menu button also opens the menu. Floor-follow keeps the origin on steps and ramps.
 - In-hole menu (`open_menu`/`close_menu`): a `VRPanel` 0.75 m in front of the headset with Resume, Reset hole, Comfort vignette, Swap putter hand (one-handed alternative to both grips), Choose another hole. While open the putter is hidden, hits, walking, turning, warp and A/B are off, and the putter hand gets the `VRPointer`. Closing re-snaps the putter and sets the hit cooldown so the jump back is not a swing. Menu buttons connect deferred because they fire while the pointer is feeding the panel.
@@ -76,7 +77,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 - New suite: add `tests/test_<name>.gd` (extends SceneTree, print `  ok   ` / `  FAIL ` per check, end with `PASS (0 failures)` or `FAIL (...)` and `quit(1 if failures else 0)`). The runner picks it up automatically.
 
 Suites:
-- `test_game.gd`: straight putts and cup detection, strokes, reset, VR cap and no tunnelling, simulated VR swing, warp, walking, putter smoothing, auto length, stick mapping, desktop swing and aim line.
+- `test_game.gd`: straight putts and cup detection, strokes, reset, VR cap and no tunnelling, simulated VR swing, putter face aim (unit and a turned-face swing), warp, walking, putter smoothing, auto length, stick mapping, desktop swing and aim line.
 - `test_physics.gd`: roll-out distances, rail rebounds head-on and at angles, rest against a wall, stroke 30 rolls as far as stroke 1.
 - `test_vr_menu.gd`: panel pixel mapping and facing, pointer click/miss/inactive/disabled, stick scroll, VR start menu (panel placement, tabletop model without collision, hand switching, picking a hole loads it), in-hole menu (open/close buttons, no hits while open, vignette, swap hand, resume, reset, back to the list).
 - `test_holes.gd`: rotation helpers, every hole file loads and validates, round trip, strict loader, validator cases, sampler layout, ramp climb and roll-back, falling off an open edge, menu listing and loading, menu skip.
@@ -100,7 +101,17 @@ Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B
 - Generator: seeded guided random walk (not WFC), graph check then physics bot for solvability; no seed sharing for now.
 - Multiplayer: turn-based, host owns match state, the shooter simulates their own ball (Jolt is not deterministic across machines). ENet first, GodotSteam for internet play. Local hot-seat first.
 - Avatars are only the club; cosmetic putters later.
-- Ball physics changes after Casey's playtest are done; wait for Casey's feel check before retuning.
+- Ball physics changes after Casey's playtest are done; Casey is working through the polish backlog below, one item at a time with a headset check.
+
+## Next up: physics polish backlog
+
+Casey wants all of these, in this order (item 1 done 2026-11-28, waiting for headset feel):
+1. ~~VR aim from the putter face angle.~~ Done, see VR player above.
+2. Cup lip and capture: dead-centre putts only drop under about 1.4 m/s and faster ones skim over; no rim, so no lip-outs, edge drops or rattles. Add a lip model with speed and offset dependent capture.
+3. Ramp steepness: the sampler ramp needs about 90% desktop power from its foot, and a short putt takes up to 8 s to roll back (gravity barely beats the felt). Easier climb, quicker roll-back.
+4. The stop: below 0.12 m/s the `SLOW_DECEL` brake can look like hitting glue. Softer, longer fade; maybe a shorter `REST_TIME` (0.35 s) before the next hit.
+5. Speed-dependent rails: every hit returns 70% now. Real rails absorb more of a slam and less of a tap, and a little grip along the rail slows glancing shots. Matters more with 9 m/s VR hits.
+6. Seams and ramp edges: check for hops where tiles join and where ramps meet flat floor, with a test, before generated holes arrive.
 
 ## Known issues and open questions
 
