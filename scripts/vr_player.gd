@@ -516,15 +516,34 @@ static func aim_direction(swing: Vector3, face: Vector3, weight := FACE_AIM_WEIG
 
 
 ## Swept test: did the putter head pass through the ball this physics step?
+## Margin (m) added around the head's box for the hit test. Small, so the
+## ball only goes when the blade visibly reaches it.
+const HIT_MARGIN := 0.002
+
+
+## Does the putter head's box, moved from `from` to `to` (its centre) with the
+## given orientation, touch a ball centred at `ball_pos`? Head axes: X toe to
+## heel, Y face normal, Z sole to top (PutterModel.HEAD_SIZE). Checked in small
+## steps along the path so a fast swing cannot skip through the ball.
+static func head_sweep_touches(from: Vector3, to: Vector3, basis: Basis, ball_pos: Vector3) -> bool:
+	var inv := basis.orthonormalized().inverse()
+	var half := HEAD_SIZE * 0.5
+	var steps := clampi(ceili(from.distance_to(to) / 0.004), 1, 64)
+	for i in steps + 1:
+		var c := from.lerp(to, float(i) / steps)
+		var local := inv * (ball_pos - c)
+		var nearest := local.clamp(-half, half)
+		if local.distance_to(nearest) <= GolfBall.RADIUS + HIT_MARGIN:
+			return true
+	return false
+
+
 func _check_hit(from: Vector3, to: Vector3) -> void:
 	var ball_pos: Vector3 = game.ball.global_position
 	var flat_speed := Vector2(_head_velocity.x, _head_velocity.z).length()
 	if flat_speed < MIN_HIT_SPEED:
 		return
-	var reach := GolfBall.RADIUS + HEAD_SIZE.x * 0.5
-	var closest := Geometry3D.get_closest_point_to_segment(ball_pos, from, to)
-	var d := closest - ball_pos
-	if Vector2(d.x, d.z).length() > reach or absf(d.y) > GolfBall.RADIUS + HEAD_SIZE.z:
+	if not head_sweep_touches(from, to, head.global_basis, ball_pos):
 		return
 	var dir := aim_direction(Vector3(_head_velocity.x, 0, _head_velocity.z), head.global_basis.y)
 	if game.take_putt(dir, hit_speed(flat_speed), BallPhysics.MAX_VR_PUTT_SPEED):

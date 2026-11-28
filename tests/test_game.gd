@@ -339,6 +339,20 @@ func _test_vr_warp_and_move() -> void:
 		var hy: float = vr.head.global_position.y - vr._floor_under_head
 		_check(absf(hy - PutterModel.HEAD_SIZE.z * 0.5) < 0.01, "hand at %.1f m: putter head rests on the floor (head centre %.3f m above the floor at %.3f, club %.2f m)" % [hand_h, hy, vr._floor_under_head - floor_y, vr._length])
 
+	# Hit box matches the blade: a stroke that stops just short of the ball
+	# must not hit it, one that reaches it must.
+	var vs: GDScript = vr.get_script()
+	var hb := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))   # face toward -Z
+	var bp := Vector3(0, GolfBall.RADIUS, 0)
+	var face_gap := GolfBall.RADIUS + PutterModel.HEAD_SIZE.y * 0.5   # head centre to ball centre at contact
+	var hc_y := PutterModel.HEAD_SIZE.z * 0.5
+	_check(not vs.head_sweep_touches(Vector3(0, hc_y, 0.2), Vector3(0, hc_y, face_gap + 0.015), hb, bp), "a stroke stopping 1.5 cm short of the ball does not hit it")
+	_check(vs.head_sweep_touches(Vector3(0, hc_y, 0.2), Vector3(0, hc_y, face_gap - 0.002), hb, bp), "a stroke reaching the ball hits it")
+	_check(vs.head_sweep_touches(Vector3(0, hc_y, 0.2), Vector3(0, hc_y, -0.2), hb, bp), "a fast stroke right through the ball hits it")
+	var toe_gap := GolfBall.RADIUS + PutterModel.HEAD_SIZE.x * 0.5
+	_check(not vs.head_sweep_touches(Vector3(toe_gap + 0.015, hc_y, 0.2), Vector3(toe_gap + 0.015, hc_y, -0.2), hb, bp), "a stroke passing 1.5 cm beyond the toe misses")
+	_check(not vs.head_sweep_touches(Vector3(0, hc_y + 0.08, 0.2), Vector3(0, hc_y + 0.08, -0.2), hb, bp), "a stroke 8 cm above the ball misses")
+
 	# One-handed: the putter-hand stick walks forward/back and turns sideways.
 	var s: GDScript = vr.get_script()
 	_check(s.walk_input(Vector2(0.2, 0.9), Vector2.ZERO) == Vector2(0, 0.9), "putter stick forward walks straight ahead, ignoring a little sideways push")
