@@ -24,8 +24,8 @@ Engine: Godot 4.7.2 standard (not .NET), GDScript, Jolt physics at 90 ticks/s.
 
 ### Ball and putting physics (`scripts/ball.gd`, `scripts/ball_physics.gd`)
 - Real ball: 42.7 mm, 45.9 g. Every feel number lives in `ball_physics.gd`; tune there and run the physics suite.
-- Rolling resistance is a constant 0.75 m/s² that follows the floor slope (ramps included). Script forces spin to match roll. The ball freezes at rest so contact jitter cannot make it creep, and it can only rest where the slope is gentle enough to hold it.
-- Putt speed caps: desktop 4 m/s, VR 9 m/s (`MAX_VR_PUTT_SPEED`, raised so hard swings feel hard).
+- Rolling resistance is `ROLL_DECEL` 0.8 m/s² plus `ROLL_DRAG` 0.15/s x speed, along the floor slope (ramps included). Keep `ROLL_DECEL` under 5/7 g sin(slope) of the steepest ramp (0.87 on the sampler) or balls stop halfway up; the speed part does most of the drag. `BallPhysics.roll_distance()` gives the expected roll-out. Script forces spin to match roll. The ball freezes at rest so contact jitter cannot make it creep, and it can only rest where the slope is gentle enough to hold it.
+- Putt speed caps: desktop 4.5 m/s, VR 9 m/s (`MAX_VR_PUTT_SPEED`, raised so hard swings feel hard).
 - Rails return 70% of the incoming speed with zero friction. Floor is friction 1, bounce 0.
 - Falling 2 m below the lowest floor costs one stroke and puts the ball back where it was hit from.
 - Jolt gotchas that drove these choices (all measured, see `README.md` physics notes): bounce combines as the SUM of both materials, so the ball is bounce 0 / friction 1 and surfaces decide; `bounce_velocity_threshold` lowered from 1 to 0.05 m/s; max angular velocity raised to 600 rad/s; rail friction makes a spinning ball hop; a resting ball sinks a few microns into the felt every roll, so `ball.gd` raycasts the floor and lifts it back each step.
@@ -105,7 +105,7 @@ Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B
 
 ## Casey's to-do from the headset (2026-11-28), tackle one at a time
 
-1. More ground resistance: the ball rolls too smoothly and too far.
+1. ~~More ground resistance~~ Done 2026-11-28, waiting for headset feel: felt drag is now 0.8 m/s² plus 0.15/s x speed (was 0.75 constant), so medium and long putts roll 25-35% shorter. Desktop max raised 4.0 -> 4.5 m/s. Side effect: the sampler ramp now needs a full desktop putt from its foot (backlog item 3 below).
 2. The putter hits the ball before the models seem to touch (hitbox bigger than the model, or jitter making stray hits).
 3. Auto length stretches the club down to the top of walls/rails as well as the floor, so next to a wall the head drops onto the ball and launches it. Casey's pick: extend only to the floor and ignore walls (not nudging the ball away from walls).
 

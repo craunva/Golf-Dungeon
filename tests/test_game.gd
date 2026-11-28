@@ -156,7 +156,7 @@ func _test_swing_power_curve() -> void:
 		var roll := BallPhysics.roll_distance(minf(vr.hit_speed(h), BallPhysics.MAX_VR_PUTT_SPEED))
 		line += " %.2f->%.2fm" % [h, roll]
 	print("swing -> roll:" + line)
-	_check(BallPhysics.roll_distance(vr.hit_speed(0.5)) > 0.6, "a soft 0.5 m/s swing rolls over half a metre")
+	_check(BallPhysics.roll_distance(vr.hit_speed(0.5)) > 0.5, "a soft 0.5 m/s swing rolls over half a metre")
 	_check(BallPhysics.roll_distance(vr.hit_speed(1.0)) < 4.0, "a medium 1 m/s swing stays under 4 m")
 	# Across the putting range (up to a 2 m/s swing), doubling the swing should
 	# much less than quadruple the roll. Above that is slam territory.

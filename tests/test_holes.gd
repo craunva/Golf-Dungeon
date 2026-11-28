@@ -129,7 +129,7 @@ func _test_ramp_climb() -> void:
 	# bounce off the far rail and roll back, so track the highest point reached.
 	main.ball.place(Vector3(2.5, 0, -4))
 	# Rolling resistance now also works on slopes, so it takes a firm putt.
-	main.take_putt(Vector3.RIGHT, 3.8)
+	main.take_putt(Vector3.RIGHT, BallPhysics.MAX_PUTT_SPEED)
 	var top := Vector3(-INF, -INF, 0)
 	var t := 0.0
 	while t < 6.0 and not main.ball.at_rest:

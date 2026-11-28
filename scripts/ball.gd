@@ -124,11 +124,12 @@ func _physics_process(delta: float) -> void:
 		# Downhill pull of gravity on a rolling ball (5/7 g sin(slope)).
 		slope_accel = 9.81 * sqrt(maxf(0.0, 1.0 - n.y * n.y)) * 5.0 / 7.0
 		# Rolling resistance: physics engines model sliding friction but not the
-		# drag of felt, so slow the ball by a constant amount while it rolls.
+		# drag of felt, so slow the ball while it rolls: a constant part plus a
+		# part that grows with speed.
 		var along := v - n * v.dot(n)
 		var speed := along.length()
 		if speed > 0.0:
-			var decel := roll_resistance
+			var decel := roll_resistance + BallPhysics.ROLL_DRAG * speed
 			# Extra brake to kill a creeping ball, only where it could really
 			# stop. On a ramp it would hold the ball halfway up.
 			if speed < BallPhysics.SLOW_SPEED and slope_accel < roll_resistance * 0.5:

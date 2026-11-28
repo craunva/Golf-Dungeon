@@ -11,13 +11,21 @@ extends RefCounted
 
 # --- Rolling on felt ------------------------------------------------------
 ## Rolling resistance as a constant deceleration (m/s^2). Higher = slower green.
-## Roll-out distance is v^2 / (2 * ROLL_DECEL): at 0.75 a 1 m/s putt rolls
-## about 0.65 m, 2 m/s about 2.5 m and a full 4 m/s putt about 9.5 m (the
-## slow-speed brake takes a little off each). It was 0.5 before, which felt
-## like ice.
-const ROLL_DECEL := 0.75
-## Hardest putt (m/s) on desktop: a full power bar.
-const MAX_PUTT_SPEED := 4.0
+## Felt drag has two parts: a constant deceleration (m/s^2) plus a part that
+## grows with speed (per second), so fast putts lose more than slow ones, as
+## on real carpet. See roll_distance() for what they add up to: a 1 m/s putt
+## rolls about 0.55 m, 2 m/s about 2 m, 3 m/s about 3.9 m and a full 4.5 m/s
+## desktop putt about 8 m.
+## History: 0.5 constant felt like ice; 0.75 constant still rolled too smoothly
+## and too far in the headset (Casey, 2026-11-28).
+## Keep ROLL_DECEL below 5/7 g sin(slope) of the steepest ramp (0.87 for the
+## sampler's 0.5 m over 4 m), or balls can stop halfway up ramps. That is why
+## the speed part does most of the extra work.
+const ROLL_DECEL := 0.8
+const ROLL_DRAG := 0.15
+## Hardest putt (m/s) on desktop: a full power bar. Raised from 4.0 with the
+## extra drag so the 6 m test hole and the sampler ramp stay reachable.
+const MAX_PUTT_SPEED := 4.5
 ## Hardest putt in VR. A real swing can go much harder than the desktop bar,
 ## so a slammed ball can fly back off the rails or off open edges. At 1.25x
 ## head speed this is reached by a putter head moving about 7 m/s.
@@ -75,10 +83,15 @@ static func wall_material() -> PhysicsMaterial:
 	return _material(WALL_FRICTION, WALL_BOUNCE)
 
 
-## Expected roll-out on flat felt from a given speed, ignoring the slow-speed
-## brake and damping (both make it a little shorter).
+## Expected roll-out on flat felt from a given speed (constant plus speed
+## drag), ignoring the slow-speed brake and damping (both make it a little shorter).
 static func roll_distance(speed: float) -> float:
-	return speed * speed / (2.0 * ROLL_DECEL)
+	# dv/dt = -(a + k v)  =>  distance = (v - (a/k) ln(1 + k v / a)) / k
+	if ROLL_DRAG <= 0.0:
+		return speed * speed / (2.0 * ROLL_DECEL)
+	var a := ROLL_DECEL
+	var k := ROLL_DRAG
+	return (speed - (a / k) * log(1.0 + k * speed / a)) / k
 
 
 static func _material(friction: float, bounce: float) -> PhysicsMaterial:

@@ -32,7 +32,7 @@ func _run() -> void:
 	quit(1 if failures else 0)
 
 
-## Roll-out on flat felt is close to v^2 / (2 * ROLL_DECEL), a bit short of it
+## Roll-out on flat felt is close to BallPhysics.roll_distance(), a bit short of it
 ## because of the slow-speed brake, and the ball always comes to rest.
 func _test_roll_distance() -> void:
 	for speed in [0.5, 1.0, 2.0, 3.0, BallPhysics.MAX_PUTT_SPEED]:
