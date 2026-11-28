@@ -6,7 +6,8 @@ extends RefCounted
 ## Head axes: X toe-to-heel, Y the swing direction, Z along the shaft.
 
 const LENGTH := 0.85
-const HEAD_SIZE := Vector3(0.10, 0.05, 0.03)   # toe-heel, front-back, height
+## A mini golf blade: long toe to heel, thin front to back.
+const HEAD_SIZE := Vector3(0.12, 0.022, 0.03)   # toe-heel, front-back, height
 
 
 static func build() -> Node3D:
