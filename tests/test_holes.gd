@@ -280,7 +280,7 @@ func _test_menu() -> void:
 	root.add_child(menu)
 	current_scene = menu
 	await process_frame
-	var buttons: Array = menu.find_children("*", "Button", true, false)
+	var buttons: Array = menu._list.get_children()
 	_check(buttons.size() == listed.size(), "menu shows one button per hole (%d)" % buttons.size())
 	var game: Node = menu.start_game("res://holes/crypt_sampler.json")
 	for i in 5:

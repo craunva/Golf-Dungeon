@@ -16,6 +16,8 @@ var hole: HoleData
 var theme: HoleTheme
 ## Set before adding to the tree to play a specific hole (tests, designer playtest).
 var hole_path := ""
+## Or a hole already in memory (a generated one). Wins over hole_path.
+var hole_data: HoleData = null
 var ball: GolfBall
 var strokes := 0
 var is_holed := false
@@ -56,6 +58,8 @@ func _ready() -> void:
 
 
 func _load_hole() -> HoleData:
+	if hole_data:
+		return hole_data
 	var path := hole_path
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--hole=") and path.is_empty():

@@ -142,7 +142,7 @@ func _test_vr_hole_menu() -> void:
 	await _frames(5)
 	menu_script.force_vr = false
 	_check(menu.is_vr and menu.vr_panel != null and menu.pointers.size() == 2, "VR start menu builds a floating panel and two pointers")
-	var buttons: Array = menu.vr_panel.find_children("*", "Button", true, false)
+	var buttons: Array = menu._list.get_children()
 	_check(buttons.size() == menu.entries.size() and buttons.size() > 0, "VR panel lists every hole (%d)" % buttons.size())
 	var cam: Vector3 = menu.vr_camera.global_position
 	var to_panel: Vector3 = menu.vr_panel.global_position - Vector3(cam.x, 1.6, cam.z)

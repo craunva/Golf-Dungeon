@@ -33,6 +33,20 @@ static var force_skip := false
 ## Tests set this to build the VR menu without a headset.
 static var force_vr := false
 
+## Random holes. The last one generated stays at the top of the list until a
+## new one replaces it (also after coming back from playing it).
+static var last_generated: HoleData = null
+static var difficulty := 2
+## Physics runs this many times faster while the bot test-plays a new hole.
+const BOT_SPEEDUP := 8
+## New holes tried before giving up (each one is test-played by the bot).
+const GENERATE_TRIES := 8
+
+var _generating := false
+var _difficulty_label: Label
+var _generate_button: Button
+var _status: Label
+
 var entries: Array[Dictionary] = []   # {path, hole, report}
 var is_vr := false
 var _preview_root: Node3D
@@ -64,6 +78,8 @@ func _ready() -> void:
 			start_game.call_deferred(_cmdline_hole())
 			return
 	entries = list_holes()
+	if last_generated:
+		entries.push_front(_generated_entry(last_generated))
 	is_vr = force_vr or _xr_available()
 	if is_vr:
 		_build_vr()
@@ -105,10 +121,12 @@ static func list_holes() -> Array[Dictionary]:
 	return out
 
 
-## Replace the menu with the game scene playing `path` ("" = default hole).
-func start_game(path: String) -> Node:
+## Replace the menu with the game scene playing `path` ("" = default hole),
+## or `data` when given (a generated hole).
+func start_game(path: String, data: HoleData = null) -> Node:
 	var game: Node = load(GAME_SCENE).instantiate()
 	game.hole_path = path
+	game.hole_data = data
 	var tree := get_tree()
 	tree.root.add_child(game)
 	tree.current_scene = game
@@ -138,6 +156,9 @@ func _build_list_panel() -> PanelContainer:
 	panel.add_child(col)
 	col.add_child(UIStyle.label("Golf Dungeon", 34, UIStyle.GOLD))
 	col.add_child(UIStyle.label("Pick a hole", 18, UIStyle.MUTED))
+	col.add_child(_build_generator_row())
+	_status = UIStyle.label("", 14, UIStyle.MUTED, true)
+	col.add_child(_status)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -149,15 +170,7 @@ func _build_list_panel() -> PanelContainer:
 	scroll.add_child(_list)
 
 	for e in entries:
-		var hole: HoleData = e.hole
-		var b := UIStyle.button("%s   ·   par %d" % [hole.hole_name, hole.par])
-		b.disabled = not e.report.ok
-		if e.path.begins_with("user://"):
-			b.text += "   (yours)"
-		b.focus_entered.connect(_preview.bind(e))
-		b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())
-		b.pressed.connect(func(): start_game(e.path), CONNECT_DEFERRED)
-		_list.add_child(b)
+		_list.add_child(_entry_button(e))
 
 	_details = UIStyle.label("", 15, UIStyle.TEXT, true)
 	col.add_child(_details)
@@ -165,6 +178,112 @@ func _build_list_panel() -> PanelContainer:
 		else "Arrows + Enter, mouse or gamepad.  In a hole, press M to come back here."
 	col.add_child(UIStyle.label(hint, 13, UIStyle.MUTED, true))
 	return panel
+
+
+func _entry_button(e: Dictionary) -> Button:
+	var hole: HoleData = e.hole
+	var b := UIStyle.button("%s   ·   par %d" % [hole.hole_name, hole.par])
+	b.disabled = not e.report.ok
+	if e.path.begins_with("user://"):
+		b.text += "   (yours)"
+	b.focus_entered.connect(_preview.bind(e))
+	b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())
+	if e.get("generated", false):
+		b.pressed.connect(func(): start_game("", e.hole), CONNECT_DEFERRED)
+	else:
+		b.pressed.connect(func(): start_game(e.path), CONNECT_DEFERRED)
+	return b
+
+
+func _generated_entry(h: HoleData) -> Dictionary:
+	return {"path": "", "hole": h, "report": HoleValidator.check(h), "generated": true}
+
+
+## "Random hole" row: difficulty - / + and the Generate button. Plain buttons
+## (no drop-downs), so it works the same with the VR pointer.
+func _build_generator_row() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var minus := UIStyle.button("-")
+	minus.custom_minimum_size = Vector2(36, 0)
+	minus.pressed.connect(func(): set_difficulty(difficulty - 1))
+	row.add_child(minus)
+	_difficulty_label = UIStyle.label("", 16, UIStyle.TEXT)
+	_difficulty_label.custom_minimum_size = Vector2(100, 0)
+	_difficulty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(_difficulty_label)
+	var plus := UIStyle.button("+")
+	plus.custom_minimum_size = Vector2(36, 0)
+	plus.pressed.connect(func(): set_difficulty(difficulty + 1))
+	row.add_child(plus)
+	_generate_button = UIStyle.button("Generate hole")
+	_generate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_generate_button.pressed.connect(generate_hole, CONNECT_DEFERRED)
+	row.add_child(_generate_button)
+	set_difficulty(difficulty)
+	return row
+
+
+func set_difficulty(d: int) -> void:
+	difficulty = clampi(d, HoleGenerator.MIN_DIFFICULTY, HoleGenerator.MAX_DIFFICULTY)
+	if _difficulty_label:
+		_difficulty_label.text = "Difficulty %d" % difficulty
+
+
+## Make a random hole at the chosen difficulty, have the bot test-play it with
+## real physics, and put it at the top of the list. Returns the hole (null if
+## none passed). Each try that fails the bot is thrown away for a new one.
+func generate_hole() -> HoleData:
+	if _generating:
+		return null
+	_generating = true
+	_generate_button.disabled = true
+	var found: HoleData = null
+	var old := HoleBot.speed_up(BOT_SPEEDUP)
+	for i in GENERATE_TRIES:
+		_status.text = "Building a difficulty %d hole..." % difficulty
+		await get_tree().process_frame
+		# On a thread: a hard hole can take a second or two of tries, and the
+		# VR menu must keep drawing frames meanwhile.
+		var d := difficulty
+		var seed := randi()
+		var th := Thread.new()
+		th.start(func(): return HoleGenerator.generate(d, seed))
+		while th.is_alive():
+			await get_tree().process_frame
+		var h: HoleData = th.wait_to_finish()
+		if h == null:
+			continue
+		_status.text = "Test-playing it to make sure it can be finished..."
+		var bot := HoleBot.new()
+		add_child(bot)
+		var res: Dictionary = await bot.play(h, h.par + 2)
+		bot.queue_free()
+		if res.ok:
+			h.get_meta("generator").bot_strokes = res.strokes
+			found = h
+			break
+	HoleBot.restore(old)
+	_generating = false
+	_generate_button.disabled = false
+	if found == null:
+		_status.text = "Could not make a playable hole, try again."
+		return null
+	_status.text = "New hole ready: par %d. The test bot holed it in %d." % [found.par, found.get_meta("generator").bot_strokes]
+	if not entries.is_empty() and entries[0].get("generated", false):
+		entries.remove_at(0)
+		var old_button := _list.get_child(0)
+		_list.remove_child(old_button)
+		old_button.queue_free()
+	last_generated = found
+	var e := _generated_entry(found)
+	entries.push_front(e)
+	var b := _entry_button(e)
+	_list.add_child(b)
+	_list.move_child(b, 0)
+	b.grab_focus()
+	_preview(e)
+	return found
 
 
 func _focus_first() -> void:
@@ -177,9 +296,10 @@ func _focus_first() -> void:
 
 
 func _preview(e: Dictionary) -> void:
-	if e.path == _preview_path:
+	var key: String = e.path if e.path != "" else "generated:" + (e.hole as HoleData).id
+	if key == _preview_path:
 		return
-	_preview_path = e.path
+	_preview_path = key
 	if _preview_root:
 		_preview_root.queue_free()
 	_preview_root = Node3D.new()
@@ -215,7 +335,8 @@ func _process(delta: float) -> void:
 		return
 	if _camera == null:
 		return
-	_yaw += delta * 0.12
+	# Real-time spin even while the bot speeds up physics (time_scale).
+	_yaw += delta / Engine.time_scale * 0.12
 	# Look at the hole from the right of the panel so it is not hidden behind it.
 	var pos := _target + Basis.from_euler(Vector3(deg_to_rad(-45), _yaw, 0)) * Vector3(0, 0, _distance)
 	_camera.global_position = pos
@@ -341,7 +462,7 @@ func _make_model(root: Node3D, lo: Vector3, hi: Vector3) -> void:
 
 
 func _process_vr(delta: float) -> void:
-	_diorama_spin.rotate_y(delta * 0.25)
+	_diorama_spin.rotate_y(delta / Engine.time_scale * 0.25)
 	if not _placed:
 		# Wait for the headset to report a real pose before placing the menu.
 		_place_wait += delta

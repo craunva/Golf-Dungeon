@@ -1,0 +1,438 @@
+class_name HoleGenerator
+extends RefCounted
+## Random hole generator, version 1 (see the design doc linked in HANDOVER.md).
+##
+## A seeded guided random walk lays the fairway from the tee: straights,
+## corners and curves, ramps up and down, and small 2x2 rooms. Then it adds
+## side branches, bumpers, pillars and kickers, open edges on hard holes, and
+## torches. Every attempt is checked with HoleValidator and HolePlanner: the
+## planner must find a way to the cup using only desktop-strength putts, and
+## par is its perfect-play shot count plus one. Attempts that fail, or whose
+## par is outside the difficulty's range, are thrown away and the walk starts
+## again with the next sub-seed.
+##
+## The result is plain HoleData, so it saves, loads and edits like any hole.
+## The physics check (HoleBot) runs on top of this, in the menu and in tests.
+## Seeds are internal (tests, future multiplayer sync); players never see them.
+
+const MIN_DIFFICULTY := 1
+const MAX_DIFFICULTY := 5
+## Largest footprint in cells (x and z).
+const MAX_SPAN := 12
+const DEFAULT_ATTEMPTS := 400
+
+const TURN_LEFT := {"n": "w", "w": "s", "s": "e", "e": "n"}
+const TURN_RIGHT := {"n": "e", "e": "s", "s": "w", "w": "n"}
+
+
+## Difficulty knobs, 1 (gentle) to 5 (hard). Ranges are [min, max].
+static func params(difficulty: int) -> Dictionary:
+	var i := clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY) - 1
+	return {
+		"par": [[2, 3], [3, 4], [3, 4], [4, 5], [4, 5]][i],
+		# Fairway cells between tee and cup (a ramp is 2, a room 2 to 3).
+		"length": [[2, 4], [4, 7], [6, 9], [7, 10], [9, 13]][i],
+		"ramps": [[0, 0], [0, 1], [1, 1], [1, 2], [2, 3]][i],
+		"max_level": [0, 1, 2, 2, 3][i],
+		"rooms": [[0, 0], [0, 1], [0, 1], [1, 1], [1, 2]][i],
+		"obstacles": [[0, 1], [1, 2], [2, 3], [3, 4], [4, 6]][i],
+		"kickers": [[0, 0], [0, 0], [0, 1], [1, 1], [1, 2]][i],
+		"branch_chance": [0.0, 0.05, 0.12, 0.2, 0.3][i],
+		# Share of side rails on plain fairway that are left off (ball can fall).
+		"open_share": [0.0, 0.0, 0.0, 0.3, 0.55][i],
+		"turn_weight": [1.5, 2.0, 2.5, 3.0, 3.0][i],
+	}
+
+
+## Holes the planner needs more lay-up putts than this for are too long.
+const MAX_PLANNED_SHOTS := 6
+
+
+## Par from the planner's shot count. The planner only plays straight putts
+## that stop on a waypoint (no banks, no rail grinds), so it needs more putts
+## than a good player: 1 -> par 2, 2-3 -> 3, 4 -> 4, 5-6 -> 5. Matches the
+## hand-made holes (test hole 1 shot, par 2; Crypt Sampler 5 shots, par 4-5).
+static func par_for(shots: int) -> int:
+	return clampi(roundi(shots * 0.75) + 1, 2, 5)
+
+
+## Rotation that turns a tile's north edge to face `d`.
+static func r_for(d: String) -> int:
+	return {"n": 0, "w": 90, "s": 180, "e": 270}[d]
+
+
+## Rotation of `id` whose open edges are exactly `open` (or include it, for
+## junctions). -1 if none.
+static func r_for_open(id: String, open: Array) -> int:
+	var def := TileCatalog.get_def(id)
+	for r in [0, 90, 180, 270]:
+		var got := []
+		for s in def.sockets:
+			if s.type == "open":
+				got.append(TileCatalog.rotate_dir(s.d, r))
+		var ok := got.size() == open.size()
+		for d in open:
+			ok = ok and d in got
+		if ok:
+			return r
+	return -1
+
+
+## A new hole, rule-checked (not yet physics-checked). Tries sub-seeds of
+## `seed` until one passes; null if none of `attempts` does.
+static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS) -> HoleData:
+	for a in attempts:
+		var h := generate_attempt(difficulty, seed, a)
+		if h:
+			return h
+	return null
+
+
+## One try. Null when the walk boxes itself in or the checks fail.
+static func generate_attempt(difficulty: int, seed: int, attempt := 0) -> HoleData:
+	var g := _Walk.new(difficulty, hash([seed, attempt]))
+	if not g.run():
+		return null
+	var h := g.to_hole()
+	var report := HoleValidator.check(h)
+	if not report.ok:
+		return null
+	var planner := HolePlanner.new(h)
+	var shots := planner.tee_shots()
+	var p: Dictionary = g.p
+	var par := par_for(shots)
+	if shots < 1 or shots > MAX_PLANNED_SHOTS or par < p.par[0] or par > p.par[1]:
+		return null
+	h.par = par
+	h.id = "gen-%08x-%d" % [seed & 0xffffffff, attempt]
+	h.hole_name = "Random hole (difficulty %d)" % clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY)
+	h.author = "Generator"
+	h.set_meta("generator", {"seed": seed, "attempt": attempt, "difficulty": difficulty,
+			"planned_shots": shots, "ramps": g.ramps, "rooms": g.rooms, "obstacles": g.obstacle_count,
+			"kickers": g.kicker_count, "branches": g.branches, "length": g.length})
+	return h
+
+
+## The random walk and decoration for one attempt.
+class _Walk:
+	var p: Dictionary
+	var rng := RandomNumberGenerator.new()
+	var tiles: Array[Dictionary] = []
+	var objects: Array[Dictionary] = []
+	var open_edges: Array[Dictionary] = []
+	var used := {}        # Vector2i -> tile index
+	var level_of := {}    # Vector2i -> floor level (flat cells only)
+	## Plain straights on the fairway: {cell, heading, tile}
+	var straights: Array[Dictionary] = []
+	var room_cells: Array[Vector2i] = []
+	var no_decor := {}    # cells kept clear of objects (tee, cup, before the cup, used ones)
+	var reserved := {}    # cells that always keep their rails
+	var ramps := 0
+	var rooms := 0
+	var branches := 0
+	var obstacle_count := 0
+	var kicker_count := 0
+	var length := 0
+	var lo := Vector2i.ZERO
+	var hi := Vector2i.ZERO
+	var difficulty := 1
+
+	func _init(d: int, s: int) -> void:
+		difficulty = clampi(d, MIN_DIFFICULTY, MAX_DIFFICULTY)
+		p = HoleGenerator.params(difficulty)
+		rng.seed = s
+
+	func _roll(range_: Array) -> int:
+		return rng.randi_range(range_[0], range_[1])
+
+	func _add(t: String, c: Vector2i, y: int, r: int, cells: Array) -> int:
+		tiles.append({"t": t, "x": c.x, "y": y, "z": c.y, "r": r})
+		for cc in cells:
+			used[cc] = tiles.size() - 1
+			lo = Vector2i(mini(lo.x, cc.x), mini(lo.y, cc.y))
+			hi = Vector2i(maxi(hi.x, cc.x), maxi(hi.y, cc.y))
+		return tiles.size() - 1
+
+	## Cells are free, keep the hole inside MAX_SPAN, and touch nothing on the
+	## fairway except `from` (so separate parts never join or sit side by side).
+	func _free(cells: Array, from: Vector2i) -> bool:
+		var nlo := lo
+		var nhi := hi
+		for c in cells:
+			if used.has(c):
+				return false
+			nlo = Vector2i(mini(nlo.x, c.x), mini(nlo.y, c.y))
+			nhi = Vector2i(maxi(nhi.x, c.x), maxi(nhi.y, c.y))
+			for d in TileCatalog.DIRS:
+				var nb: Vector2i = c + TileCatalog.DIR_VEC[d]
+				if used.has(nb) and nb != from and not nb in cells:
+					return false
+		return nhi.x - nlo.x < MAX_SPAN and nhi.y - nlo.y < MAX_SPAN
+
+	func run() -> bool:
+		var cell := Vector2i.ZERO
+		var heading := "n"
+		var level := 0
+		_add("tee", cell, 0, HoleGenerator.r_for(heading), [cell])
+		no_decor[cell] = true
+		var from := cell
+		cell += TileCatalog.DIR_VEC[heading]
+		var target := _roll(p.length)
+		var ramps_left := _roll(p.ramps)
+		var rooms_left := _roll(p.rooms)
+		var since_ramp := 9
+		while length < target:
+			var left := target - length
+			var moves := {"straight": 3.0, "turn": p.turn_weight}
+			if ramps_left > 0 and length >= 1 and left >= 3 and since_ramp >= 1:
+				moves["ramp"] = 3.0
+			if rooms_left > 0 and length >= 1 and left >= 3:
+				moves["room"] = 2.0
+			var placed := false
+			while not moves.is_empty() and not placed:
+				var m := _pick(moves)
+				moves.erase(m)
+				var res := {}
+				match m:
+					"straight":
+						res = _straight(cell, from, heading, level)
+					"turn":
+						res = _turn(cell, from, heading, level)
+					"ramp":
+						res = _ramp(cell, from, heading, level)
+					"room":
+						res = _room(cell, from, heading, level)
+				if not res.is_empty():
+					placed = true
+					cell = res.cell
+					from = res.from
+					heading = res.heading
+					level = res.level
+					length += res.cells
+					since_ramp = 0 if m == "ramp" else since_ramp + 1
+					if m == "ramp":
+						ramps_left -= 1
+						ramps += 1
+					elif m == "room":
+						rooms_left -= 1
+						rooms += 1
+			if not placed:
+				return false
+		# The last fairway tile before the cup is a plain straight so the final
+		# putt has a clean run in.
+		if tiles[used[from]].t != "straight":
+			var res := _straight(cell, from, heading, level)
+			if res.is_empty():
+				return false
+			cell = res.cell
+			from = res.from
+			length += 1
+		if not _free([cell], from):
+			return false
+		_add("cup", cell, level, HoleGenerator.r_for(heading), [cell])
+		no_decor[cell] = true
+		no_decor[from] = true
+		reserved[Vector2i.ZERO] = true
+		reserved[cell] = true
+		reserved[from] = true
+		_branches()
+		_obstacles()
+		_kickers()
+		_open_edges()
+		_torches()
+		return true
+
+	func _pick(moves: Dictionary) -> String:
+		var total := 0.0
+		for k in moves:
+			total += moves[k]
+		var x := rng.randf() * total
+		for k in moves:
+			x -= moves[k]
+			if x <= 0.0:
+				return k
+		return moves.keys()[0]
+
+	func _straight(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		if not _free([cell], from):
+			return {}
+		var i := _add("straight", cell, level, 0 if h in ["n", "s"] else 90, [cell])
+		straights.append({"cell": cell, "heading": h, "tile": i})
+		level_of[cell] = level
+		return {"cell": cell + TileCatalog.DIR_VEC[h], "from": cell, "heading": h, "level": level, "cells": 1}
+
+	func _turn(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		if not _free([cell], from):
+			return {}
+		var h2: String = HoleGenerator.TURN_LEFT[h] if rng.randf() < 0.5 else HoleGenerator.TURN_RIGHT[h]
+		var id := "curve" if rng.randf() < 0.5 else "corner"
+		var r := HoleGenerator.r_for_open(id, [TileCatalog.OPPOSITE[h], h2])
+		_add(id, cell, level, r, [cell])
+		level_of[cell] = level
+		return {"cell": cell + TileCatalog.DIR_VEC[h2], "from": cell, "heading": h2, "level": level, "cells": 1}
+
+	func _ramp(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var dv: Vector2i = TileCatalog.DIR_VEC[h]
+		var cells := [cell, cell + dv]
+		if not _free(cells, from):
+			return {}
+		var up: bool = level < p.max_level and (level == 0 or rng.randf() < 0.6)
+		if not up and level <= 0:
+			return {}
+		if up:
+			# Climbs towards its local north: base level at the entry cell.
+			_add("ramp", cell, level, HoleGenerator.r_for(h), cells)
+			level_of[cell + dv] = level + 1
+			level += 1
+		else:
+			# Turned to climb back the way we came, from the far (low) cell.
+			_add("ramp", cell + dv, level - 1, HoleGenerator.r_for(TileCatalog.OPPOSITE[h]), cells)
+			level_of[cell] = level
+			level -= 1
+		return {"cell": cell + dv * 2, "from": cell + dv, "heading": h, "level": level, "cells": 2}
+
+	## A 2x2 room of plaza tiles, entered at `cell`, leaving ahead or to the side.
+	func _room(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var side: String = HoleGenerator.TURN_LEFT[h] if rng.randf() < 0.5 else HoleGenerator.TURN_RIGHT[h]
+		var fv: Vector2i = TileCatalog.DIR_VEC[h]
+		var sv: Vector2i = TileCatalog.DIR_VEC[side]
+		var cells := [cell, cell + fv, cell + sv, cell + fv + sv]
+		if not _free(cells, from):
+			return {}
+		for c in cells:
+			_add("plaza", c, level, 0, [c])
+			room_cells.append(c)
+			level_of[c] = level
+		# Leave ahead (from either far cell) or out to the side.
+		var exits := [
+			{"cell": cell + fv * 2, "from": cell + fv, "heading": h},
+			{"cell": cell + fv * 2 + sv, "from": cell + fv + sv, "heading": h},
+			{"cell": cell + fv + sv * 2, "from": cell + fv + sv, "heading": side},
+		]
+		var e: Dictionary = exits[rng.randi() % exits.size()]
+		return {"cell": e.cell, "from": e.from, "heading": e.heading, "level": level, "cells": 2}
+
+	## Turn some straights into T-junctions with a short dead-end spur.
+	func _branches() -> void:
+		for s in straights.duplicate():
+			if branches >= 2 or no_decor.has(s.cell) or rng.randf() >= p.branch_chance:
+				continue
+			var side: String = HoleGenerator.TURN_LEFT[s.heading] if rng.randf() < 0.5 else HoleGenerator.TURN_RIGHT[s.heading]
+			var spur: Vector2i = s.cell + TileCatalog.DIR_VEC[side]
+			if not _free([spur], s.cell):
+				continue
+			var r := HoleGenerator.r_for_open("t_junction", [s.heading, TileCatalog.OPPOSITE[s.heading], side])
+			if r < 0:
+				continue
+			var lvl: int = level_of[s.cell]
+			tiles[s.tile] = {"t": "t_junction", "x": s.cell.x, "y": lvl, "z": s.cell.y, "r": r}
+			_add("dead_end", spur, lvl, HoleGenerator.r_for(side), [spur])
+			no_decor[s.cell] = true
+			reserved[s.cell] = true
+			straights.erase(s)
+			branches += 1
+
+	func _free_straights() -> Array:
+		return straights.filter(func(s): return not no_decor.has(s.cell))
+
+	## Pillars and bumper blocks: on straights (off centre or in the middle)
+	## and in rooms. The planner decides later whether the hole still plays.
+	func _obstacles() -> void:
+		var want := _roll(p.obstacles)
+		var spots := []
+		for s in _free_straights():
+			spots.append({"cell": s.cell, "heading": s.heading, "room": false})
+		for c in room_cells:
+			spots.append({"cell": c, "heading": "n", "room": true})
+		_shuffle(spots)
+		for s in spots:
+			if obstacle_count >= want:
+				break
+			var fwd := Vector2(TileCatalog.DIR_VEC[s.heading])
+			var across := Vector2(-fwd.y, fwd.x)
+			var off: Vector2 = across * [-0.4, 0.0, 0.4][rng.randi() % 3] + fwd * rng.randf_range(-0.4, 0.4)
+			if s.room:
+				off = Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5))
+			var lvl: int = level_of[s.cell]
+			if rng.randf() < 0.5:
+				objects.append({"type": "pillar", "x": s.cell.x, "y": lvl, "z": s.cell.y, "r": 0,
+						"params": {"offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)], "radius": snappedf(rng.randf_range(0.1, 0.2), 0.01)}})
+			else:
+				var r: int = [0, 45, 90][rng.randi() % 3]
+				var lo_off := TileCatalog.unrotate_point(off, r)
+				objects.append({"type": "block", "x": s.cell.x, "y": lvl, "z": s.cell.y, "r": r,
+						"params": {"offset": [snappedf(lo_off.x, 0.01), snappedf(lo_off.y, 0.01)], "size": [0.4, 0.12, 0.3]}})
+			no_decor[s.cell] = true
+			obstacle_count += 1
+
+	## Fisher-Yates with our own RNG, so the same seed always gives the same hole.
+	func _shuffle(a: Array) -> void:
+		for i in range(a.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var t = a[i]
+			a[i] = a[j]
+			a[j] = t
+
+	func _kickers() -> void:
+		var want := _roll(p.kickers)
+		var spots := _free_straights()
+		_shuffle(spots)
+		for s in spots:
+			if kicker_count >= want:
+				break
+			objects.append({"type": "kicker", "x": s.cell.x, "y": level_of[s.cell], "z": s.cell.y, "r": HoleGenerator.r_for(s.heading),
+					"params": {"size": [0.8, 0.15, 0.45]}})
+			no_decor[s.cell] = true
+			kicker_count += 1
+
+	## Hard holes: leave some side rails off along plain fairway and rooms
+	## (never at the tee, the cup, the cell before it or a junction).
+	func _open_edges() -> void:
+		if p.open_share <= 0.0:
+			return
+		var cells := []
+		for s in straights:
+			if not reserved.has(s.cell):
+				cells.append(s.cell)
+		cells.append_array(room_cells)
+		for c in cells:
+			for d in TileCatalog.DIRS:
+				if not used.has(c + TileCatalog.DIR_VEC[d]) and rng.randf() < p.open_share:
+					open_edges.append({"x": c.x, "y": level_of[c], "z": c.y, "d": d})
+
+	## Three torches (the Quest light budget): tee, middle of the fairway, cup.
+	func _torches() -> void:
+		var picks := [tiles[0], tiles[tiles.size() / 2], tiles[tiles.size() - 1]]
+		for t in picks:
+			if t.t == "ramp":
+				t = tiles[0]
+			var c := Vector2i(t.x, t.z)
+			var corner := Vector2(-0.9, 0.9)
+			for d in [Vector2(-0.9, 0.9), Vector2(0.9, 0.9), Vector2(0.9, -0.9), Vector2(-0.9, -0.9)]:
+				if _corner_walled(c, d):
+					corner = d
+					break
+			objects.append({"type": "torch", "x": c.x, "y": t.y, "z": c.y, "r": 0, "params": {"offset": [corner.x, corner.y]}})
+
+	## Both sides meeting at this cell corner lead off the fairway (so a torch
+	## there stands on a rail corner, not in the ball's way).
+	func _corner_walled(c: Vector2i, d: Vector2) -> bool:
+		var dx := "e" if d.x > 0 else "w"
+		var dz := "s" if d.y > 0 else "n"
+		for side in [dx, dz]:
+			if used.has(c + TileCatalog.DIR_VEC[side]):
+				return false
+		return true
+
+	func to_hole() -> HoleData:
+		var h := HoleData.new()
+		h.theme = "dungeon"
+		h.enclosure = "indoor"
+		for t in tiles:
+			h.add_tile(t.t, t.x, t.y, t.z, t.r)
+		for o in objects:
+			h.add_object(o.type, o.x, o.y, o.z, o.r, o.params)
+		for e in open_edges:
+			h.add_open_edge(e.x, e.y, e.z, e.d)
+		h.refresh()
+		return h

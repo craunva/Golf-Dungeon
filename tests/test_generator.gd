@@ -1,0 +1,191 @@
+extends SceneTree
+## Random hole generator tests:
+##   godot --headless --fixed-fps 90 --path . -s res://tests/test_generator.gd
+## Rule checks on many seeds per difficulty (valid, planned, par in range,
+## same seed same hole), the difficulty ramp, the planner on hand-made holes,
+## the physics bot holing generated holes, and the menu's Generate button.
+
+const SEEDS_PER_DIFFICULTY := 12
+const BOT_SEEDS_PER_DIFFICULTY := 3
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_test_planner_on_handmade_holes()
+	_test_rules()
+	_test_determinism()
+	_test_save_round_trip()
+	await _test_bot()
+	await _test_menu()
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _test_planner_on_handmade_holes() -> void:
+	var straight := HolePlanner.new(HoleData.load_json("res://holes/test_hole.json"))
+	_check(straight.tee_shots() == 1, "planner: the straight test hole takes one putt (%d)" % straight.tee_shots())
+	var shot := straight.next_shot(straight.hole.tee)
+	_check(not shot.is_empty() and shot.target == straight.cup and shot.speed <= HolePlanner.MAX_SPEED, "planner: that putt aims at the cup within desktop power")
+	# Distance check: the putt should roll about to the cup plus the overshoot.
+	if not shot.is_empty():
+		var roll := BallPhysics.roll_distance(shot.speed)
+		_check(absf(roll - (6.0 + HolePlanner.CUP_OVERSHOOT)) < 0.6, "planner: its speed rolls about 6.25 m (%.2f by the roll formula)" % roll)
+	var sampler := HolePlanner.new(HoleData.load_json("res://holes/crypt_sampler.json"))
+	var s := sampler.tee_shots()
+	_check(s >= 3 and s <= 6, "planner: Crypt Sampler (ramp, corner, bumper) is playable in %d lay-up putts" % s)
+	_check(HoleGenerator.par_for(1) == 2 and HoleGenerator.par_for(2) == 3 and HoleGenerator.par_for(4) == 4 and HoleGenerator.par_for(6) == 5, "par from planned putts: 1->2, 2->3, 4->4, 6->5")
+	# A wall straight across the fairway: no plan.
+	var blocked := HoleData.load_json("res://holes/test_hole.json")
+	blocked.add_object("block", 0, 0, -1, 0, {"size": [1.8, 0.12, 0.3]})
+	_check(HolePlanner.new(blocked).tee_shots() == -1, "planner: a bumper wall across the fairway makes the hole unplayable")
+
+
+func _test_rules() -> void:
+	var stats := []
+	for d in range(1, 6):
+		var p := HoleGenerator.params(d)
+		var made := 0
+		var bad := PackedStringArray()
+		var total := {"length": 0, "ramps": 0, "obstacles": 0, "open": 0, "par": 0, "levels": 0}
+		var t0 := Time.get_ticks_msec()
+		for seed in SEEDS_PER_DIFFICULTY:
+			var h := HoleGenerator.generate(d, 1000 * d + seed)
+			if h == null:
+				bad.append("seed %d: no hole" % seed)
+				continue
+			made += 1
+			var r := HoleValidator.check(h)
+			if not r.ok:
+				bad.append("seed %d invalid: %s" % [seed, r.errors])
+			for w in r.warnings:
+				if not w.contains("open edge"):
+					bad.append("seed %d warning: %s" % [seed, w])
+			if h.par < p.par[0] or h.par > p.par[1]:
+				bad.append("seed %d par %d" % [seed, h.par])
+			var lo := Vector2i(999, 999)
+			var hi := -lo
+			var top := 0
+			for c in (r.layout as HoleLayout).cells:
+				lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.z))
+				hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.z))
+			for t in h.tiles:
+				top = maxi(top, t.y + (1 if t.t == "ramp" else 0))
+			if hi.x - lo.x >= HoleGenerator.MAX_SPAN or hi.y - lo.y >= HoleGenerator.MAX_SPAN:
+				bad.append("seed %d too big" % seed)
+			if top > p.max_level:
+				bad.append("seed %d climbs %d levels" % [seed, top])
+			if d <= 3 and not h.open_edges.is_empty():
+				bad.append("seed %d has open edges at difficulty %d" % [seed, d])
+			var lights := h.objects.filter(func(o): return o.type == "torch").size()
+			if lights > HoleBuilder.MAX_TORCH_LIGHTS:
+				bad.append("seed %d has %d torches" % [seed, lights])
+			var m: Dictionary = h.get_meta("generator")
+			total.length += m.length
+			total.ramps += m.ramps
+			total.obstacles += m.obstacles + m.kickers
+			total.open += h.open_edges.size()
+			total.par += h.par
+			total.levels += top
+		var ms := Time.get_ticks_msec() - t0
+		var n := maxf(1, made)
+		var avg := {}
+		for k in total:
+			avg[k] = total[k] / n
+		stats.append(avg)
+		print("difficulty %d: %d/%d made in %d ms (%.0f ms each), avg length %.1f, ramps %.1f, objects %.1f, open edges %.1f, par %.1f" % [d, made, SEEDS_PER_DIFFICULTY, ms, ms / n, avg.length, avg.ramps, avg.obstacles, avg.open, avg.par])
+		_check(made == SEEDS_PER_DIFFICULTY, "difficulty %d: every seed gives a hole" % d)
+		_check(bad.is_empty(), "difficulty %d: all valid, par %d-%d, inside %d cells, no surprises %s" % [d, p.par[0], p.par[1], HoleGenerator.MAX_SPAN, bad.slice(0, 5)])
+		_check(ms / n < 1500, "difficulty %d: under 1.5 s per hole (%.0f ms)" % [d, ms / n])
+	var ramp_ok := true
+	for i in range(1, stats.size()):
+		ramp_ok = ramp_ok and stats[i].length > stats[i - 1].length and stats[i].par >= stats[i - 1].par and stats[i].obstacles >= stats[i - 1].obstacles
+	_check(ramp_ok, "harder holes are longer, have par as high or higher and more objects")
+	_check(stats[0].ramps == 0 and stats[4].ramps > stats[2].ramps, "ramps: none at difficulty 1, most at 5")
+	_check(stats[3].open > 0 and stats[4].open > stats[3].open, "open edges appear at difficulty 4 and grow at 5")
+
+
+func _test_determinism() -> void:
+	var a := HoleGenerator.generate(3, 42)
+	var b := HoleGenerator.generate(3, 42)
+	var c := HoleGenerator.generate(3, 43)
+	_check(a.to_json() == b.to_json(), "same seed, same hole")
+	_check(a.to_json() != c.to_json(), "different seed, different hole")
+
+
+func _test_save_round_trip() -> void:
+	var h := HoleGenerator.generate(5, 7)
+	var back := HoleData.from_json(h.to_json())
+	_check(back != null and back.load_warnings.is_empty() and back.to_json() == h.to_json(), "a generated hole saves and loads like any hole file")
+
+
+## Real physics: the bot holes generated holes within par + 2.
+func _test_bot() -> void:
+	var old := HoleBot.speed_up(4)
+	for d in range(1, 6):
+		var ok := 0
+		var lines := PackedStringArray()
+		for i in BOT_SEEDS_PER_DIFFICULTY:
+			var h := HoleGenerator.generate(d, 500 + 10 * d + i)
+			var bot := HoleBot.new()
+			root.add_child(bot)
+			var r: Dictionary = await bot.play(h, h.par + 2)
+			bot.queue_free()
+			if r.ok:
+				ok += 1
+			lines.append("par %d: %s in %d%s" % [h.par, "holed" if r.ok else "FAILED", r.strokes, "" if r.reason == "" else " (" + r.reason + ")"])
+		print("bot, difficulty %d: %s" % [d, ", ".join(lines)])
+		_check(ok == BOT_SEEDS_PER_DIFFICULTY, "difficulty %d: the bot holes every test hole within par + 2 (%d/%d)" % [d, ok, BOT_SEEDS_PER_DIFFICULTY])
+	HoleBot.restore(old)
+	_check(Engine.physics_ticks_per_second == 90 and Engine.time_scale == 1.0, "physics speed is back to normal after the bot")
+	# The bot on the hand-made straight hole: one putt.
+	var bot := HoleBot.new()
+	root.add_child(bot)
+	var r: Dictionary = await bot.play(HoleData.load_json("res://holes/test_hole.json"), 4)
+	bot.queue_free()
+	_check(r.ok and r.strokes <= 2, "the bot holes the straight test hole in %d" % r.strokes)
+
+
+func _test_menu() -> void:
+	var menu: Node = load("res://menu.tscn").instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await process_frame
+	menu.set_difficulty(9)
+	_check(menu.difficulty == HoleGenerator.MAX_DIFFICULTY, "difficulty is capped at %d" % HoleGenerator.MAX_DIFFICULTY)
+	menu.set_difficulty(1)
+	var before: int = menu.entries.size()
+	var h: HoleData = await menu.generate_hole()
+	_check(h != null and h.par >= 2 and h.par <= 3, "Generate hole makes a difficulty 1 hole")
+	_check(menu.entries.size() == before + 1 and menu.entries[0].hole == h, "it goes at the top of the hole list")
+	_check(Engine.time_scale == 1.0, "physics speed is back to normal after generating")
+	var h2: HoleData = await menu.generate_hole()
+	_check(menu.entries.size() == before + 1 and menu.entries[0].hole == h2 and h2 != h, "generating again replaces it")
+	var button: Button = menu._list.get_child(0)
+	button.pressed.emit()
+	await process_frame
+	await process_frame
+	var game: Node = current_scene
+	_check(game != null and game.get("hole") == h2, "pressing it plays the generated hole")
+	if game and game.get("ball"):
+		for i in 10:
+			await physics_frame
+		_check(game.ball.global_position.distance_to(h2.tee + Vector3(0, GolfBall.RADIUS, 0)) < 0.01, "the ball starts on its tee")
+	game.queue_free()
+	await process_frame
+	# Back in the menu, the last generated hole is still listed first.
+	var menu2: Node = load("res://menu.tscn").instantiate()
+	root.add_child(menu2)
+	await process_frame
+	_check(menu2.entries[0].hole == h2, "coming back to the menu keeps the generated hole at the top")
+	menu2.queue_free()
