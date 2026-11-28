@@ -57,20 +57,22 @@ const SPEED_FILTER_RATE := 18.0    # how quickly the smoothing notices a swing (
 # --- Hitting -----------------------------------------------------------------
 const HEAD_SIZE := PutterModel.HEAD_SIZE
 ## Swing power curve: ball speed = HIT_GAIN * head_speed ^ HIT_CURVE (m/s).
-## Roll-out grows with the square of ball speed, so the old straight 1.25x
-## multiplier made distance jump with every bit of extra swing (soft barely
-## moved, a little more flew). The curve evens that out: soft taps go a bit
-## further than before, firm swings a bit less far. Roughly: 0.2 m/s head ->
-## 0.25 m roll, 0.5 -> 0.7 m, 1 -> 1.5 m, 2 -> 3.5 m. GUESS: tune in headset.
+## Roll-out grows with the square of ball speed, so a straight multiplier makes
+## distance jump with every bit of extra swing; the curve evens that out.
+## History: a straight 1.25x was too touchy; then 1.53 x h^0.58 with a slam
+## slope of 1.0 made tiny taps too strong and the 9 m/s cap too easy to reach
+## (Casey, 2026-11-28). Now everything is lower: roughly 0.2 m/s head ->
+## 0.35 m/s ball (a few cm of roll), 0.5 -> 0.7 m/s (about 0.3 m), 1 -> 1.15 m/s
+## (about 0.75 m), 2 -> 1.9 m/s (about 2 m). GUESS: tune in headset.
 ## HIT_GAIN is the ball speed from a 1 m/s swing.
-const HIT_GAIN := 1.53
-## 1 = straight multiplier (the old feel), lower = more even. GUESS: 0.58.
-const HIT_CURVE := 0.58
+const HIT_GAIN := 1.15
+## 1 = straight multiplier, lower = more even (soft taps boosted). GUESS: 0.72.
+const HIT_CURVE := 0.72
 ## Above this head speed (m/s) every extra 1 m/s of swing adds HIT_SLAM_GAIN
-## m/s of ball speed, so a real slam still reaches the VR cap (9 m/s ball) at
-## about 8.7 m/s head speed.
+## m/s of ball speed, so only a real slam reaches the VR cap (12 m/s ball),
+## at about 12.6 m/s head speed. A hard 6 m/s swing gives about 5.7 m/s.
 const HIT_CURVE_END := 2.0
-const HIT_SLAM_GAIN := 1.0
+const HIT_SLAM_GAIN := 0.95
 const MIN_HIT_SPEED := 0.08
 const HIT_COOLDOWN := 0.6
 ## How much the putter face, rather than the path of the swing, decides where

@@ -156,14 +156,19 @@ func _test_swing_power_curve() -> void:
 		var roll := BallPhysics.roll_distance(minf(vr.hit_speed(h), BallPhysics.MAX_VR_PUTT_SPEED))
 		line += " %.2f->%.2fm" % [h, roll]
 	print("swing -> roll:" + line)
-	_check(BallPhysics.roll_distance(vr.hit_speed(0.5)) > 0.5, "a soft 0.5 m/s swing rolls over half a metre")
+	var tap := BallPhysics.roll_distance(vr.hit_speed(0.2))
+	_check(tap < 0.12, "a tiny 0.2 m/s tap rolls only a few cm (%.2f m)" % tap)
+	var soft := BallPhysics.roll_distance(vr.hit_speed(0.5))
+	_check(soft > 0.2 and soft < 0.45, "a soft 0.5 m/s swing rolls 0.2-0.45 m (%.2f m)" % soft)
 	_check(BallPhysics.roll_distance(vr.hit_speed(1.0)) < 4.0, "a medium 1 m/s swing stays under 4 m")
 	# Across the putting range (up to a 2 m/s swing), doubling the swing should
 	# much less than quadruple the roll. Above that is slam territory.
 	for h in [0.25, 0.5, 1.0]:
 		var r := BallPhysics.roll_distance(vr.hit_speed(h * 2)) / BallPhysics.roll_distance(vr.hit_speed(h))
 		_check(r < 2.8, "doubling a %.2f m/s swing multiplies the roll by %.2f (under 2.8, was 4)" % [h, r])
-	_check(vr.hit_speed(9.0) >= BallPhysics.MAX_VR_PUTT_SPEED, "a 9 m/s slam reaches the VR cap (%.1f m/s)" % vr.hit_speed(9.0))
+	_check(vr.hit_speed(6.0) < BallPhysics.MAX_VR_PUTT_SPEED * 0.7, "a hard 6 m/s swing is well short of the VR cap (%.1f m/s)" % vr.hit_speed(6.0))
+	_check(vr.hit_speed(11.0) < BallPhysics.MAX_VR_PUTT_SPEED, "an 11 m/s swing is still under the VR cap (%.1f m/s)" % vr.hit_speed(11.0))
+	_check(vr.hit_speed(13.0) >= BallPhysics.MAX_VR_PUTT_SPEED, "a 13 m/s slam reaches the VR cap (%.1f m/s)" % vr.hit_speed(13.0))
 	_check(vr.hit_speed(2.01) > vr.hit_speed(2.0) and absf(vr.hit_speed(2.001) - vr.hit_speed(1.999)) < 0.01, "the power curve has no step where it turns straight")
 
 

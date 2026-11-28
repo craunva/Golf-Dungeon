@@ -19,6 +19,7 @@ func _run() -> void:
 	_test_validator()
 	_test_sampler_layout()
 	await _test_ramp_climb()
+	await _test_ramp_crest_at_vr_cap()
 	await _test_ramp_roll_back()
 	await _test_fall_off_open_edge()
 	await _test_menu()
@@ -138,6 +139,38 @@ func _test_ramp_climb() -> void:
 		speed += 0.1
 	print("ramp: softest putt onto the upper level from 0.5 m out is %.1f m/s (desktop max %.1f)" % [crest, BallPhysics.MAX_PUTT_SPEED])
 	_check(crest <= 3.4, "a medium putt (%.1f m/s, about %d%% power) climbs the ramp" % [crest, roundi(crest / BallPhysics.MAX_PUTT_SPEED * 100)])
+
+
+## The hardest VR slam up the ramp: the ball may hop off the crest (and fly
+## off the hole, costing a stroke), but no higher than a real ball would, and
+## it must not sink through the floor.
+func _test_ramp_crest_at_vr_cap() -> void:
+	var main := await _fresh_main("res://holes/crypt_sampler.json")
+	main.ball.place(Vector3(2.5, 0, -4))
+	main.take_putt(Vector3.RIGHT, 99.0, BallPhysics.MAX_VR_PUTT_SPEED)
+	var top := -INF
+	var low := INF
+	var fell := [false]
+	main.ball.fell_out.connect(func(): fell[0] = true)
+	var t := 0.0
+	while t < 10.0 and not main.ball.at_rest and not fell[0]:
+		await physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		var p: Vector3 = main.ball.global_position
+		top = maxf(top, p.y)
+		if p.x < 3.0:
+			low = minf(low, p.y)   # on the lower level, before the ramp
+	var landing := 0.5 + GolfBall.RADIUS
+	print("ramp at VR cap %.0f m/s: highest y %.2f (landing %.2f), lowest on the lower level %.3f, fell %s" % [BallPhysics.MAX_VR_PUTT_SPEED, top, landing, low, fell[0]])
+	# A real ball leaving a 0.5 m over 2 m slope at speed v rises at most
+	# (v sin a)^2 / 2g above the crest. Any higher and the physics added energy.
+	var slope_sin := sin(atan(0.5 / 2.0))
+	var v := BallPhysics.MAX_VR_PUTT_SPEED
+	var max_hop := pow(v * slope_sin, 2) / (2.0 * 9.81)
+	_check(top - landing < max_hop + 0.02, "a %.0f m/s VR slam hops off the crest no higher than real physics allows (%.2f m, limit %.2f m)" % [v, top - landing, max_hop])
+	_check(low == INF or low > GolfBall.RADIUS - 0.01, "the slam never sinks through the lower floor (lowest %.3f)" % low)
+	main.queue_free()
+	await process_frame
 
 
 ## Highest point the ball reaches when putted east from the ramp's foot.

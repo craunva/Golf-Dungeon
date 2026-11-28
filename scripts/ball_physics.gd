@@ -27,9 +27,10 @@ const ROLL_DRAG := 0.15
 ## extra drag so the 6 m test hole and the sampler ramp stay reachable.
 const MAX_PUTT_SPEED := 4.5
 ## Hardest putt in VR. A real swing can go much harder than the desktop bar,
-## so a slammed ball can fly back off the rails or off open edges. At 1.25x
-## head speed this is reached by a putter head moving about 7 m/s.
-const MAX_VR_PUTT_SPEED := 9.0
+## so a slammed ball can fly back off the rails or off open edges. Raised from
+## 9 to 12 m/s (Casey, 2026-11-28); with vr_player's power curve it takes a
+## putter head moving about 12.6 m/s, a real slam.
+const MAX_VR_PUTT_SPEED := 12.0
 ## Climb assist: share of gravity's downhill pull a ball feels while rolling
 ## UP a slope (rolling back down always gets all of it). 1 = real physics.
 ## Below 1 a medium putt makes it up a ramp; felt drag stays the same
