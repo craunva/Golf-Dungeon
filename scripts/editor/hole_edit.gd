@@ -659,6 +659,145 @@ func slope_region(v: Vector2i, radius: float, from: Vector2) -> Array:
 	return out
 
 
+# --- Freehand shapes (draw an outline, then pull it up or fill it) ----------
+
+## Clean up a drawn outline: drop points closer than `min_gap` metres.
+## Returns an empty array when it is too small to be a shape.
+static func tidy_shape(points: PackedVector2Array, min_gap := 0.08) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in points:
+		if out.is_empty() or out[out.size() - 1].distance_to(p) >= min_gap:
+			out.append(p)
+	if out.size() >= 2 and out[0].distance_to(out[out.size() - 1]) < min_gap:
+		out.remove_at(out.size() - 1)
+	if out.size() < 3 or absf(_area(out)) < Sculpt.Q * Sculpt.Q:
+		return PackedVector2Array()
+	return out
+
+
+static func _area(poly: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in poly.size():
+		var p := poly[i]
+		var q := poly[(i + 1) % poly.size()]
+		a += p.x * q.y - q.x * p.y
+	return a * 0.5
+
+
+## Distance from a point to the outline: negative inside, positive outside.
+static func shape_distance(poly: PackedVector2Array, p: Vector2) -> float:
+	var best := INF
+	for i in poly.size():
+		var c := Geometry2D.get_closest_point_to_segment(p, poly[i], poly[(i + 1) % poly.size()])
+		best = minf(best, c.distance_to(p))
+	return -best if Geometry2D.is_point_in_polygon(p, poly) else best
+
+
+## How much a pull on the shape moves a point: 1 inside a flat top, falling
+## smoothly to 0 over `radius` metres outside it. A dome rises from 0 at the
+## outline to 1 at the middle (depth = how far in the deepest point is).
+static func shape_weight(dist: float, radius: float, dome: bool, depth: float) -> float:
+	if dome:
+		if dist >= 0.0:
+			return 0.0
+		var t := clampf(-dist / maxf(depth, 0.01), 0.0, 1.0)
+		return 1.0 - (1.0 - t) * (1.0 - t)
+	if dist <= 0.0:
+		return 1.0
+	if dist >= radius:
+		return 0.0
+	return 0.5 * (1.0 + cos(PI * dist / radius))
+
+
+## Corners a pull on the shape moves: [[square index, corner, weight]]. Only
+## small floor connected (through joins) to the squares inside the outline,
+## so a separate raised block next to it stays put.
+func shape_region(poly: PackedVector2Array, radius: float, dome: bool) -> Array:
+	var sc := Sculpt.new(hole)
+	var layout := HoleLayout.new(hole)
+	var depth := 0.0
+	var seeds: Array[Vector2i] = []
+	for c in sc.index:
+		var d := shape_distance(poly, Sculpt.centre(c))
+		if d < 0.0:
+			seeds.append(c)
+		for p in Sculpt.corners(c):
+			depth = maxf(depth, -shape_distance(poly, p))
+	var seen := {}
+	for c in seeds:
+		seen[c] = true
+	var queue := seeds.duplicate()
+	var out: Array = []
+	var dist_cache := {}
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_front()
+		var cs := Sculpt.corners(c)
+		var any := false
+		for k in 4:
+			var key := Vector2i(roundi(cs[k].x / Sculpt.Q), roundi(cs[k].y / Sculpt.Q))
+			if not dist_cache.has(key):
+				dist_cache[key] = shape_distance(poly, cs[k])
+			var w := shape_weight(dist_cache[key], radius, dome, depth)
+			if w > 0.0:
+				out.append([sc.index[c], k, w])
+				any = true
+		if not any:
+			continue
+		for d in TileCatalog.DIRS:
+			var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+			if not seen.has(n) and sc.has(n) and sc.edge_kind(c, d, layout) == "square":
+				seen[n] = true
+				queue.append(n)
+	return out
+
+
+## Fill the outline with small floor: every free square whose middle is
+## inside. `follow`: drape it over what is there (corners shared with small
+## floor take its height, else the tile floor under them, else h); otherwise
+## flat at h. Existing squares are left as they are. Returns squares added.
+func fill_shape(poly: PackedVector2Array, h: float, follow := false) -> int:
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for p in poly:
+		lo = lo.min(p)
+		hi = hi.max(p)
+	var sc := Sculpt.new(hole)
+	var layout := HoleLayout.new(hole)
+	var todo := []
+	for z in range(floori(lo.y / Sculpt.Q), ceili(hi.y / Sculpt.Q) + 1):
+		for x in range(floori(lo.x / Sculpt.Q), ceili(hi.x / Sculpt.Q) + 1):
+			var c := Vector2i(x, z)
+			if sc.has(c) or not Geometry2D.is_point_in_polygon(Sculpt.centre(c), poly):
+				continue
+			var hs := [h, h, h, h]
+			if follow:
+				var cs := Sculpt.corners(c)
+				for k in 4:
+					hs[k] = _ground_at(sc, layout, cs[k], h)
+			todo.append([c, hs])
+	if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
+		return 0
+	_begin()
+	for item in todo:
+		hole.add_square(item[0].x, item[0].y, item[1])
+	_done()
+	return todo.size()
+
+
+## Height of the ground at a corner point: a small floor corner there, else
+## the tile floor, else `fallback`.
+func _ground_at(sc: Sculpt, layout: HoleLayout, p: Vector2, fallback: float) -> float:
+	var v := Vector2i(roundi(p.x / Sculpt.Q), roundi(p.y / Sculpt.Q))
+	for c in [v, v - Vector2i(1, 0), v - Vector2i(0, 1), v - Vector2i(1, 1)]:
+		if sc.has(c):
+			var cs := Sculpt.corners(c)
+			for k in 4:
+				if cs[k].distance_to(p) < 1e-4:
+					return float(sc.heights(c)[k])
+	var t := sc.tile_floor(p, layout)
+	return fallback if is_nan(t) else t
+
+
 ## Set corner heights: [[square index, corner, height]] (one undo step, or
 ## part of the current stroke).
 func set_corner_heights(changes: Array) -> bool:

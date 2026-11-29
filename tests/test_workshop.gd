@@ -24,6 +24,7 @@ func _run() -> void:
 	await _test_ball()
 	await _test_select_bench()
 	await _test_slope_bench()
+	await _test_shape_bench()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -645,6 +646,47 @@ func _test_slope_bench() -> void:
 	_check(edit._undo.size() == undo_before + 1, "the whole pull is one undo step")
 	edit.undo()
 	_check(absf(float(edit.hole.sculpt[sq].h[Sculpt.NW])) < 1e-5, "undo flattens it")
+	ws.queue_free()
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## The Shape tool on the bench: draw a loop with the trigger, fill it, then
+## trigger inside and lift to pull it up.
+func _test_shape_bench() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	var r: XRController3D = ws.right
+	_put(ws.left, Vector3(-3, 0.3, 2))
+	ws.set_tool("shape")
+	var c := Vector3(5.0, 0, 0.0)
+	_put(r, _on_model(ws, c + Vector3(1, 0, 0)))
+	await _input(ws, r, {"trigger": 1.0})
+	for i in range(1, 25):
+		var a := TAU * i / 24.0
+		_put(r, _on_model(ws, c + Vector3(cos(a), 0, sin(a))))
+		await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(ws.shape.size() >= 12, "a trigger loop draws a shape (%d points)" % ws.shape.size())
+	await _frames(1)
+	_check(ws._shape_row.visible, "Fill / Top / Clear show on the palette")
+	var n: int = ws.fill_shape(false)
+	_check(n >= 40, "Fill floor fills it with small squares (%d)" % n)
+	await _frames(2)
+	var undo_before := edit._undo.size()
+	_put(r, _on_model(ws, c))
+	await _input(ws, r, {"trigger": 1.0})
+	var s: float = ws.table_scale()
+	_put(r, _on_model(ws, c) + Vector3(0, 0.25 * s, 0))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	var mid := edit.square_index(Sculpt.fine_of(Vector2(5.0, 0.0)))
+	_check(mid >= 0 and float(edit.hole.sculpt[mid].h[0]) > 0.2, "trigger inside the shape and lift pulls it up (%.3f)" % float(edit.hole.sculpt[mid].h[0]))
+	_check(edit._undo.size() == undo_before + 1, "one undo step")
+	ws.toggle_dome()
+	_check(ws.shape_dome and ws._dome_button.text == "Top: dome", "the top can be switched to a dome")
+	ws.clear_shape()
+	_check(ws.shape.is_empty() and not ws._shape_row.visible, "Clear removes the outline")
 	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null

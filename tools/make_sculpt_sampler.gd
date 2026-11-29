@@ -29,6 +29,19 @@ func _initialize() -> void:
 	for item in ed.slope_region(Vector2i(0, -15), 0.75, Vector2(0.05, -3.7)):
 		hill.append([item[0], item[1], 0.15 * float(item[2])])
 	ed.set_corner_heights(hill)
+	# A freehand blob filled north of the corner, pulled into a dome (Shape tool).
+	var blob := PackedVector2Array()
+	for i in 20:
+		var ang := TAU * i / 20.0
+		var r := 0.9 + 0.18 * sin(ang * 3.0)
+		blob.append(Vector2(1.0, -5.1) + Vector2(cos(ang), sin(ang)) * r)
+	ed.fill_shape(blob, 0.0, true)
+	for x in range(-2, 10):
+		ed.set_fine_rail(Vector2i(x, -17), "n", false)   # open onto the blob
+	var dome := []
+	for item in ed.shape_region(blob, 0.5, true):
+		dome.append([item[0], item[1], float(ed.hole.sculpt[item[0]].h[item[1]]) + 0.2 * float(item[2])])
+	ed.set_corner_heights(dome)
 	ed.hole.objects.clear()
 	var err := h.save_json("res://holes/sculpt_sampler.json")
 	print("saved: %s, valid: %s" % [error_string(err), HoleValidator.check(h).ok])

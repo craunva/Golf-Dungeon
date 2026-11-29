@@ -21,6 +21,9 @@ extends Node3D
 ##   Select: trigger-drag a box; grip inside it moves it; Copy stamps copies.
 ##   Slope: trigger on small floor and lift/lower the hand to pull a point;
 ##     stick left/right sets the radius.
+##   Shape: trigger-drag draws a freehand outline; trigger inside it and lift
+##     to pull it up (flat top with a smooth skirt, or a dome); Fill buttons
+##     floor it with small squares.
 ##   B: next tool.  A: play at life size.  Left X: undo.  Left Y: redo.
 ##   Point at the palette with the right hand and pull the trigger to click.
 ## Desktop (for checking without a headset): left click/drag = tool, right
@@ -83,7 +86,7 @@ var edit: HoleEdit
 var is_vr := false
 
 ## Tool state shared by VR and desktop.
-var tool := "paint"                 # paint, erase, edges, ball, select, slope
+var tool := "paint"                 # paint, erase, edges, ball, select, slope, shape
 var brush := "plaza"                # a TileCatalog id or a HoleEdit.OBJECTS type
 var rotation_deg := 0               # rotation for new tiles (90 steps) and objects
 var layer := 0                      # height step new tiles go on
@@ -139,6 +142,19 @@ var slope_radius := 1.0
 var slope_cursor: MeshInstance3D
 var _slope := {}                    # while pulling: {v, start_y, region, base}
 var _last_rebuild := 0.0
+
+## Shape tool: trigger drag draws a freehand outline on the floor (not tied to
+## the grid). Trigger inside the outline then pulls it: a flat top whose skirt
+## slopes away over the slope radius (stick), or a dome. Palette buttons fill
+## it with small floor, flat at the brush height or draped over the ground.
+var shape := PackedVector2Array()
+var shape_dome := false
+var shape_line: MeshInstance3D
+var _drawing := false
+var _draw_points := PackedVector2Array()
+var _draw_y := 0.0
+var _shape_row: Control
+var _dome_button: Button
 var _sel_row: Control
 
 ## Node the hole is built under; its local space is hole metres.
@@ -531,6 +547,20 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			if first:
 				return slope_grab(p)
 			return slope_pull(p.y)
+		"shape":
+			if first:
+				if shape.size() >= 3 and Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), shape):
+					return shape_grab(p)
+				_drawing = true
+				_draw_points = PackedVector2Array([Vector2(p.x, p.z)])
+				_draw_y = p.y
+				_draw_shape_line(_draw_points, false)
+				return true
+			if _drawing:
+				_draw_points.append(Vector2(p.x, p.z))
+				_draw_shape_line(_draw_points, false)
+				return true
+			return slope_pull(p.y)
 		"select":
 			if first:
 				_sel_start = cell
@@ -647,7 +677,7 @@ func carrying() -> Dictionary:
 
 ## Stick or key turn: the carried piece if any, else the paint brush.
 func turn(steps: int) -> void:
-	if _carried.is_empty() and tool == "slope":
+	if _carried.is_empty() and tool in ["slope", "shape"]:
 		var i := clampi(SLOPE_RADII.find(slope_radius) - steps, 0, SLOPE_RADII.size() - 1)
 		slope_radius = SLOPE_RADII[i]
 		_refresh_ui()
@@ -800,6 +830,91 @@ func slope_release() -> void:
 		_rebuild.call_deferred()
 
 
+# --- Shape tool --------------------------------------------------------------------
+
+## Close the outline being drawn (trigger let go).
+func shape_finish() -> void:
+	if not _drawing:
+		return
+	_drawing = false
+	var tidy := HoleEdit.tidy_shape(_draw_points)
+	if tidy.is_empty():
+		_set_status("Too small for a shape; draw a bigger loop.")
+		_draw_shape_line(shape, true)
+		return
+	set_shape(tidy)
+
+
+func set_shape(poly: PackedVector2Array) -> void:
+	shape = poly
+	_draw_shape_line(shape, true)
+	_set_status("Shape drawn. Trigger inside it and lift to pull it up, or Fill it with small floor.")
+	_refresh_ui()
+
+
+func clear_shape() -> void:
+	shape = PackedVector2Array()
+	_drawing = false
+	_draw_shape_line(shape, true)
+	_refresh_ui()
+
+
+func toggle_dome() -> void:
+	shape_dome = not shape_dome
+	_refresh_ui()
+
+
+## Trigger inside the shape: grab it to pull (uses the slope pull).
+func shape_grab(p: Vector3) -> bool:
+	var region := edit.shape_region(shape, slope_radius, shape_dome)
+	if region.is_empty():
+		_set_status("No small floor under the shape to pull. Fill it first.")
+		return false
+	var base := []
+	for item in region:
+		base.append(float(edit.hole.sculpt[item[0]].h[item[1]]))
+	_slope = {"v": nearest_vertex(p), "start_y": p.y, "region": region, "base": base}
+	return true
+
+
+func fill_shape(follow: bool) -> int:
+	if shape.size() < 3:
+		return 0
+	var n := edit.fill_shape(shape, fine_height(), follow)
+	_set_status("Filled %d small squares." % n if n > 0 else "Nothing to fill: the shape is already floored.")
+	return n
+
+
+func _draw_shape_line(poly: PackedVector2Array, closed: bool) -> void:
+	if shape_line == null:
+		shape_line = MeshInstance3D.new()
+		shape_line.name = "ShapeOutline"
+		shape_line.material_override = _flat_material(Color(1.0, 0.55, 0.85, 0.95))
+		content.add_child(shape_line)
+	if poly.size() < 2:
+		shape_line.mesh = null
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINE_STRIP)
+	var pts := Array(poly)
+	if closed:
+		pts.append(poly[0])
+	for q in pts:
+		st.add_vertex(Vector3(q.x, _outline_height(q) + 0.03, q.y))
+	shape_line.mesh = st.commit()
+
+
+## Floor height under an outline point (small floor, tile, or the draw height).
+func _outline_height(q: Vector2) -> float:
+	var sc := Sculpt.new(edit.hole)
+	var c := Sculpt.fine_of(q)
+	if sc.has(c):
+		var h := sc.heights(c)
+		return (float(h[0]) + float(h[1]) + float(h[2]) + float(h[3])) / 4.0
+	var t := sc.tile_floor(q, HoleLayout.new(edit.hole))
+	return _draw_y if is_nan(t) else t
+
+
 func set_tool(t: String) -> void:
 	tool = t
 	_ghost_key = ""
@@ -807,7 +922,7 @@ func set_tool(t: String) -> void:
 
 
 func next_tool() -> void:
-	var tools := ["paint", "erase", "edges", "ball", "select", "slope"]
+	var tools := ["paint", "erase", "edges", "ball", "select", "slope", "shape"]
 	set_tool(tools[(tools.find(tool) + 1) % tools.size()])
 
 
@@ -1165,12 +1280,23 @@ func _build_ui() -> void:
 	var tools := HBoxContainer.new()
 	tools.add_theme_constant_override("separation", 4)
 	col.add_child(tools)
-	for t in ["paint", "erase", "edges", "ball", "select", "slope"]:
+	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape"]:
 		var b := _button(t.capitalize(), func(): set_tool(t), 16)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		_tool_buttons[t] = b
 		tools.add_child(b)
+	var shape_row := HBoxContainer.new()
+	shape_row.add_theme_constant_override("separation", 4)
+	for item in [["Fill floor", fill_shape.bind(false)], ["Fill on ground", fill_shape.bind(true)], ["", toggle_dome], ["Clear", clear_shape]]:
+		var sb := _button(item[0], item[1], 14, 34)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if item[0] == "":
+			_dome_button = sb
+		shape_row.add_child(sb)
+	shape_row.visible = false
+	_shape_row = shape_row
+	col.add_child(shape_row)
 	var sel_row := HBoxContainer.new()
 	sel_row.add_theme_constant_override("separation", 4)
 	for item in [["Copy", copy_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
@@ -1352,6 +1478,9 @@ func _refresh_ui() -> void:
 	_par_label.text = "  Par %d  " % edit.hole.par
 	if _sel_row:
 		_sel_row.visible = has_selection
+	if _shape_row:
+		_shape_row.visible = tool == "shape" and shape.size() >= 3
+		_dome_button.text = "Top: dome" if shape_dome else "Top: flat"
 	_gen_label.text = "  Difficulty %d  " % _gen_difficulty
 	if status_label:
 		var what: String = PALETTE_LABELS.get(brush, TileCatalog.get_def(brush).get("name", brush.capitalize())) if not is_object_brush() else brush.capitalize()
@@ -1360,6 +1489,8 @@ func _refresh_ui() -> void:
 				else "turn %d° · height %d" % [rotation_deg, layer]
 		if tool == "slope":
 			how = "radius %s m%s" % [slope_radius, " · snap 5 cm" if snap else ""]
+		elif tool == "shape":
+			how = ("dome" if shape_dome else "flat top, skirt %s m" % slope_radius) + (" · fill height %s m" % snappedf(fine_height(), 0.001))
 		status_label.text = "%s · %s · %s · 1:%d%s\n%s" % [
 			tool.capitalize(), what, how, roundi(1.0 / table_scale()),
 			"  · unsaved" if edit.dirty else "",
@@ -1627,13 +1758,16 @@ func vr_step(delta: float) -> void:
 		rs.trigger = false
 		if tool == "ball" and not _trigger_on_panel:
 			ball_release(hole_point(tip_of(right)))
-		if tool == "slope":
-			slope_release()
-			_autosave()
+		if tool in ["slope", "shape"]:
+			if _drawing:
+				shape_finish()
+			else:
+				slope_release()
+				_autosave()
 		_selecting = false
 		_trigger_on_panel = false
 		end_stroke()
-	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope"] or (tool in ["paint", "erase"] and not is_object_brush())):
+	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope", "shape"] or (tool in ["paint", "erase"] and not is_object_brush())):
 		tool_at(hole_point(tip_of(right)), false)
 
 	# Right stick: turn / raise the carried piece or the brush (not while
@@ -1791,9 +1925,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					tool_at(hole_point(w), true)
 				elif not event.pressed:
 					_selecting = false
-					if tool == "slope":
-						slope_release()
-						_autosave()
+					if tool in ["slope", "shape"]:
+						if _drawing:
+							shape_finish()
+						else:
+							slope_release()
+							_autosave()
 					if tool == "ball" and w != null:
 						ball_release(hole_point(w))
 					end_stroke()
@@ -1826,7 +1963,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _desk_pan:
 			drag_world(w)
-		elif _desk_tool_down and tool == "slope":
+		elif _desk_tool_down and tool == "shape" and _drawing:
+			tool_at(hole_point(w), false)
+		elif _desk_tool_down and tool in ["slope", "shape"]:
 			# Desktop: drag the mouse up to raise the point (1 cm per pixel).
 			if not _slope.is_empty():
 				_slope.mouse_y = float(_slope.get("mouse_y", 0.0)) - event.relative.y * 0.01

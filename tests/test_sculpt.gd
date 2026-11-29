@@ -14,6 +14,7 @@ func _run() -> void:
 	_test_joins()
 	_test_path_and_save()
 	_test_slopes()
+	_test_shapes()
 	await _test_build_and_roll()
 	await _test_hump_roll()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -275,3 +276,64 @@ func _test_hump_roll() -> void:
 	_check(main.ball.global_position.x > 1.2, "a ball dropped on its side rolls off the hill (x %.2f)" % main.ball.global_position.x)
 	main.queue_free()
 	await process_frame
+
+
+func _circle(centre: Vector2, r: float, n := 32) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in n:
+		var a := TAU * i / n
+		out.append(centre + Vector2(cos(a), sin(a)) * r)
+	return out
+
+
+## Freehand shapes: tidy outline, fill (flat and draped), pull flat or dome.
+func _test_shapes() -> void:
+	_check(HoleEdit.tidy_shape(PackedVector2Array([Vector2.ZERO, Vector2(0.01, 0), Vector2(0.02, 0.01)])).is_empty(), "a scribble too small is not a shape")
+	var circle := _circle(Vector2(0, -4), 1.0)
+	_check(HoleEdit.tidy_shape(circle).size() == 32, "a drawn circle is kept")
+	_check(HoleEdit.shape_distance(circle, Vector2(0, -4)) < -0.99 and absf(HoleEdit.shape_distance(circle, Vector2(1.5, -4)) - 0.5) < 0.02, "distance to the outline, negative inside")
+	# Fill an empty spot: about pi r^2 / Q^2 = 50 squares.
+	var ed := HoleEdit.new()
+	var n := ed.fill_shape(circle, 0.25)
+	_check(n >= 44 and n <= 56, "filling a 1 m circle makes about 50 small squares (%d)" % n)
+	_check(not ed.fill_shape(circle, 0.25), "filling again adds nothing")
+	var round_edge := 0
+	for q in ed.hole.sculpt:
+		if is_equal_approx(float(q.h[0]), 0.25):
+			round_edge += 1
+	_check(round_edge == n, "flat at the fill height")
+	# Draped fill: next to a pulled hill, new squares take the hill's corner heights.
+	var ed2 := _pad()
+	var hill := []
+	for item in ed2.slope_region(Vector2i(0, -16), 1.0, Vector2(0.1, -3.9)):
+		hill.append([item[0], item[1], 0.3 * float(item[2])])
+	ed2.set_corner_heights(hill)
+	ed2.erase_squares(_rect(2, -16, 2, -16))
+	_check(ed2.fill_shape(_circle(Sculpt.centre(Vector2i(2, -16)), 0.1, 8), 0.0, true) == 1, "draped fill puts back the one missing square")
+	var sc := Sculpt.new(ed2.hole)
+	_check(sc.edge_kind(Vector2i(2, -16), "w", HoleLayout.new(ed2.hole)) == "square" and sc.edge_kind(Vector2i(2, -16), "e", HoleLayout.new(ed2.hole)) == "square", "and it joins the slope on both sides")
+	# Pull a flat-topped shape: inside all rise, the skirt falls away over the radius.
+	var ed3 := _pad()
+	var region := ed3.shape_region(_circle(Vector2(0, -4), 0.8), 0.5, false)
+	var ch := []
+	for item in region:
+		ch.append([item[0], item[1], 0.2 * float(item[2])])
+	ed3.set_corner_heights(ch)
+	var mid := _corner_h(ed3, Vector2i(0, -16))
+	var near_edge := _corner_h(ed3, Vector2i(2, -16))     # 0.5 m from centre, inside
+	var outside := _corner_h(ed3, Vector2i(6, -16))       # 1.5 m from centre: past the skirt
+	_check(mid.min() > 0.199 and near_edge.min() > 0.199, "a flat top: everything inside rises 0.2 m")
+	_check(outside.max() < 1e-5, "beyond the skirt nothing moves")
+	var skirt := _corner_h(ed3, Vector2i(4, -16))         # 1.0 m: 0.2 m past the outline
+	_check(skirt[0] > 0.01 and skirt[0] < 0.19, "the skirt slopes down in between (%.3f)" % skirt[0])
+	# Dome: highest in the middle, nothing at the outline.
+	var ed4 := _pad()
+	var dregion := ed4.shape_region(_circle(Vector2(0, -4), 1.0), 0.5, true)
+	var dch := []
+	for item in dregion:
+		dch.append([item[0], item[1], 0.3 * float(item[2])])
+	ed4.set_corner_heights(dch)
+	var top: float = _corner_h(ed4, Vector2i(0, -16))[0]
+	var side: float = _corner_h(ed4, Vector2i(2, -16))[0]
+	var rim: float = _corner_h(ed4, Vector2i(4, -16))[0]
+	_check(top > 0.28 and side > 0.1 and side < top and rim < 0.01, "a dome peaks in the middle and meets the floor at the outline (%.2f, %.2f, %.2f)" % [top, side, rim])
