@@ -13,9 +13,10 @@ extends Resource
 ##               tiles join (version 2; the workshop's edge toggle writes both lists)
 ##   sculpt:     [{x, z, h: [nw, ne, se, sw]}]  small floor squares on the 0.25 m
 ##               fine grid with their corner heights in metres (version 3, see Sculpt)
-##   sculpt_open: [{x, z, d}]  fine square edges left without a rail
+##   sculpt_rails: [{x, z, d}]  fine square edges with a thin rail (squares
+##               have no rails unless placed by hand, Casey 2026-11-29)
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
-## `sculpt_open`. Older files load unchanged.
+## `sculpt_rails`. Older files load unchanged.
 
 const FORMAT := "golfdungeon.hole"
 const VERSION := 3
@@ -37,7 +38,7 @@ const MAX_OBJECTS := 512
 @export var open_edges: Array[Dictionary] = []
 @export var rails: Array[Dictionary] = []
 @export var sculpt: Array[Dictionary] = []
-@export var sculpt_open: Array[Dictionary] = []
+@export var sculpt_rails: Array[Dictionary] = []
 
 ## Derived from the tiles by refresh(): ball start point and cup centre (top of floor).
 var tee := Vector3.ZERO
@@ -75,8 +76,8 @@ func add_square(x: int, z: int, h: Array) -> HoleData:
 	return self
 
 
-func is_sculpt_open(x: int, z: int, d: String) -> bool:
-	for e in sculpt_open:
+func is_sculpt_railed(x: int, z: int, d: String) -> bool:
+	for e in sculpt_rails:
 		if e.x == x and e.z == z and e.d == d:
 			return true
 	return false
@@ -140,7 +141,7 @@ func to_dict() -> Dictionary:
 		"catalog_version": TileCatalog.VERSION,
 		"tiles": tiles.duplicate(true), "objects": objects.duplicate(true),
 		"open_edges": open_edges.duplicate(true), "rails": rails.duplicate(true),
-		"sculpt": sculpt.duplicate(true), "sculpt_open": sculpt_open.duplicate(true),
+		"sculpt": sculpt.duplicate(true), "sculpt_rails": sculpt_rails.duplicate(true),
 	}
 
 
@@ -152,9 +153,9 @@ func to_json() -> String:
 	var keys := ["format", "version", "id", "name", "author", "theme", "enclosure", "par", "catalog_version"]
 	for k in keys:
 		lines.append('  "%s": %s,' % [k, JSON.stringify(d[k])])
-	for list_key in ["tiles", "objects", "open_edges", "rails", "sculpt", "sculpt_open"]:
+	for list_key in ["tiles", "objects", "open_edges", "rails", "sculpt", "sculpt_rails"]:
 		var arr: Array = d[list_key]
-		var last: bool = list_key == "sculpt_open"
+		var last: bool = list_key == "sculpt_rails"
 		if arr.is_empty():
 			lines.append('  "%s": []%s' % [list_key, "" if last else ","])
 			continue
@@ -238,9 +239,9 @@ static func from_dict(d: Dictionary) -> HoleData:
 			continue
 		seen[Vector2i(qx, qz)] = true
 		h.add_square(qx, qz, q.h)
-	for e in (d.get("sculpt_open", []) as Array).slice(0, MAX_SCULPT * 4):
+	for e in (d.get("sculpt_rails", []) as Array).slice(0, MAX_SCULPT * 4):
 		if e is Dictionary and str(e.get("d", "")) in TileCatalog.DIRS:
-			h.sculpt_open.append({"x": int(e.get("x", 0)), "z": int(e.get("z", 0)), "d": str(e.d)})
+			h.sculpt_rails.append({"x": int(e.get("x", 0)), "z": int(e.get("z", 0)), "d": str(e.d)})
 	h.refresh()
 	for w in h.load_warnings:
 		push_warning(w)

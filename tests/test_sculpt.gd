@@ -53,7 +53,12 @@ func _test_joins() -> void:
 	var sc := Sculpt.new(ed.hole)
 	_check(sc.edge_kind(Vector2i(12, 0), "w", layout) == "tile", "the square joins the tile floor")
 	_check(sc.edge_kind(Vector2i(13, 0), "w", layout) == "square", "squares join each other")
-	_check(sc.edge_kind(Vector2i(14, 0), "s", layout) == "rail" and sc.edge_kind(Vector2i(20, 0), "e", layout) == "rail", "the lane's outside edges get rails")
+	_check(sc.edge_kind(Vector2i(14, 0), "s", layout) == "open" and sc.edge_kind(Vector2i(20, 0), "e", layout) == "open", "squares have no rails by default (outside edges are drops)")
+	_check(sc.rails(layout).is_empty(), "so nothing is built")
+	_check(ed.rail_outline(_rect(13, -1, 20, 0)) == 18, "rail the lane's outline by hand")
+	sc = Sculpt.new(ed.hole)
+	layout = HoleLayout.new(ed.hole)
+	_check(sc.edge_kind(Vector2i(14, 0), "s", layout) == "rail" and sc.edge_kind(Vector2i(13, 0), "w", layout) == "square", "placed rails, joins untouched")
 	var rails := sc.rails(layout)
 	var long := 0
 	for r in rails:
@@ -62,7 +67,8 @@ func _test_joins() -> void:
 	_check(long == 2, "the lane's side rails merge into long runs (%d rails)" % rails.size())
 	ed.paint_squares(_rect(16, -1, 16, 0), 0.25)
 	sc = Sculpt.new(ed.hole)
-	_check(sc.edge_kind(Vector2i(15, 0), "e", HoleLayout.new(ed.hole)) == "rail", "a step between squares gets a rail")
+	_check(sc.edge_kind(Vector2i(15, 0), "e", HoleLayout.new(ed.hole)) == "open", "a step between squares has no rail by default")
+	ed.undo()
 	_check(ed.erase_squares(_rect(12, 0, 12, 0)), "erase a square beside the tile")
 	var sock := _socket(ed.hole, Vector2i(1, 0), "e")
 	_check(not sock.wall and sock.get("gaps", []) == [Vector2i(4, 5)], "the tile keeps a rail only across the gap (%s)" % [sock.get("gaps")])
@@ -71,11 +77,14 @@ func _test_joins() -> void:
 	ed.undo()
 	ed.undo()
 	_check(ed.edge_railed(1, 0, "e") == false and _socket(ed.hole, Vector2i(1, 0), "e").get("gaps", []).is_empty(), "undo")
-	# Edge toggles on squares.
-	_check(ed.toggle_fine_edge(Vector2i(20, 0), "e") and ed.fine_edge_railed(Vector2i(20, 0), "e") == false, "a square's rail toggles open")
+	# Rails by hand on squares.
+	_check(ed.toggle_fine_edge(Vector2i(20, 0), "e") and ed.fine_edge_railed(Vector2i(20, 0), "e") == false, "a placed rail toggles off")
 	_check(HoleLayout.new(ed.hole).open_drop_edges().is_empty(), "(open square edges are not tile drop edges)")
-	_check(ed.toggle_fine_edge(Vector2i(20, 0), "e") and ed.fine_edge_railed(Vector2i(20, 0), "e") == true, "and back")
-	_check(not ed.toggle_fine_edge(Vector2i(14, 0), "w"), "a joined square edge has nothing to toggle")
+	_check(ed.toggle_fine_edge(Vector2i(20, 0), "e") and ed.fine_edge_railed(Vector2i(20, 0), "e") == true, "and back on")
+	_check(not ed.set_fine_rail(Vector2i(20, 0), "e", true), "placing a rail that is there changes nothing")
+	_check(ed.set_fine_rail(Vector2i(15, 0), "e", true) and ed.fine_edge_railed(Vector2i(16, 0), "w") == true, "a rail between two joined squares (seen from both)")
+	_check(Sculpt.new(ed.hole).edge_kind(Vector2i(16, 0), "w", HoleLayout.new(ed.hole)) == "rail", "it splits the join")
+	_check(ed.set_fine_rail(Vector2i(16, 0), "w", false) and ed.fine_edge_railed(Vector2i(15, 0), "e") == false, "removed from the other side")
 	# Strokes group into one undo step.
 	var before := ed.hole.sculpt.size()
 	ed.begin_stroke()
@@ -94,8 +103,11 @@ func _lane_hole() -> HoleData:
 	ed.hole.par = 3
 	ed.place_tile("tee", 0, 0, 0)
 	ed.place_tile("room_cup", 0, 0, -2)
-	# A 1 m lane through cell -1: the tee and cup keep rails either side of it.
+	# A 1 m lane through cell -1: the tee and cup keep rails either side of
+	# it; the lane gets a rail on its east side by hand, its west side is open.
 	ed.paint_squares(_rect(-2, -12, 1, -5), 0.0)
+	for z in range(-12, -4):
+		ed.set_fine_rail(Vector2i(1, z), "e", true)
 	return ed.hole
 
 

@@ -89,6 +89,7 @@ const FINE_SIZES := [1, 2, 4, 8]
 const FINE_STEP := 0.125            # quarter of a tile height step (m)
 var fine_size := 2
 var fine_level := 0
+var _rail_mode := true              # this Edges drag places (true) or removes rails
 
 ## Node the hole is built under; its local space is hole metres.
 var table: Node3D
@@ -467,11 +468,16 @@ func tool_at(p: Vector3, first: bool) -> bool:
 				return edit.erase_squares(fine_block(p))
 			return edit.erase_at(cell)
 		"edges":
-			if not first:
-				return false
+			# Over small floor: draw rails. The press decides whether this
+			# drag places rails or rubs them out; the drag then does the same
+			# to every square edge it passes.
 			var fe := HoleEdit.nearest_fine_edge(Vector2(p.x, p.z))
 			if edit.square_index(fe.cell) >= 0:
-				return edit.toggle_fine_edge(fe.cell, fe.d)
+				if first:
+					_rail_mode = not edit.fine_edge_railed(fe.cell, fe.d)
+				return edit.set_fine_rail(fe.cell, fe.d, _rail_mode)
+			if not first:
+				return false
 			var e := HoleEdit.nearest_edge(Vector2(p.x, p.z))
 			return edit.toggle_edge(e.cell.x, e.cell.y, e.d)
 	return false
@@ -1183,7 +1189,7 @@ func vr_step(delta: float) -> void:
 		rs.trigger = false
 		_trigger_on_panel = false
 		end_stroke()
-	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and tool in ["paint", "erase"] and not is_object_brush():
+	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool == "edges" or (tool in ["paint", "erase"] and not is_object_brush())):
 		tool_at(hole_point(tip_of(right)), false)
 
 	# Right stick: turn / raise the carried piece or the brush (not while
@@ -1364,6 +1370,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _desk_pan:
 			drag_world(w)
-		elif _desk_tool_down and tool in ["paint", "erase"] and not is_object_brush():
+		elif _desk_tool_down and (tool == "edges" or (tool in ["paint", "erase"] and not is_object_brush())):
 			tool_at(hole_point(w), false)
 		show_cursor(w + Vector3(0, 0.01, 0))

@@ -400,7 +400,7 @@ func erase_squares(cells: Array[Vector2i]) -> bool:
 		hole.sculpt.remove_at(hit[k])
 	for c in cells:
 		for d in TileCatalog.DIRS:
-			_remove_fine_open(c, d)
+			_remove_fine_rail(c, d)
 	_done()
 	return true
 
@@ -417,44 +417,61 @@ static func nearest_fine_edge(p: Vector2) -> Dictionary:
 	return {"cell": c, "d": d}
 
 
-## Railed or open state of a square's edge: true railed, false open, null
-## when it joins floor (nothing to toggle) or there is no square.
+## Does a square's edge have a rail? null when there is no square there.
+## Squares have no rails until placed by hand.
 func fine_edge_railed(c: Vector2i, d: String) -> Variant:
 	if square_index(c) < 0:
 		return null
-	var kind := Sculpt.new(hole).edge_kind(c, d, HoleLayout.new(hole))
-	match kind:
-		"rail": return true
-		"open": return false
-	return null
+	return Sculpt.new(hole).railed(c, d)
 
 
-## Flip a square edge between its rail and open (both sides, if a square on
-## the other side has a rail there too).
-func toggle_fine_edge(c: Vector2i, d: String) -> bool:
+## Place (on = true) or remove a thin rail on a square's edge, anywhere: an
+## outside edge, a step, or between two joined squares (which splits them).
+## Returns false when nothing changed.
+func set_fine_rail(c: Vector2i, d: String, on: bool) -> bool:
 	var state: Variant = fine_edge_railed(c, d)
-	if state == null:
+	if state == null or state == on:
 		return false
-	var n: Vector2i = c + TileCatalog.DIR_VEC[d]
-	var back: String = TileCatalog.OPPOSITE[d]
-	var other: Variant = fine_edge_railed(n, back)
 	_begin()
-	if state:
-		hole.sculpt_open.append({"x": c.x, "z": c.y, "d": d})
-		if other == true:
-			hole.sculpt_open.append({"x": n.x, "z": n.y, "d": back})
+	if on:
+		hole.sculpt_rails.append({"x": c.x, "z": c.y, "d": d})
 	else:
-		_remove_fine_open(c, d)
-		_remove_fine_open(n, back)
+		_remove_fine_rail(c, d)
+		_remove_fine_rail(c + TileCatalog.DIR_VEC[d], TileCatalog.OPPOSITE[d])
 	_done()
 	return true
 
 
-func _remove_fine_open(c: Vector2i, d: String) -> void:
-	for k in range(hole.sculpt_open.size() - 1, -1, -1):
-		var e: Dictionary = hole.sculpt_open[k]
+func toggle_fine_edge(c: Vector2i, d: String) -> bool:
+	var state: Variant = fine_edge_railed(c, d)
+	return state != null and set_fine_rail(c, d, not state)
+
+
+## Rail every outside edge of these squares (edges with no square or tile
+## floor beyond them). Returns how many rails were placed.
+func rail_outline(cells: Array[Vector2i]) -> int:
+	var sc := Sculpt.new(hole)
+	var layout := HoleLayout.new(hole)
+	var todo: Array[Dictionary] = []
+	for c in cells:
+		if not sc.has(c):
+			continue
+		for d in TileCatalog.DIRS:
+			if sc.edge_kind(c, d, layout) == "open" and not sc.has(c + TileCatalog.DIR_VEC[d]):
+				todo.append({"x": c.x, "z": c.y, "d": d})
+	if todo.is_empty():
+		return 0
+	_begin()
+	hole.sculpt_rails.append_array(todo)
+	_done()
+	return todo.size()
+
+
+func _remove_fine_rail(c: Vector2i, d: String) -> void:
+	for k in range(hole.sculpt_rails.size() - 1, -1, -1):
+		var e: Dictionary = hole.sculpt_rails[k]
 		if e.x == c.x and e.z == c.y and e.d == d:
-			hole.sculpt_open.remove_at(k)
+			hole.sculpt_rails.remove_at(k)
 
 
 # --- Objects -----------------------------------------------------------------

@@ -13,9 +13,11 @@ extends RefCounted
 ##
 ## Joins and rails: two squares side by side join when their shared edge has
 ## the same heights (within JOIN_TOLERANCE); an edge facing tile floor at the
-## same height joins it; any other edge gets a thin rail, unless that edge is
-## listed in the hole's `sculpt_open`. A tile's open side joins the squares
-## beyond it when all 8 squares are there at its height.
+## same height joins it. Squares get NO rails by default (Casey, 2026-11-29):
+## an edge has a thin rail only where one is placed by hand (`sculpt_rails`,
+## on either side of the edge), so other outside edges are drops. A rail on a
+## shared edge splits the join. A tile's open side joins the squares beyond
+## it; where they cover only part of it the tile keeps its rail on the rest.
 
 const Q := 0.25
 const PER_CELL := 8
@@ -84,12 +86,19 @@ func tile_floor(p: Vector2, layout: HoleLayout) -> float:
 	return NAN
 
 
-## How an edge of a square meets what is beyond it: "square" (joins the
-## neighbour square), "tile" (joins tile floor), "open" (toggled open), or
-## "rail".
+## A rail placed on this edge, from this square or the one across it.
+func railed(c: Vector2i, d: String) -> bool:
+	var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+	return hole.is_sculpt_railed(c.x, c.y, d) or (has(n) and hole.is_sculpt_railed(n.x, n.y, TileCatalog.OPPOSITE[d]))
+
+
+## How an edge of a square meets what is beyond it: "rail" (a rail is
+## placed there, built on this side only if placed from this side), "square"
+## (joins the neighbour square), "tile" (joins tile floor) or "open" (no rail:
+## a drop, or a step up or down to a square at another height).
 func edge_kind(c: Vector2i, d: String, layout: HoleLayout) -> String:
-	if hole.is_sculpt_open(c.x, c.y, d):
-		return "open"
+	if railed(c, d):
+		return "rail"
 	var dv: Vector2i = TileCatalog.DIR_VEC[d]
 	var n := c + dv
 	var mine := edge_heights(c, d)
@@ -97,7 +106,7 @@ func edge_kind(c: Vector2i, d: String, layout: HoleLayout) -> String:
 		var theirs := edge_heights(n, TileCatalog.OPPOSITE[d])
 		if absf(mine[0] - theirs[0]) <= JOIN_TOLERANCE and absf(mine[1] - theirs[1]) <= JOIN_TOLERANCE:
 			return "square"
-		return "rail"
+		return "open"
 	# Tile floor just beyond the edge, sampled near both ends.
 	var cs := corners(c)
 	var ends: Array[Vector2] = []
@@ -112,7 +121,7 @@ func edge_kind(c: Vector2i, d: String, layout: HoleLayout) -> String:
 	var t1 := tile_floor(ends[1] + off - along, layout)
 	if not is_nan(t0) and not is_nan(t1) and absf(t0 - mine[0]) <= JOIN_TOLERANCE and absf(t1 - mine[1]) <= JOIN_TOLERANCE:
 		return "tile"
-	return "rail"
+	return "open"
 
 
 ## Fine squares just outside a tile cell's edge (the 8 along it).
@@ -261,7 +270,8 @@ func rails(layout: HoleLayout) -> Array[Dictionary]:
 	var runs := {}   # line key -> list of {t0, t1, h0, h1}
 	for c in index:
 		for d in ["n", "e", "s", "w"]:
-			if edge_kind(c, d, layout) != "rail":
+			# Built on the side it was placed from (both if placed from both).
+			if not hole.is_sculpt_railed(c.x, c.y, d):
 				continue
 			var eh := edge_heights(c, d)
 			var horizontal: bool = d == "n" or d == "s"

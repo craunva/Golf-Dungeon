@@ -18,6 +18,12 @@ func _initialize() -> void:
 	ed.paint_squares(_rect(-2, -17, 9, -13), 0.0)     # the corner, heading east
 	ed.paint_squares(_rect(10, -16, 19, -15), 0.0)    # 0.5 m wide run to the cup
 	ed.paint_squares(_rect(3, -16, 4, -14), 0.25)     # a raised block to play round
+	# Rails only where placed by hand: round the corner and the narrow run.
+	# The 1 m lane from the tee is left open on both sides (fall off it).
+	ed.rail_outline(_rect(-2, -17, 9, -13))
+	ed.rail_outline(_rect(10, -16, 19, -15))
+	for z in range(-12, -4):
+		ed.set_fine_rail(Vector2i(-2, z), "w", false)
 	ed.hole.objects.clear()
 	var err := h.save_json("res://holes/sculpt_sampler.json")
 	print("saved: %s, valid: %s" % [error_string(err), HoleValidator.check(h).ok])
