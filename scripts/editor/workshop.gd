@@ -94,6 +94,11 @@ var brush := "plaza"                # a TileCatalog id or a HoleEdit.OBJECTS typ
 var rotation_deg := 0               # rotation for new tiles (90 steps) and objects
 var layer := 0                      # height step new tiles go on
 var snap := true                    # objects snap to 0.25 m / 15 degrees
+## Free height: objects go at the tip's height (snapped to FREE_SNAP while
+## Snap is on), even in the air, instead of on the floor. The cup stays on
+## the floor.
+var free_height := false
+const FREE_SNAP := 0.05
 ## Small floor brush (sculpt squares): width in squares and height in
 ## FINE_STEP units. Stick left/right sizes it, up/down raises it.
 const FINE_BRUSH := "fine"
@@ -162,6 +167,8 @@ var _draw_y := 0.0
 var _shape_row: Control
 var _dome_button: Button
 var _name_label: Label
+var _free_button: Button
+var drop_line: MeshInstance3D
 var _name_edit: Label
 var _typed := ""
 var _lower := false
@@ -586,7 +593,7 @@ func tool_at(p: Vector3, first: bool) -> bool:
 					if why != "":
 						_set_status(why)
 						return false
-				return edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap, p.y) >= 0
+				return edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap, p.y, free_y_at(p, brush)) >= 0
 			if is_fine_brush():
 				var block := fine_block(p)
 				var done := edit.paint_squares(block, fine_height(), brush_layer())
@@ -723,7 +730,7 @@ func drop_at(world: Vector3) -> bool:
 			_set_status(why)
 			ok = false
 		else:
-			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap, p.y)
+			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap, p.y, free_y_at(p, _carried.type))
 	_carried = {}
 	_ghost_key = ""
 	ghost.visible = false
@@ -1041,6 +1048,8 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 	fine_cursor.visible = false
 	if slope_cursor:
 		slope_cursor.visible = false
+	if drop_line:
+		drop_line.visible = false
 	var under_layer := layer_at(p)
 	var under := edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z)), under_layer)
 	if not _carried.is_empty():
@@ -1056,7 +1065,7 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 		else:
 			var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
 			_show_ghost("object", _carried.type, _carried.r, _carried.type != "cup" or edit.cup_spot_problem(xz) == "")
-			ghost.position = Vector3(xz.x, _object_floor(xz, p.y), xz.y)
+			_place_object_ghost(xz, p, _carried.type)
 		return
 	match tool:
 		"slope":
@@ -1096,7 +1105,7 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			if is_object_brush():
 				var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
 				_show_ghost("object", brush, rotation_deg, brush != "cup" or edit.cup_spot_problem(xz) == "")
-				ghost.position = Vector3(xz.x, _object_floor(xz, p.y), xz.y)
+				_place_object_ghost(xz, p, brush)
 			else:
 				_show_ghost("tile", brush, snappedi(rotation_deg, 90), edit.fits(brush, cell.x, cell.y, snappedi(rotation_deg, 90)))
 				ghost.position = HoleData.cell_center(cell.x, layer, cell.y)
@@ -1148,6 +1157,40 @@ func _show_slope_cursor(p: Vector3) -> void:
 	slope_cursor.visible = true
 	slope_cursor.scale = Vector3(r, 1, r)
 	slope_cursor.position = Vector3(vp.x, y + 0.02, vp.y)
+
+
+## The height an object of `type` goes at with free height on (NAN = on the floor).
+func free_y_at(p: Vector3, type: String) -> float:
+	if not free_height or type == "cup":
+		return NAN
+	return snappedf(p.y, FREE_SNAP) if snap else p.y
+
+
+func toggle_free_height() -> void:
+	free_height = not free_height
+	_refresh_ui()
+
+
+## Put the object ghost at its floor, or at the free height with a thin line
+## down to the floor below so the height can be judged.
+func _place_object_ghost(xz: Vector2, p: Vector3, type: String) -> void:
+	var floor_h := _object_floor(xz, p.y)
+	var fy := free_y_at(p, type)
+	ghost.position = Vector3(xz.x, floor_h if is_nan(fy) else fy, xz.y)
+	if drop_line == null:
+		drop_line = MeshInstance3D.new()
+		drop_line.name = "DropLine"
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.02, 1.0, 0.02)
+		drop_line.mesh = bm
+		drop_line.material_override = _flat_material(Color(1, 1, 1, 0.6))
+		content.add_child(drop_line)
+	var gap := 0.0 if is_nan(fy) else fy - floor_h
+	drop_line.visible = absf(gap) > 0.01
+	if drop_line.visible:
+		var w := 0.003 / table_scale() / 0.02   # about 3 mm thick at any zoom
+		drop_line.scale = Vector3(w, absf(gap), w)
+		drop_line.position = Vector3(xz.x, floor_h + gap / 2, xz.y)
 
 
 ## Floor height under an object spot (small floor nearest the tip, else
@@ -1505,6 +1548,8 @@ func _build_ui() -> void:
 		ogrid.add_child(b)
 	_snap_button = _button("", toggle_snap, 14, 34)
 	objs.add_child(_snap_button)
+	_free_button = _button("", toggle_free_height, 14, 34)
+	objs.add_child(_free_button)
 
 	var hole_page := _scroll_page(stack, "Hole")
 	var row := HBoxContainer.new()
@@ -1775,6 +1820,8 @@ func _refresh_ui() -> void:
 	for k in _tool_buttons:
 		(_tool_buttons[k] as Button).button_pressed = k == tool
 	_snap_button.text = "Snap: %s" % ("on (objects 0.25 m / 15°, slopes 5 cm)" if snap else "off")
+	if _free_button:
+		_free_button.text = "Height: %s" % ("free (follows your hand)" if free_height else "on the floor")
 	_par_label.text = "  Par %d  " % edit.hole.par
 	if _name_label:
 		_name_label.text = edit.hole.hole_name

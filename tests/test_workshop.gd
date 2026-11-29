@@ -32,6 +32,7 @@ func _run() -> void:
 	await _test_save_check()
 	await _test_object_heights()
 	await _test_polish_tools()
+	await _test_free_height()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -945,6 +946,41 @@ func _test_polish_tools() -> void:
 	await _frames(4)
 	_check(game.ball.global_position.distance_to(spot + Vector3(0, GolfBall.RADIUS, 0)) < 0.05, "and resets there")
 	game.queue_free()
+	await _frames(2)
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## Free height: objects at the tip's height, even in the air; the planner
+## lets putts pass under them; the cup stays on the floor.
+func _test_free_height() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	ws.set_brush("pillar")
+	ws.toggle_free_height()
+	_check(ws.free_height and ws._free_button.text.contains("free"), "free height is a toggle on the Objects page")
+	ws.tool_at(Vector3(0.6, 0.62, 0.0), true)
+	var o: Dictionary = edit.hole.objects[edit.hole.objects.size() - 1]
+	_check(is_equal_approx(HoleBuilder.object_base(o), 0.6), "a pillar goes at the tip's height, snapped to 5 cm (%.3f)" % HoleBuilder.object_base(o))
+	await _frames(1)
+	ws.show_cursor(ws.content.to_global(Vector3(0.6, 0.62, 0.3)))
+	_check(ws.drop_line != null and ws.drop_line.visible, "the ghost shows a line down to the floor")
+	var p := HolePlanner.new(edit.hole)
+	_check(p.obstacles.is_empty(), "the planner lets putts pass under a floating pillar")
+	_check(p.tee_shots() == 1, "so the straight putt still works")
+	ws.set_brush("cup")
+	_check(is_nan(ws.free_y_at(Vector3(0, 0.6, 0), "cup")), "the cup stays on the floor")
+	# Physics: a putt rolls under it.
+	var main: Node = load("res://main.tscn").instantiate()
+	main.hole_data = edit.hole.duplicate_hole()
+	root.add_child(main)
+	await _frames(10)
+	var hit: Dictionary = main.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(-0.5, 0.02, 0.0), Vector3(0.75, 0.02, 0.0)))
+	_check(hit.is_empty(), "nothing at ball height under it")
+	var hit2: Dictionary = main.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(0.6, 2, 0.0), Vector3(0.6, -1, 0.0)))
+	_check(not hit2.is_empty() and absf(hit2.position.y - (0.6 + HoleBuilder.WALL_HEIGHT + 0.05)) < 0.01, "and the pillar floats where it was put")
+	main.queue_free()
+	ws.queue_free()
 	await _frames(2)
 	Workshop.force_vr = false
 	Workshop.session = null

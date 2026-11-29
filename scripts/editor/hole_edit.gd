@@ -1178,8 +1178,11 @@ func floor_for_object(xz: Vector2, hint := NAN) -> float:
 
 
 ## Set an object's height: tile level y, plus params.base on small floor.
-func _seat_object(o: Dictionary, xz: Vector2, hint := NAN) -> void:
+func _seat_object(o: Dictionary, xz: Vector2, hint := NAN, free_y := NAN) -> void:
 	o.y = level_at(xz)
+	if not is_nan(free_y):
+		o.params.base = snappedf(free_y, 0.0001)   # free height: anywhere, even in the air
+		return
 	var f := floor_for_object(xz, hint)
 	if is_nan(f) or absf(f - o.y * TileCatalog.STEP) < 1e-4:
 		(o.params as Dictionary).erase("base")
@@ -1187,7 +1190,8 @@ func _seat_object(o: Dictionary, xz: Vector2, hint := NAN) -> void:
 		o.params.base = snappedf(f, 0.0001)
 
 
-func place_object(type: String, xz: Vector2, r: float, snap := true, hint := NAN) -> int:
+## free_y: put it at exactly this height (metres) instead of on the floor.
+func place_object(type: String, xz: Vector2, r: float, snap := true, hint := NAN, free_y := NAN) -> int:
 	if not OBJECTS.has(type):
 		return -1
 	if snap:
@@ -1195,14 +1199,14 @@ func place_object(type: String, xz: Vector2, r: float, snap := true, hint := NAN
 	var deg := snap_deg(r) if snap else posmod(roundi(r), 360)
 	_begin()
 	var o := {"type": type, "x": 0, "y": level_at(xz), "z": 0, "r": 0, "params": (OBJECTS[type] as Dictionary).duplicate(true)}
-	_seat_object(o, xz, hint)
+	_seat_object(o, xz, hint, free_y)
 	_set_object_xz(o, xz, deg)
 	hole.objects.append(o)
 	_done()
 	return hole.objects.size() - 1
 
 
-func move_object(i: int, xz: Vector2, r: float, snap := true, hint := NAN) -> bool:
+func move_object(i: int, xz: Vector2, r: float, snap := true, hint := NAN, free_y := NAN) -> bool:
 	if i < 0 or i >= hole.objects.size():
 		return false
 	if snap:
@@ -1211,7 +1215,7 @@ func move_object(i: int, xz: Vector2, r: float, snap := true, hint := NAN) -> bo
 	var o: Dictionary = hole.objects[i]
 	if not o.has("params") or not (o.params is Dictionary):
 		o.params = {}
-	_seat_object(o, xz, hint)
+	_seat_object(o, xz, hint, free_y)
 	_set_object_xz(o, xz, snap_deg(r) if snap else roundi(r))
 	_done()
 	return true

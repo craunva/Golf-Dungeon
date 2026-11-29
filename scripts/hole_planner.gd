@@ -671,9 +671,35 @@ func _collect_posts() -> void:
 							list.append(q)
 
 
+## Rough height of an object (m), to tell whether a putt passes under it.
+static func _object_height(o: Dictionary) -> float:
+	var params: Dictionary = o.get("params", {})
+	match o.get("type", ""):
+		"block":
+			return float((params.get("size", [0.4, 0.12, 0.3]) as Array)[1])
+		"low_wall":
+			return float((params.get("size", [1.6, 0.08, 0.15]) as Array)[1])
+		"kicker":
+			return float((params.get("size", [0.8, 0.15, 0.45]) as Array)[1])
+		"pillar":
+			return float(params.get("height", HoleBuilder.WALL_HEIGHT + 0.05))
+		"rock":
+			return float(params.get("radius", 0.18))
+	return 1.0
+
+
 func _collect_obstacles() -> void:
 	for o in hole.objects:
 		var params: Dictionary = o.get("params", {})
+		if params.has("base"):
+			# Placed at a free height: skip it when the ball rolls under it
+			# (a ball is 4.3 cm tall) or it is sunk below the floor.
+			var off0: Array = params.get("offset", [0, 0])
+			var at := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(Vector2(float(off0[0]), float(off0[1])) if off0.size() >= 2 else Vector2.ZERO, o.r)
+			var fl := floor_y(at)
+			var base := float(params.base)
+			if not is_nan(fl) and (base > fl + HoleBuilder.BALL_RADIUS * 2 + 0.01 or base + _object_height(o) < fl - 0.005):
+				continue
 		var off: Array = params.get("offset", [0, 0])
 		var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
 		var c := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
