@@ -24,6 +24,8 @@ func _run() -> void:
 		# right hand carrying a tile (ghost on the grid).
 		var ws_script: GDScript = load("res://scripts/editor/workshop.gd")
 		ws_script.force_vr = true
+		ws_script.AUTOSAVE = "user://screenshot_workshop_autosave.json"
+		ws_script.AUTOSAVE_PATH = "user://screenshot_workshop_autosave_path.txt"
 		ws_script.session = HoleEdit.new(HoleData.load_json(args.get("hole", "res://holes/v_room.json")))
 		var ws: Node = load("res://workshop.tscn").instantiate()
 		root.add_child(ws)

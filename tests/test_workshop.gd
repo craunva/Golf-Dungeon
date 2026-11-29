@@ -17,10 +17,12 @@ func _run() -> void:
 	_test_lift_and_move()
 	_test_objects()
 	_test_undo()
+	_test_selection()
 	_test_save_load()
 	await _test_bench()
 	await _test_small_floor()
 	await _test_ball()
+	await _test_select_bench()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -184,6 +186,8 @@ const Workshop := preload("res://scripts/editor/workshop.gd")
 
 
 func _ws_start(h: HoleData = null) -> Node:
+	Workshop.AUTOSAVE = "user://test_workshop_autosave.json"
+	Workshop.AUTOSAVE_PATH = "user://test_workshop_autosave_path.txt"
 	Workshop.force_vr = true
 	Workshop.session = HoleEdit.new(h)
 	var ws: Node = load("res://workshop.tscn").instantiate()
@@ -511,6 +515,98 @@ func _test_ball() -> void:
 	await _input(ws, r, {})
 	await _frames(8)
 	_check(ws.sim_ball.global_position.y < -0.05 or ws.sim_ball.at_rest == false or not ws.ball_marker.visible or ws._ball_drop.is_empty(), "(dropping over an erased cell does not crash)")
+	ws.queue_free()
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+func _sq(x0: int, z0: int, x1: int, z1: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for z in range(z0, z1 + 1):
+		for x in range(x0, x1 + 1):
+			out.append(Vector2i(x, z))
+	return out
+
+
+## Edit layer: select a box, copy (tee left out), move (with small floor,
+## rails and objects, raised), delete.
+func _test_selection() -> void:
+	var ed := HoleEdit.new()   # tee (0,1), straight (0,0), cup (0,-1)
+	ed.place_tile("plaza", 1, 0, 0)
+	ed.toggle_edge(1, 0, "e")                       # opened east side
+	ed.paint_squares(_sq(12, -4, 13, 3), 0.0)        # small floor in cell (2, 0)
+	ed.set_fine_rail(Vector2i(13, 0), "e", true)
+	ed.place_object("pillar", Vector2(2.2, 0.3), 0)
+	var sel := ed.select_box(Vector2i(1, 0), Vector2i(2, 0))
+	_check(sel.tiles.size() == 1 and sel.squares.size() == 16 and sel.objects.size() == 1, "box select picks tiles, small floor and objects inside it")
+	var all := ed.select_box(Vector2i(0, 1), Vector2i(2, -1))
+	var copy := ed.clip_from(all, Vector2i(0, -1), true)
+	var has_tee := false
+	for t in copy.tiles:
+		has_tee = has_tee or t.t == "tee"
+	_check(not has_tee and copy.tiles.size() == 3, "a copy leaves the tee out")
+	_check(not ed.paste_clip(copy, Vector2i(0, 0)), "a copy can't land on other tiles")
+	_check(ed.paste_clip(copy, Vector2i(5, -1)) and ed.tile_at(Vector2i(6, 0)) >= 0 and ed.square_index(Vector2i(13 + 40, 0)) >= 0, "a copy lands beside it, small floor and all")
+	_check(ed.hole.is_sculpt_railed(53, 0, "e") and ed.edge_railed(6, 0, "e") == false, "the copy keeps its placed rails and open edges")
+	ed.undo()
+	var tiles := ed.hole.tiles.size()
+	var clip := ed.lift_selection(sel, Vector2i(1, 0))
+	_check(ed.tile_at(Vector2i(1, 0)) < 0 and ed.hole.sculpt.is_empty() and ed.hole.objects.is_empty(), "lifting a selection takes it all off the hole")
+	_check(not ed.drop_clip(clip, Vector2i(0, 0)), "can't drop it onto other tiles")
+	_check(ed.drop_clip(clip, Vector2i(1, -3), 1), "drops two cells north, one step up")
+	var t: Dictionary = ed.hole.tiles[ed.tile_at(Vector2i(1, -3))]
+	_check(t.y == 1 and ed.edge_railed(1, -3, "e") == false and ed.hole.tiles.size() == tiles, "the tile moved with its open edge, raised")
+	_check(ed.square_index(Vector2i(13, -24)) >= 0 and is_equal_approx(float(ed.hole.sculpt[0].h[0]), 0.5), "the small floor moved and rose 0.5 m")
+	_check(ed.hole.is_sculpt_railed(13, -24, "e"), "its placed rail came too")
+	_check(HoleEdit.object_xz(ed.hole.objects[0]).distance_to(Vector2(2.25, -5.75)) < 0.01 and ed.hole.objects[0].y == 1, "the pillar came too")
+	ed.undo()
+	_check(ed.tile_at(Vector2i(1, 0)) >= 0 and ed.hole.sculpt.size() == 16, "one undo puts the move back")
+	_check(ed.delete_selection(ed.select_box(Vector2i(1, 0), Vector2i(2, 0))) and ed.hole.sculpt.is_empty() and ed.tile_at(Vector2i(1, 0)) < 0 and ed.hole.sculpt_rails.is_empty(), "delete removes the selection and its rails")
+
+
+## The Select tool on the VR bench: drag a box, grip inside to move it, copy
+## and stamp, delete.
+func _test_select_bench() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	var r: XRController3D = ws.right
+	_put(ws.left, Vector3(-3, 0.3, 2))
+	edit.place_tile("plaza", 1, 0, 0)
+	edit.place_tile("plaza", 1, 0, -1)
+	ws.set_tool("select")
+	_put(r, _cell_point(ws, 1, 0, 0))
+	await _input(ws, r, {"trigger": 1.0})
+	_put(r, _cell_point(ws, 1, 0, -1))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(ws.has_selection and ws.sel_lo == Vector2i(1, -1) and ws.sel_hi == Vector2i(1, 0), "trigger drag selects a box of cells")
+	_check(ws.sel_box.visible and ws._sel_row.visible, "the box shows, with Copy/Delete/Deselect on the palette")
+	# Grip inside it: carry both tiles two cells east.
+	_put(r, _cell_point(ws, 1, 0, 0))
+	await _input(ws, r, {"grip": 1.0})
+	_check(ws.carrying().get("kind", "") == "group", "grip inside the selection picks it all up")
+	_put(r, _cell_point(ws, 3, 0, 0))
+	await _frames(1)
+	_check(ws.ghost.visible, "a ghost of the selection follows")
+	await _input(ws, r, {"grip": 0.0})
+	_check(edit.tile_at(Vector2i(3, 0)) >= 0 and edit.tile_at(Vector2i(3, -1)) >= 0 and edit.tile_at(Vector2i(1, 0)) < 0, "drops it two cells over")
+	_check(ws.sel_lo == Vector2i(3, -1), "the selection moved with it")
+	# Copy and stamp twice, then stop with the grip.
+	ws.copy_selection()
+	_check(ws.carrying().get("kind", "") == "stamp", "Copy puts a copy in the right hand")
+	_put(r, _cell_point(ws, 5, 0, 0))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_put(r, _cell_point(ws, 7, 0, 0))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(edit.tile_at(Vector2i(5, 0)) >= 0 and edit.tile_at(Vector2i(5, 1)) >= 0 and edit.tile_at(Vector2i(7, 1)) >= 0, "each trigger pull stamps a copy (its corner at the tip)")
+	await _input(ws, r, {"grip": 1.0})
+	await _input(ws, r, {"grip": 0.0})
+	_check(ws.carrying().is_empty(), "grip stops stamping")
+	var n := edit.hole.tiles.size()
+	ws.delete_selection()
+	_check(edit.hole.tiles.size() == n - 2 and not ws.has_selection, "Delete removes the selected tiles")
 	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null

@@ -282,6 +282,205 @@ func _put_tile(carried: Dictionary, x: int, y: int, z: int, r: int) -> void:
 		hole.objects.append(o)
 
 
+# --- Selections (box select: move, copy, delete) ----------------------------
+
+## Everything inside the cells from a to b (corners, inclusive): tiles with
+## any cell inside, small floor squares and objects standing inside.
+## {tiles, squares, objects: index lists, lo, hi: Vector2i cells}
+func select_box(a: Vector2i, b: Vector2i) -> Dictionary:
+	var lo := Vector2i(mini(a.x, b.x), mini(a.y, b.y))
+	var hi := Vector2i(maxi(a.x, b.x), maxi(a.y, b.y))
+	var inside := func(c: Vector2i) -> bool: return c.x >= lo.x and c.x <= hi.x and c.y >= lo.y and c.y <= hi.y
+	var sel := {"tiles": [], "squares": [], "objects": [], "lo": lo, "hi": hi}
+	for i in hole.tiles.size():
+		var t: Dictionary = hole.tiles[i]
+		for c in footprint(t.t, t.x, t.z, t.r):
+			if inside.call(c):
+				sel.tiles.append(i)
+				break
+	for i in hole.sculpt.size():
+		if inside.call(Sculpt.cell_of_fine(Vector2i(hole.sculpt[i].x, hole.sculpt[i].z))):
+			sel.squares.append(i)
+	for i in hole.objects.size():
+		var xz := object_xz(hole.objects[i])
+		if inside.call(Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL))):
+			sel.objects.append(i)
+	return sel
+
+
+static func selection_empty(sel: Dictionary) -> bool:
+	return sel.is_empty() or (sel.tiles.is_empty() and sel.squares.is_empty() and sel.objects.is_empty())
+
+
+## A copy of the selection with positions relative to `anchor` (a cell), so
+## it can be put down anywhere in whole cells. Leaves the hole alone.
+## `skip_tee`: leave the tee out (copies; a hole has one tee).
+func clip_from(sel: Dictionary, anchor: Vector2i, skip_tee := false) -> Dictionary:
+	var clip := {"tiles": [], "edges": [], "squares": [], "square_rails": [], "objects": []}
+	var cells := {}
+	for i in sel.tiles:
+		var t: Dictionary = (hole.tiles[i] as Dictionary).duplicate()
+		if skip_tee and TileCatalog.get_def(t.t).get("feature", "") == "tee":
+			continue
+		for c in footprint(t.t, t.x, t.z, t.r):
+			cells[c] = true
+		t.x -= anchor.x
+		t.z -= anchor.y
+		clip.tiles.append(t)
+	for list_name in ["open_edges", "rails"]:
+		for e in hole.get(list_name):
+			if cells.has(Vector2i(e.x, e.z)):
+				clip.edges.append({"list": list_name, "x": e.x - anchor.x, "y": e.y, "z": e.z - anchor.y, "d": e.d})
+	var fine := anchor * Sculpt.PER_CELL
+	var squares := {}
+	for i in sel.squares:
+		var q: Dictionary = (hole.sculpt[i] as Dictionary).duplicate(true)
+		squares[Vector2i(q.x, q.z)] = true
+		q.x -= fine.x
+		q.z -= fine.y
+		clip.squares.append(q)
+	for e in hole.sculpt_rails:
+		if squares.has(Vector2i(e.x, e.z)):
+			clip.square_rails.append({"x": e.x - fine.x, "z": e.z - fine.y, "d": e.d})
+	for i in sel.objects:
+		var o: Dictionary = (hole.objects[i] as Dictionary).duplicate(true)
+		clip.objects.append({"o": o, "xz": object_xz(o) - Vector2(anchor) * TileCatalog.CELL})
+	return clip
+
+
+## The clip as a hole of its own at the origin (for the see-through ghost).
+static func clip_hole(clip: Dictionary) -> HoleData:
+	var h := HoleData.new()
+	for t in clip.tiles:
+		h.add_tile(t.t, t.x, t.y, t.z, t.r)
+	for e in clip.edges:
+		if e.list == "rails":
+			h.add_rail(e.x, e.y, e.z, e.d)
+		else:
+			h.add_open_edge(e.x, e.y, e.z, e.d)
+	for q in clip.squares:
+		h.add_square(q.x, q.z, q.h)
+	for e in clip.square_rails:
+		h.sculpt_rails.append(e.duplicate())
+	for item in clip.objects:
+		var o: Dictionary = (item.o as Dictionary).duplicate(true)
+		_set_object_xz(o, item.xz, o.r)
+		h.objects.append(o)
+	return h
+
+
+## Can the clip go down with its anchor at `at`? (Its tiles must land on
+## free cells; small floor and objects can go anywhere.)
+func fits_clip(clip: Dictionary, at: Vector2i) -> bool:
+	for t in clip.tiles:
+		if not fits(t.t, t.x + at.x, t.z + at.y, t.r):
+			return false
+	return true
+
+
+func _remove_selection(sel: Dictionary) -> void:
+	var cells := {}
+	for i in sel.tiles:
+		var t: Dictionary = hole.tiles[i]
+		for c in footprint(t.t, t.x, t.z, t.r):
+			cells[c] = true
+	for list_name in ["open_edges", "rails"]:
+		var list: Array[Dictionary] = hole.get(list_name)
+		for k in range(list.size() - 1, -1, -1):
+			if cells.has(Vector2i(list[k].x, list[k].z)):
+				list.remove_at(k)
+	var squares := {}
+	for i in sel.squares:
+		squares[Vector2i(hole.sculpt[i].x, hole.sculpt[i].z)] = true
+	for k in range(hole.sculpt_rails.size() - 1, -1, -1):
+		if squares.has(Vector2i(hole.sculpt_rails[k].x, hole.sculpt_rails[k].z)):
+			hole.sculpt_rails.remove_at(k)
+	for pair in [["tiles", hole.tiles], ["squares", hole.sculpt], ["objects", hole.objects]]:
+		var idx: Array = (sel[pair[0]] as Array).duplicate()
+		idx.sort()
+		var list: Array = pair[1]
+		for k in range(idx.size() - 1, -1, -1):
+			list.remove_at(idx[k])
+
+
+func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:
+	for t in clip.tiles:
+		if TileCatalog.get_def(t.t).get("feature", "") == "tee":
+			for i in range(hole.tiles.size() - 1, -1, -1):
+				if TileCatalog.get_def(hole.tiles[i].t).get("feature", "") == "tee":
+					_take_tile(i)
+		hole.add_tile(t.t, t.x + at.x, int(t.y) + dy, t.z + at.y, t.r)
+	for e in clip.edges:
+		if e.list == "rails":
+			hole.add_rail(e.x + at.x, int(e.y) + dy, e.z + at.y, e.d)
+		else:
+			hole.add_open_edge(e.x + at.x, int(e.y) + dy, e.z + at.y, e.d)
+	var fine := at * Sculpt.PER_CELL
+	var lift := dy * TileCatalog.STEP
+	for q in clip.squares:
+		var c := Vector2i(q.x + fine.x, q.z + fine.y)
+		var h: Array = []
+		for v in q.h:
+			h.append(float(v) + lift)
+		var i := square_index(c)
+		if i >= 0:
+			hole.sculpt[i].h = h
+		else:
+			hole.add_square(c.x, c.y, h)
+	for e in clip.square_rails:
+		var c := Vector2i(e.x + fine.x, e.z + fine.y)
+		if not hole.is_sculpt_railed(c.x, c.y, e.d):
+			hole.sculpt_rails.append({"x": c.x, "z": c.y, "d": e.d})
+	for item in clip.objects:
+		var o: Dictionary = (item.o as Dictionary).duplicate(true)
+		o.y = int(o.y) + dy
+		_set_object_xz(o, item.xz + Vector2(at) * TileCatalog.CELL, o.r)
+		hole.objects.append(o)
+
+
+func delete_selection(sel: Dictionary) -> bool:
+	if selection_empty(sel):
+		return false
+	_begin()
+	_remove_selection(sel)
+	_done()
+	return true
+
+
+## Put down a copy (one undo step). False if its tiles would cover others.
+func paste_clip(clip: Dictionary, at: Vector2i, dy := 0) -> bool:
+	if not fits_clip(clip, at):
+		return false
+	_begin()
+	_put_clip(clip, at, dy)
+	_done()
+	return true
+
+
+## Lift a selection to carry it (like lift_tile): finish with drop_clip or
+## cancel_lift; the whole move is one undo step.
+func lift_selection(sel: Dictionary, anchor: Vector2i) -> Dictionary:
+	if selection_empty(sel) or not _lift_before.is_empty():
+		return {}
+	_lift_before = _snapshot()
+	var clip := clip_from(sel, anchor)
+	_remove_selection(sel)
+	hole.refresh()
+	changed.emit()
+	return clip
+
+
+func drop_clip(clip: Dictionary, at: Vector2i, dy := 0) -> bool:
+	if _lift_before.is_empty() or not fits_clip(clip, at):
+		return false
+	_put_clip(clip, at, dy)
+	_undo.append(_lift_before)
+	_redo.clear()
+	_lift_before = {}
+	_done()
+	return true
+
+
 # --- Edges -------------------------------------------------------------------
 
 ## Sockets on the edge between cell (x, z) and its neighbour in direction d

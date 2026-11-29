@@ -30,8 +30,10 @@ extends Node3D
 const MENU_SCENE := "res://menu.tscn"
 const GAME_SCENE := "res://main.tscn"
 const SCENE := "res://workshop.tscn"
-const AUTOSAVE := "user://workshop_autosave.json"
-const AUTOSAVE_PATH := "user://workshop_autosave_path.txt"
+## Autosave files. Tests and screenshot tools point these elsewhere so they
+## never overwrite the hole Casey is working on.
+static var AUTOSAVE := "user://workshop_autosave.json"
+static var AUTOSAVE_PATH := "user://workshop_autosave_path.txt"
 
 # --- Bench and table ---------------------------------------------------------------
 ## The bench is a low stone plinth well below the model, so the hole can be
@@ -77,7 +79,7 @@ var edit: HoleEdit
 var is_vr := false
 
 ## Tool state shared by VR and desktop.
-var tool := "paint"                 # paint, erase, edges, ball
+var tool := "paint"                 # paint, erase, edges, ball, select
 var brush := "plaza"                # a TileCatalog id or a HoleEdit.OBJECTS type
 var rotation_deg := 0               # rotation for new tiles (90 steps) and objects
 var layer := 0                      # height step new tiles go on
@@ -108,6 +110,19 @@ var _ball_drop := {}                # pending drop: {at: Vector3, vel: Vector3, 
 var _trail: PackedVector3Array = []
 var _trail_mesh: MeshInstance3D
 var _sim_time := 0.0
+
+## Box select: the Select tool's trigger drag marks a box of cells. Grip
+## inside it carries everything in it (whole cells, raise with the stick);
+## Copy on the palette makes a copy follow the right hand and each trigger
+## pull stamps one down (grip or B stops); Delete removes it all.
+var sel_lo := Vector2i.ZERO
+var sel_hi := Vector2i.ZERO
+var has_selection := false
+var sel_box: MeshInstance3D
+var _sel_start := Vector2i.ZERO
+var _selecting := false
+var _clip_serial := 0
+var _sel_row: Control
 
 ## Node the hole is built under; its local space is hole metres.
 var table: Node3D
@@ -487,6 +502,13 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			if edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z))) >= 0:
 				return edit.erase_squares(fine_block(p))
 			return edit.erase_at(cell)
+		"select":
+			if first:
+				_sel_start = cell
+				_selecting = true
+			if _selecting:
+				set_selection(_sel_start, cell)
+			return true
 		"ball":
 			if first:
 				ball_grab(p)
@@ -523,6 +545,15 @@ func end_stroke() -> void:
 func pick_up(world: Vector3, hand: String) -> bool:
 	if not _carried.is_empty():
 		return false
+	# Inside the selection: carry the whole selection.
+	var at := cell_of(hole_point(world))
+	if has_selection and in_selection(at):
+		var clip := edit.lift_selection(edit.select_box(sel_lo, sel_hi), at)
+		if not clip.is_empty():
+			_clip_serial += 1
+			_carried = {"kind": "group", "clip": clip, "hand": hand, "dy": 0, "anchor": at, "serial": _clip_serial}
+			_ghost_key = ""
+			return true
 	var o := grab_object_at(world)
 	if o >= 0:
 		var obj: Dictionary = edit.hole.objects[o]
@@ -551,6 +582,19 @@ func drop_at(world: Vector3) -> bool:
 		ok = edit.drop_lifted(_carried.data, cell.x, _carried.layer, cell.y, _carried.r)
 		if not ok:
 			edit.cancel_lift()
+	elif _carried.kind == "group":
+		var cell := cell_of(p)
+		ok = edit.drop_clip(_carried.clip, cell, _carried.dy)
+		if ok:
+			# The selection moves with what was in it.
+			var shift: Vector2i = cell - (_carried.anchor as Vector2i)
+			sel_lo += shift
+			sel_hi += shift
+			_update_sel_box()
+		else:
+			edit.cancel_lift()
+	elif _carried.kind == "stamp":
+		ok = false   # copies are stamped with the trigger; grip just stops
 	else:
 		ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap)
 	_carried = {}
@@ -560,7 +604,7 @@ func drop_at(world: Vector3) -> bool:
 
 
 func cancel_carry() -> void:
-	if not _carried.is_empty() and _carried.kind == "tile":
+	if not _carried.is_empty() and _carried.kind in ["tile", "group"]:
 		edit.cancel_lift()
 	_carried = {}
 	_ghost_key = ""
@@ -574,6 +618,9 @@ func carrying() -> Dictionary:
 
 ## Stick or key turn: the carried piece if any, else the paint brush.
 func turn(steps: int) -> void:
+	if not _carried.is_empty() and _carried.kind in ["group", "stamp"]:
+		_set_status("Turning a selection is not in yet; move it, then turn single tiles.")
+		return
 	var deg := 90 if (not _carried.is_empty() and _carried.kind == "tile") or not is_object_brush() else int(HoleEdit.SNAP_DEG)
 	if _carried.is_empty() and is_fine_brush():
 		var i := clampi(FINE_SIZES.find(fine_size) - steps, 0, FINE_SIZES.size() - 1)
@@ -591,12 +638,82 @@ func turn(steps: int) -> void:
 func raise(steps: int) -> void:
 	if not _carried.is_empty() and _carried.kind == "tile":
 		_carried.layer = clampi(int(_carried.layer) + steps, -HoleData.MAX_SIZE.y, HoleData.MAX_SIZE.y)
+	elif not _carried.is_empty() and _carried.kind in ["group", "stamp"]:
+		_carried.dy = clampi(int(_carried.dy) + steps, -HoleData.MAX_SIZE.y, HoleData.MAX_SIZE.y)
 	elif is_fine_brush():
 		fine_level = clampi(fine_level + steps, -HoleData.MAX_SIZE.y * 4, HoleData.MAX_SIZE.y * 4)
 	else:
 		layer = clampi(layer + steps, -HoleData.MAX_SIZE.y, HoleData.MAX_SIZE.y)
 		_build_grid()
 	_refresh_ui()
+
+
+# --- Box select ---------------------------------------------------------------------
+
+func in_selection(c: Vector2i) -> bool:
+	return has_selection and c.x >= sel_lo.x and c.x <= sel_hi.x and c.y >= sel_lo.y and c.y <= sel_hi.y
+
+
+func set_selection(a: Vector2i, b: Vector2i) -> void:
+	sel_lo = Vector2i(mini(a.x, b.x), mini(a.y, b.y))
+	sel_hi = Vector2i(maxi(a.x, b.x), maxi(a.y, b.y))
+	has_selection = true
+	_update_sel_box()
+	_refresh_ui()
+
+
+func clear_selection() -> void:
+	has_selection = false
+	_selecting = false
+	_update_sel_box()
+	_refresh_ui()
+
+
+func delete_selection() -> bool:
+	if not has_selection:
+		return false
+	var ok := edit.delete_selection(edit.select_box(sel_lo, sel_hi))
+	clear_selection()
+	return ok
+
+
+## A copy of the selection (tee left out) follows the right hand; each
+## trigger pull stamps one down. Grip or B stops.
+func copy_selection() -> bool:
+	if not has_selection or not _carried.is_empty():
+		return false
+	var clip := edit.clip_from(edit.select_box(sel_lo, sel_hi), sel_lo, true)
+	_clip_serial += 1
+	_carried = {"kind": "stamp", "clip": clip, "hand": "RightHand", "dy": 0, "serial": _clip_serial}
+	_ghost_key = ""
+	_set_status("Pull the trigger to stamp copies down. Grip or B stops.")
+	return true
+
+
+## Stamp the copied selection with its corner at this point.
+func stamp_at(p: Vector3) -> bool:
+	if _carried.is_empty() or _carried.kind != "stamp":
+		return false
+	var ok := edit.paste_clip(_carried.clip, cell_of(p), _carried.dy)
+	if not ok:
+		_set_status("A copy can't cover other tiles.")
+	return ok
+
+
+func _update_sel_box() -> void:
+	if sel_box == null:
+		sel_box = MeshInstance3D.new()
+		sel_box.name = "Selection"
+		sel_box.mesh = BoxMesh.new()
+		sel_box.material_override = _flat_material(Color(0.4, 0.75, 1.0, 0.18))
+		content.add_child(sel_box)
+	sel_box.visible = has_selection
+	if not has_selection:
+		return
+	var size := Vector2(sel_hi - sel_lo + Vector2i.ONE) * TileCatalog.CELL
+	var mid := Vector2(sel_lo + sel_hi) * 0.5 * TileCatalog.CELL
+	(sel_box.mesh as BoxMesh).size = Vector3(size.x, 1.0, size.y)
+	sel_box.position = Vector3(mid.x, layer * TileCatalog.STEP + 0.3, mid.y)
 
 
 func set_tool(t: String) -> void:
@@ -606,7 +723,7 @@ func set_tool(t: String) -> void:
 
 
 func next_tool() -> void:
-	var tools := ["paint", "erase", "edges", "ball"]
+	var tools := ["paint", "erase", "edges", "ball", "select"]
 	set_tool(tools[(tools.find(tool) + 1) % tools.size()])
 
 
@@ -649,6 +766,11 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 	fine_cursor.visible = false
 	var under := edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z)))
 	if not _carried.is_empty():
+		if _carried.kind in ["group", "stamp"]:
+			var anchor := cell
+			_show_ghost("clip", str(_carried.serial), 0, edit.fits_clip(_carried.clip, anchor), _carried.clip)
+			ghost.position = HoleData.cell_center(anchor.x, _carried.dy, anchor.y)
+			return
 		if _carried.kind == "tile":
 			var t: String = _carried.data.tile.t
 			_show_ghost("tile", t, _carried.r, edit.fits(t, cell.x, cell.y, _carried.r))
@@ -718,7 +840,7 @@ func _show_fine_cursor(p: Vector3, h: float, c: Color) -> void:
 	fine_cursor.material_override = _flat_material(c)
 
 
-func _show_ghost(kind: String, id: String, r: int, fits: bool) -> void:
+func _show_ghost(kind: String, id: String, r: int, fits: bool, clip := {}) -> void:
 	var key := "%s:%s:%d:%s" % [kind, id, r, fits]
 	ghost.visible = true
 	if key == _ghost_key:
@@ -727,7 +849,9 @@ func _show_ghost(kind: String, id: String, r: int, fits: bool) -> void:
 	for c in ghost.get_children():
 		c.queue_free()
 	var h := HoleData.new()
-	if kind == "tile":
+	if kind == "clip":
+		h = HoleEdit.clip_hole(clip)
+	elif kind == "tile":
 		h.add_tile(id, 0, 0, 0, r)
 	else:
 		h.add_object(id, 0, 0, 0, r, (HoleEdit.OBJECTS.get(id, {}) as Dictionary).duplicate(true))
@@ -922,12 +1046,21 @@ func _build_ui() -> void:
 	var tools := HBoxContainer.new()
 	tools.add_theme_constant_override("separation", 4)
 	col.add_child(tools)
-	for t in ["paint", "erase", "edges", "ball"]:
+	for t in ["paint", "erase", "edges", "ball", "select"]:
 		var b := _button(t.capitalize(), func(): set_tool(t), 16)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		_tool_buttons[t] = b
 		tools.add_child(b)
+	var sel_row := HBoxContainer.new()
+	sel_row.add_theme_constant_override("separation", 4)
+	for item in [["Copy", copy_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
+		var sb := _button(item[0], item[1], 15, 34)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sel_row.add_child(sb)
+	sel_row.visible = false
+	_sel_row = sel_row
+	col.add_child(sel_row)
 
 	var stack := Control.new()
 	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1098,6 +1231,8 @@ func _refresh_ui() -> void:
 		(_tool_buttons[k] as Button).button_pressed = k == tool
 	_snap_button.text = "Snap objects: %s" % ("on (0.25 m, 15°)" if snap else "off")
 	_par_label.text = "  Par %d  " % edit.hole.par
+	if _sel_row:
+		_sel_row.visible = has_selection
 	_gen_label.text = "  Difficulty %d  " % _gen_difficulty
 	if status_label:
 		var what: String = PALETTE_LABELS.get(brush, TileCatalog.get_def(brush).get("name", brush.capitalize())) if not is_object_brush() else brush.capitalize()
@@ -1362,16 +1497,19 @@ func vr_step(delta: float) -> void:
 	# Tool on the right trigger, over the table.
 	if trig_down:
 		rs.trigger = true
-		if not _trigger_on_panel and _carried.is_empty():
+		if not _trigger_on_panel and not _carried.is_empty() and _carried.kind == "stamp":
+			stamp_at(hole_point(tip_of(right)))
+		elif not _trigger_on_panel and _carried.is_empty():
 			begin_stroke()
 			tool_at(hole_point(tip_of(right)), true)
 	elif trig_up:
 		rs.trigger = false
 		if tool == "ball" and not _trigger_on_panel:
 			ball_release(hole_point(tip_of(right)))
+		_selecting = false
 		_trigger_on_panel = false
 		end_stroke()
-	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball"] or (tool in ["paint", "erase"] and not is_object_brush())):
+	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select"] or (tool in ["paint", "erase"] and not is_object_brush())):
 		tool_at(hole_point(tip_of(right)), false)
 
 	# Right stick: turn / raise the carried piece or the brush (not while
@@ -1393,7 +1531,10 @@ func vr_step(delta: float) -> void:
 	if ri.ax and not rs.ax:
 		play.call_deferred()
 	if ri.by and not rs.by:
-		next_tool()
+		if not _carried.is_empty() and _carried.kind == "stamp":
+			cancel_carry()
+		else:
+			next_tool()
 	if li.ax and not ls.ax:
 		do_undo()
 	if li.by and not ls.by:
@@ -1423,6 +1564,9 @@ func _grip_step(hand: XRController3D, inp: Dictionary, st: Dictionary, other: XR
 			st.mode = "zoom"
 			grab_world(tip_of(other), tip_of(hand))
 			_two_hand.hand_a = other.name
+		elif not _carried.is_empty() and _carried.kind == "stamp":
+			cancel_carry()   # grip ends stamping copies
+			st.mode = ""
 		elif ost.grip and ost.mode == "carry":
 			st.mode = ""   # other hand is carrying: ignore this grip
 		elif pick_up(tip_of(hand), hand.name):
@@ -1522,6 +1666,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					begin_stroke()
 					tool_at(hole_point(w), true)
 				elif not event.pressed:
+					_selecting = false
 					if tool == "ball" and w != null:
 						ball_release(hole_point(w))
 					end_stroke()
@@ -1554,6 +1699,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _desk_pan:
 			drag_world(w)
-		elif _desk_tool_down and (tool in ["edges", "ball"] or (tool in ["paint", "erase"] and not is_object_brush())):
+		elif _desk_tool_down and (tool in ["edges", "ball", "select"] or (tool in ["paint", "erase"] and not is_object_brush())):
 			tool_at(hole_point(w), false)
 		show_cursor(w + Vector3(0, 0.01, 0))

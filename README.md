@@ -39,6 +39,7 @@ Everything works with the putter hand alone:
 - B: next tool. A: play at life size (the in-hole menu's "Back to workshop" returns). Left X: undo. Left Y: redo. Point at the palette and pull the trigger to click it (tabs: Tiles, Objects, Hole for save/par/new/generate, Open for editing or copying a hole file).
 - Small floor (palette, second tile): paints 0.25 m squares for intricate holes. Stick left/right sets the brush width (1 to 8 squares), up/down its height (0.125 m steps). Squares join each other and tiles at the same height and have no rails until you place them; a tile keeps its rail only where no square meets it. Erase removes squares under the brush. Edges over squares draws thin rails along the edges you drag across (start on a rail to rub rails out instead). Suggested par does not work on holes with small floor yet.
 - Ball (fourth tool): pull the trigger to pick up a test ball at the tip, let go to drop it, or flick to roll it. It rolls with the real game physics and leaves a trail on the model.
+- Select (fifth tool): trigger-drag a box over the grid. Grip inside the box to move everything in it (stick up/down raises it); Copy on the palette puts a copy in your hand and each trigger pull stamps one down (grip or B stops); Delete removes it all.
 - Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
 
 ## How it works
