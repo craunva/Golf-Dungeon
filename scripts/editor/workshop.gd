@@ -82,6 +82,13 @@ var brush := "plaza"                # a TileCatalog id or a HoleEdit.OBJECTS typ
 var rotation_deg := 0               # rotation for new tiles (90 steps) and objects
 var layer := 0                      # height step new tiles go on
 var snap := true                    # objects snap to 0.25 m / 15 degrees
+## Small floor brush (sculpt squares): width in squares and height in
+## FINE_STEP units. Stick left/right sizes it, up/down raises it.
+const FINE_BRUSH := "fine"
+const FINE_SIZES := [1, 2, 4, 8]
+const FINE_STEP := 0.125            # quarter of a tile height step (m)
+var fine_size := 2
+var fine_level := 0
 
 ## Node the hole is built under; its local space is hole metres.
 var table: Node3D
@@ -91,6 +98,7 @@ var bench: Node3D
 var ghost: Node3D
 var cursor: MeshInstance3D
 var edge_cursor: MeshInstance3D
+var fine_cursor: MeshInstance3D
 var grid: MeshInstance3D
 var status_label: Label3D
 
@@ -282,6 +290,13 @@ func _build_table() -> void:
 	edge_cursor.mesh = eb
 	edge_cursor.visible = false
 	content.add_child(edge_cursor)
+	fine_cursor = MeshInstance3D.new()
+	fine_cursor.name = "FineCursor"
+	var fb := BoxMesh.new()
+	fb.size = Vector3(1, 0.04, 1)
+	fine_cursor.mesh = fb
+	fine_cursor.visible = false
+	content.add_child(fine_cursor)
 	ghost = Node3D.new()
 	ghost.name = "Ghost"
 	content.add_child(ghost)
@@ -411,6 +426,25 @@ func is_object_brush() -> bool:
 	return HoleEdit.OBJECTS.has(brush)
 
 
+func is_fine_brush() -> bool:
+	return brush == FINE_BRUSH
+
+
+func fine_height() -> float:
+	return fine_level * FINE_STEP
+
+
+## The fine squares the Small floor brush covers around a point.
+func fine_block(p: Vector3) -> Array[Vector2i]:
+	var c := Sculpt.fine_of(Vector2(p.x, p.z))
+	var lo := c - Vector2i.ONE * ((fine_size - 1) / 2)
+	var out: Array[Vector2i] = []
+	for z in fine_size:
+		for x in fine_size:
+			out.append(lo + Vector2i(x, z))
+	return out
+
+
 ## The tool's action at a hole-space point. `first` is true on the press
 ## (objects and edges act once per press; paint and erase act along a drag).
 func tool_at(p: Vector3, first: bool) -> bool:
@@ -419,6 +453,8 @@ func tool_at(p: Vector3, first: bool) -> bool:
 		"paint":
 			if is_object_brush():
 				return first and edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap) >= 0
+			if is_fine_brush():
+				return edit.paint_squares(fine_block(p), fine_height())
 			if edit.tile_at(cell) >= 0:
 				return false
 			return edit.place_tile(brush, cell.x, layer, cell.y, snappedi(rotation_deg, 90))
@@ -426,13 +462,28 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			var o := edit.object_near(Vector2(p.x, p.z), 0.35)
 			if o >= 0:
 				return edit.remove_object(o)
+			# Small floor first (with the brush size), then the tile.
+			if edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z))) >= 0:
+				return edit.erase_squares(fine_block(p))
 			return edit.erase_at(cell)
 		"edges":
 			if not first:
 				return false
+			var fe := HoleEdit.nearest_fine_edge(Vector2(p.x, p.z))
+			if edit.square_index(fe.cell) >= 0:
+				return edit.toggle_fine_edge(fe.cell, fe.d)
 			var e := HoleEdit.nearest_edge(Vector2(p.x, p.z))
 			return edit.toggle_edge(e.cell.x, e.cell.y, e.d)
 	return false
+
+
+## One trigger drag = one undo step.
+func begin_stroke() -> void:
+	edit.begin_stroke()
+
+
+func end_stroke() -> void:
+	edit.end_stroke()
 
 
 ## Pick up the tile or object at a world point. Returns true if something is
@@ -492,6 +543,11 @@ func carrying() -> Dictionary:
 ## Stick or key turn: the carried piece if any, else the paint brush.
 func turn(steps: int) -> void:
 	var deg := 90 if (not _carried.is_empty() and _carried.kind == "tile") or not is_object_brush() else int(HoleEdit.SNAP_DEG)
+	if _carried.is_empty() and is_fine_brush():
+		var i := clampi(FINE_SIZES.find(fine_size) - steps, 0, FINE_SIZES.size() - 1)
+		fine_size = FINE_SIZES[i]
+		_refresh_ui()
+		return
 	if not _carried.is_empty():
 		_carried.r = posmod(int(_carried.r) + steps * (90 if _carried.kind == "tile" else int(HoleEdit.SNAP_DEG)), 360)
 	else:
@@ -503,6 +559,8 @@ func turn(steps: int) -> void:
 func raise(steps: int) -> void:
 	if not _carried.is_empty() and _carried.kind == "tile":
 		_carried.layer = clampi(int(_carried.layer) + steps, -HoleData.MAX_SIZE.y, HoleData.MAX_SIZE.y)
+	elif is_fine_brush():
+		fine_level = clampi(fine_level + steps, -HoleData.MAX_SIZE.y * 4, HoleData.MAX_SIZE.y * 4)
 	else:
 		layer = clampi(layer + steps, -HoleData.MAX_SIZE.y, HoleData.MAX_SIZE.y)
 		_build_grid()
@@ -521,6 +579,8 @@ func next_tool() -> void:
 
 
 func set_brush(b: String) -> void:
+	if b == FINE_BRUSH and brush != FINE_BRUSH:
+		fine_level = layer * 4   # start level with the tiles
 	brush = b
 	tool = "paint"
 	_ghost_key = ""
@@ -547,12 +607,15 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 		cursor.visible = false
 		edge_cursor.visible = false
 		ghost.visible = false
+		fine_cursor.visible = false
 		return
 	var p := hole_point(world)
 	var cell := cell_of(p)
 	edge_cursor.visible = false
 	cursor.visible = false
 	ghost.visible = false
+	fine_cursor.visible = false
+	var under := edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z)))
 	if not _carried.is_empty():
 		if _carried.kind == "tile":
 			var t: String = _carried.data.tile.t
@@ -564,6 +627,24 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			ghost.position = Vector3(xz.x, edit.level_at(xz) * TileCatalog.STEP, xz.y)
 		return
 	match tool:
+		"paint" when is_fine_brush():
+			_show_fine_cursor(p, fine_height(), Color(0.3, 0.9, 0.4, 0.5))
+		"erase" when under >= 0:
+			var sq: Dictionary = edit.hole.sculpt[under]
+			_show_fine_cursor(p, float((sq.h as Array).max()), Color(0.85, 0.25, 0.2, 0.5))
+		"edges" when under >= 0:
+			var fe := HoleEdit.nearest_fine_edge(Vector2(p.x, p.z))
+			var fr: Variant = edit.fine_edge_railed(fe.cell, fe.d)
+			if fr == null:
+				return
+			var eh := Sculpt.new(edit.hole).edge_heights(fe.cell, fe.d)
+			var dv2: Vector2i = TileCatalog.DIR_VEC[fe.d]
+			var mid := Sculpt.centre(fe.cell) + Vector2(dv2) * (Sculpt.Q / 2)
+			edge_cursor.visible = true
+			edge_cursor.position = Vector3(mid.x, (eh[0] + eh[1]) / 2 + 0.1, mid.y)
+			edge_cursor.rotation = Vector3(0, PI / 2 if dv2.x != 0 else 0.0, 0)
+			edge_cursor.scale = Vector3(Sculpt.Q / TileCatalog.CELL, 0.6, 0.5)
+			edge_cursor.material_override = _flat_material(Color(0.83, 0.69, 0.22, 0.7) if fr else Color(0.85, 0.25, 0.2, 0.7))
 		"paint":
 			if is_object_brush():
 				_show_ghost("object", brush, rotation_deg, true)
@@ -587,10 +668,22 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			var y: float = (edit.hole.tiles[i].y if i >= 0 else layer) * TileCatalog.STEP
 			var dv: Vector2i = TileCatalog.DIR_VEC[e.d]
 			edge_cursor.visible = true
+			edge_cursor.scale = Vector3.ONE
 			edge_cursor.position = HoleData.cell_center(e.cell.x, 0, e.cell.y) + Vector3(dv.x, 0, dv.y) * (TileCatalog.CELL / 2) + Vector3(0, y + 0.15, 0)
 			edge_cursor.rotation = Vector3(0, PI / 2 if dv.x != 0 else 0.0, 0)
 			# Gold = railed now (will open), red = open now (will get a rail).
 			edge_cursor.material_override = _flat_material(Color(0.83, 0.69, 0.22, 0.7) if railed else Color(0.85, 0.25, 0.2, 0.7))
+
+
+## The Small floor brush footprint at a height, as a see-through slab.
+func _show_fine_cursor(p: Vector3, h: float, c: Color) -> void:
+	var block := fine_block(p)
+	var lo := Vector2(block[0]) * Sculpt.Q
+	var size := fine_size * Sculpt.Q
+	fine_cursor.visible = true
+	fine_cursor.scale = Vector3(size, 1, size)
+	fine_cursor.position = Vector3(lo.x + size / 2, h + 0.02, lo.y + size / 2)
+	fine_cursor.material_override = _flat_material(c)
 
 
 func _show_ghost(kind: String, id: String, r: int, fits: bool) -> void:
@@ -822,7 +915,7 @@ func _build_ui() -> void:
 	tgrid.add_theme_constant_override("v_separation", 4)
 	tscroll.add_child(tgrid)
 	for id in palette_tiles():
-		var b := _button(PALETTE_LABELS.get(id, TileCatalog.get_def(id).name), func(): set_brush(id), 14, 34)
+		var b := _button(PALETTE_LABELS.get(id, TileCatalog.get_def(id).get("name", id)), func(): set_brush(id), 14, 34)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.x = 180
 		b.toggle_mode = true
@@ -907,9 +1000,9 @@ func _gen_step(d: int) -> void:
 ## dead end, walled cup), so those stay in the catalog for old holes and the
 ## generator but are left off the palette (Casey, 2026-11-29). Any tile added
 ## to the catalog later shows up at the end unless it is listed in HIDDEN_TILES.
-const PALETTE_ORDER := ["plaza", "tee", "room_cup", "corner", "curve", "ramp", "ledge"]
+const PALETTE_ORDER := ["plaza", "fine", "tee", "room_cup", "corner", "curve", "ramp", "ledge"]
 const HIDDEN_TILES := ["straight", "t_junction", "cross", "dead_end", "cup"]
-const PALETTE_LABELS := {"plaza": "Floor", "room_cup": "Cup", "corner": "Corner bank", "room_mound": "Floor with mound"}
+const PALETTE_LABELS := {"plaza": "Floor", "fine": "Small floor", "room_cup": "Cup", "corner": "Corner bank", "room_mound": "Floor with mound"}
 
 
 static func palette_tiles() -> Array:
@@ -977,8 +1070,10 @@ func _refresh_ui() -> void:
 	if status_label:
 		var what: String = PALETTE_LABELS.get(brush, TileCatalog.get_def(brush).get("name", brush.capitalize())) if not is_object_brush() else brush.capitalize()
 		var report := HoleValidator.check(edit.hole)
-		status_label.text = "%s · %s · turn %d° · height %d · 1:%d%s\n%s" % [
-			tool.capitalize(), what, rotation_deg, layer, roundi(1.0 / table_scale()),
+		var how := "size %d · height %.3g m" % [fine_size, fine_height()] if is_fine_brush() \
+				else "turn %d° · height %d" % [rotation_deg, layer]
+		status_label.text = "%s · %s · %s · 1:%d%s\n%s" % [
+			tool.capitalize(), what, how, roundi(1.0 / table_scale()),
 			"  · unsaved" if edit.dirty else "",
 			"Ready to play" if report.ok else report.errors[0]]
 
@@ -1082,10 +1177,12 @@ func vr_step(delta: float) -> void:
 	if trig_down:
 		rs.trigger = true
 		if not _trigger_on_panel and _carried.is_empty():
+			begin_stroke()
 			tool_at(hole_point(tip_of(right)), true)
 	elif trig_up:
 		rs.trigger = false
 		_trigger_on_panel = false
+		end_stroke()
 	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and tool in ["paint", "erase"] and not is_object_brush():
 		tool_at(hole_point(tip_of(right)), false)
 
@@ -1234,7 +1331,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				_desk_tool_down = event.pressed
 				if event.pressed and w != null:
+					begin_stroke()
 					tool_at(hole_point(w), true)
+				elif not event.pressed:
+					end_stroke()
 			MOUSE_BUTTON_RIGHT:
 				if w == null:
 					return

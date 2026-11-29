@@ -5,16 +5,21 @@ extends Resource
 ## generator all read and write. It saves as versioned JSON (see save_json),
 ## never as .tres/.tscn, because a Godot resource from a stranger can run code.
 ##
-## JSON layout (format "golfdungeon.hole", version 2):
+## JSON layout (format "golfdungeon.hole", version 3):
 ##   tiles:      [{t, x, y, z, r}]  t = TileCatalog id, x/z = cell, y = height step, r = degrees
 ##   objects:    [{type, x, y, z, r, params}]  e.g. "block" bumpers, "torch" decor
 ##   open_edges: [{x, y, z, d}]  cell edges left without a rail (the ball can fall off)
 ##   rails:      [{x, y, z, d}]  cell edges that always get a rail, even where two
 ##               tiles join (version 2; the workshop's edge toggle writes both lists)
-## Version history: 1 = first format; 2 = adds `rails` (v1 files load unchanged).
+##   sculpt:     [{x, z, h: [nw, ne, se, sw]}]  small floor squares on the 0.25 m
+##               fine grid with their corner heights in metres (version 3, see Sculpt)
+##   sculpt_open: [{x, z, d}]  fine square edges left without a rail
+## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
+## `sculpt_open`. Older files load unchanged.
 
 const FORMAT := "golfdungeon.hole"
-const VERSION := 2
+const VERSION := 3
+const MAX_SCULPT := 16384
 ## Size cap so a bad file cannot freeze the game (cells).
 const MAX_SIZE := Vector3i(64, 16, 64)
 const MAX_TILES := 2048
@@ -31,6 +36,8 @@ const MAX_OBJECTS := 512
 @export var objects: Array[Dictionary] = []
 @export var open_edges: Array[Dictionary] = []
 @export var rails: Array[Dictionary] = []
+@export var sculpt: Array[Dictionary] = []
+@export var sculpt_open: Array[Dictionary] = []
 
 ## Derived from the tiles by refresh(): ball start point and cup centre (top of floor).
 var tee := Vector3.ZERO
@@ -63,6 +70,18 @@ func is_edge_open(x: int, y: int, z: int, d: String) -> bool:
 	return _edge_index(open_edges, x, y, z, d) >= 0
 
 
+func add_square(x: int, z: int, h: Array) -> HoleData:
+	sculpt.append({"x": x, "z": z, "h": [float(h[0]), float(h[1]), float(h[2]), float(h[3])]})
+	return self
+
+
+func is_sculpt_open(x: int, z: int, d: String) -> bool:
+	for e in sculpt_open:
+		if e.x == x and e.z == z and e.d == d:
+			return true
+	return false
+
+
 ## A rail was asked for on this socket's edge, even if it joins a neighbour.
 func is_edge_railed(x: int, y: int, z: int, d: String) -> bool:
 	return _edge_index(rails, x, y, z, d) >= 0
@@ -92,6 +111,9 @@ func min_floor_y() -> float:
 	var lo := INF
 	for tile in tiles:
 		lo = minf(lo, tile.y * TileCatalog.STEP)
+	for s in sculpt:
+		for v in s.h:
+			lo = minf(lo, float(v))
 	return 0.0 if lo == INF else lo
 
 
@@ -118,6 +140,7 @@ func to_dict() -> Dictionary:
 		"catalog_version": TileCatalog.VERSION,
 		"tiles": tiles.duplicate(true), "objects": objects.duplicate(true),
 		"open_edges": open_edges.duplicate(true), "rails": rails.duplicate(true),
+		"sculpt": sculpt.duplicate(true), "sculpt_open": sculpt_open.duplicate(true),
 	}
 
 
@@ -129,9 +152,9 @@ func to_json() -> String:
 	var keys := ["format", "version", "id", "name", "author", "theme", "enclosure", "par", "catalog_version"]
 	for k in keys:
 		lines.append('  "%s": %s,' % [k, JSON.stringify(d[k])])
-	for list_key in ["tiles", "objects", "open_edges", "rails"]:
+	for list_key in ["tiles", "objects", "open_edges", "rails", "sculpt", "sculpt_open"]:
 		var arr: Array = d[list_key]
-		var last: bool = list_key == "rails"
+		var last: bool = list_key == "sculpt_open"
 		if arr.is_empty():
 			lines.append('  "%s": []%s' % [list_key, "" if last else ","])
 			continue
@@ -199,6 +222,25 @@ static func from_dict(d: Dictionary) -> HoleData:
 	for e in (d.get("rails", []) as Array).slice(0, MAX_TILES * 4):
 		if e is Dictionary and str(e.get("d", "")) in TileCatalog.DIRS:
 			h.add_rail(int(e.get("x", 0)), int(e.get("y", 0)), int(e.get("z", 0)), str(e.d))
+	var seen := {}
+	for q in (d.get("sculpt", []) as Array).slice(0, MAX_SCULPT):
+		if not (q is Dictionary) or not (q.get("h") is Array) or (q.h as Array).size() != 4:
+			h.load_warnings.append("Skipped a bad sculpt square %s" % [q])
+			continue
+		var qx := int(q.get("x", 0))
+		var qz := int(q.get("z", 0))
+		var lim := MAX_SIZE.x * Sculpt.PER_CELL
+		var bad := absi(qx) > lim or absi(qz) > lim or seen.has(Vector2i(qx, qz))
+		for v in q.h:
+			bad = bad or not (v is float or v is int) or absf(float(v)) > MAX_SIZE.y * TileCatalog.STEP
+		if bad:
+			h.load_warnings.append("Skipped a bad sculpt square %s" % [q])
+			continue
+		seen[Vector2i(qx, qz)] = true
+		h.add_square(qx, qz, q.h)
+	for e in (d.get("sculpt_open", []) as Array).slice(0, MAX_SCULPT * 4):
+		if e is Dictionary and str(e.get("d", "")) in TileCatalog.DIRS:
+			h.sculpt_open.append({"x": int(e.get("x", 0)), "z": int(e.get("z", 0)), "d": str(e.d)})
 	h.refresh()
 	for w in h.load_warnings:
 		push_warning(w)

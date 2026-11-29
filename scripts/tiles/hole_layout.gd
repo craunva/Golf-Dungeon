@@ -51,6 +51,20 @@ func _init(h: HoleData) -> void:
 					sa.connected = true
 					sb.connected = true
 					links.append(Vector2i(sa.tile, sb.tile))
+	# A tile's open side joins small sculpted floor squares beyond it. Where
+	# they cover only part of the side, the rail stays on the rest (`gaps`,
+	# runs of fine squares along the edge), so a narrow lane can leave a tile
+	# without toggling anything.
+	if not h.sculpt.is_empty():
+		var sc := Sculpt.new(h)
+		for s in sockets:
+			if s.type != "open" or s.connected or _railed(s) or h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d):
+				continue
+			var cover := sc.edge_cover(Vector2i(s.cell.x, s.cell.z), s.d, s.h * TileCatalog.STEP)
+			if cover.has(true):
+				s.connected = true
+				s.sculpt = true
+				s.gaps = Sculpt.gaps(cover)
 	for s in sockets:
 		var opened := h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d)
 		s.wall = _railed(s) or (not opened and (s.type == "wall" or not s.connected))
@@ -82,10 +96,14 @@ func open_drop_edges() -> Array[Dictionary]:
 	return out
 
 
-## Tile indices reachable from `start` through joined sockets.
+## Tile indices reachable from `start` through joined sockets (and through
+## sculpted floor squares that join tiles).
 func reachable_from(start: int) -> Dictionary:
 	var adj := {}
-	for l in links:
+	var all := links.duplicate()
+	if not hole.sculpt.is_empty():
+		all.append_array(Sculpt.new(hole).tile_links(self))
+	for l in all:
 		adj.get_or_add(l.x, []).append(l.y)
 		adj.get_or_add(l.y, []).append(l.x)
 	var seen := {start: true}

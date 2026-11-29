@@ -36,6 +36,9 @@ var _undo: Array[Dictionary] = []
 var _redo: Array[Dictionary] = []
 ## While a tile is lifted (held in a hand) the snapshot from before the lift.
 var _lift_before: Dictionary = {}
+## Inside begin_stroke/end_stroke every change joins one undo step.
+var _in_stroke := false
+var _stroke_saved := false
 
 
 func _init(h: HoleData = null) -> void:
@@ -66,8 +69,23 @@ func _restore(d: Dictionary) -> void:
 		hole = h
 
 
+## Group the changes of one trigger drag into a single undo step.
+func begin_stroke() -> void:
+	_in_stroke = true
+	_stroke_saved = false
+
+
+func end_stroke() -> void:
+	_in_stroke = false
+	_stroke_saved = false
+
+
 ## Call before a change: records the undo step.
 func _begin() -> void:
+	if _in_stroke:
+		if _stroke_saved:
+			return
+		_stroke_saved = true
 	_undo.append(_snapshot())
 	if _undo.size() > MAX_UNDO:
 		_undo.pop_front()
@@ -338,6 +356,107 @@ static func nearest_edge(p: Vector2) -> Dictionary:
 	return {"cell": cell, "d": d}
 
 
+# --- Sculpted floor (small squares on the 0.25 m grid) ------------------------
+
+func square_index(c: Vector2i) -> int:
+	for i in hole.sculpt.size():
+		if hole.sculpt[i].x == c.x and hole.sculpt[i].z == c.y:
+			return i
+	return -1
+
+
+## Paint flat squares at height h (metres). Existing squares there are set to
+## that height. Returns false when nothing changed.
+func paint_squares(cells: Array[Vector2i], h: float) -> bool:
+	var todo: Array[Vector2i] = []
+	for c in cells:
+		var i := square_index(c)
+		if i < 0 or hole.sculpt[i].h != [h, h, h, h]:
+			todo.append(c)
+	if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
+		return false
+	_begin()
+	for c in todo:
+		var i := square_index(c)
+		if i >= 0:
+			hole.sculpt[i].h = [h, h, h, h]
+		else:
+			hole.add_square(c.x, c.y, [h, h, h, h])
+	_done()
+	return true
+
+
+func erase_squares(cells: Array[Vector2i]) -> bool:
+	var hit: Array[int] = []
+	for c in cells:
+		var i := square_index(c)
+		if i >= 0:
+			hit.append(i)
+	if hit.is_empty():
+		return false
+	_begin()
+	hit.sort()
+	for k in range(hit.size() - 1, -1, -1):
+		hole.sculpt.remove_at(hit[k])
+	for c in cells:
+		for d in TileCatalog.DIRS:
+			_remove_fine_open(c, d)
+	_done()
+	return true
+
+
+## The edge of the fine square under a point that the point is nearest.
+static func nearest_fine_edge(p: Vector2) -> Dictionary:
+	var c := Sculpt.fine_of(p)
+	var rel := p - Sculpt.centre(c)
+	var d := ""
+	if absf(rel.x) > absf(rel.y):
+		d = "e" if rel.x > 0 else "w"
+	else:
+		d = "s" if rel.y > 0 else "n"
+	return {"cell": c, "d": d}
+
+
+## Railed or open state of a square's edge: true railed, false open, null
+## when it joins floor (nothing to toggle) or there is no square.
+func fine_edge_railed(c: Vector2i, d: String) -> Variant:
+	if square_index(c) < 0:
+		return null
+	var kind := Sculpt.new(hole).edge_kind(c, d, HoleLayout.new(hole))
+	match kind:
+		"rail": return true
+		"open": return false
+	return null
+
+
+## Flip a square edge between its rail and open (both sides, if a square on
+## the other side has a rail there too).
+func toggle_fine_edge(c: Vector2i, d: String) -> bool:
+	var state: Variant = fine_edge_railed(c, d)
+	if state == null:
+		return false
+	var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+	var back: String = TileCatalog.OPPOSITE[d]
+	var other: Variant = fine_edge_railed(n, back)
+	_begin()
+	if state:
+		hole.sculpt_open.append({"x": c.x, "z": c.y, "d": d})
+		if other == true:
+			hole.sculpt_open.append({"x": n.x, "z": n.y, "d": back})
+	else:
+		_remove_fine_open(c, d)
+		_remove_fine_open(n, back)
+	_done()
+	return true
+
+
+func _remove_fine_open(c: Vector2i, d: String) -> void:
+	for k in range(hole.sculpt_open.size() - 1, -1, -1):
+		var e: Dictionary = hole.sculpt_open[k]
+		if e.x == c.x and e.z == c.y and e.d == d:
+			hole.sculpt_open.remove_at(k)
+
+
 # --- Objects -----------------------------------------------------------------
 
 ## Where an object stands, in metres on the hole's floor plane.
@@ -464,7 +583,7 @@ func save(to := "") -> Dictionary:
 ## Suggested par from the planner's lay-up putts (same rule as the generator).
 ## Slow on big holes (up to a second); the workshop runs it on a thread.
 static func suggest_par(h: HoleData) -> int:
-	if not HoleValidator.check(h).ok:
-		return -1
+	if not HoleValidator.check(h).ok or not h.sculpt.is_empty():
+		return -1   # the planner does not read sculpted floor yet
 	var shots := HolePlanner.new(h).tee_shots()
 	return HoleGenerator.par_for(shots) if shots > 0 else -1

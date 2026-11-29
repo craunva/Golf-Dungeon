@@ -19,6 +19,7 @@ func _run() -> void:
 	_test_undo()
 	_test_save_load()
 	await _test_bench()
+	await _test_small_floor()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -228,6 +229,7 @@ func _test_bench() -> void:
 	var base_y: float = ws.content.to_global(Vector3.ZERO).y - HoleBuilder.BASE_THICKNESS * s0
 	_check(absf(base_y - Workshop.TABLE_HEIGHT) < 0.002 and base_y - bench_top > 0.4, "the model floats well above the low bench")
 	var pal: Array = Workshop.palette_tiles()
+	_check(pal[1] == "fine" and ws._brush_buttons.has("fine"), "Small floor is on the palette")
 	_check(pal[0] == "plaza" and not "t_junction" in pal and not "straight" in pal and "ramp" in pal and "pit" in pal, "palette leaves out the plain tiles that only differ by rails")
 	_check(ws._brush_buttons.has("room_cup") and not ws._brush_buttons.has("cross"), "palette buttons follow that list")
 	_check(ws.hole_root.find_children("*", "OmniLight3D", true, false).is_empty(), "the model has no torch lights")
@@ -400,5 +402,58 @@ func _test_bench() -> void:
 	_check(current_scene == ws3 and ws3.get("edit") == edit, "the hole menu opens the workshop on the same hole")
 	ws3.queue_free()
 	DirAccess.remove_absolute(TMP)
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## The Small floor brush on the VR bench: size and height on the stick, a
+## trigger drag paints squares as one undo step, erase and edge toggles.
+func _test_small_floor() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	var r: XRController3D = ws.right
+	_put(ws.left, Vector3(-3, 0.3, 2))
+	ws.set_brush("fine")
+	_check(ws.fine_size == 2 and ws.fine_level == 0, "Small floor starts 2 squares wide, level with the tiles")
+	_put(r, _on_model(ws, Vector3(2.6, 0, 0.1)))
+	await _input(ws, r, {"stick": Vector2(1, 0)})
+	await _input(ws, r, {})
+	_check(ws.fine_size == 4, "stick right makes the brush bigger")
+	await _input(ws, r, {"stick": Vector2(0, 1)})
+	await _input(ws, r, {})
+	_check(is_equal_approx(ws.fine_height(), 0.125), "stick up raises it an eighth of a metre")
+	await _input(ws, r, {"stick": Vector2(0, -1)})
+	await _input(ws, r, {})
+	await _frames(1)
+	_check(ws.fine_cursor.visible, "the brush shows its footprint")
+	var undo_before := edit._undo.size()
+	await _input(ws, r, {"trigger": 1.0})
+	_put(r, _on_model(ws, Vector3(3.6, 0, 0.1)))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(edit.hole.sculpt.size() >= 24, "a trigger drag paints small squares (%d)" % edit.hole.sculpt.size())
+	_check(edit._undo.size() == undo_before + 1, "the whole drag is one undo step")
+	await _frames(2)
+	_check(not ws.hole_root.find_children("Sculpt", "CSGMesh3D", true, false).is_empty(), "the squares are built into the model")
+	ws.set_tool("edges")
+	var c := Sculpt.fine_of(Vector2(3.6, -0.2))
+	var edge_p := Sculpt.centre(c) + Vector2(0, -Sculpt.Q * 0.4)
+	_put(r, _on_model(ws, Vector3(edge_p.x, 0, edge_p.y)))
+	var outer: Variant = edit.fine_edge_railed(c, "n")
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(outer == true and edit.fine_edge_railed(c, "n") == false, "the edge tool opens a small square's rail")
+	ws.set_tool("erase")
+	_put(r, _on_model(ws, Vector3(2.6, 0, 0.1)))
+	var n_before := edit.hole.sculpt.size()
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(edit.hole.sculpt.size() == n_before - 16, "erase removes squares under the brush")
+	_check(edit.tile_at(Vector2i(1, 0)) < 0 and edit.tile_at(Vector2i(0, 0)) >= 0, "and leaves the tiles alone")
+	edit.undo()
+	edit.undo()
+	edit.undo()
+	_check(edit.hole.sculpt.is_empty(), "undo takes it all back")
+	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null

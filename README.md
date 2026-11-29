@@ -37,6 +37,7 @@ Everything works with the putter hand alone:
 - Grip on empty space: slide the hole. Both grips: pull apart to zoom, push together to shrink, twist to turn. Zoom snaps at 1:20, 1:5 and 1:1; letting go at life size plays the hole.
 - Right trigger uses the tool picked on the left-wrist palette: Paint (drag the palette tile into empty cells; neighbours join, outside edges get rails; objects are placed at the tip, snapped to 0.25 m / 15 degrees unless Snap is off), Erase, Edges (flip the nearest edge between rail and open).
 - B: next tool. A: play at life size (the in-hole menu's "Back to workshop" returns). Left X: undo. Left Y: redo. Point at the palette and pull the trigger to click it (tabs: Tiles, Objects, Hole for save/par/new/generate, Open for editing or copying a hole file).
+- Small floor (palette, second tile): paints 0.25 m squares for intricate holes. Stick left/right sets the brush width (1 to 8 squares), up/down its height (0.125 m steps). Squares join each other and tiles at the same height; their outside edges get thin rails, and a tile keeps its rail only where no square meets it. Erase removes squares under the brush; Edges flips a square's rail. Suggested par does not work on holes with small floor yet.
 - Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
 
 ## How it works
@@ -96,7 +97,7 @@ Physics notes:
 
 ```json
 {
-  "format": "golfdungeon.hole", "version": 2, "name": "Test Hole", "theme": "dungeon", "enclosure": "indoor", "par": 2,
+  "format": "golfdungeon.hole", "version": 3, "name": "Test Hole", "theme": "dungeon", "enclosure": "indoor", "par": 2,
   "tiles": [
     {"t":"tee","x":0,"y":0,"z":0,"r":0},
     {"t":"straight","x":0,"y":0,"z":-1,"r":0},

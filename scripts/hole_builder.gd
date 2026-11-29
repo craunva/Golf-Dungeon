@@ -59,6 +59,17 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 				slab.mesh = _slab_mesh(corners, heights, bottom, theme.material("felt"), theme.material("stone_light", 1))
 			csg.add_child(slab)
 
+	# Small sculpted floor squares (workshop): one closed mesh per region, in
+	# the same CSG union so tiles and squares make one seamless floor.
+	var sculpt: Sculpt = null
+	if not data.sculpt.is_empty():
+		sculpt = Sculpt.new(data)
+		for m in sculpt.floor_meshes(bottom, theme.material("felt"), theme.material("stone_light", 1)):
+			var piece := CSGMesh3D.new()
+			piece.name = "Sculpt"
+			piece.mesh = m
+			csg.add_child(piece)
+
 	# --- Cups --------------------------------------------------------------
 	var sensor: Area3D = null
 	var cups: Array[Vector3] = []
@@ -88,6 +99,16 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 	var t := WALL_THICKNESS
 	for s in layout.sockets:
 		if not s.wall:
+			# Partly joined to small floor squares: rail only where they are missing.
+			for g in s.get("gaps", []):
+				var gt: Dictionary = data.tiles[s.tile]
+				var gc := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
+				var gn := Vector2(TileCatalog.DIR_VEC[s.d])
+				var gaxis := Vector2(1, 0) if s.d == "n" or s.d == "s" else Vector2(0, 1)
+				var gmid := gc + gn * (TileCatalog.CELL / 2 - t / 2)
+				var start: float = -TileCatalog.CELL / 2 + g.x * Sculpt.Q
+				var end: float = -TileCatalog.CELL / 2 + g.y * Sculpt.Q
+				_add_wall(walls, gt, gmid + gaxis * start, gmid + gaxis * end, theme)
 			continue
 		var tile: Dictionary = data.tiles[s.tile]
 		var center := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
@@ -116,6 +137,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 		var lb := Vector2(sx * (half - t), sz * (half - BANK_LEG - t / 2))
 		var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
 		_add_wall(walls, tile, origin + TileCatalog.rotate_point(la, tile.r), origin + TileCatalog.rotate_point(lb, tile.r), theme, 1)
+
+	if sculpt:
+		for r in sculpt.rails(layout):
+			_add_thin_rail(walls, r.a, r.b, r.inward, theme)
 
 	for tile in data.tiles:
 		var curve: String = TileCatalog.get_def(tile.t).get("curve", "")
@@ -410,6 +435,37 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 		mi.transform = Transform3D(basis, mid + x * along + y * wobble / 2)
 		mi.material_override = theme.material("stone_light", (seed_v % 3) if shade == 0 else shade)
 		body.add_child(mi)
+
+
+## A thin rail along a sculpted square edge, from a to b (floor points on the
+## edge line), set inside the square by its thickness and following the slope.
+static func _add_thin_rail(body: StaticBody3D, a: Vector3, b: Vector3, inward: Vector2, theme: HoleTheme) -> void:
+	var t := Sculpt.RAIL_THICKNESS
+	var inn := Vector3(inward.x, 0, inward.y) * t
+	var sink := 0.03
+	var pts := PackedVector3Array()
+	for p in [a, b]:
+		for off in [Vector3.ZERO, inn]:
+			pts.append(p + off + Vector3(0, -sink, 0))
+			pts.append(p + off + Vector3(0, WALL_HEIGHT, 0))
+	var cs := CollisionShape3D.new()
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = pts
+	cs.shape = shape
+	body.add_child(cs)
+	# Visual: the same eight corners as a box.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var centre := Vector3.ZERO
+	for p in pts:
+		centre += p / pts.size()
+	# pts: a-out-bottom 0, a-out-top 1, a-in-bottom 2, a-in-top 3, b-out-bottom 4, b-out-top 5, b-in-bottom 6, b-in-top 7
+	for f in [[0, 1, 5, 4], [2, 3, 7, 6], [1, 3, 7, 5], [0, 2, 6, 4], [0, 1, 3, 2], [4, 5, 7, 6]]:
+		_quad(st, pts[f[0]], pts[f[1]], pts[f[2]], pts[f[3]], centre)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = theme.material("stone_light", 2)
+	body.add_child(mi)
 
 
 ## Square stone post where rails end or meet. Visual only: the rails carry the collision.

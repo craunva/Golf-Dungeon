@@ -1,0 +1,32 @@
+extends SceneTree
+## Writes holes/sculpt_sampler.json: a hole whose fairway is small floor
+## squares (a 1 m lane, a corner, a 0.5 m wide run to the cup and a raised
+## block to play round), to show and test the sculpt layer.
+##   godot --headless --path . -s res://tools/make_sculpt_sampler.gd
+
+
+func _initialize() -> void:
+	var ed := HoleEdit.new(HoleData.new())
+	var h := ed.hole
+	h.id = "sculpt-sampler"
+	h.hole_name = "Small Floor Sampler"
+	h.author = "Casey"
+	h.par = 3
+	ed.place_tile("tee", 0, 0, 0)
+	ed.place_tile("room_cup", 3, 0, -2)
+	ed.paint_squares(_rect(-2, -12, 1, -5), 0.0)      # 1 m lane north from the tee
+	ed.paint_squares(_rect(-2, -17, 9, -13), 0.0)     # the corner, heading east
+	ed.paint_squares(_rect(10, -16, 19, -15), 0.0)    # 0.5 m wide run to the cup
+	ed.paint_squares(_rect(3, -16, 4, -14), 0.25)     # a raised block to play round
+	ed.hole.objects.clear()
+	var err := h.save_json("res://holes/sculpt_sampler.json")
+	print("saved: %s, valid: %s" % [error_string(err), HoleValidator.check(h).ok])
+	quit(0 if err == OK else 1)
+
+
+func _rect(x0: int, z0: int, x1: int, z1: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for z in range(z0, z1 + 1):
+		for x in range(x0, x1 + 1):
+			out.append(Vector2i(x, z))
+	return out
