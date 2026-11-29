@@ -233,6 +233,16 @@ func _test_bench() -> void:
 	var r: XRController3D = ws.right
 	var l: XRController3D = ws.left
 	_check(ws.is_vr and ws.palette.get_parent() == l, "VR bench with the palette on the left wrist")
+	# Every page and row fits on the palette's quad (nothing off the edge).
+	var worst := Vector2.ZERO
+	for page in ws._pages:
+		ws._show_page(page)
+		ws._shape_row.visible = true
+		ws._sel_row.visible = true
+		worst = worst.max(ws._ui.get_combined_minimum_size())
+	ws._show_page("Tiles")
+	ws._refresh_ui()
+	_check(worst.x <= Workshop.PALETTE_SIZE.x and worst.y <= Workshop.PALETTE_SIZE.y, "the palette fits its panel on every page (needs %s, has %s)" % [worst, Workshop.PALETTE_SIZE])
 	var s0: float = ws.table_scale()
 	_check(s0 <= 0.05 + 1e-6 and s0 > 0.01, "starts at tabletop scale (%.3f)" % s0)
 	var bench_top: float = ws.bench.global_position.y + Workshop.BENCH_HEIGHT

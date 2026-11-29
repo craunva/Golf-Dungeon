@@ -75,7 +75,10 @@ const GRAB_BELOW := 0.05
 ## Wrist palette, relative to the left controller (m, degrees). GUESS.
 const PALETTE_OFFSET := Vector3(0.0, 0.1, 0.02)
 const PALETTE_TILT_DEG := -35.0
-const PALETTE_WIDTH := 0.3
+const PALETTE_WIDTH := 0.34
+## The palette's layout size (UI pixels). Everything must fit inside it:
+## the VR quad shows only this much (test_workshop checks it).
+const PALETTE_SIZE := Vector2(470, 700)
 
 ## Set by tests to build the VR bench without a headset.
 static var force_vr := false
@@ -1343,8 +1346,12 @@ func _build_ui() -> void:
 		var b := _button(page, func(): _show_page(page), 16)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(b)
-	var tools := HBoxContainer.new()
-	tools.add_theme_constant_override("separation", 4)
+	# Tools in a grid: seven in one row made the panel wider than its quad,
+	# so the right-hand buttons were off the edge in VR (Casey, 2026-11-29).
+	var tools := GridContainer.new()
+	tools.columns = 4
+	tools.add_theme_constant_override("h_separation", 4)
+	tools.add_theme_constant_override("v_separation", 4)
 	col.add_child(tools)
 	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape"]:
 		var b := _button(t.capitalize(), func(): set_tool(t), 16)
@@ -1393,13 +1400,13 @@ func _build_ui() -> void:
 	for id in palette_tiles():
 		var b := _button(PALETTE_LABELS.get(id, TileCatalog.get_def(id).get("name", id)), func(): set_brush(id), 14, 34)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.x = 180
+		b.custom_minimum_size.x = 150
 		b.toggle_mode = true
 		b.clip_text = true
 		_brush_buttons[id] = b
 		tgrid.add_child(b)
 
-	var objs := _page(stack, "Objects")
+	var objs := _scroll_page(stack, "Objects")
 	var ogrid := GridContainer.new()
 	ogrid.columns = 2
 	ogrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1407,14 +1414,14 @@ func _build_ui() -> void:
 	for type in HoleEdit.OBJECTS:
 		var b := _button(String(type).capitalize(), func(): set_brush(type), 14, 34)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.x = 180
+		b.custom_minimum_size.x = 150
 		b.toggle_mode = true
 		_brush_buttons[type] = b
 		ogrid.add_child(b)
 	_snap_button = _button("", toggle_snap, 14, 34)
 	objs.add_child(_snap_button)
 
-	var hole_page := _page(stack, "Hole")
+	var hole_page := _scroll_page(stack, "Hole")
 	var row := HBoxContainer.new()
 	hole_page.add_child(row)
 	row.add_child(_button("Undo", do_undo, 15, 36))
@@ -1494,6 +1501,20 @@ func _button(text: String, cb: Callable, size := 16, height := 40) -> Button:
 	# Deferred: the press arrives while the pointer is still feeding the panel.
 	b.pressed.connect(cb, CONNECT_DEFERRED)
 	return b
+
+
+## A page whose content scrolls when it is taller than the panel.
+func _scroll_page(stack: Control, name: String) -> VBoxContainer:
+	var page := _page(stack, name)
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(sc)
+	var inner := VBoxContainer.new()
+	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner.add_theme_constant_override("separation", 4)
+	sc.add_child(inner)
+	return inner
 
 
 func _page(stack: Control, name: String) -> VBoxContainer:
@@ -1584,7 +1605,7 @@ func _build_vr() -> void:
 	pointer.show_idle_ray = false
 	origin.add_child(pointer)
 	pointer.set_physics_process(false)   # fed from _physics_process with the same input
-	palette = VRPanel.create(Vector2(420, 560), PALETTE_WIDTH)
+	palette = VRPanel.create(PALETTE_SIZE, PALETTE_WIDTH)
 	palette.name = "Palette"
 	palette.position = PALETTE_OFFSET
 	palette.rotation_degrees = Vector3(PALETTE_TILT_DEG, 0, 0)
