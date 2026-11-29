@@ -19,6 +19,7 @@ func _run() -> void:
 	_test_undo()
 	_test_selection()
 	_test_cup_rules()
+	_test_rotate_clip()
 	_test_save_load()
 	await _test_bench()
 	await _test_small_floor()
@@ -29,6 +30,8 @@ func _run() -> void:
 	await _test_cup_object()
 	await _test_bridge_brush()
 	await _test_save_check()
+	await _test_object_heights()
+	await _test_polish_tools()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -604,9 +607,12 @@ func _test_select_bench() -> void:
 	_put(r, _cell_point(ws, 3, 0, 0))
 	await _frames(1)
 	_check(ws.ghost.visible, "a ghost of the selection follows")
+	await _input(ws, r, {"grip": 1.0, "stick": Vector2(1, 0)})
+	await _input(ws, r, {"grip": 1.0})
 	await _input(ws, r, {"grip": 0.0})
-	_check(edit.tile_at(Vector2i(3, 0)) >= 0 and edit.tile_at(Vector2i(3, -1)) >= 0 and edit.tile_at(Vector2i(1, 0)) < 0, "drops it two cells over")
-	_check(ws.sel_lo == Vector2i(3, -1), "the selection moved with it")
+	_check(edit.tile_at(Vector2i(3, 0)) >= 0 and edit.tile_at(Vector2i(4, 0)) >= 0 and edit.tile_at(Vector2i(1, 0)) < 0, "the stick turned it while held and it dropped two cells over")
+	_check(edit.hole.tiles[edit.tile_at(Vector2i(4, 0))].r == 270, "its tiles turned too")
+	_check(ws.sel_lo == Vector2i(3, 0) and ws.sel_hi == Vector2i(4, 0), "the selection moved and turned with it")
 	# Copy and stamp twice, then stop with the grip.
 	ws.copy_selection()
 	_check(ws.carrying().get("kind", "") == "stamp", "Copy puts a copy in the right hand")
@@ -616,7 +622,7 @@ func _test_select_bench() -> void:
 	_put(r, _cell_point(ws, 7, 0, 0))
 	await _input(ws, r, {"trigger": 1.0})
 	await _input(ws, r, {})
-	_check(edit.tile_at(Vector2i(5, 0)) >= 0 and edit.tile_at(Vector2i(5, 1)) >= 0 and edit.tile_at(Vector2i(7, 1)) >= 0, "each trigger pull stamps a copy (its corner at the tip)")
+	_check(edit.tile_at(Vector2i(5, 0)) >= 0 and edit.tile_at(Vector2i(6, 0)) >= 0 and edit.tile_at(Vector2i(8, 0)) >= 0, "each trigger pull stamps a copy (its corner at the tip)")
 	await _input(ws, r, {"grip": 1.0})
 	await _input(ws, r, {"grip": 0.0})
 	_check(ws.carrying().is_empty(), "grip stops stamping")
@@ -818,5 +824,127 @@ func _test_save_check() -> void:
 	_check(ws.edit.hole.par == 2, "par is left as it was")
 	DirAccess.remove_absolute(TMP)
 	ws.queue_free()
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## Turning a clip: tiles, edge toggles, small floor (heights, cuts, rails)
+## and objects all turn about the anchor; four turns give it back.
+func _test_rotate_clip() -> void:
+	var ed := HoleEdit.new()
+	ed.place_tile("plaza", 1, 0, 0)
+	ed.toggle_edge(1, 0, "e")
+	ed.hole.add_square(12, 0, [0.1, 0.2, 0.3, 0.4], "nw")
+	ed.set_fine_rail(Vector2i(12, 0), "s", true)
+	ed.place_object("pillar", Vector2(2.5, 0.25), 0)
+	var sel := ed.select_box(Vector2i(1, 0), Vector2i(2, 0))
+	var clip := ed.clip_from(sel, Vector2i(0, 0))
+	var once := HoleEdit.rotate_clip(clip, 1)
+	_check(once.tiles[0].x == 0 and once.tiles[0].z == -1 and once.tiles[0].r == 90, "a tile one cell east turns to one cell north (%s)" % [once.tiles[0]])
+	_check(once.edges[0].d == "n", "its open east side turns to north")
+	var q: Dictionary = once.squares[0]
+	_check(q.x == 0 and q.z == -13 and q.cut == "sw", "a small square turns round the anchor, its cut corner with it (%s)" % [q])
+	_check(q.h == [0.2, 0.3, 0.4, 0.1], "its corner heights move round too (%s)" % [q.h])
+	_check(once.square_rails[0].d == "e", "its rail turns from south to east")
+	_check((once.objects[0].xz as Vector2).distance_to(Vector2(0.25, -2.5)) < 1e-4 and once.objects[0].o.r == 90, "objects turn with it")
+	var back := HoleEdit.rotate_clip(clip, 4)
+	_check(JSON.stringify(back) == JSON.stringify(clip), "four turns give back the same clip")
+	_check(HoleEdit.clip_bounds(once) == [Vector2i(0, -2), Vector2i(0, -1)], "clip bounds follow the turn (%s)" % [HoleEdit.clip_bounds(once)])
+
+
+## Objects stand on small floor and bridges, not sunk to the tile level.
+func _test_object_heights() -> void:
+	var ed := HoleEdit.new(HoleData.new())
+	ed.place_tile("tee", 0, 0, 0)
+	ed.place_tile("room_cup", 0, 0, -3)
+	var cells: Array[Vector2i] = []
+	for z in range(-20, -4):
+		for x in range(-4, 4):
+			cells.append(Vector2i(x, z))
+	ed.paint_squares(cells, 0.25)
+	var i := ed.place_object("pillar", Vector2(0.5, -2.5), 0, false, 0.3)
+	_check(i >= 0 and is_equal_approx(HoleBuilder.object_base(ed.hole.objects[i]), 0.25), "a pillar on raised small floor stands at 0.25 m")
+	var j := ed.place_object("rock", Vector2(0.5, 0.5), 0, false, 0.0)
+	_check(not (ed.hole.objects[j].params as Dictionary).has("base"), "on plain tile floor nothing changes")
+	# A deck over the floor: the tip's height picks which floor.
+	var deck: Array[Vector2i] = []
+	for z in range(-12, -8):
+		for x in range(8, 12):
+			deck.append(Vector2i(x, z))
+	ed.paint_squares(deck, 0.75, 1)
+	var cells2: Array[Vector2i] = []
+	for z in range(-12, -8):
+		for x in range(8, 12):
+			cells2.append(Vector2i(x, z))
+	ed.paint_squares(cells2, 0.0)
+	var on_deck := ed.place_object("block", Vector2(2.5, -2.5), 0, false, 0.8)
+	var under := ed.place_object("block", Vector2(2.5, -2.5), 0, false, 0.05)
+	_check(is_equal_approx(HoleBuilder.object_base(ed.hole.objects[on_deck]), 0.75) and is_equal_approx(HoleBuilder.object_base(ed.hole.objects[under]), 0.0), "on a bridge or under it, by the tip's height")
+	# Real build: the pillar's top is up on the raised floor.
+	var world := Node3D.new()
+	root.add_child(world)
+	HoleBuilder.build(ed.hole, world)
+	for k in 3:
+		await physics_frame
+	var hit := world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(0.5, 2, -2.5), Vector3(0.5, -1, -2.5)))
+	_check(not hit.is_empty() and absf(hit.position.y - (0.25 + HoleBuilder.WALL_HEIGHT + 0.05)) < 0.01, "the built pillar stands on the raised floor (top %.3f)" % (hit.position.y if not hit.is_empty() else -1.0))
+	world.queue_free()
+
+
+## Rename with the panel keyboard, delete a hole file, rails round the
+## selection, play from the test ball.
+func _test_polish_tools() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	ws.start_rename()
+	for k in 3:
+		ws.type_back()
+	for i in 20:
+		ws.type_back()
+	for ch in "MOSS":
+		ws.type_key(ch)
+	ws.type_key(" ")
+	ws.toggle_lower()
+	for ch in "PIT":
+		ws.type_key(ch)
+	ws.finish_rename()
+	_check(edit.hole.hole_name == "MOSS pit", "the panel keyboard renames the hole (%s)" % edit.hole.hole_name)
+	edit.undo()
+	_check(edit.hole.hole_name == "New hole", "renaming undoes")
+	# Delete asks first.
+	var f := FileAccess.open(TMP, FileAccess.WRITE)
+	f.store_string(edit.hole.to_json())
+	f.close()
+	var b := Button.new()
+	_check(not ws.delete_hole_file(TMP, b) and b.text == "Sure?" and FileAccess.file_exists(TMP), "Delete asks first")
+	_check(ws.delete_hole_file(TMP, b) and not FileAccess.file_exists(TMP), "and deletes on the second press")
+	b.free()
+	# Rails round small floor in the selection, one undo step.
+	var cells: Array[Vector2i] = []
+	for z in range(-4, 4):
+		for x in range(12, 16):
+			cells.append(Vector2i(x, z))
+	edit.paint_squares(cells, 0.0)
+	ws.set_selection(Vector2i(2, 0), Vector2i(2, 0))
+	var n: int = ws.rail_selection()
+	_check(n == 8 + 8 + 4 + 4, "Rails puts rails on every open edge of the selection's small floor (%d)" % n)
+	edit.undo()
+	_check(edit.hole.sculpt_rails.is_empty(), "one undo takes them all off")
+	# Play from the test ball.
+	ws.set_tool("ball")
+	ws.drop_ball(Vector3(0.0, 0.2, -0.3))
+	for k in 30:
+		await physics_frame
+	var spot: Vector3 = ws.sim_ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
+	ws.play_button()
+	await _frames(4)
+	var game: Node = current_scene
+	_check(game != ws and game.get("start_at") != null and (game.start_at as Vector3).distance_to(spot) < 0.01, "A with the Ball tool plays from the test ball (%s, spot %s, marker %s)" % [game.get("start_at"), spot, ws.ball_active() if is_instance_valid(ws) else "gone"])
+	_check(game.ball.global_position.distance_to(spot + Vector3(0, GolfBall.RADIUS, 0)) < 0.05, "the ball starts there")
+	game.reset_hole()
+	await _frames(4)
+	_check(game.ball.global_position.distance_to(spot + Vector3(0, GolfBall.RADIUS, 0)) < 0.05, "and resets there")
+	game.queue_free()
+	await _frames(2)
 	Workshop.force_vr = false
 	Workshop.session = null

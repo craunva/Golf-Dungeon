@@ -161,6 +161,11 @@ var _draw_points := PackedVector2Array()
 var _draw_y := 0.0
 var _shape_row: Control
 var _dome_button: Button
+var _name_label: Label
+var _name_edit: Label
+var _typed := ""
+var _lower := false
+var _delete_armed := ""
 var _sel_row: Control
 
 ## Node the hole is built under; its local space is hole metres.
@@ -581,7 +586,7 @@ func tool_at(p: Vector3, first: bool) -> bool:
 					if why != "":
 						_set_status(why)
 						return false
-				return edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap) >= 0
+				return edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap, p.y) >= 0
 			if is_fine_brush():
 				var block := fine_block(p)
 				var done := edit.paint_squares(block, fine_height(), brush_layer())
@@ -703,11 +708,10 @@ func drop_at(world: Vector3) -> bool:
 		var cell := cell_of(p)
 		ok = edit.drop_clip(_carried.clip, cell, _carried.dy)
 		if ok:
-			# The selection moves with what was in it.
-			var shift: Vector2i = cell - (_carried.anchor as Vector2i)
-			sel_lo += shift
-			sel_hi += shift
-			_update_sel_box()
+			# The selection follows what was in it (turned too, if it was).
+			var bounds := HoleEdit.clip_bounds(_carried.clip)
+			if not bounds.is_empty():
+				set_selection(cell + (bounds[0] as Vector2i), cell + (bounds[1] as Vector2i))
 		else:
 			edit.cancel_lift()
 	elif _carried.kind == "stamp":
@@ -719,7 +723,7 @@ func drop_at(world: Vector3) -> bool:
 			_set_status(why)
 			ok = false
 		else:
-			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap)
+			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap, p.y)
 	_carried = {}
 	_ghost_key = ""
 	ghost.visible = false
@@ -747,7 +751,11 @@ func turn(steps: int) -> void:
 		_refresh_ui()
 		return
 	if not _carried.is_empty() and _carried.kind in ["group", "stamp"]:
-		_set_status("Turning a selection is not in yet; move it, then turn single tiles.")
+		# Turn the carried selection or the copy being stamped by 90 degrees.
+		_carried.clip = HoleEdit.rotate_clip(_carried.clip, steps)
+		_clip_serial += 1
+		_carried.serial = _clip_serial
+		_ghost_key = ""
 		return
 	var deg := 90 if (not _carried.is_empty() and _carried.kind == "tile") or not is_object_brush() else int(HoleEdit.SNAP_DEG)
 	if _carried.is_empty() and is_fine_brush():
@@ -1048,7 +1056,7 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 		else:
 			var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
 			_show_ghost("object", _carried.type, _carried.r, _carried.type != "cup" or edit.cup_spot_problem(xz) == "")
-			ghost.position = Vector3(xz.x, _object_floor(xz), xz.y)
+			ghost.position = Vector3(xz.x, _object_floor(xz, p.y), xz.y)
 		return
 	match tool:
 		"slope":
@@ -1088,7 +1096,7 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			if is_object_brush():
 				var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
 				_show_ghost("object", brush, rotation_deg, brush != "cup" or edit.cup_spot_problem(xz) == "")
-				ghost.position = Vector3(xz.x, _object_floor(xz), xz.y)
+				ghost.position = Vector3(xz.x, _object_floor(xz, p.y), xz.y)
 			else:
 				_show_ghost("tile", brush, snappedi(rotation_deg, 90), edit.fits(brush, cell.x, cell.y, snappedi(rotation_deg, 90)))
 				ghost.position = HoleData.cell_center(cell.x, layer, cell.y)
@@ -1142,8 +1150,12 @@ func _show_slope_cursor(p: Vector3) -> void:
 	slope_cursor.position = Vector3(vp.x, y + 0.02, vp.y)
 
 
-## Floor height under an object spot (tile or small floor), for its ghost.
-func _object_floor(xz: Vector2) -> float:
+## Floor height under an object spot (small floor nearest the tip, else
+## the tile), for its ghost.
+func _object_floor(xz: Vector2, hint := NAN) -> float:
+	var f := edit.floor_for_object(xz, hint)
+	if not is_nan(f):
+		return f
 	var h := HoleLayout.new(edit.hole).floor_at(xz)
 	return edit.level_at(xz) * TileCatalog.STEP if is_nan(h) else h
 
@@ -1252,7 +1264,18 @@ func world_grabbed() -> bool:
 
 ## Play the hole as it is now, at life size from the tee. Main's menu brings
 ## the player back here with the same hole and undo history.
-func play() -> Node:
+## A or P: with the Ball tool and a test ball out, play from where it lies;
+## otherwise from the tee.
+func play_button() -> void:
+	if tool == "ball" and ball_active():
+		play(sim_ball.global_position - Vector3(0, GolfBall.RADIUS, 0))
+	else:
+		play()
+
+
+## Play at life size, from the tee or from `from` (a floor point: "play from
+## here"; reset in the game goes back there too).
+func play(from := Vector3.INF) -> Node:
 	cancel_carry()
 	var report := HoleValidator.check(edit.hole)
 	if not report.ok:
@@ -1263,6 +1286,7 @@ func play() -> Node:
 	var game: Node = load(GAME_SCENE).instantiate()
 	game.hole_data = edit.hole.duplicate_hole()
 	game.return_scene = SCENE
+	game.start_at = from
 	var tree := get_tree()
 	tree.root.add_child(game)
 	tree.current_scene = game
@@ -1422,7 +1446,7 @@ func _build_ui() -> void:
 		tools.add_child(b)
 	var shape_row := HBoxContainer.new()
 	shape_row.add_theme_constant_override("separation", 4)
-	for item in [["Fill floor", fill_shape.bind(false)], ["Fill on ground", fill_shape.bind(true)], ["", toggle_dome], ["Clear", clear_shape]]:
+	for item in [["Fill floor", fill_shape.bind(false)], ["Fill on ground", fill_shape.bind(true)], ["", toggle_dome], ["Rails", rail_shape], ["Clear", clear_shape]]:
 		var sb := _button(item[0], item[1], 14, 34)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if item[0] == "":
@@ -1433,7 +1457,7 @@ func _build_ui() -> void:
 	col.add_child(shape_row)
 	var sel_row := HBoxContainer.new()
 	sel_row.add_theme_constant_override("separation", 4)
-	for item in [["Copy", copy_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
+	for item in [["Copy", copy_selection], ["Rails", rail_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
 		var sb := _button(item[0], item[1], 15, 34)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sel_row.add_child(sb)
@@ -1489,6 +1513,14 @@ func _build_ui() -> void:
 	row.add_child(_button("Redo", do_redo, 15, 36))
 	row.add_child(_button("Save", save_hole, 15, 36))
 	row.add_child(_button("Play", play, 15, 36))
+	hole_page.add_child(_button("Play from the test ball", play_from_ball, 15, 36))
+	var name_row := HBoxContainer.new()
+	hole_page.add_child(name_row)
+	_name_label = UIStyle.label("", 15)
+	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_label.clip_text = true
+	name_row.add_child(_name_label)
+	name_row.add_child(_button("Rename", start_rename, 15, 36))
 	var par_row := HBoxContainer.new()
 	hole_page.add_child(par_row)
 	par_row.add_child(_button("-", func(): edit.set_par(edit.hole.par - 1), 15, 36))
@@ -1506,6 +1538,28 @@ func _build_ui() -> void:
 	gen_row.add_child(_button("Generate", func(): generate(_gen_difficulty), 15, 36))
 	hole_page.add_child(_button("Back to main menu", exit_to_menu, 15, 36))
 
+	# Name: an on-panel keyboard (VR has no other way to type).
+	var name_page := _page(stack, "Name")
+	_name_edit = UIStyle.label("", 18, UIStyle.GOLD)
+	_name_edit.clip_text = true
+	name_page.add_child(_name_edit)
+	var keys := GridContainer.new()
+	keys.columns = 8
+	keys.add_theme_constant_override("h_separation", 3)
+	keys.add_theme_constant_override("v_separation", 3)
+	name_page.add_child(keys)
+	for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'-":
+		var kb := _button(ch, type_key.bind(ch), 16, 36)
+		kb.custom_minimum_size.x = 48
+		keys.add_child(kb)
+	var key_row := HBoxContainer.new()
+	key_row.add_theme_constant_override("separation", 4)
+	name_page.add_child(key_row)
+	for item in [["Space", type_key.bind(" ")], ["Lower", toggle_lower], ["Back", type_back], ["Cancel", func(): _show_page("Hole")], ["Done", finish_rename]]:
+		var kb := _button(item[0], item[1], 14, 36)
+		kb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		key_row.add_child(kb)
+
 	var open := _page(stack, "Open")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1521,6 +1575,100 @@ func _build_ui() -> void:
 	col.add_child(_status)
 	_ui = frame
 	_show_page("Tiles")
+
+
+# --- Name, delete, rails, play from here ------------------------------------------
+
+func start_rename() -> void:
+	_typed = edit.hole.hole_name
+	_name_edit.text = _typed + "_"
+	_show_page("Name")
+
+
+func type_key(ch: String) -> void:
+	if _typed.length() >= 40:
+		return
+	_typed += ch.to_lower() if _lower and ch.length() == 1 and ch != " " else ch
+	_name_edit.text = _typed + "_"
+
+
+func type_back() -> void:
+	_typed = _typed.substr(0, maxi(0, _typed.length() - 1))
+	_name_edit.text = _typed + "_"
+
+
+func toggle_lower() -> void:
+	_lower = not _lower
+
+
+func finish_rename() -> void:
+	edit.set_hole_name(_typed.strip_edges())
+	_show_page("Hole")
+	_set_status("Named \"%s\". Save to keep it." % edit.hole.hole_name)
+
+
+## Delete a hole file from the Open page. The first press asks, the second
+## (on the same row) deletes.
+func delete_hole_file(path: String, button: Button) -> bool:
+	if _delete_armed != path:
+		_delete_armed = path
+		button.text = "Sure?"
+		_set_status("Press Sure? to delete %s for good." % path.get_file())
+		return false
+	_delete_armed = ""
+	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if err != OK:
+		_set_status("Could not delete %s (error %d)." % [path.get_file(), err])
+		return false
+	if edit.path == path:
+		edit.path = ""   # the hole stays open; Save writes a new file
+	_set_status("Deleted %s." % path.get_file())
+	_fill_open_list()
+	return true
+
+
+## Rail every open outside edge of the small floor in the selection (any
+## layer), as one undo step.
+func rail_selection() -> int:
+	if not has_selection:
+		return 0
+	var sel := edit.select_box(sel_lo, sel_hi)
+	var by_layer := {}
+	for i in sel.squares:
+		var q: Dictionary = edit.hole.sculpt[i]
+		(by_layer.get_or_add(int(q.get("layer", 0)), []) as Array).append(Vector2i(q.x, q.z))
+	return _rail_cells(by_layer)
+
+
+## The same for the small floor inside the drawn shape.
+func rail_shape() -> int:
+	if shape.size() < 3:
+		return 0
+	var by_layer := {}
+	for q in edit.hole.sculpt:
+		var c := Vector2i(q.x, q.z)
+		if Geometry2D.is_point_in_polygon(Sculpt.centre(c), shape):
+			(by_layer.get_or_add(int(q.get("layer", 0)), []) as Array).append(c)
+	return _rail_cells(by_layer)
+
+
+func _rail_cells(by_layer: Dictionary) -> int:
+	var n := 0
+	edit.begin_stroke()
+	for l in by_layer:
+		var cells: Array[Vector2i] = []
+		cells.assign(by_layer[l])
+		n += edit.rail_outline(cells, l)
+	edit.end_stroke()
+	_set_status("Placed %d rails round the edges." % n if n > 0 else "No open edges to rail there.")
+	return n
+
+
+func play_from_ball() -> void:
+	if ball_active():
+		play(sim_ball.global_position - Vector3(0, GolfBall.RADIUS, 0))
+	else:
+		_set_status("Drop a test ball first (Ball tool), then play from where it lies.")
 
 
 func toggle_snap() -> void:
@@ -1560,7 +1708,8 @@ static func palette_tiles() -> Array:
 func _button(text: String, cb: Callable, size := 16, height := 40) -> Button:
 	var b := UIStyle.button(text, size, height)
 	# Deferred: the press arrives while the pointer is still feeding the panel.
-	b.pressed.connect(cb, CONNECT_DEFERRED)
+	if cb.is_valid():
+		b.pressed.connect(cb, CONNECT_DEFERRED)
 	return b
 
 
@@ -1607,6 +1756,9 @@ func _fill_open_list() -> void:
 		var path: String = e.path
 		row.add_child(_button("Edit", func(): open_hole(path, false), 14, 32))
 		row.add_child(_button("Copy", func(): open_hole(path, true), 14, 32))
+		var del := _button("Delete", Callable(), 14, 32)
+		del.pressed.connect(delete_hole_file.bind(path, del), CONNECT_DEFERRED)
+		row.add_child(del)
 		_open_list.add_child(row)
 
 
@@ -1624,6 +1776,8 @@ func _refresh_ui() -> void:
 		(_tool_buttons[k] as Button).button_pressed = k == tool
 	_snap_button.text = "Snap: %s" % ("on (objects 0.25 m / 15°, slopes 5 cm)" if snap else "off")
 	_par_label.text = "  Par %d  " % edit.hole.par
+	if _name_label:
+		_name_label.text = edit.hole.hole_name
 	if _sel_row:
 		_sel_row.visible = has_selection
 	if _shape_row:
@@ -1784,6 +1938,7 @@ func drop_ball(p: Vector3, vel := Vector3.ZERO) -> void:
 	_ensure_sim()
 	_ball_drop = {"at": p, "vel": vel, "wait": 2}
 	_trail.clear()
+	_show_marker(p)
 
 
 func clear_ball() -> void:
@@ -1935,7 +2090,7 @@ func vr_step(delta: float) -> void:
 
 	# Buttons (edge-triggered).
 	if ri.ax and not rs.ax:
-		play.call_deferred()
+		play_button.call_deferred()
 	if ri.by and not rs.by:
 		if not _carried.is_empty() and _carried.kind == "stamp":
 			cancel_carry()
@@ -2051,7 +2206,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_PAGEDOWN:
 				raise(-1)
 			KEY_P:
-				play.call_deferred()
+				play_button.call_deferred()
 			KEY_ESCAPE:
 				exit_to_menu()
 			KEY_Z:

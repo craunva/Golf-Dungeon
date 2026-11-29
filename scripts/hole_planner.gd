@@ -698,14 +698,14 @@ func _collect_obstacles() -> void:
 				var ks: Array = params.get("size", [0.8, 0.15, 0.45])
 				if float(ks[0]) >= JUMP_KICKER_WIDTH:
 					jumpers.append({"kind": "kicker", "c": c, "half": Vector2(float(ks[0]), float(ks[2])) / 2, "rot": rot,
-							"base": o.y * TileCatalog.STEP, "height": float(ks[1]), "axis": TileCatalog.rotate_point(Vector2(0, -1), o.r)})
+							"base": HoleBuilder.object_base(o), "height": float(ks[1]), "axis": TileCatalog.rotate_point(Vector2(0, -1), o.r)})
 				else:
 					# Narrow kickers: planned putts go round them.
 					obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(ks[0]) / 2, float(ks[2]) / 2 + 0.06), "rot": rot})
 			"low_wall":
 				var ws: Array = params.get("size", [1.6, 0.08, 0.15])
 				jumpers.append({"kind": "wall", "c": c, "half": Vector2(float(ws[0]), float(ws[2])) / 2, "rot": rot,
-						"base": o.y * TileCatalog.STEP, "height": float(ws[1])})
+						"base": HoleBuilder.object_base(o), "height": float(ws[1])})
 
 
 ## Stopping points over small floor: grid points 0.25 m apart that are

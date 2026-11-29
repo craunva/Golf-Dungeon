@@ -32,6 +32,10 @@ func _run() -> void:
 		current_scene = ws
 		for i in 3:
 			await process_frame
+		if args.has("page"):
+			ws._show_page(args.page)
+			if args.page == "Name":
+				ws.start_rename()
 		ws.camera.position = EYE
 		ws.camera.rotation_degrees = Vector3(-38, 0, 0)
 		ws.left.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(20), deg_to_rad(15), 0)), EYE + Vector3(-0.32, -0.5, -0.3))

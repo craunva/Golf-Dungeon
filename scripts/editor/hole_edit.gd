@@ -284,6 +284,8 @@ func _put_tile(carried: Dictionary, x: int, y: int, z: int, r: int) -> void:
 		var o: Dictionary = item.o
 		var xz: Vector2 = Vector2(origin) * TileCatalog.CELL + TileCatalog.rotate_point(item.local, r)
 		o.y = int(o.y) + dy
+		if (o.get("params", {}) as Dictionary).has("base"):
+			o.params.base = float(o.params.base) + dy * TileCatalog.STEP
 		_set_object_xz(o, xz, posmod(int(item.dr) + r, 360))
 		hole.objects.append(o)
 
@@ -355,6 +357,81 @@ func clip_from(sel: Dictionary, anchor: Vector2i, skip_tee := false) -> Dictiona
 		var o: Dictionary = (hole.objects[i] as Dictionary).duplicate(true)
 		clip.objects.append({"o": o, "xz": object_xz(o) - Vector2(anchor) * TileCatalog.CELL})
 	return clip
+
+
+## The clip turned by steps x 90 degrees about its anchor cell (positive =
+## the same way a tile's r turns: north to west). Tiles, edge toggles, small
+## floor (with corner heights, cuts and rails) and objects all turn.
+static func rotate_clip(clip: Dictionary, steps: int) -> Dictionary:
+	var out: Dictionary = clip.duplicate(true)
+	for k in posmod(steps, 4):
+		out = _rotate_clip_once(out)
+	return out
+
+
+static func _rotate_clip_once(clip: Dictionary) -> Dictionary:
+	var out := {"tiles": [], "edges": [], "squares": [], "square_rails": [], "objects": []}
+	for t in clip.tiles:
+		var nt: Dictionary = (t as Dictionary).duplicate()
+		var c := TileCatalog.rotate_cell(Vector2i(t.x, t.z), 90)
+		nt.x = c.x
+		nt.z = c.y
+		nt.r = posmod(int(t.r) + 90, 360)
+		out.tiles.append(nt)
+	for e in clip.edges:
+		var ne: Dictionary = (e as Dictionary).duplicate()
+		var c := TileCatalog.rotate_cell(Vector2i(e.x, e.z), 90)
+		ne.x = c.x
+		ne.z = c.y
+		ne.d = TileCatalog.rotate_dir(e.d, 90)
+		out.edges.append(ne)
+	# A square (x, z) covers x..x+1: turning its middle (x+0.5, z+0.5) by 90
+	# lands on square (z, -x-1). Corners move NW->SW, NE->NW, SE->NE, SW->SE.
+	var corner_to := [Sculpt.SW, Sculpt.NW, Sculpt.NE, Sculpt.SE]
+	for q in clip.squares:
+		var nq: Dictionary = (q as Dictionary).duplicate(true)
+		nq.x = int(q.z)
+		nq.z = -int(q.x) - 1
+		var h: Array = q.h
+		var nh := [0.0, 0.0, 0.0, 0.0]
+		for i in 4:
+			nh[corner_to[i]] = float(h[i])
+		nq.h = nh
+		if q.has("cut"):
+			nq.cut = Sculpt.CUTS[corner_to[Sculpt.CUTS.find(q.cut)]]
+		out.squares.append(nq)
+	for e in clip.square_rails:
+		var ne: Dictionary = (e as Dictionary).duplicate()
+		ne.x = int(e.z)
+		ne.z = -int(e.x) - 1
+		if e.d != "x":
+			ne.d = TileCatalog.rotate_dir(e.d, 90)
+		out.square_rails.append(ne)
+	for item in clip.objects:
+		var o: Dictionary = (item.o as Dictionary).duplicate(true)
+		o.r = posmod(int(o.r) + 90, 360)
+		out.objects.append({"o": o, "xz": TileCatalog.rotate_point(item.xz, 90)})
+	return out
+
+
+## Cells the clip covers, relative to its anchor: [lo, hi] (inclusive), or
+## [] when it is empty.
+static func clip_bounds(clip: Dictionary) -> Array:
+	var cells: Array[Vector2i] = []
+	for t in clip.tiles:
+		cells.append_array(footprint(t.t, t.x, t.z, t.r))
+	for q in clip.squares:
+		cells.append(Sculpt.cell_of_fine(Vector2i(q.x, q.z)))
+	for item in clip.objects:
+		cells.append(Vector2i(roundi(item.xz.x / TileCatalog.CELL), roundi(item.xz.y / TileCatalog.CELL)))
+	if cells.is_empty():
+		return []
+	var lo := cells[0]
+	var hi := cells[0]
+	for c in cells:
+		lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
+		hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
+	return [lo, hi]
 
 
 ## The clip as a hole of its own at the origin (for the see-through ghost).
@@ -453,6 +530,8 @@ func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:
 	for item in clip.objects:
 		var o: Dictionary = (item.o as Dictionary).duplicate(true)
 		o.y = int(o.y) + dy
+		if (o.get("params", {}) as Dictionary).has("base"):
+			o.params.base = float(o.params.base) + dy * TileCatalog.STEP
 		_set_object_xz(o, item.xz + Vector2(at) * TileCatalog.CELL, o.r)
 		hole.objects.append(o)
 
@@ -1077,7 +1156,38 @@ func _in_rail(layout: HoleLayout, p: Vector2) -> bool:
 	return false
 
 
-func place_object(type: String, xz: Vector2, r: float, snap := true) -> int:
+## The small floor (or bridge) an object at xz would stand on, nearest the
+## height `hint` (the tool tip): its height, or NAN when the tile floor is
+## nearer or there is no small floor there.
+func floor_for_object(xz: Vector2, hint := NAN) -> float:
+	var best := NAN
+	for sc in Sculpt.all(hole):
+		var h := sc.height_at(xz)
+		if is_nan(h):
+			continue
+		if is_nan(best) or (not is_nan(hint) and absf(h - hint) < absf(best - hint)) or (is_nan(hint) and h > best):
+			best = h
+	if is_nan(best):
+		return NAN
+	var t := tile_at(Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL)))
+	if t >= 0 and not is_nan(hint):
+		var th := HoleLayout.floor_height(hole.tiles[t], xz)
+		if absf(th - hint) < absf(best - hint) and best - th > 0.01:
+			return NAN
+	return best
+
+
+## Set an object's height: tile level y, plus params.base on small floor.
+func _seat_object(o: Dictionary, xz: Vector2, hint := NAN) -> void:
+	o.y = level_at(xz)
+	var f := floor_for_object(xz, hint)
+	if is_nan(f) or absf(f - o.y * TileCatalog.STEP) < 1e-4:
+		(o.params as Dictionary).erase("base")
+	else:
+		o.params.base = snappedf(f, 0.0001)
+
+
+func place_object(type: String, xz: Vector2, r: float, snap := true, hint := NAN) -> int:
 	if not OBJECTS.has(type):
 		return -1
 	if snap:
@@ -1085,20 +1195,23 @@ func place_object(type: String, xz: Vector2, r: float, snap := true) -> int:
 	var deg := snap_deg(r) if snap else posmod(roundi(r), 360)
 	_begin()
 	var o := {"type": type, "x": 0, "y": level_at(xz), "z": 0, "r": 0, "params": (OBJECTS[type] as Dictionary).duplicate(true)}
+	_seat_object(o, xz, hint)
 	_set_object_xz(o, xz, deg)
 	hole.objects.append(o)
 	_done()
 	return hole.objects.size() - 1
 
 
-func move_object(i: int, xz: Vector2, r: float, snap := true) -> bool:
+func move_object(i: int, xz: Vector2, r: float, snap := true, hint := NAN) -> bool:
 	if i < 0 or i >= hole.objects.size():
 		return false
 	if snap:
 		xz = snap_xz(xz)
 	_begin()
 	var o: Dictionary = hole.objects[i]
-	o.y = level_at(xz)
+	if not o.has("params") or not (o.params is Dictionary):
+		o.params = {}
+	_seat_object(o, xz, hint)
 	_set_object_xz(o, xz, snap_deg(r) if snap else roundi(r))
 	_done()
 	return true
@@ -1126,6 +1239,14 @@ func object_near(xz: Vector2, radius := 0.4) -> int:
 
 
 # --- Hole settings and saving --------------------------------------------------
+
+func set_hole_name(n: String) -> void:
+	if n == "" or n == hole.hole_name:
+		return
+	_begin()
+	hole.hole_name = n.substr(0, 60)
+	_done()
+
 
 func set_par(p: int) -> void:
 	p = clampi(p, 1, 10)

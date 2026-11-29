@@ -41,6 +41,15 @@ static func floor_below(space: PhysicsDirectSpaceState3D, x: float, z: float, fr
 	return y
 
 
+## The floor height an object stands on: its params.base when it was placed
+## on small floor or a bridge, else its tile level.
+static func object_base(o: Dictionary) -> float:
+	var params: Dictionary = o.get("params", {})
+	if params.has("base"):
+		return float(params.base)
+	return o.y * TileCatalog.STEP
+
+
 static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Dictionary:
 	if theme == null:
 		theme = HoleTheme.get_theme(data.theme)
@@ -199,7 +208,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 		var off: Array = params.get("offset", [0, 0])
 		var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
 		var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
-		var base_y: float = o.y * TileCatalog.STEP
+		var base_y: float = object_base(o)
 		match o.type:
 			"block", "low_wall":
 				# low_wall: a low stone wall across the lane, only cleared by a jump.

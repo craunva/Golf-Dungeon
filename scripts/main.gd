@@ -21,6 +21,9 @@ var hole_data: HoleData = null
 ## Scene to go back to instead of the hole menu (the workshop sets this when
 ## it plays a hole at life size).
 var return_scene := ""
+## Where the ball starts (and resets to) instead of the tee: the workshop's
+## "play from here". INF = the tee.
+var start_at := Vector3.INF
 var ball: GolfBall
 var strokes := 0
 var is_holed := false
@@ -44,7 +47,7 @@ func _ready() -> void:
 	# Kill zone: anything that falls 2 m below the lowest floor is out.
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
 	ball.cups = built.cups
-	ball.place(hole.tee)
+	ball.place(start_point())
 	ball.fell_out.connect(_on_ball_fell_out)
 
 	is_vr = _try_start_xr()
@@ -105,10 +108,15 @@ func can_putt() -> bool:
 	return not is_holed and ball.at_rest
 
 
+## The ball's start: the tee, or the workshop's chosen spot.
+func start_point() -> Vector3:
+	return hole.tee if start_at == Vector3.INF else start_at
+
+
 func reset_hole() -> void:
 	strokes = 0
 	is_holed = false
-	ball.place(hole.tee)
+	ball.place(start_point())
 	_refresh_hud()
 
 

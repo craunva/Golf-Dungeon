@@ -129,6 +129,8 @@ func cup_objects() -> Array[Vector3]:
 			var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
 			var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
 			var y := floor_at(xz)
+			if params.has("base"):
+				y = float(params.base)
 			out.append(Vector3(xz.x, o.y * TileCatalog.STEP if is_nan(y) else y, xz.y))
 	return out
 

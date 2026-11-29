@@ -7,7 +7,9 @@ extends Resource
 ##
 ## JSON layout (format "golfdungeon.hole", version 3):
 ##   tiles:      [{t, x, y, z, r}]  t = TileCatalog id, x/z = cell, y = height step, r = degrees
-##   objects:    [{type, x, y, z, r, params}]  e.g. "block" bumpers, "torch" decor
+##   objects:    [{type, x, y, z, r, params}]  e.g. "block" bumpers, "torch" decor;
+##               params.base (metres, optional) = the floor height it stands on
+##               when that is small floor or a bridge, not tile level y
 ##   open_edges: [{x, y, z, d}]  cell edges left without a rail (the ball can fall off)
 ##   rails:      [{x, y, z, d}]  cell edges that always get a rail, even where two
 ##               tiles join (version 2; the workshop's edge toggle writes both lists)
