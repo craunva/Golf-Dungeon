@@ -76,7 +76,7 @@ func _load_hole() -> HoleData:
 	if h == null:
 		push_error("Could not load %s, using the built-in test hole" % path)
 		h = HoleData.test_hole()
-	var report := HoleValidator.check(h)
+	var report := HoleValidator.check(h, false)
 	for e in report.errors:
 		push_error("%s: %s" % [h.hole_name, e])
 	return h

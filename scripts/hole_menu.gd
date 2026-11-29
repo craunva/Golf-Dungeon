@@ -118,7 +118,7 @@ static func list_holes() -> Array[Dictionary]:
 			var hole := HoleData.load_json(path)
 			if hole == null:
 				continue
-			out.append({"path": path, "hole": hole, "report": HoleValidator.check(hole)})
+			out.append({"path": path, "hole": hole, "report": HoleValidator.check(hole, false)})
 	return out
 
 

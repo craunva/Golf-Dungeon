@@ -45,8 +45,9 @@ Everything works with the putter hand alone:
 - Height (Objects page): "free" puts objects at your hand's height, even floating (5 cm steps while Snap is on); a thin line shows the floor below. The cup always sits on the floor.
 - Cup (Objects page): place the hole anywhere on floor, not only as the Cup tile. It needs flat floor with the rim at least 10 cm from a rail or edge; the ghost turns red where it can't go.
 - Bridge (Tiles page, after Small floor): paints small floor as a deck half a metre up, so floor can pass under it (it needs 25 cm clear underneath). The tools work on the bridge when the tip is near its height and on the floor below otherwise.
-- Saving checks the hole: the planner suggests a par and a test bot plays it in the background; the result shows on a card on the bench (your par is left as you set it; Suggest on the Hole page uses the planner's).
 - Hole page: Rename opens a keyboard on the palette. Open page: Delete (press twice) removes a hole file. With the Ball tool and a test ball dropped, A plays from where the ball lies instead of the tee (reset goes back there).
+- Smooth / Flatten (tools 8 and 9): on small floor, hold the trigger and sweep. Flatten holds everything it passes at the height where you pressed (5 cm steps with Snap on), so ledges line up; Smooth evens out bumps. Stick left/right sets the brush size.
+- Par on hand-built holes is yours: set it with - / + on the Hole page (the test bot only rates random holes). Saving only refuses a hole with no tee (or two); no cup or no path are just notes.
 - Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
 
 ## How it works

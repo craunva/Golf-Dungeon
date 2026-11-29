@@ -153,6 +153,13 @@ var slope_radius := 1.0
 var slope_cursor: MeshInstance3D
 var _slope := {}                    # while pulling: {v, start_y, region, base}
 var _last_rebuild := 0.0
+## Smooth / Flatten brushes (tools "smooth" and "flatten"): radius on the
+## stick (shared with Slope). Flatten takes the height where the trigger is
+## pressed (snapped to 5 cm with Snap on) and holds everything it passes at
+## exactly that height, so ledges line up; Smooth evens out bumps while held.
+var _brushing := false
+var _flat_target := 0.0
+var _brush_layer := 0
 
 ## Shape tool: trigger drag draws a freehand outline on the floor (not tied to
 ## the grid). Trigger inside the outline then pulls it: a flat top whose skirt
@@ -187,10 +194,10 @@ var fine_cursor: MeshInstance3D
 var grid: MeshInstance3D
 var status_label: Label3D
 var check_label: Label3D
-## Save check (phase 2): after each save the planner suggests a par and the
-## physics bot test-plays the hole in the background (normal speed, its own
-## world). The result goes on the card above the status line and in `check`.
-## Par is never changed for you; Suggest on the Hole page applies it.
+## Hole check: the planner's par and a physics bot round in the background
+## (normal speed, its own world), shown on the card above the status line.
+## Not run on save any more: Casey sets par by hand on custom holes
+## (2026-11-29); the bot is for the random generator. Kept for later use.
 var check := {}                     # {state: running|done, par, ok, strokes, reason, serial}
 var _check_serial := 0
 
@@ -286,7 +293,7 @@ func _on_changed() -> void:
 	_sim_dirty = true
 	# While a slope is being pulled the model is rebuilt ten times a second
 	# at most (and once on release), and autosave waits for the release.
-	if not _slope.is_empty():
+	if not _slope.is_empty() or _brushing:
 		var now := Time.get_ticks_msec() / 1000.0
 		if now - _last_rebuild < 0.1:
 			_refresh_ui()
@@ -615,6 +622,24 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			if first:
 				return slope_grab(p)
 			return slope_pull(p.y)
+		"flatten", "smooth":
+			var xz := Vector2(p.x, p.z)
+			if first:
+				_brush_layer = layer_at(p)
+				if edit.square_index(Sculpt.fine_of(xz), _brush_layer) < 0:
+					return false
+				_brushing = true
+				var vm := edit.vertex_map(xz, 0.0, _brush_layer)
+				var nv := nearest_vertex(p)
+				_flat_target = edit._vertex_height(vm[nv]) if vm.has(nv) else Sculpt.new(edit.hole, _brush_layer).height_at(xz)
+				if snap:
+					_flat_target = snappedf(_flat_target, SLOPE_SNAP)
+				_set_status("Flatten to %s m" % snappedf(_flat_target, 0.001) if tool == "flatten" else "Smoothing")
+			if not _brushing:
+				return false
+			if tool == "flatten":
+				return edit.flatten_step(xz, slope_radius, _flat_target, _brush_layer)
+			return edit.smooth_step(xz, slope_radius, 0.25, _brush_layer)
 		"shape":
 			if first:
 				if shape.size() >= 3 and Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), shape):
@@ -752,7 +777,7 @@ func carrying() -> Dictionary:
 
 ## Stick or key turn: the carried piece if any, else the paint brush.
 func turn(steps: int) -> void:
-	if _carried.is_empty() and tool in ["slope", "shape"]:
+	if _carried.is_empty() and tool in ["slope", "shape", "smooth", "flatten"]:
 		var i := clampi(SLOPE_RADII.find(slope_radius) - steps, 0, SLOPE_RADII.size() - 1)
 		slope_radius = SLOPE_RADII[i]
 		_refresh_ui()
@@ -1001,7 +1026,7 @@ func set_tool(t: String) -> void:
 
 
 func next_tool() -> void:
-	var tools := ["paint", "erase", "edges", "ball", "select", "slope", "shape"]
+	var tools := ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten"]
 	set_tool(tools[(tools.find(tool) + 1) % tools.size()])
 
 
@@ -1068,7 +1093,7 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			_place_object_ghost(xz, p, _carried.type)
 		return
 	match tool:
-		"slope":
+		"slope", "smooth", "flatten":
 			_show_slope_cursor(p)
 			return
 		"paint" when is_fine_brush():
@@ -1129,6 +1154,20 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			edge_cursor.rotation = Vector3(0, PI / 2 if dv.x != 0 else 0.0, 0)
 			# Gold = railed now (will open), red = open now (will get a rail).
 			edge_cursor.material_override = _flat_material(Color(0.83, 0.69, 0.22, 0.7) if railed else Color(0.85, 0.25, 0.2, 0.7))
+
+
+## End of a Smooth / Flatten stroke: rebuild and autosave once.
+func brush_release() -> void:
+	if not _brushing:
+		return
+	_brushing = false
+	var steep := edit.steepest_slope()
+	if steep > SLOPE_WARN_DEG:
+		_set_status("Steep: %d° somewhere (the ramp tile is 14°)." % roundi(steep))
+	_autosave()
+	if not _rebuild_queued:
+		_rebuild_queued = true
+		_rebuild.call_deferred()
 
 
 ## The point the Slope tool would grab, with a disc showing its radius.
@@ -1320,7 +1359,7 @@ func play_button() -> void:
 ## here"; reset in the game goes back there too).
 func play(from := Vector3.INF) -> Node:
 	cancel_carry()
-	var report := HoleValidator.check(edit.hole)
+	var report := HoleValidator.check(edit.hole, false)
 	if not report.ok:
 		_set_status("Can't play yet: " + "; ".join(report.errors))
 		return null
@@ -1350,7 +1389,6 @@ func save_hole() -> Dictionary:
 	var res := edit.save()
 	if res.ok:
 		_set_status("Saved %s" % res.path + ("" if res.warnings.is_empty() else "\n" + "\n".join(res.warnings)))
-		check_hole()
 	else:
 		_set_status("Not saved: " + "; ".join(res.errors))
 	return res
@@ -1481,7 +1519,7 @@ func _build_ui() -> void:
 	tools.add_theme_constant_override("h_separation", 4)
 	tools.add_theme_constant_override("v_separation", 4)
 	col.add_child(tools)
-	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape"]:
+	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten"]:
 		var b := _button(t.capitalize(), func(): set_tool(t), 16)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
@@ -1572,7 +1610,6 @@ func _build_ui() -> void:
 	_par_label = UIStyle.label("", 15)
 	par_row.add_child(_par_label)
 	par_row.add_child(_button("+", func(): edit.set_par(edit.hole.par + 1), 15, 36))
-	par_row.add_child(_button("Suggest", suggest_par, 15, 36))
 	hole_page.add_child(_button("New blank hole", new_blank, 15, 36))
 	var gen_row := HBoxContainer.new()
 	hole_page.add_child(gen_row)
@@ -1833,10 +1870,10 @@ func _refresh_ui() -> void:
 	_gen_label.text = "  Difficulty %d  " % _gen_difficulty
 	if status_label:
 		var what: String = PALETTE_LABELS.get(brush, TileCatalog.get_def(brush).get("name", brush.capitalize())) if not is_object_brush() else brush.capitalize()
-		var report := HoleValidator.check(edit.hole)
+		var report := HoleValidator.check(edit.hole, false)
 		var how := "size %d · height %s m" % [fine_size, snappedf(fine_height(), 0.001)] if is_fine_brush() \
 				else "turn %d° · height %d" % [rotation_deg, layer]
-		if tool == "slope":
+		if tool in ["slope", "smooth", "flatten"]:
 			how = "radius %s m%s" % [slope_radius, " · snap 5 cm" if snap else ""]
 		elif tool == "shape":
 			how = ("dome" if shape_dome else "flat top, skirt %s m" % slope_radius) + (" · fill height %s m" % snappedf(fine_height(), 0.001))
@@ -2114,10 +2151,11 @@ func vr_step(delta: float) -> void:
 			else:
 				slope_release()
 				_autosave()
+		brush_release()
 		_selecting = false
 		_trigger_on_panel = false
 		end_stroke()
-	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope", "shape"] or (tool in ["paint", "erase"] and not is_object_brush())):
+	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope", "shape", "smooth", "flatten"] or (tool in ["paint", "erase"] and not is_object_brush())):
 		tool_at(hole_point(tip_of(right)), false)
 
 	# Right stick: turn / raise the carried piece or the brush (not while
@@ -2283,6 +2321,7 @@ func _unhandled_input(event: InputEvent) -> void:
 							_autosave()
 					if tool == "ball" and w != null:
 						ball_release(hole_point(w))
+					brush_release()
 					end_stroke()
 			MOUSE_BUTTON_RIGHT:
 				if w == null:
@@ -2321,6 +2360,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_slope.mouse_y = float(_slope.get("mouse_y", 0.0)) - event.relative.y * 0.01
 				slope_pull(float(_slope.start_y) + float(_slope.mouse_y))
 			return
-		elif _desk_tool_down and (tool in ["edges", "ball", "select"] or (tool in ["paint", "erase"] and not is_object_brush())):
+		elif _desk_tool_down and (tool in ["edges", "ball", "select", "smooth", "flatten"] or (tool in ["paint", "erase"] and not is_object_brush())):
 			tool_at(hole_point(w), false)
 		show_cursor(w + Vector3(0, 0.01, 0))

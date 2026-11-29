@@ -15,6 +15,7 @@ func _run() -> void:
 	_test_path_and_save()
 	_test_slopes()
 	_test_planner()
+	_test_brushes()
 	_test_shapes()
 	_test_half_squares()
 	await _test_build_and_roll()
@@ -533,3 +534,44 @@ func _test_planner() -> void:
 	_check(HoleValidator.check(hilly.hole).ok, "(pad joins tee and cup) %s" % [HoleValidator.check(hilly.hole).errors])
 	var flat_shots := HolePlanner.new(hilly.hole).tee_shots()
 	_check(flat_shots >= 1, "a pad of small floor is planned (%d)" % flat_shots)
+
+
+## Smooth and Flatten brushes.
+func _test_brushes() -> void:
+	# Flatten lines up a ledge: two pads a little off (0.48 vs 0.5) join once
+	# the low one is flattened to the high one's height.
+	var ed := HoleEdit.new(HoleData.new())
+	ed.paint_squares(_rect(0, 0, 3, 3), 0.5)
+	ed.paint_squares(_rect(4, 0, 7, 3), 0.48)
+	var sc := Sculpt.new(ed.hole)
+	_check(sc.edge_kind(Vector2i(3, 1), "e", HoleLayout.new(ed.hole)) == "open", "(two pads 2 cm apart do not join)")
+	var vm := ed.vertex_map(Vector2(1.5, 0.5), 0.0)
+	_check(vm.size() >= 1, "vertex map finds points under the brush")
+	for x in [1.1, 1.3, 1.5, 1.7, 1.9]:
+		ed.flatten_step(Vector2(x, 0.5), 0.5, 0.5)
+	sc = Sculpt.new(ed.hole)
+	_check(sc.edge_kind(Vector2i(3, 1), "e", HoleLayout.new(ed.hole)) == "square", "flattening the low pad to 0.5 m joins the ledge")
+	var all_flat := true
+	for q in ed.hole.sculpt:
+		for v in q.h:
+			all_flat = all_flat and (is_equal_approx(float(v), 0.5) or is_equal_approx(float(v), 0.48))
+	_check(all_flat, "flatten only sets the target height")
+	# Smooth: a spike gets lower and its slope gentler.
+	var sm := _pad()
+	var spike := []
+	for item in sm.slope_region(Vector2i(0, -16), 0.0, Vector2(0.1, -3.9)):
+		spike.append([item[0], item[1], 0.3])
+	sm.set_corner_heights(spike)
+	var steep0 := sm.steepest_slope()
+	for k in 10:
+		sm.smooth_step(Vector2(0.0, -4.0), 1.0, 0.5)
+	var top: float = _corner_h(sm, Vector2i(0, -16))[0]
+	_check(top < 0.2 and sm.steepest_slope() < steep0 * 0.7, "smoothing lowers a spike and eases its slope (top %.2f, %.0f -> %.0f deg)" % [top, steep0, sm.steepest_slope()])
+	var joined := true
+	var sc2 := Sculpt.new(sm.hole)
+	var lay := HoleLayout.new(sm.hole)
+	for c in sc2.index:
+		for d in ["e", "s"]:
+			if sc2.has(c + TileCatalog.DIR_VEC[d]) and sc2.edge_kind(c, d, lay) != "square":
+				joined = false
+	_check(joined, "smoothing keeps every square joined (no steps)")

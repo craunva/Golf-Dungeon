@@ -182,7 +182,12 @@ func _test_save_load() -> void:
 	_check(ed2.edge_railed(1, 0, "n") == true and ed2.edge_railed(1, -1, "e") == false, "edge states survive loading")
 	var bad := HoleEdit.new()
 	bad.erase_at(Vector2i(0, -1))
-	_check(not bad.save(TMP + ".bad").ok, "a hole with no cup is not saved")
+	var bad_res := bad.save(TMP + ".bad")
+	_check(bad_res.ok and "No cup yet" in bad_res.warnings, "a hand-built hole with no cup still saves (lax checks), with a note")
+	DirAccess.remove_absolute(TMP + ".bad")
+	var two := HoleEdit.new()
+	two.hole.add_tile("tee", 5, 0, 5)
+	_check(not two.save(TMP + ".bad").ok, "two tees still stop a save")
 	var v1 := HoleData.from_dict({"format": HoleData.FORMAT, "version": 1, "tiles": [{"t": "tee", "x": 0, "y": 0, "z": 0, "r": 0}]})
 	_check(v1 != null and v1.rails.is_empty(), "version 1 files still load")
 	_check(HoleData.from_json(ed.hole.to_json()).to_dict() == ed.hole.to_dict(), "JSON round trip is exact")
@@ -812,17 +817,18 @@ func _test_bridge_brush() -> void:
 func _test_save_check() -> void:
 	var ws: Node = await _ws_start()
 	ws.edit.path = TMP
+	ws.edit.set_par(4)
 	var res: Dictionary = ws.save_hole()
-	_check(res.ok and ws.check.get("state", "") == "running", "saving starts the check")
-	var old := HoleBot.speed_up(8)
-	for i in 3000:
-		await process_frame
-		if ws.check.get("state", "") == "done":
-			break
-	HoleBot.restore(old)
-	_check(ws.check.get("state", "") == "done" and ws.check.par == 2 and ws.check.ok, "it suggests par 2 and the bot holes the blank hole (%s)" % [ws.check])
-	_check(ws.check_label.text.contains("holed it in"), "the card says how the bot did: %s" % ws.check_label.text)
-	_check(ws.edit.hole.par == 2, "par is left as it was")
+	await _frames(5)
+	_check(res.ok and ws.check.is_empty(), "saving does not run the bot: par is yours on custom holes")
+	_check(ws.edit.hole.par == 4 and HoleData.load_json(TMP).par == 4, "the par you set is saved as it is")
+	var no_path := HoleEdit.new()
+	no_path.erase_at(Vector2i(0, 0))
+	var lax := HoleValidator.check(no_path.hole, false)
+	_check(lax.ok and lax.warnings.size() >= 1, "lax checks let a tee and cup with no path through (as a note)")
+	_check(not HoleValidator.check(no_path.hole).ok, "the generator's strict checks still refuse it")
+	ws.set_tool("flatten")
+	_check(ws._tool_buttons.has("smooth") and ws._tool_buttons.has("flatten"), "Smooth and Flatten are on the palette")
 	DirAccess.remove_absolute(TMP)
 	ws.queue_free()
 	Workshop.force_vr = false

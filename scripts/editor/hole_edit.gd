@@ -956,6 +956,88 @@ func _ground_at(sc: Sculpt, layout: HoleLayout, p: Vector2, fallback: float) -> 
 	return fallback if is_nan(t) else t
 
 
+# --- Smooth and Flatten brushes -----------------------------------------------
+
+## The grid points of small floor within `radius` of `centre` on one layer,
+## each with the square corners that sit on it: {Vector2i vertex: [[i, k]]}.
+## Spreads from the square under `centre` through joined squares, so a ledge
+## or a separate block next to it is not part of it.
+func vertex_map(centre: Vector2, radius: float, layer := 0) -> Dictionary:
+	var sc := Sculpt.new(hole, layer)
+	var layout := HoleLayout.new(hole)
+	var start := Sculpt.fine_of(centre)
+	if not sc.has(start):
+		return {}
+	var r := maxf(radius, Sculpt.Q * 0.75)
+	var out := {}
+	var seen := {start: true}
+	var queue: Array[Vector2i] = [start]
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_front()
+		var cs := Sculpt.corners(c)
+		var inside := false
+		for k in sc.floor_corners(c):
+			if cs[k].distance_to(centre) <= r:
+				inside = true
+				var v := Vector2i(roundi(cs[k].x / Sculpt.Q), roundi(cs[k].y / Sculpt.Q))
+				(out.get_or_add(v, []) as Array).append([sc.index[c], k])
+		if not inside and c != start:
+			continue
+		for d in TileCatalog.DIRS:
+			var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+			if not seen.has(n) and sc.has(n) and sc.edge_kind(c, d, layout) == "square":
+				seen[n] = true
+				queue.append(n)
+	return out
+
+
+func _vertex_height(v: Array) -> float:
+	var t := 0.0
+	for ik in v:
+		t += float(hole.sculpt[ik[0]].h[ik[1]])
+	return t / v.size()
+
+
+## Flatten: every point within the radius goes to `target` (metres). Points
+## shared by joined squares move together, so no steps are opened.
+func flatten_step(centre: Vector2, radius: float, target: float, layer := 0) -> bool:
+	var vm := vertex_map(centre, radius, layer)
+	var changes := []
+	for v in vm:
+		for ik in vm[v]:
+			if absf(float(hole.sculpt[ik[0]].h[ik[1]]) - target) > 1e-5:
+				changes.append([ik[0], ik[1], target])
+	return set_corner_heights(changes)
+
+
+## Smooth: each point within the radius moves `strength` (0..1) of the way
+## towards the average of its neighbours (more in the middle of the brush).
+func smooth_step(centre: Vector2, radius: float, strength := 0.3, layer := 0) -> bool:
+	var r := maxf(radius, Sculpt.Q * 0.75)
+	var vm := vertex_map(centre, r, layer)
+	var h := {}
+	for v in vm:
+		h[v] = _vertex_height(vm[v])
+	var changes := []
+	for v in vm:
+		var sum := 0.0
+		var n := 0
+		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if h.has(v + dv):
+				sum += h[v + dv]
+				n += 1
+		if n == 0:
+			continue
+		var d := (Vector2(v) * Sculpt.Q).distance_to(centre)
+		var w := strength * 0.5 * (1.0 + cos(PI * clampf(d / r, 0.0, 1.0)))
+		var nh: float = lerpf(h[v], sum / n, w)
+		if absf(nh - h[v]) < 1e-5:
+			continue
+		for ik in vm[v]:
+			changes.append([ik[0], ik[1], nh])
+	return set_corner_heights(changes)
+
+
 ## Set corner heights: [[square index, corner, height]] (one undo step, or
 ## part of the current stroke).
 func set_corner_heights(changes: Array) -> bool:
@@ -1270,7 +1352,7 @@ static func save_dir() -> String:
 ## Validate and write the hole. Returns {ok, errors, warnings, path}. Holes
 ## with errors (no tee, no path to the cup...) are not written.
 func save(to := "") -> Dictionary:
-	var report := HoleValidator.check(hole)
+	var report := HoleValidator.check(hole, false)
 	var out := {"ok": false, "errors": report.errors, "warnings": report.warnings, "path": ""}
 	if not report.ok:
 		return out
