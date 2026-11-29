@@ -94,6 +94,9 @@ var snap := true                    # objects snap to 0.25 m / 15 degrees
 ## Small floor brush (sculpt squares): width in squares and height in
 ## FINE_STEP units. Stick left/right sizes it, up/down raises it.
 const FINE_BRUSH := "fine"
+## Bridge brush: the same small squares on layer 1, as decks that floor can
+## pass under (they need Sculpt.HEADROOM of clear space below).
+const DECK_BRUSH := "deck"
 const FINE_SIZES := [1, 2, 4, 8]
 const FINE_STEP := 0.125            # quarter of a tile height step (m)
 var fine_size := 2
@@ -504,7 +507,29 @@ func is_object_brush() -> bool:
 
 
 func is_fine_brush() -> bool:
-	return brush == FINE_BRUSH
+	return brush == FINE_BRUSH or brush == DECK_BRUSH
+
+
+## The layer the brush paints: 0 small floor, 1 bridge decks.
+func brush_layer() -> int:
+	return 1 if brush == DECK_BRUSH else 0
+
+
+## The small-floor layer at a point whose floor is nearest the tip's height
+## (so pointing at a bridge edits the bridge, below it the floor). 0 if none.
+func layer_at(p: Vector3) -> int:
+	var c := Sculpt.fine_of(Vector2(p.x, p.z))
+	var best := 0
+	var best_d := INF
+	for l in edit.layers_at(c):
+		var h := Sculpt.new(edit.hole, l).height_at(Vector2(p.x, p.z))
+		if is_nan(h):
+			var q: Dictionary = edit.hole.sculpt[edit.square_index(c, l)]
+			h = float((q.h as Array).max())
+		if absf(h - p.y) < best_d:
+			best_d = absf(h - p.y)
+			best = l
+	return best
 
 
 func fine_height() -> float:
@@ -539,7 +564,11 @@ func tool_at(p: Vector3, first: bool) -> bool:
 						return false
 				return edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap) >= 0
 			if is_fine_brush():
-				return edit.paint_squares(fine_block(p), fine_height())
+				var block := fine_block(p)
+				var done := edit.paint_squares(block, fine_height(), brush_layer())
+				if not done and not edit.headroom_ok(block[0], fine_height(), fine_height(), brush_layer()):
+					_set_status("Not enough room: a bridge needs %d cm clear under it." % roundi(Sculpt.HEADROOM * 100))
+				return done
 			if edit.tile_at(cell) >= 0:
 				return false
 			return edit.place_tile(brush, cell.x, layer, cell.y, snappedi(rotation_deg, 90))
@@ -548,8 +577,8 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			if o >= 0:
 				return edit.remove_object(o)
 			# Small floor first (with the brush size), then the tile.
-			if edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z))) >= 0:
-				return edit.erase_squares(fine_block(p))
+			if not edit.layers_at(Sculpt.fine_of(Vector2(p.x, p.z))).is_empty():
+				return edit.erase_squares(fine_block(p), layer_at(p))
 			return edit.erase_at(cell)
 		"slope":
 			if first:
@@ -586,11 +615,13 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			# Over small floor: draw rails. The press decides whether this
 			# drag places rails or rubs them out; the drag then does the same
 			# to every square edge it passes.
-			var fe := edit.nearest_fine_edge(Vector2(p.x, p.z))
-			if edit.square_index(fe.cell) >= 0:
+			var fl := layer_at(p)
+			var fe := edit.nearest_fine_edge(Vector2(p.x, p.z), fl)
+			if edit.square_index(fe.cell, fl) >= 0:
 				if first:
-					_rail_mode = not edit.fine_edge_railed(fe.cell, fe.d)
-				return edit.set_fine_rail(fe.cell, fe.d, _rail_mode)
+					var st: Variant = edit.fine_edge_railed(fe.cell, fe.d, fl)
+					_rail_mode = st != true
+				return edit.set_fine_rail(fe.cell, fe.d, _rail_mode, fl)
 			if not first:
 				return false
 			var e := HoleEdit.nearest_edge(Vector2(p.x, p.z))
@@ -803,7 +834,7 @@ static func nearest_vertex(p: Vector3) -> Vector2i:
 ## Grab the small-floor point nearest the tip. Returns false off small floor.
 func slope_grab(p: Vector3) -> bool:
 	var v := nearest_vertex(p)
-	var region := edit.slope_region(v, slope_radius, Vector2(p.x, p.z))
+	var region := edit.slope_region(v, slope_radius, Vector2(p.x, p.z), layer_at(p))
 	if region.is_empty():
 		_slope = {}
 		return false
@@ -880,7 +911,7 @@ func toggle_dome() -> void:
 
 ## Trigger inside the shape: grab it to pull (uses the slope pull).
 func shape_grab(p: Vector3) -> bool:
-	var region := edit.shape_region(shape, slope_radius, shape_dome)
+	var region := edit.shape_region(shape, slope_radius, shape_dome, layer_at(p))
 	if region.is_empty():
 		_set_status("No small floor under the shape to pull. Fill it first.")
 		return false
@@ -894,7 +925,7 @@ func shape_grab(p: Vector3) -> bool:
 func fill_shape(follow: bool) -> int:
 	if shape.size() < 3:
 		return 0
-	var n := edit.fill_shape(shape, fine_height(), follow)
+	var n := edit.fill_shape(shape, fine_height(), follow, brush_layer())
 	_set_status("Filled %d small squares." % n if n > 0 else "Nothing to fill: the shape is already floored.")
 	return n
 
@@ -943,6 +974,8 @@ func next_tool() -> void:
 func set_brush(b: String) -> void:
 	if b == FINE_BRUSH and brush != FINE_BRUSH:
 		fine_level = layer * 4   # start level with the tiles
+	elif b == DECK_BRUSH and brush != DECK_BRUSH:
+		fine_level = layer * 4 + 4   # a bridge starts 0.5 m up
 	brush = b
 	tool = "paint"
 	_ghost_key = ""
@@ -981,7 +1014,8 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 	fine_cursor.visible = false
 	if slope_cursor:
 		slope_cursor.visible = false
-	var under := edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z)))
+	var under_layer := layer_at(p)
+	var under := edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z)), under_layer)
 	if not _carried.is_empty():
 		if _carried.kind in ["group", "stamp"]:
 			var anchor := cell
@@ -1002,16 +1036,16 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			_show_slope_cursor(p)
 			return
 		"paint" when is_fine_brush():
-			_show_fine_cursor(p, fine_height(), Color(0.3, 0.9, 0.4, 0.5))
+			_show_fine_cursor(p, fine_height(), Color(0.35, 0.7, 1.0, 0.5) if brush == DECK_BRUSH else Color(0.3, 0.9, 0.4, 0.5))
 		"erase" when under >= 0:
 			var sq: Dictionary = edit.hole.sculpt[under]
 			_show_fine_cursor(p, float((sq.h as Array).max()), Color(0.85, 0.25, 0.2, 0.5))
 		"edges" when under >= 0:
-			var fe := edit.nearest_fine_edge(Vector2(p.x, p.z))
-			var fr: Variant = edit.fine_edge_railed(fe.cell, fe.d)
+			var fe := edit.nearest_fine_edge(Vector2(p.x, p.z), under_layer)
+			var fr: Variant = edit.fine_edge_railed(fe.cell, fe.d, under_layer)
 			if fr == null:
 				return
-			var sc := Sculpt.new(edit.hole)
+			var sc := Sculpt.new(edit.hole, under_layer)
 			edge_cursor.visible = true
 			if fe.d == "x":
 				# The diagonal of a half square.
@@ -1076,7 +1110,7 @@ func _show_slope_cursor(p: Vector3) -> void:
 	var v := nearest_vertex(p) if _slope.is_empty() else (_slope.v as Vector2i)
 	var vp := Vector2(v) * Sculpt.Q
 	var y := p.y
-	var sc := Sculpt.new(edit.hole)
+	var sc := Sculpt.new(edit.hole, layer_at(p))
 	for c in [v, v - Vector2i(1, 0), v - Vector2i(0, 1), v - Vector2i(1, 1)]:
 		if sc.has(c):
 			var cs := Sculpt.corners(c)
@@ -1442,9 +1476,9 @@ func _gen_step(d: int) -> void:
 ## dead end, walled cup), so those stay in the catalog for old holes and the
 ## generator but are left off the palette (Casey, 2026-11-29). Any tile added
 ## to the catalog later shows up at the end unless it is listed in HIDDEN_TILES.
-const PALETTE_ORDER := ["plaza", "fine", "tee", "room_cup", "corner", "curve", "ramp", "ledge"]
+const PALETTE_ORDER := ["plaza", "fine", "deck", "tee", "room_cup", "corner", "curve", "ramp", "ledge"]
 const HIDDEN_TILES := ["straight", "t_junction", "cross", "dead_end", "cup"]
-const PALETTE_LABELS := {"plaza": "Floor", "fine": "Small floor", "room_cup": "Cup", "corner": "Corner bank", "room_mound": "Floor with mound"}
+const PALETTE_LABELS := {"plaza": "Floor", "fine": "Small floor", "deck": "Bridge", "room_cup": "Cup", "corner": "Corner bank", "room_mound": "Floor with mound"}
 
 
 static func palette_tiles() -> Array:
@@ -1692,16 +1726,16 @@ func ball_step(delta: float) -> void:
 				sim_ball.putt(v if v.length() > 0.02 else Vector3.BACK, maxf(v.length(), 0.01), BallPhysics.MAX_PUTT_SPEED)
 				_ball_drop = {}
 		else:
-			var q := PhysicsRayQueryParameters3D.create(at + Vector3(0, 3, 0), at - Vector3(0, 6, 0), HoleBuilder.FLOOR_LAYER)
-			var hit := space.intersect_ray(q)
-			if hit.is_empty():
+			# The floor nearest below the tip (under a bridge when the tip is under it).
+			var fy := HoleBuilder.floor_below(space, at.x, at.z, at.y + 1.0, at.y)
+			if is_nan(fy):
 				# Not over any floor (or the world is not ready yet): try again.
 				_ball_drop.tries = int(_ball_drop.get("tries", 0)) + 1
 				if _ball_drop.tries > 5:
 					_ball_drop = {}
 					_set_status("No floor under the ball there.")
 			else:
-				sim_ball.place(hit.position)
+				sim_ball.place(Vector3(at.x, fy, at.z))
 				_ball_drop.placed = true
 	if sim_ball and is_instance_valid(sim_ball) and not _ball_held and _ball_drop.is_empty() and ball_marker and ball_marker.visible:
 		var bp := sim_ball.global_position - Vector3(0, GolfBall.RADIUS, 0)

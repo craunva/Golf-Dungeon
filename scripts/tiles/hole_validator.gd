@@ -35,15 +35,16 @@ static func check(h: HoleData) -> Dictionary:
 		# or small floor whose joined squares touch a reachable tile.
 		var groups := {}
 		if not h.sculpt.is_empty() and not cup_objects.is_empty():
-			groups = Sculpt.new(h).square_groups(layout)
+			groups = Sculpt.all_groups(h, layout)
 		for cp in cup_objects:
 			var p := Vector2(cp.x, cp.z)
 			var t := layout.tile_at_point(p)
 			if t >= 0 and absf(HoleLayout.floor_height(h.tiles[t], p) - cp.y) < 0.02 and seen.has(t):
 				any_cup = true
 			var sq := Sculpt.fine_of(p)
-			for tt in groups.get(sq, []):
-				any_cup = any_cup or seen.has(tt)
+			for l in HoleData.MAX_LAYER + 1:
+				for tt in groups.get(Vector3i(sq.x, sq.y, l), []):
+					any_cup = any_cup or seen.has(tt)
 		if not any_cup:
 			errors.append("No fairway path joins the tee to a cup")
 

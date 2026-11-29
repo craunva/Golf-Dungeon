@@ -27,6 +27,7 @@ func _run() -> void:
 	await _test_slope_bench()
 	await _test_shape_bench()
 	await _test_cup_object()
+	await _test_bridge_brush()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -238,7 +239,7 @@ func _test_bench() -> void:
 	var base_y: float = ws.content.to_global(Vector3.ZERO).y - HoleBuilder.BASE_THICKNESS * s0
 	_check(absf(base_y - Workshop.TABLE_HEIGHT) < 0.002 and base_y - bench_top > 0.4, "the model floats well above the low bench")
 	var pal: Array = Workshop.palette_tiles()
-	_check(pal[1] == "fine" and ws._brush_buttons.has("fine"), "Small floor is on the palette")
+	_check(pal[1] == "fine" and ws._brush_buttons.has("fine") and pal[2] == "deck", "Small floor and Bridge are on the palette")
 	_check(pal[0] == "plaza" and not "t_junction" in pal and not "straight" in pal and "ramp" in pal and "pit" in pal, "palette leaves out the plain tiles that only differ by rails")
 	_check(ws._brush_buttons.has("room_cup") and not ws._brush_buttons.has("cross"), "palette buttons follow that list")
 	_check(ws.hole_root.find_children("*", "OmniLight3D", true, false).is_empty(), "the model has no torch lights")
@@ -766,6 +767,24 @@ func _test_cup_object() -> void:
 	_check(ws.edit.hole.objects.size() == before, "a cup is refused next to a rail")
 	ws.tool_at(Vector3(0.0, 0, -3.0), true)
 	_check(ws.edit.hole.objects.size() == before + 1 and HoleValidator.check(ws.edit.hole).ok, "and placed in the open")
+	ws.queue_free()
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## The Bridge brush paints deck squares half a metre up, over the floor.
+func _test_bridge_brush() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	ws.set_brush("deck")
+	_check(is_equal_approx(ws.fine_height(), 0.5) and ws.brush_layer() == 1, "Bridge starts 0.5 m up on the deck layer")
+	ws.tool_at(Vector3(4.1, 0.5, 0.1), true)
+	var i := edit.square_index(Sculpt.fine_of(Vector2(4.1, 0.1)), 1)
+	_check(i >= 0 and is_equal_approx(float(edit.hole.sculpt[i].h[0]), 0.5), "it paints deck squares")
+	ws.set_brush("fine")
+	ws.tool_at(Vector3(4.1, 0.0, 0.1), true)
+	_check(edit.square_index(Sculpt.fine_of(Vector2(4.1, 0.1)), 0) >= 0, "small floor can go under it")
+	_check(ws.layer_at(Vector3(4.1, 0.45, 0.1)) == 1 and ws.layer_at(Vector3(4.1, 0.05, 0.1)) == 0, "the tools pick the bridge or the floor by the tip's height")
 	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null

@@ -8,8 +8,12 @@ extends RefCounted
 ## x*Q .. (x+1)*Q and z*Q .. (z+1)*Q in hole metres, so tile cell k spans fine
 ## squares 8k-4 .. 8k+3. Each square stores its own four corner heights in
 ## metres (nw, ne, se, sw), so slopes can be pulled point by point later.
-## Squares are solid stone down to the hole's base for now (decks/bridges are
-## a later step).
+## Layer 0 squares are solid stone down to the hole's base. Squares on layer
+## 1-3 are bridge decks: slabs DECK_THICKNESS thick, so floor can pass under
+## them. One square per (x, z) per layer; each Sculpt instance reads one layer
+## (`Sculpt.new(hole, layer)`), and squares on different layers join where
+## their edges meet at the same height (edge kind "cross"), so a bridge can
+## land on raised floor.
 ##
 ## Joins and rails: two squares side by side join when their shared edge has
 ## the same heights (within JOIN_TOLERANCE); an edge facing tile floor at the
@@ -35,17 +39,67 @@ const EDGE_CORNERS := {"n": [NW, NE], "s": [SW, SE], "w": [NW, SW], "e": [NE, SE
 ## edges instead of 25 cm stair steps. The diagonal is edge "x" (it can carry
 ## a rail like any edge; nothing joins across it).
 const CUTS := ["nw", "ne", "se", "sw"]
+## Bridge decks: slab thickness, and the clear space needed under a deck
+## (from the floor below to the deck's underside) so a ball and putter fit.
+const DECK_THICKNESS := 0.15
+const HEADROOM := 0.25
 
 var hole: HoleData
-## Vector2i(x, z) -> index into hole.sculpt
+var layer := 0
+## Vector2i(x, z) -> index into hole.sculpt (this layer only)
 var index := {}
+var _others: Array = []
 
 
-func _init(h: HoleData) -> void:
+func _init(h: HoleData, layer_ := 0) -> void:
 	hole = h
+	layer = layer_
 	for i in h.sculpt.size():
 		var s: Dictionary = h.sculpt[i]
-		index[Vector2i(s.x, s.z)] = i
+		if int(s.get("layer", 0)) == layer:
+			index[Vector2i(s.x, s.z)] = i
+
+
+## Layers that have squares (0 first).
+static func layers_in(h: HoleData) -> Array[int]:
+	var out: Array[int] = []
+	for s in h.sculpt:
+		var l := int(s.get("layer", 0))
+		if not l in out:
+			out.append(l)
+	out.sort()
+	return out
+
+
+## One Sculpt per layer with squares.
+static func all(h: HoleData) -> Array[Sculpt]:
+	var out: Array[Sculpt] = []
+	for l in layers_in(h):
+		out.append(Sculpt.new(h, l))
+	return out
+
+
+func _other_layers() -> Array:
+	if _others.is_empty():
+		for l in layers_in(hole):
+			if l != layer:
+				_others.append(Sculpt.new(hole, l))
+	return _others
+
+
+## A square on another layer whose edge meets this one at the same height:
+## its layer, or -1.
+func cross_join(c: Vector2i, d: String) -> int:
+	var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+	var back: String = TileCatalog.OPPOSITE[d]
+	var mine := edge_heights(c, d)
+	for o in _other_layers():
+		var other: Sculpt = o
+		if other.has(n) and other.has_edge(n, back):
+			var theirs := other.edge_heights(n, back)
+			if absf(mine[0] - theirs[0]) <= JOIN_TOLERANCE and absf(mine[1] - theirs[1]) <= JOIN_TOLERANCE:
+				return other.layer
+	return -1
 
 
 static func fine_of(p: Vector2) -> Vector2i:
@@ -131,44 +185,73 @@ func flat_at(p: Vector2) -> bool:
 	return absf(float(h.max()) - float(h.min())) < 1e-4
 
 
-## For each square, the tiles its joined group of squares touches.
-func square_groups(layout: HoleLayout) -> Dictionary:
+## For every square on every layer, the tiles its joined group of squares
+## touches: {Vector3i(x, z, layer): [tile indices]}. Groups join through
+## same-layer joins and cross-layer joins (bridge ends).
+static func all_groups(h: HoleData, layout: HoleLayout) -> Dictionary:
 	var parent := {}
-	for c in index:
-		parent[c] = c
-	var find := func(c: Vector2i) -> Vector2i:
-		var r: Vector2i = c
+	var layers := all(h)
+	for sc in layers:
+		for c in sc.index:
+			var k := Vector3i(c.x, c.y, sc.layer)
+			parent[k] = k
+	var find := func(k: Vector3i) -> Vector3i:
+		var r: Vector3i = k
 		while parent[r] != r:
 			r = parent[r]
 		return r
+	var union := func(a: Vector3i, b: Vector3i) -> void:
+		var ra: Vector3i = find.call(a)
+		var rb: Vector3i = find.call(b)
+		if ra != rb:
+			parent[ra] = rb
 	var touch := {}
-	for c in index:
-		for d in ["e", "s", "n", "w"]:
-			var kind := edge_kind(c, d, layout)
-			if kind == "square":
-				var a: Vector2i = find.call(c)
-				var b: Vector2i = find.call(c + TileCatalog.DIR_VEC[d])
-				if a != b:
-					parent[a] = b
-			elif kind == "tile":
-				var t := _tile_beyond(c, d, layout)
-				if t >= 0 and _tile_open_toward(t, c, d, layout):
-					touch.get_or_add(c, []).append(t)
-		var p := centre(c)
-		var tf := tile_floor(p, layout)
-		var h := heights(c)
-		var avg := (float(h[0]) + float(h[1]) + float(h[2]) + float(h[3])) / 4.0
-		if not is_nan(tf) and absf(tf - avg) <= JOIN_TOLERANCE:
-			touch.get_or_add(c, []).append(_tile_at(p, layout))
+	for sc in layers:
+		for c in sc.index:
+			var k := Vector3i(c.x, c.y, sc.layer)
+			for d in ["e", "s", "n", "w"]:
+				var kind := sc.edge_kind(c, d, layout)
+				var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+				if kind == "square":
+					union.call(k, Vector3i(n.x, n.y, sc.layer))
+				elif kind == "cross":
+					var ol := sc.cross_join(c, d)
+					union.call(k, Vector3i(n.x, n.y, ol))
+				elif kind == "tile":
+					var t := sc._tile_beyond(c, d, layout)
+					if t >= 0 and sc._tile_open_toward(t, c, d, layout):
+						touch.get_or_add(k, []).append(t)
+			# A square painted on top of a tile, at its floor height, is that tile's floor.
+			var p := centre(c)
+			var tf := sc.tile_floor(p, layout)
+			var hs := sc.heights(c)
+			var avg := (float(hs[0]) + float(hs[1]) + float(hs[2]) + float(hs[3])) / 4.0
+			if not is_nan(tf) and absf(tf - avg) <= JOIN_TOLERANCE:
+				touch.get_or_add(k, []).append(sc._tile_at(p, layout))
 	var groups := {}
-	for c in touch:
-		var r: Vector2i = find.call(c)
-		for t in touch[c]:
+	for k in touch:
+		var r: Vector3i = find.call(k)
+		for t in touch[k]:
 			if not groups.get_or_add(r, []).has(t):
 				groups[r].append(t)
 	var out := {}
-	for c in index:
-		out[c] = groups.get(find.call(c), [])
+	for k in parent:
+		out[k] = groups.get(find.call(k), [])
+	return out
+
+
+## Tile pairs joined through small floor (any layer), for the tile graph.
+static func all_tile_links(h: HoleData, layout: HoleLayout) -> Array[Vector2i]:
+	var seen := {}
+	var out: Array[Vector2i] = []
+	var groups := all_groups(h, layout)
+	for k in groups:
+		var ts: Array = groups[k]
+		for i in range(1, ts.size()):
+			var pair := Vector2i(ts[0], ts[i])
+			if not seen.has(pair):
+				seen[pair] = true
+				out.append(pair)
 	return out
 
 
@@ -196,15 +279,17 @@ func tile_floor(p: Vector2, layout: HoleLayout) -> float:
 ## A rail placed on this edge, from this square or the one across it.
 func railed(c: Vector2i, d: String) -> bool:
 	if d == "x":
-		return hole.is_sculpt_railed(c.x, c.y, d)
+		return hole.is_sculpt_railed(c.x, c.y, d, layer)
 	var n: Vector2i = c + TileCatalog.DIR_VEC[d]
-	return hole.is_sculpt_railed(c.x, c.y, d) or (has(n) and hole.is_sculpt_railed(n.x, n.y, TileCatalog.OPPOSITE[d]))
+	return hole.is_sculpt_railed(c.x, c.y, d, layer) or (has(n) and hole.is_sculpt_railed(n.x, n.y, TileCatalog.OPPOSITE[d], layer))
 
 
 ## How an edge of a square meets what is beyond it: "rail" (a rail is
 ## placed there, built on this side only if placed from this side), "square"
-## (joins the neighbour square), "tile" (joins tile floor) or "open" (no rail:
-## a drop, or a step up or down to a square at another height).
+## (joins the neighbour square), "cross" (joins a square on another layer,
+## like a bridge landing on raised floor), "tile" (joins tile floor), "none"
+## (a half square's missing side) or "open" (no rail: a drop, or a step up or
+## down to a square at another height).
 func edge_kind(c: Vector2i, d: String, layout: HoleLayout) -> String:
 	if not has_edge(c, d):
 		return "none"   # a half square has no floor along that side
@@ -221,6 +306,9 @@ func edge_kind(c: Vector2i, d: String, layout: HoleLayout) -> String:
 		var theirs := edge_heights(n, TileCatalog.OPPOSITE[d])
 		if absf(mine[0] - theirs[0]) <= JOIN_TOLERANCE and absf(mine[1] - theirs[1]) <= JOIN_TOLERANCE:
 			return "square"
+	if cross_join(c, d) >= 0:
+		return "cross"
+	if has(n):
 		return "open"
 	# Tile floor just beyond the edge, sampled near both ends.
 	var cs := corners(c)
@@ -296,52 +384,6 @@ func min_height() -> float:
 
 # --- Connectivity (for the validator) ----------------------------------------------
 
-## Tile indices joined to each other through sculpted floor. Returns pairs
-## (tile a, tile b) to add to the tile graph.
-func tile_links(layout: HoleLayout) -> Array[Vector2i]:
-	# Union-find over squares, then note which tiles each group touches.
-	var parent := {}
-	for c in index:
-		parent[c] = c
-	var find := func(c: Vector2i) -> Vector2i:
-		var r: Vector2i = c
-		while parent[r] != r:
-			r = parent[r]
-		return r
-	var touch := {}   # square -> [tile indices]
-	for c in index:
-		for d in ["e", "s", "n", "w"]:
-			var kind := edge_kind(c, d, layout)
-			if kind == "square":
-				var a: Vector2i = find.call(c)
-				var b: Vector2i = find.call(c + TileCatalog.DIR_VEC[d])
-				if a != b:
-					parent[a] = b
-			elif kind == "tile":
-				var t := _tile_beyond(c, d, layout)
-				if t >= 0 and _tile_open_toward(t, c, d, layout):
-					touch.get_or_add(c, []).append(t)
-		# A square painted on top of a tile, at its floor height, is that tile's floor.
-		var p := centre(c)
-		var tf := tile_floor(p, layout)
-		var h := heights(c)
-		var avg := (float(h[0]) + float(h[1]) + float(h[2]) + float(h[3])) / 4.0
-		if not is_nan(tf) and absf(tf - avg) <= JOIN_TOLERANCE:
-			touch.get_or_add(c, []).append(_tile_at(p, layout))
-	var groups := {}
-	for c in touch:
-		var r: Vector2i = find.call(c)
-		for t in touch[c]:
-			if not groups.get_or_add(r, []).has(t):
-				groups[r].append(t)
-	var out: Array[Vector2i] = []
-	for r in groups:
-		var ts: Array = groups[r]
-		for i in range(1, ts.size()):
-			out.append(Vector2i(ts[0], ts[i]))
-	return out
-
-
 func _tile_at(p: Vector2, layout: HoleLayout) -> int:
 	var cell := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
 	for k in layout.cells:
@@ -386,7 +428,7 @@ func rails(layout: HoleLayout) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for c in index:
 		# Diagonal rails on half squares (not merged).
-		if has_edge(c, "x") and hole.is_sculpt_railed(c.x, c.y, "x"):
+		if has_edge(c, "x") and hole.is_sculpt_railed(c.x, c.y, "x", layer):
 			var dg := diagonal(c)
 			var cs := corners(c)
 			var h := heights(c)
@@ -399,7 +441,7 @@ func rails(layout: HoleLayout) -> Array[Dictionary]:
 			if not has_edge(c, d):
 				continue
 			# Built on the side it was placed from (both if placed from both).
-			if not hole.is_sculpt_railed(c.x, c.y, d):
+			if not hole.is_sculpt_railed(c.x, c.y, d, layer):
 				continue
 			var eh := edge_heights(c, d)
 			var horizontal: bool = d == "n" or d == "s"
@@ -539,7 +581,9 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 	top.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sides := SurfaceTool.new()
 	sides.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var down := func(v: Vector3) -> Vector3: return Vector3(v.x, bottom_y, v.z)
+	# Solid ground goes down to the base; a bridge deck is a slab under its top.
+	var deck := layer > 0
+	var down := func(v: Vector3) -> Vector3: return Vector3(v.x, v.y - DECK_THICKNESS if deck else bottom_y, v.z)
 	for c in list:
 		var cs := corners(c)
 		var h := heights(c)
@@ -553,9 +597,9 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 			var b3: Vector3 = p[fc[1]]
 			var c3: Vector3 = p[fc[2]]
 			var m3 := (a3 + b3 + c3) / 3.0
-			_tri(top, a3, b3, c3, Vector3(m3.x, bottom_y - 1.0, m3.z))
+			_tri(top, a3, b3, c3, Vector3(m3.x, m3.y - 1.0, m3.z))
 			_tri(sides, down.call(a3), down.call(b3), down.call(c3), m3 + Vector3.UP)
-			var in3 := Vector3(m3.x, (m3.y + bottom_y) / 2, m3.z)
+			var in3 := Vector3(m3.x, m3.y - DECK_THICKNESS * 0.5 if deck else (m3.y + bottom_y) / 2, m3.z)
 			var dg := diagonal(c)
 			HoleBuilder._quad(sides, p[dg[0]], p[dg[1]], down.call(p[dg[1]]), down.call(p[dg[0]]), in3)
 			for d in ["n", "e", "s", "w"]:
@@ -568,9 +612,9 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 				HoleBuilder._quad(sides, p[e3[0]], p[e3[1]], down.call(p[e3[1]]), down.call(p[e3[0]]), in3)
 			continue
 		var mid := (p[0] + p[1] + p[2] + p[3]) / 4.0
-		HoleBuilder._quad(top, p[0], p[1], p[2], p[3], Vector3(mid.x, bottom_y - 1.0, mid.z))
+		HoleBuilder._quad(top, p[0], p[1], p[2], p[3], Vector3(mid.x, mid.y - 1.0, mid.z))
 		HoleBuilder._quad(sides, down.call(p[0]), down.call(p[1]), down.call(p[2]), down.call(p[3]), mid + Vector3.UP)
-		var inside := Vector3(mid.x, (mid.y + bottom_y) / 2, mid.z)
+		var inside := Vector3(mid.x, mid.y - DECK_THICKNESS * 0.5 if deck else (mid.y + bottom_y) / 2, mid.z)
 		for d in ["n", "e", "s", "w"]:
 			var n: Vector2i = c + TileCatalog.DIR_VEC[d]
 			if region.get(n, -1) == r and _exact(c, n, d):

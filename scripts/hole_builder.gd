@@ -22,6 +22,25 @@ const MAX_TORCH_LIGHTS := 3    # Quest 2 budget: at most 2 to 3 real-time lights
 const FLOOR_LAYER := 4         # layer 3
 
 
+## The floor under (x, z), looking down from `from_y`. If the first floor hit
+## is above `near_y` (a bridge deck overhead), it looks again from under that
+## deck and takes the floor below when there is one, so walking or putting
+## under a bridge does not jump up onto it. NAN when there is no floor.
+static func floor_below(space: PhysicsDirectSpaceState3D, x: float, z: float, from_y: float, near_y: float) -> float:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, from_y, z), Vector3(x, from_y - 4.0, z), HoleBuilder.FLOOR_LAYER)
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return NAN
+	var y: float = hit.position.y
+	if y > near_y + 0.05:
+		var under: float = y - Sculpt.DECK_THICKNESS - 0.02
+		var q2 := PhysicsRayQueryParameters3D.create(Vector3(x, under, z), Vector3(x, under - 4.0, z), HoleBuilder.FLOOR_LAYER)
+		var hit2 := space.intersect_ray(q2)
+		if not hit2.is_empty() and hit2.position.y >= near_y - 0.6:
+			return hit2.position.y
+	return y
+
+
 static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Dictionary:
 	if theme == null:
 		theme = HoleTheme.get_theme(data.theme)
@@ -61,17 +80,18 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 
 	# Small sculpted floor squares (workshop): one closed mesh per region, in
 	# the same CSG union so tiles and squares make one seamless floor.
-	var sculpt: Sculpt = null
+	var sculpt_layers: Array[Sculpt] = []
 	if not data.sculpt.is_empty():
-		sculpt = Sculpt.new(data)
-		for m in sculpt.floor_meshes(bottom, theme.material("felt"), theme.material("stone_light", 1)):
-			var piece := CSGMesh3D.new()
-			piece.name = "Sculpt"
-			piece.mesh = m
-			csg.add_child(piece)
-		var shape := sculpt.felt_overlay(theme.palette.felt, layout.cup_objects())
-		if shape:
-			root.add_child(shape)
+		sculpt_layers = Sculpt.all(data)
+		for sculpt in sculpt_layers:
+			for m in sculpt.floor_meshes(bottom, theme.material("felt"), theme.material("stone_light", 1)):
+				var piece := CSGMesh3D.new()
+				piece.name = "Sculpt" if sculpt.layer == 0 else "Deck"
+				piece.mesh = m
+				csg.add_child(piece)
+			var shape := sculpt.felt_overlay(theme.palette.felt, layout.cup_objects())
+			if shape:
+				root.add_child(shape)
 
 	# --- Cups --------------------------------------------------------------
 	var sensor: Area3D = null
@@ -144,7 +164,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 		var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
 		_add_wall(walls, tile, origin + TileCatalog.rotate_point(la, tile.r), origin + TileCatalog.rotate_point(lb, tile.r), theme, 1)
 
-	if sculpt:
+	for sculpt in sculpt_layers:
 		for r in sculpt.rails(layout):
 			_add_thin_rail(walls, r.a, r.b, r.inward, theme)
 

@@ -56,11 +56,19 @@ func _init(h: HoleData) -> void:
 	# runs of fine squares along the edge), so a narrow lane can leave a tile
 	# without toggling anything.
 	if not h.sculpt.is_empty():
-		var sc := Sculpt.new(h)
+		var layers := Sculpt.all(h)
 		for s in sockets:
 			if s.type != "open" or s.connected or _railed(s) or h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d):
 				continue
-			var cover := sc.edge_cover(Vector2i(s.cell.x, s.cell.z), s.d, s.h * TileCatalog.STEP)
+			# Squares on any layer (a bridge can land on a tile's side).
+			var cover: Array[bool] = []
+			for sc in layers:
+				var cv := sc.edge_cover(Vector2i(s.cell.x, s.cell.z), s.d, s.h * TileCatalog.STEP)
+				if cover.is_empty():
+					cover = cv
+				else:
+					for i in cover.size():
+						cover[i] = cover[i] or cv[i]
 			if cover.has(true):
 				s.connected = true
 				s.sculpt = true
@@ -104,9 +112,10 @@ func floor_at(p: Vector2) -> float:
 	if t >= 0:
 		h = floor_height(hole.tiles[t], p)
 	if not hole.sculpt.is_empty():
-		var s := Sculpt.new(hole).height_at(p)
-		if not is_nan(s) and (is_nan(h) or s > h):
-			h = s
+		for sc in Sculpt.all(hole):
+			var s := sc.height_at(p)
+			if not is_nan(s) and (is_nan(h) or s > h):
+				h = s
 	return h
 
 
@@ -139,7 +148,7 @@ func reachable_from(start: int) -> Dictionary:
 	var adj := {}
 	var all := links.duplicate()
 	if not hole.sculpt.is_empty():
-		all.append_array(Sculpt.new(hole).tile_links(self))
+		all.append_array(Sculpt.all_tile_links(hole, self))
 	for l in all:
 		adj.get_or_add(l.x, []).append(l.y)
 		adj.get_or_add(l.y, []).append(l.x)

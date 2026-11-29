@@ -19,6 +19,7 @@ func _run() -> void:
 	await _test_build_and_roll()
 	await _test_hump_roll()
 	await _test_half_square_roll()
+	await _test_bridge()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -418,5 +419,80 @@ func _test_half_square_roll() -> void:
 		if main.ball.at_rest or main.is_holed or main.ball.global_position.y < -0.1:
 			break
 	_check(max_y < GolfBall.RADIUS + 0.004, "no hop rolling across the circle (%.4f m)" % (max_y - GolfBall.RADIUS))
+	main.queue_free()
+	await process_frame
+
+
+## A bridge: tee and cup raised 0.5 m (tiles at height 1), joined only by a
+## 1 m deck of small floor, with a ground lane crossing underneath.
+func _bridge_hole() -> HoleEdit:
+	var ed := HoleEdit.new(HoleData.new())
+	ed.hole.id = "bridge"
+	ed.hole.par = 3
+	ed.place_tile("tee", 0, 1, 0)
+	ed.place_tile("room_cup", 0, 1, -3)
+	ed.paint_squares(_rect(-12, -14, 12, -11), 0.0)          # ground lane crossing east-west
+	ed.paint_squares(_rect(-2, -20, 1, -5), 0.5, 1)           # the bridge deck
+	return ed
+
+
+func _test_bridge() -> void:
+	var ed := _bridge_hole()
+	var decks := 0
+	for q in ed.hole.sculpt:
+		if int(q.get("layer", 0)) == 1:
+			decks += 1
+	_check(decks == 64, "the bridge is 64 deck squares over the lane")
+	var report := HoleValidator.check(ed.hole)
+	_check(report.ok, "the bridge is the path from the tee to the cup %s" % [report.errors])
+	_check(not ed.paint_squares(_rect(-1, -12, -1, -12), 0.25), "floor painted too close under the bridge is refused")
+	_check(not ed.paint_squares(_rect(5, -12, 5, -12), 0.5, 1) == false, "a deck with room under it paints (beside the bridge)")
+	ed.undo()
+	_check(not ed.paint_squares(_rect(5, -12, 5, -12), 0.3, 1), "a deck too low over the lane is refused")
+	var layout := HoleLayout.new(ed.hole)
+	_check(is_equal_approx(layout.floor_at(Vector2(0.1, -3.0)), 0.5), "floor_at takes the top (the deck)")
+	var back := HoleData.from_json(ed.hole.to_json())
+	_check(back.to_dict() == ed.hole.to_dict(), "layers round trip through JSON")
+	ed.set_fine_rail(Vector2i(1, -10), "e", true, 1)
+	_check(ed.fine_edge_railed(Vector2i(1, -10), "e", 1) == true and ed.fine_edge_railed(Vector2i(1, -10), "e", 0) == null, "rails are per layer")
+	_check(ed.erase_squares(_rect(1, -12, 1, -12), 1) and ed.square_index(Vector2i(1, -12), 0) >= 0, "erasing the deck leaves the lane under it")
+	ed.undo()
+	ed.undo()
+	var main: Node = load("res://main.tscn").instantiate()
+	main.hole_data = ed.hole
+	root.add_child(main)
+	for i in 10:
+		await physics_frame
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var top := HoleBuilder.floor_below(space, 0.1, -3.0, 2.0, 0.6)
+	var under := HoleBuilder.floor_below(space, 0.1, -3.0, 2.0, 0.0)
+	_check(is_equal_approx(snappedf(top, 0.001), 0.5) and absf(under) < 0.002, "looking down finds the deck from above it and the lane from under it (%.3f, %.3f)" % [top, under])
+	# Across the bridge from the tee.
+	main.ball.place(main.hole.tee)
+	for i in 3:
+		await physics_frame
+	main.take_putt(Vector3.FORWARD, 3.9)
+	var min_y := 10.0
+	for i in 700:
+		await physics_frame
+		if main.ball.global_position.z < -1.2 and main.ball.global_position.z > -4.8:
+			min_y = minf(min_y, main.ball.global_position.y)
+		if main.ball.at_rest or main.is_holed:
+			break
+	_check(min_y > 0.45, "a putt from the tee rolls over the bridge without dropping (lowest %.2f)" % min_y)
+	_check(main.ball.global_position.z < -5.0 or main.is_holed, "and reaches the cup end (z %.2f)" % main.ball.global_position.z)
+	# Along the lane, under the bridge.
+	main.ball.place(Vector3(-2.5, 0, -3.0))
+	for i in 3:
+		await physics_frame
+	main.is_holed = false
+	main.ball.putt(Vector3.RIGHT, 3.0)
+	var max_y := 0.0
+	for i in 500:
+		await physics_frame
+		max_y = maxf(max_y, main.ball.global_position.y)
+		if main.ball.at_rest or main.ball.global_position.x > 1.5:
+			break
+	_check(main.ball.global_position.x > 1.0 and max_y < 0.1, "a putt along the lane passes under the bridge (x %.2f)" % main.ball.global_position.x)
 	main.queue_free()
 	await process_frame

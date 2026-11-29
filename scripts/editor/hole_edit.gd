@@ -341,13 +341,16 @@ func clip_from(sel: Dictionary, anchor: Vector2i, skip_tee := false) -> Dictiona
 	var squares := {}
 	for i in sel.squares:
 		var q: Dictionary = (hole.sculpt[i] as Dictionary).duplicate(true)
-		squares[Vector2i(q.x, q.z)] = true
+		squares[Vector3i(q.x, q.z, int(q.get("layer", 0)))] = true
 		q.x -= fine.x
 		q.z -= fine.y
 		clip.squares.append(q)
 	for e in hole.sculpt_rails:
-		if squares.has(Vector2i(e.x, e.z)):
-			clip.square_rails.append({"x": e.x - fine.x, "z": e.z - fine.y, "d": e.d})
+		if squares.has(Vector3i(e.x, e.z, int(e.get("layer", 0)))):
+			var ce := (e as Dictionary).duplicate()
+			ce.x = e.x - fine.x
+			ce.z = e.z - fine.y
+			clip.square_rails.append(ce)
 	for i in sel.objects:
 		var o: Dictionary = (hole.objects[i] as Dictionary).duplicate(true)
 		clip.objects.append({"o": o, "xz": object_xz(o) - Vector2(anchor) * TileCatalog.CELL})
@@ -365,7 +368,7 @@ static func clip_hole(clip: Dictionary) -> HoleData:
 		else:
 			h.add_open_edge(e.x, e.y, e.z, e.d)
 	for q in clip.squares:
-		h.add_square(q.x, q.z, q.h, str(q.get("cut", "")))
+		h.add_square(q.x, q.z, q.h, str(q.get("cut", "")), int(q.get("layer", 0)))
 	for e in clip.square_rails:
 		h.sculpt_rails.append(e.duplicate())
 	for item in clip.objects:
@@ -397,9 +400,10 @@ func _remove_selection(sel: Dictionary) -> void:
 				list.remove_at(k)
 	var squares := {}
 	for i in sel.squares:
-		squares[Vector2i(hole.sculpt[i].x, hole.sculpt[i].z)] = true
+		squares[Vector3i(hole.sculpt[i].x, hole.sculpt[i].z, int(hole.sculpt[i].get("layer", 0)))] = true
 	for k in range(hole.sculpt_rails.size() - 1, -1, -1):
-		if squares.has(Vector2i(hole.sculpt_rails[k].x, hole.sculpt_rails[k].z)):
+		var re: Dictionary = hole.sculpt_rails[k]
+		if squares.has(Vector3i(re.x, re.z, int(re.get("layer", 0)))):
 			hole.sculpt_rails.remove_at(k)
 	for pair in [["tiles", hole.tiles], ["squares", hole.sculpt], ["objects", hole.objects]]:
 		var idx: Array = (sel[pair[0]] as Array).duplicate()
@@ -425,10 +429,11 @@ func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:
 	var lift := dy * TileCatalog.STEP
 	for q in clip.squares:
 		var c := Vector2i(q.x + fine.x, q.z + fine.y)
+		var ql := int(q.get("layer", 0))
 		var h: Array = []
 		for v in q.h:
 			h.append(float(v) + lift)
-		var i := square_index(c)
+		var i := square_index(c, ql)
 		if i >= 0:
 			hole.sculpt[i].h = h
 			if q.has("cut"):
@@ -436,11 +441,15 @@ func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:
 			else:
 				hole.sculpt[i].erase("cut")
 		else:
-			hole.add_square(c.x, c.y, h, str(q.get("cut", "")))
+			hole.add_square(c.x, c.y, h, str(q.get("cut", "")), ql)
 	for e in clip.square_rails:
 		var c := Vector2i(e.x + fine.x, e.z + fine.y)
-		if not hole.is_sculpt_railed(c.x, c.y, e.d):
-			hole.sculpt_rails.append({"x": c.x, "z": c.y, "d": e.d})
+		var el := int(e.get("layer", 0))
+		if not hole.is_sculpt_railed(c.x, c.y, e.d, el):
+			var ne := {"x": c.x, "z": c.y, "d": e.d}
+			if el > 0:
+				ne.layer = el
+			hole.sculpt_rails.append(ne)
 	for item in clip.objects:
 		var o: Dictionary = (item.o as Dictionary).duplicate(true)
 		o.y = int(o.y) + dy
@@ -567,50 +576,93 @@ static func nearest_edge(p: Vector2) -> Dictionary:
 
 # --- Sculpted floor (small squares on the 0.25 m grid) ------------------------
 
-func square_index(c: Vector2i) -> int:
+func square_index(c: Vector2i, layer := 0) -> int:
 	for i in hole.sculpt.size():
-		if hole.sculpt[i].x == c.x and hole.sculpt[i].z == c.y:
+		var q: Dictionary = hole.sculpt[i]
+		if q.x == c.x and q.z == c.y and int(q.get("layer", 0)) == layer:
 			return i
 	return -1
 
 
-## Paint flat squares at height h (metres). Existing squares there are set to
-## that height. Returns false when nothing changed.
-func paint_squares(cells: Array[Vector2i], h: float) -> bool:
+## Layers that have a square at c.
+func layers_at(c: Vector2i) -> Array[int]:
+	var out: Array[int] = []
+	for q in hole.sculpt:
+		if q.x == c.x and q.z == c.y:
+			out.append(int(q.get("layer", 0)))
+	out.sort()
+	return out
+
+
+## Would a square at c with top heights h_lo..h_hi on `layer` keep the
+## headroom bridges need from the other floors at c? (A deck's underside must
+## be Sculpt.HEADROOM above anything below it, including tile floor; floor
+## painted under a deck must stay that far below the deck.)
+func headroom_ok(c: Vector2i, h_lo: float, h_hi: float, layer: int) -> bool:
+	var tile_h := NAN
+	var t := tile_at(Sculpt.cell_of_fine(c))
+	if t >= 0:
+		tile_h = HoleLayout.floor_height(hole.tiles[t], Sculpt.centre(c))
+	if layer > 0 and not is_nan(tile_h) and h_lo - Sculpt.DECK_THICKNESS - tile_h < Sculpt.HEADROOM - 1e-4:
+		return false
+	for q in hole.sculpt:
+		if q.x != c.x or q.z != c.y or int(q.get("layer", 0)) == layer:
+			continue
+		var ql := int(q.get("layer", 0))
+		var lo := float((q.h as Array).min())
+		var hi := float((q.h as Array).max())
+		if ql > layer:
+			# The other square is a deck above this one.
+			if lo - Sculpt.DECK_THICKNESS - h_hi < Sculpt.HEADROOM - 1e-4:
+				return false
+		elif h_lo - Sculpt.DECK_THICKNESS - hi < Sculpt.HEADROOM - 1e-4:
+			return false
+	return true
+
+
+## Paint flat squares at height h (metres) on a layer (0 = solid floor,
+## 1+ = bridge deck). Existing squares there on that layer are set to that
+## height. Squares that would break a bridge's headroom are skipped. Returns
+## false when nothing changed.
+func paint_squares(cells: Array[Vector2i], h: float, layer := 0) -> bool:
 	var todo: Array[Vector2i] = []
 	for c in cells:
-		var i := square_index(c)
-		if i < 0 or hole.sculpt[i].h != [h, h, h, h] or hole.sculpt[i].has("cut"):
+		var i := square_index(c, layer)
+		if (i < 0 or hole.sculpt[i].h != [h, h, h, h] or hole.sculpt[i].has("cut")) and headroom_ok(c, h, h, layer):
 			todo.append(c)
 	if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
 		return false
 	_begin()
 	for c in todo:
-		var i := square_index(c)
+		var i := square_index(c, layer)
 		if i >= 0:
 			hole.sculpt[i].h = [h, h, h, h]
 			hole.sculpt[i].erase("cut")   # painting makes it whole again
 		else:
-			hole.add_square(c.x, c.y, [h, h, h, h])
+			hole.add_square(c.x, c.y, [h, h, h, h], "", layer)
 	_done()
 	return true
 
 
-func erase_squares(cells: Array[Vector2i]) -> bool:
+## Remove squares at cells on one layer, or on every layer (-1).
+func erase_squares(cells: Array[Vector2i], layer := -1) -> bool:
 	var hit: Array[int] = []
+	var where := {}
 	for c in cells:
-		var i := square_index(c)
-		if i >= 0:
-			hit.append(i)
+		for l in layers_at(c):
+			if layer >= 0 and l != layer:
+				continue
+			hit.append(square_index(c, l))
+			where[Vector3i(c.x, c.y, l)] = true
 	if hit.is_empty():
 		return false
 	_begin()
 	hit.sort()
 	for k in range(hit.size() - 1, -1, -1):
 		hole.sculpt.remove_at(hit[k])
-	for c in cells:
-		for d in TileCatalog.DIRS:
-			_remove_fine_rail(c, d)
+	for k in where:
+		for d in TileCatalog.DIRS + ["x"]:
+			_remove_fine_rail(Vector2i(k.x, k.y), d, k.z)
 	_done()
 	return true
 
@@ -622,8 +674,8 @@ func erase_squares(cells: Array[Vector2i]) -> bool:
 ## left alone), then spreads through joined squares that have a corner within
 ## `radius` metres. Weight falls off smoothly (cosine) to 0 at the radius;
 ## radius 0 moves just that point. Returns [[square index, corner, weight]].
-func slope_region(v: Vector2i, radius: float, from: Vector2) -> Array:
-	var sc := Sculpt.new(hole)
+func slope_region(v: Vector2i, radius: float, from: Vector2, layer := 0) -> Array:
+	var sc := Sculpt.new(hole, layer)
 	var layout := HoleLayout.new(hole)
 	var vp := Vector2(v) * Sculpt.Q
 	var start := Sculpt.fine_of(from)
@@ -723,8 +775,8 @@ static func shape_weight(dist: float, radius: float, dome: bool, depth: float) -
 ## Corners a pull on the shape moves: [[square index, corner, weight]]. Only
 ## small floor connected (through joins) to the squares inside the outline,
 ## so a separate raised block next to it stays put.
-func shape_region(poly: PackedVector2Array, radius: float, dome: bool) -> Array:
-	var sc := Sculpt.new(hole)
+func shape_region(poly: PackedVector2Array, radius: float, dome: bool, layer := 0) -> Array:
+	var sc := Sculpt.new(hole, layer)
 	var layout := HoleLayout.new(hole)
 	var depth := 0.0
 	var seeds: Array[Vector2i] = []
@@ -769,13 +821,13 @@ func shape_region(poly: PackedVector2Array, radius: float, dome: bool) -> Array:
 ## with small floor take its height, else the tile floor under them, else h);
 ## otherwise flat at h. Existing squares are left as they are. Returns squares
 ## added (half squares count).
-func fill_shape(poly: PackedVector2Array, h: float, follow := false) -> int:
+func fill_shape(poly: PackedVector2Array, h: float, follow := false, layer := 0) -> int:
 	var lo := Vector2(INF, INF)
 	var hi := -lo
 	for p in poly:
 		lo = lo.min(p)
 		hi = hi.max(p)
-	var sc := Sculpt.new(hole)
+	var sc := Sculpt.new(hole, layer)
 	var layout := HoleLayout.new(hole)
 	var todo := []
 	for z in range(floori(lo.y / Sculpt.Q), ceili(hi.y / Sculpt.Q) + 1):
@@ -799,12 +851,14 @@ func fill_shape(poly: PackedVector2Array, h: float, follow := false) -> int:
 				var cs := Sculpt.corners(c)
 				for k in 4:
 					hs[k] = _ground_at(sc, layout, cs[k], h)
+			if not headroom_ok(c, float(hs.min()), float(hs.max()), layer):
+				continue
 			todo.append([c, hs, cut])
 	if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
 		return 0
 	_begin()
 	for item in todo:
-		hole.add_square(item[0].x, item[0].y, item[1], item[2])
+		hole.add_square(item[0].x, item[0].y, item[1], item[2], layer)
 	_done()
 	return todo.size()
 
@@ -849,7 +903,7 @@ func steepest_slope() -> float:
 
 ## The edge of the fine square under a point that the point is nearest
 ## (on a half square, its missing sides mean the diagonal "x").
-func nearest_fine_edge(p: Vector2) -> Dictionary:
+func nearest_fine_edge(p: Vector2, layer := 0) -> Dictionary:
 	var c := Sculpt.fine_of(p)
 	var rel := p - Sculpt.centre(c)
 	var d := ""
@@ -857,18 +911,18 @@ func nearest_fine_edge(p: Vector2) -> Dictionary:
 		d = "e" if rel.x > 0 else "w"
 	else:
 		d = "s" if rel.y > 0 else "n"
-	var i := square_index(c)
-	if i >= 0 and hole.sculpt[i].has("cut") and not Sculpt.new(hole).has_edge(c, d):
+	var i := square_index(c, layer)
+	if i >= 0 and hole.sculpt[i].has("cut") and not Sculpt.new(hole, layer).has_edge(c, d):
 		d = "x"
 	return {"cell": c, "d": d}
 
 
 ## Does a square's edge have a rail? null when there is no square there.
 ## Squares have no rails until placed by hand.
-func fine_edge_railed(c: Vector2i, d: String) -> Variant:
-	if square_index(c) < 0:
+func fine_edge_railed(c: Vector2i, d: String, layer := 0) -> Variant:
+	if square_index(c, layer) < 0:
 		return null
-	var sc := Sculpt.new(hole)
+	var sc := Sculpt.new(hole, layer)
 	if not sc.has_edge(c, d):
 		return null
 	return sc.railed(c, d)
@@ -877,30 +931,33 @@ func fine_edge_railed(c: Vector2i, d: String) -> Variant:
 ## Place (on = true) or remove a thin rail on a square's edge, anywhere: an
 ## outside edge, a step, or between two joined squares (which splits them).
 ## Returns false when nothing changed.
-func set_fine_rail(c: Vector2i, d: String, on: bool) -> bool:
-	var state: Variant = fine_edge_railed(c, d)
+func set_fine_rail(c: Vector2i, d: String, on: bool, layer := 0) -> bool:
+	var state: Variant = fine_edge_railed(c, d, layer)
 	if state == null or state == on:
 		return false
 	_begin()
 	if on:
-		hole.sculpt_rails.append({"x": c.x, "z": c.y, "d": d})
+		var e := {"x": c.x, "z": c.y, "d": d}
+		if layer > 0:
+			e.layer = layer
+		hole.sculpt_rails.append(e)
 	else:
-		_remove_fine_rail(c, d)
+		_remove_fine_rail(c, d, layer)
 		if d != "x":
-			_remove_fine_rail(c + TileCatalog.DIR_VEC[d], TileCatalog.OPPOSITE[d])
+			_remove_fine_rail(c + TileCatalog.DIR_VEC[d], TileCatalog.OPPOSITE[d], layer)
 	_done()
 	return true
 
 
-func toggle_fine_edge(c: Vector2i, d: String) -> bool:
-	var state: Variant = fine_edge_railed(c, d)
-	return state != null and set_fine_rail(c, d, not state)
+func toggle_fine_edge(c: Vector2i, d: String, layer := 0) -> bool:
+	var state: Variant = fine_edge_railed(c, d, layer)
+	return state != null and set_fine_rail(c, d, not state, layer)
 
 
 ## Rail every outside edge of these squares (edges with no square or tile
 ## floor beyond them). Returns how many rails were placed.
-func rail_outline(cells: Array[Vector2i]) -> int:
-	var sc := Sculpt.new(hole)
+func rail_outline(cells: Array[Vector2i], layer := 0) -> int:
+	var sc := Sculpt.new(hole, layer)
 	var layout := HoleLayout.new(hole)
 	var todo: Array[Dictionary] = []
 	for c in cells:
@@ -908,7 +965,10 @@ func rail_outline(cells: Array[Vector2i]) -> int:
 			continue
 		for d in TileCatalog.DIRS + ["x"]:
 			if sc.edge_kind(c, d, layout) == "open" and (d == "x" or not sc.has(c + TileCatalog.DIR_VEC[d])):
-				todo.append({"x": c.x, "z": c.y, "d": d})
+				var e := {"x": c.x, "z": c.y, "d": d}
+				if layer > 0:
+					e.layer = layer
+				todo.append(e)
 	if todo.is_empty():
 		return 0
 	_begin()
@@ -917,10 +977,10 @@ func rail_outline(cells: Array[Vector2i]) -> int:
 	return todo.size()
 
 
-func _remove_fine_rail(c: Vector2i, d: String) -> void:
+func _remove_fine_rail(c: Vector2i, d: String, layer := 0) -> void:
 	for k in range(hole.sculpt_rails.size() - 1, -1, -1):
 		var e: Dictionary = hole.sculpt_rails[k]
-		if e.x == c.x and e.z == c.y and e.d == d:
+		if e.x == c.x and e.z == c.y and e.d == d and int(e.get("layer", 0)) == layer:
 			hole.sculpt_rails.remove_at(k)
 
 
@@ -1003,8 +1063,10 @@ func _in_rail(layout: HoleLayout, p: Vector2) -> bool:
 				if along >= g.x and along < g.y:
 					return true
 	if not hole.sculpt_rails.is_empty():
-		var sc := Sculpt.new(hole)
-		for r in sc.rails(layout):
+		var rails: Array[Dictionary] = []
+		for sc in Sculpt.all(hole):
+			rails.append_array(sc.rails(layout))
+		for r in rails:
 			var a := Vector2(r.a.x, r.a.z)
 			var b := Vector2(r.b.x, r.b.z)
 			var inward: Vector2 = r.inward

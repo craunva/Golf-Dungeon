@@ -43,6 +43,7 @@ Everything works with the putter hand alone:
 - Slope (sixth tool): on small floor, pull the trigger near a point and lift or lower your hand to pull it up or down; points around it follow smoothly. Stick left/right sets the radius (0 to 4 m). Heights snap to 5 cm while Snap is on. Rises show as lighter moss.
 - Shape (seventh tool): drag the trigger to draw any outline on the floor. Pull the trigger inside it and lift to raise it, with a flat top and a smooth skirt (stick sets the skirt width) or a dome (palette). Fill floor / Fill on ground fill the outline with small floor, flat or draped over what is there; squares on the outline are cut diagonally so the edge follows it at 45 degrees.
 - Cup (Objects page): place the hole anywhere on floor, not only as the Cup tile. It needs flat floor with the rim at least 10 cm from a rail or edge; the ghost turns red where it can't go.
+- Bridge (Tiles page, after Small floor): paints small floor as a deck half a metre up, so floor can pass under it (it needs 25 cm clear underneath). The tools work on the bridge when the tip is near its height and on the floor below otherwise.
 - Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
 
 ## How it works

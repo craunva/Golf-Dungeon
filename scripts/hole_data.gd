@@ -14,7 +14,8 @@ extends Resource
 ##   sculpt:     [{x, z, h: [nw, ne, se, sw], cut?}]  small floor squares on the
 ##               0.25 m fine grid with their corner heights in metres (version 3,
 ##               see Sculpt); `cut` ("nw", "ne", "se" or "sw") makes it a half
-##               square, that corner cut off along the diagonal
+##               square, that corner cut off along the diagonal; `layer` (1-3)
+##               makes it a bridge deck at that level (0 = solid ground, default)
 ##   sculpt_rails: [{x, z, d}]  fine square edges with a thin rail (squares
 ##               have no rails unless placed by hand, Casey 2026-11-29)
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
@@ -23,6 +24,8 @@ extends Resource
 const FORMAT := "golfdungeon.hole"
 const VERSION := 3
 const MAX_SCULPT := 16384
+## Highest bridge deck layer (squares at layer 1..MAX_LAYER are decks).
+const MAX_LAYER := 3
 ## Size cap so a bad file cannot freeze the game (cells).
 const MAX_SIZE := Vector3i(64, 16, 64)
 const MAX_TILES := 2048
@@ -73,17 +76,19 @@ func is_edge_open(x: int, y: int, z: int, d: String) -> bool:
 	return _edge_index(open_edges, x, y, z, d) >= 0
 
 
-func add_square(x: int, z: int, h: Array, cut := "") -> HoleData:
+func add_square(x: int, z: int, h: Array, cut := "", layer := 0) -> HoleData:
 	var q := {"x": x, "z": z, "h": [float(h[0]), float(h[1]), float(h[2]), float(h[3])]}
 	if cut != "":
 		q.cut = cut
+	if layer > 0:
+		q.layer = layer
 	sculpt.append(q)
 	return self
 
 
-func is_sculpt_railed(x: int, z: int, d: String) -> bool:
+func is_sculpt_railed(x: int, z: int, d: String, layer := 0) -> bool:
 	for e in sculpt_rails:
-		if e.x == x and e.z == z and e.d == d:
+		if e.x == x and e.z == z and e.d == d and int(e.get("layer", 0)) == layer:
 			return true
 	return false
 
@@ -242,21 +247,25 @@ static func from_dict(d: Dictionary) -> HoleData:
 		var qx := int(q.get("x", 0))
 		var qz := int(q.get("z", 0))
 		var lim := MAX_SIZE.x * Sculpt.PER_CELL
-		var bad := absi(qx) > lim or absi(qz) > lim or seen.has(Vector2i(qx, qz))
+		var ql := int(q.get("layer", 0))
+		var bad := absi(qx) > lim or absi(qz) > lim or seen.has(Vector3i(qx, qz, ql)) or ql < 0 or ql > MAX_LAYER
 		for v in q.h:
 			bad = bad or not (v is float or v is int) or absf(float(v)) > MAX_SIZE.y * TileCatalog.STEP
 		if bad:
 			h.load_warnings.append("Skipped a bad sculpt square %s" % [q])
 			continue
-		seen[Vector2i(qx, qz)] = true
+		seen[Vector3i(qx, qz, ql)] = true
 		var cut := str(q.get("cut", ""))
 		if cut != "" and not cut in Sculpt.CUTS:
 			h.load_warnings.append("Square %s has an unknown cut '%s'; made it whole" % [Vector2i(qx, qz), cut])
 			cut = ""
-		h.add_square(qx, qz, q.h, cut)
+		h.add_square(qx, qz, q.h, cut, ql)
 	for e in (d.get("sculpt_rails", []) as Array).slice(0, MAX_SCULPT * 4):
 		if e is Dictionary and (str(e.get("d", "")) in TileCatalog.DIRS or str(e.get("d", "")) == "x"):
-			h.sculpt_rails.append({"x": int(e.get("x", 0)), "z": int(e.get("z", 0)), "d": str(e.d)})
+			var re := {"x": int(e.get("x", 0)), "z": int(e.get("z", 0)), "d": str(e.d)}
+			if int(e.get("layer", 0)) > 0:
+				re.layer = clampi(int(e.layer), 0, MAX_LAYER)
+			h.sculpt_rails.append(re)
 	h.refresh()
 	for w in h.load_warnings:
 		push_warning(w)

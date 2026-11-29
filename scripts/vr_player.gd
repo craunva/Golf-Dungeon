@@ -443,9 +443,8 @@ func _measure_floor_under_head() -> void:
 	var top := maxf(putter.global_position.y, h.y) + 0.1
 	# Floor layer only: rails and blocks are ignored, so the club never
 	# stretches down onto a rail top and stamps on a ball resting against it.
-	var q := PhysicsRayQueryParameters3D.create(Vector3(h.x, top, h.z), Vector3(h.x, top - 4.0, h.z), HoleBuilder.FLOOR_LAYER)
-	var hit := space.intersect_ray(q)
-	_floor_under_head = hit.position.y if not hit.is_empty() else global_position.y
+	var y := HoleBuilder.floor_below(space, h.x, h.z, top, h.y)
+	_floor_under_head = global_position.y if is_nan(y) else y
 
 
 ## Smooth locomotion: push the stick and the player glides the way they look.
@@ -473,13 +472,9 @@ func _follow_floor(delta: float) -> void:
 	if space == null:
 		return
 	var c := camera.global_position
-	var q := PhysicsRayQueryParameters3D.create(
-		Vector3(c.x, global_position.y + MAX_STEP_UP, c.z),
-		Vector3(c.x, global_position.y - 3.0, c.z), HoleBuilder.FLOOR_LAYER)
-	var hit := space.intersect_ray(q)
-	if hit.is_empty():
+	var y := HoleBuilder.floor_below(space, c.x, c.z, global_position.y + MAX_STEP_UP, global_position.y)
+	if is_nan(y):
 		return
-	var y: float = hit.position.y
 	global_position.y = lerpf(global_position.y, y, clampf(FLOOR_FOLLOW_RATE * delta, 0.0, 1.0))
 
 
