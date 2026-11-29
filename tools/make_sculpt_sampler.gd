@@ -17,18 +17,13 @@ func _initialize() -> void:
 	ed.paint_squares(_rect(-2, -12, 1, -5), 0.0)      # 1 m lane north from the tee
 	ed.paint_squares(_rect(-2, -17, 9, -13), 0.0)     # the corner, heading east
 	ed.paint_squares(_rect(10, -16, 19, -15), 0.0)    # 0.5 m wide run to the cup
-	ed.paint_squares(_rect(3, -16, 4, -14), 0.25)     # a raised block to play round
+	ed.paint_squares(_rect(4, -17, 5, -17), 0.25)     # a raised block by the corner's far side
 	# Rails only where placed by hand: round the corner and the narrow run.
 	# The 1 m lane from the tee is left open on both sides (fall off it).
 	ed.rail_outline(_rect(-2, -17, 9, -13))
 	ed.rail_outline(_rect(10, -16, 19, -15))
 	for z in range(-12, -4):
 		ed.set_fine_rail(Vector2i(-2, z), "w", false)
-	# A soft hill pulled up in the corner (Slope tool, 0.75 m radius).
-	var hill := []
-	for item in ed.slope_region(Vector2i(0, -15), 0.75, Vector2(0.05, -3.7)):
-		hill.append([item[0], item[1], 0.15 * float(item[2])])
-	ed.set_corner_heights(hill)
 	# A freehand blob filled north of the corner, pulled into a dome (Shape tool).
 	var blob := PackedVector2Array()
 	for i in 20:

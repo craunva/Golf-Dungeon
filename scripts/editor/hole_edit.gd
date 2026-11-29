@@ -1168,7 +1168,7 @@ func save(to := "") -> Dictionary:
 ## Suggested par from the planner's lay-up putts (same rule as the generator).
 ## Slow on big holes (up to a second); the workshop runs it on a thread.
 static func suggest_par(h: HoleData) -> int:
-	if not HoleValidator.check(h).ok or not h.sculpt.is_empty():
-		return -1   # the planner does not read sculpted floor yet
+	if not HoleValidator.check(h).ok:
+		return -1
 	var shots := HolePlanner.new(h).tee_shots()
 	return HoleGenerator.par_for(shots) if shots > 0 else -1

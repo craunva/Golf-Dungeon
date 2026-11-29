@@ -14,6 +14,7 @@ func _run() -> void:
 	_test_joins()
 	_test_path_and_save()
 	_test_slopes()
+	_test_planner()
 	_test_shapes()
 	_test_half_squares()
 	await _test_build_and_roll()
@@ -99,7 +100,7 @@ func _test_joins() -> void:
 	ed.end_stroke()
 	ed.undo()
 	_check(ed.hole.sculpt.size() == before, "one trigger stroke is one undo step")
-	_check(HoleEdit.suggest_par(ed.hole) == -1, "no suggested par on sculpted holes (planner can't read them yet)")
+	_check(HoleEdit.suggest_par(ed.hole) >= 2, "suggested par works on holes with small floor")
 
 
 ## The tee and cup joined only by a narrow lane of squares.
@@ -496,3 +497,39 @@ func _test_bridge() -> void:
 	_check(main.ball.global_position.x > 1.0 and max_y < 0.1, "a putt along the lane passes under the bridge (x %.2f)" % main.ball.global_position.x)
 	main.queue_free()
 	await process_frame
+
+
+## The planner on small floor: a railed lane is planned, an open 0.5 m lane
+## is too risky to plan, the floor and clearance follow the squares.
+func _test_planner() -> void:
+	var h := _lane_hole()   # 1 m lane, rail on its east side only
+	var p := HolePlanner.new(h)
+	_check(is_equal_approx(p.floor_y(Vector2(0.0, -2.0)), 0.0) and is_nan(p.floor_y(Vector2(0.8, -2.0))), "planner floor follows the squares")
+	_check(p.clearance(Vector2(0.0, -2.0)) > HolePlanner.PLAN_MARGIN, "the lane's middle is clear")
+	_check(p.clearance(Vector2(-0.45, -2.0)) < HolePlanner.MARGIN, "near its open west edge is not (a drop)")
+	_check(p.clearance(Vector2(0.42, -2.0)) < p.clearance(Vector2(0.2, -2.0)), "its rail takes room on the east side")
+	var shots := p.tee_shots()
+	_check(shots >= 1 and shots <= 3, "the planner putts down the lane to the cup (%d)" % shots)
+	# A 0.5 m lane with no rails: every spot is too close to a drop.
+	var ed := HoleEdit.new(HoleData.new())
+	ed.place_tile("tee", 0, 0, 0)
+	ed.place_tile("room_cup", 0, 0, -2)
+	ed.paint_squares(_rect(-1, -12, 0, -5), 0.0)
+	_check(HoleValidator.check(ed.hole).ok, "(the narrow lane joins tee and cup)")
+	var narrow := HolePlanner.new(ed.hole)
+	_check(narrow.clearance(Vector2(0.0, -2.0)) < HolePlanner.PLAN_MARGIN, "an open 0.5 m lane is too narrow to plan safely")
+	# With rails both sides it is fine.
+	for z in range(-12, -4):
+		ed.set_fine_rail(Vector2i(-1, z), "w", true)
+		ed.set_fine_rail(Vector2i(0, z), "e", true)
+	var railed := HolePlanner.new(ed.hole)
+	_check(railed.clearance(Vector2(0.0, -2.0)) > HolePlanner.PLAN_MARGIN and railed.tee_shots() >= 1, "railed, it plans (%d putts)" % railed.tee_shots())
+	# A hill makes the putt a slope shot but still plannable.
+	var hilly := HoleEdit.new(HoleData.new())
+	hilly.paint_squares(_rect(-8, -24, 7, -9), 0.0)
+	hilly.hole.add_tile("tee", 0, 0, -1)
+	hilly.hole.add_tile("room_cup", 0, 0, -3)
+	hilly.hole.refresh()
+	_check(HoleValidator.check(hilly.hole).ok, "(pad joins tee and cup) %s" % [HoleValidator.check(hilly.hole).errors])
+	var flat_shots := HolePlanner.new(hilly.hole).tee_shots()
+	_check(flat_shots >= 1, "a pad of small floor is planned (%d)" % flat_shots)

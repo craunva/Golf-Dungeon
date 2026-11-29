@@ -12,7 +12,11 @@ extends RefCounted
 ## simulated in 1D along the shot with the same felt drag, slope pull and
 ## climb assist as ball.gd, so ramps are judged properly.
 ##
-## Works on any hole built from the tile kit, hand-made or generated.
+## Works on any hole built from the tile kit, hand-made or generated, and on
+## holes with small floor (the workshop's sculpt layer): squares add floor
+## (the highest floor counts, so a bridge is planned as its deck), their
+## placed rails are walls, their open edges are drops (kept OPEN_MARGIN
+## clear), and extra stopping points are spread over them.
 
 ## Clearance a putt keeps from rails and objects (ball radius plus aim slack).
 const MARGIN := HoleBuilder.BALL_RADIUS + 0.05
@@ -96,6 +100,15 @@ var _EMPTY := PackedFloat32Array()
 var _flat_height := {}
 ## Vector2i cell -> plane (h0, dh/dx, dh/dz) for ramp cells.
 var _plane := {}
+## Small floor: one Sculpt per layer (empty when the hole has none), the
+## cells it touches, and its edges per cell: Vector2i -> [{a, b, kind}]
+## where kind is "rail" (a placed rail on the side `inward` points to) or
+## "drop" (no floor beyond).
+var _sculpt: Array[Sculpt] = []
+var _sculpt_cells := {}
+var _sculpt_edges := {}
+## Stopping points spread over small floor are at least this far apart.
+const SQUARE_POINT_GAP := 0.45
 
 
 func _init(h: HoleData) -> void:
@@ -103,11 +116,16 @@ func _init(h: HoleData) -> void:
 	layout = HoleLayout.new(h)
 	cup = h.cup
 	_cup2 = Vector2(cup.x, cup.z)
+	if not h.sculpt.is_empty():
+		_sculpt = Sculpt.all(h)
+		_collect_sculpt()
 	for c in layout.cells:
 		cell_tile[Vector2i(c.x, c.z)] = layout.cells[c]
 		var tile: Dictionary = h.tiles[layout.cells[c]]
 		var kind: String = TileCatalog.get_def(tile.t).get("floor", "flat")
 		var cc := Vector2i(c.x, c.z)
+		if _sculpt_cells.has(cc):
+			continue   # small floor in this cell: no fast path, ask floor_y()
 		if kind == "flat":
 			_flat_height[cc] = tile.y * TileCatalog.STEP
 		elif kind == "ramp":
@@ -151,9 +169,81 @@ func floor_y(p: Vector2) -> float:
 	if plane != Vector3.INF:
 		return plane.x + plane.y * p.x + plane.z * p.y
 	var t: int = cell_tile.get(c, -1)
-	if t < 0:
-		return NAN
-	return HoleLayout.floor_height(hole.tiles[t], p)
+	var h := NAN if t < 0 else HoleLayout.floor_height(hole.tiles[t], p)
+	if _sculpt_cells.has(c):
+		for sc in _sculpt:
+			var s := sc.height_at(p)
+			if not is_nan(s) and (is_nan(h) or s > h):
+				h = s
+	return h
+
+
+## Cells the planner covers: every tile cell and every cell with small floor.
+func _plan_cells() -> Array:
+	var out := cell_tile.keys()
+	for c in _sculpt_cells:
+		if not cell_tile.has(c):
+			out.append(c)
+	return out
+
+
+## Small floor edges that matter to a putt, listed per cell they reach into:
+## placed rails, edges with no floor beyond (drops, including steps down and
+## a half square's diagonal), and the rails a tile keeps beside squares that
+## cover only part of its side.
+func _collect_sculpt() -> void:
+	for sc in _sculpt:
+		for c in sc.index:
+			_sculpt_cells[Sculpt.cell_of_fine(c)] = true
+	var add := func(e: Dictionary) -> void:
+		var lo := Vector2(minf(e.a.x, e.b.x), minf(e.a.y, e.b.y)) - Vector2.ONE * 0.6
+		var hi := Vector2(maxf(e.a.x, e.b.x), maxf(e.a.y, e.b.y)) + Vector2.ONE * 0.6
+		for cx in range(roundi(lo.x / TileCatalog.CELL), roundi(hi.x / TileCatalog.CELL) + 1):
+			for cz in range(roundi(lo.y / TileCatalog.CELL), roundi(hi.y / TileCatalog.CELL) + 1):
+				(_sculpt_edges.get_or_add(Vector2i(cx, cz), []) as Array).append(e)
+	for sc in _sculpt:
+		for r in sc.rails(layout):
+			var ra := Vector2(r.a.x, r.a.z)
+			var rb := Vector2(r.b.x, r.b.z)
+			add.call({"a": ra, "b": rb, "kind": "rail", "inward": r.inward,
+					"probe": (ra + rb) / 2 + (r.inward as Vector2) * 0.02, "h": (r.a.y + r.b.y) / 2})
+		for c in sc.index:
+			var cs := Sculpt.corners(c)
+			for d in ["n", "e", "s", "w", "x"]:
+				var kind := sc.edge_kind(c, d, layout)
+				if kind != "open":
+					continue
+				var a: Vector2
+				var b: Vector2
+				if d == "x":
+					var dg := sc.diagonal(c)
+					a = cs[dg[0]]
+					b = cs[dg[1]]
+				else:
+					var ec: Array = Sculpt.EDGE_CORNERS[d]
+					a = cs[ec[0]]
+					b = cs[ec[1]]
+				# A tile beyond at the same height is no drop.
+				var mid := (a + b) / 2
+				var out_dir := Vector2(TileCatalog.DIR_VEC[d]) if d != "x" else (mid - Sculpt.centre(c)).normalized()
+				var beyond := mid + out_dir * 0.02
+				var t := layout.tile_at_point(beyond)
+				var here := sc.height_at(mid - out_dir * 0.02)
+				if t >= 0 and not is_nan(here) and absf(HoleLayout.floor_height(hole.tiles[t], beyond) - here) < Sculpt.JOIN_TOLERANCE:
+					continue
+				var eh := (sc.height_at(a.lerp(b, 0.25) - out_dir * 0.02) + sc.height_at(a.lerp(b, 0.75) - out_dir * 0.02)) / 2
+				add.call({"a": a, "b": b, "kind": "drop", "probe": mid - out_dir * 0.02, "h": eh})
+	# Tile sides partly met by squares keep rails across the gaps.
+	var wt := HoleBuilder.WALL_THICKNESS
+	for s in layout.sockets:
+		for g in s.get("gaps", []):
+			var centre := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
+			var n := Vector2(TileCatalog.DIR_VEC[s.d])
+			var axis := Vector2(1, 0) if s.d == "n" or s.d == "s" else Vector2(0, 1)
+			var mid := centre + n * (TileCatalog.CELL / 2 - wt / 2)
+			var a: Vector2 = mid + axis * (-TileCatalog.CELL / 2 + g.x * Sculpt.Q)
+			var b: Vector2 = mid + axis * (-TileCatalog.CELL / 2 + g.y * Sculpt.Q)
+			obstacles.append({"kind": "segment", "a": a, "b": b})
 
 
 ## Floor height from the grid (NAN off the hole).
@@ -171,9 +261,11 @@ func is_ramp_at(p: Vector2) -> bool:
 
 func _build_grids() -> void:
 	var step := TileCatalog.CELL / GRID
-	for c in cell_tile:
-		var t: int = cell_tile[c]
-		_ramp_cell[c] = TileCatalog.get_def(hole.tiles[t].t).get("floor", "flat") == "ramp"
+	for c in _plan_cells():
+		var t: int = cell_tile.get(c, -1)
+		_ramp_cell[c] = t >= 0 and TileCatalog.get_def(hole.tiles[t].t).get("floor", "flat") == "ramp"
+		if _sculpt_cells.has(c):
+			_ramp_cell[c] = true   # small floor may slope anywhere
 		var cg := PackedFloat32Array()
 		var hg := PackedFloat32Array()
 		cg.resize(GRID * GRID)
@@ -182,7 +274,7 @@ func _build_grids() -> void:
 			for ix in GRID:
 				var p := Vector2(c) * TileCatalog.CELL + Vector2(-1 + (ix + 0.5) * step, -1 + (iz + 0.5) * step)
 				cg[iz * GRID + ix] = clearance(p)
-				hg[iz * GRID + ix] = HoleLayout.floor_height(hole.tiles[t], p)
+				hg[iz * GRID + ix] = floor_y(p)
 		_clear_grid[c] = cg
 		_height_grid[c] = hg
 
@@ -221,9 +313,38 @@ func clear(p: Vector2, margin := MARGIN, allow_cup := false) -> bool:
 func clearance(p: Vector2) -> float:
 	var c := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
 	var t: int = cell_tile.get(c, -1)
-	if t < 0:
-		return -INF
 	var room := INF
+	if _sculpt_cells.has(c) or _sculpt_edges.has(c):
+		if is_nan(floor_y(p)):
+			return -INF
+		for e in _sculpt_edges.get(c, []):
+			# Only edges of the floor that is on top there: a lane's rails under a
+			# bridge do not touch a putt across the bridge.
+			if not e.has("top"):
+				e.top = absf(floor_y(e.probe) - float(e.h)) < 0.05
+			if not e.top:
+				continue
+			var q := Geometry2D.get_closest_point_to_segment(p, e.a, e.b)
+			var dist := q.distance_to(p)
+			if e.kind == "drop":
+				# Past the end of an open edge (round a corner where the floor
+				# turns) only part of the margin applies; the next edge along
+				# carries the rest if the floor really ends there.
+				var ab: Vector2 = e.b - e.a
+				var ea: Vector2 = e.a
+				var tt: float = (p - ea).dot(ab) / maxf(ab.length_squared(), 1e-9)
+				var m := OPEN_MARGIN - MARGIN
+				room = minf(room, dist - (m if tt >= -1e-4 and tt <= 1.0001 else m * 0.4))
+			else:
+				var inward: Vector2 = e.inward
+				# Inside the rail (on its side of the edge): rail thickness.
+				room = minf(room, dist - Sculpt.RAIL_THICKNESS if (p - q).dot(inward) >= 0.0 else dist)
+		if t < 0 or not _on_tile_floor(p, t):
+			# On small floor outside any tile (or raised above it): only
+			# objects and posts still apply.
+			return minf(room, _object_room(p, c))
+	elif t < 0:
+		return -INF
 	var local := p - Vector2(c) * TileCatalog.CELL
 	var half := TileCatalog.CELL / 2
 	for i in 4:
@@ -262,6 +383,17 @@ func clearance(p: Vector2) -> float:
 		# Keep well clear of a spike pit's edge, like an open drop.
 		var lq := p - origin
 		room = minf(room, maxf(absf(lq.x), absf(lq.y)) - TileCatalog.PIT_SIZE / 2 - (OPEN_MARGIN - MARGIN))
+	return minf(room, _object_room(p, c))
+
+
+## Is the floor at p the tile's own (not small floor raised above it)?
+func _on_tile_floor(p: Vector2, t: int) -> bool:
+	return absf(HoleLayout.floor_height(hole.tiles[t], p) - floor_y(p)) < 0.01
+
+
+## Room left by rail posts and objects at p.
+func _object_room(p: Vector2, c: Vector2i) -> float:
+	var room := INF
 	for q in _posts.get(c, []):
 		room = minf(room, maxf(absf(p.x - q.x), absf(p.y - q.y)) - POST_HALF)
 	for o in obstacles:
@@ -576,6 +708,68 @@ func _collect_obstacles() -> void:
 						"base": o.y * TileCatalog.STEP, "height": float(ws[1])})
 
 
+## Stopping points over small floor: grid points 0.25 m apart that are
+## flat and clear, kept greedily from the roomiest down so no two are closer
+## than SQUARE_POINT_GAP (that puts them along lane centrelines).
+func _square_waypoints() -> void:
+	var cand := []
+	var seen := {}
+	for sc in _sculpt:
+		for c in sc.index:
+			for v in [c, c + Vector2i(1, 0), c + Vector2i(0, 1), c + Vector2i(1, 1)]:
+				if seen.has(v):
+					continue
+				seen[v] = true
+				var p := Vector2(v) * Sculpt.Q
+				if tile_at(p) >= 0 and _on_tile_floor(p, tile_at(p)):
+					continue   # tile floor has its own points
+				if not _stop_spot(p):
+					continue
+				var room := clearance(p)
+				if room < PLAN_MARGIN or p.distance_to(_cup2) < 0.3:
+					continue
+				cand.append([-room, p.x, p.y])
+	# Just inside a tile where small floor meets its side, in line with each
+	# opening, so putts can thread from a narrow lane into the tile.
+	for sk in layout.sockets:
+		if not sk.get("sculpt", false):
+			continue
+		var centre := Vector2(sk.cell.x, sk.cell.z) * TileCatalog.CELL
+		var n := Vector2(TileCatalog.DIR_VEC[sk.d])
+		var axis := Vector2(1, 0) if sk.d == "n" or sk.d == "s" else Vector2(0, 1)
+		var cover: Array[bool] = []
+		cover.resize(Sculpt.PER_CELL)
+		cover.fill(true)
+		for g in sk.get("gaps", []):
+			for i in range(g.x, g.y):
+				cover[i] = false
+		var start := -1
+		for i in Sculpt.PER_CELL + 1:
+			var on := i < Sculpt.PER_CELL and cover[i]
+			if on and start < 0:
+				start = i
+			elif not on and start >= 0:
+				var along := -TileCatalog.CELL / 2 + (start + i) * 0.5 * Sculpt.Q
+				for inset in [0.3, 0.6]:
+					var p: Vector2 = centre + n * (TileCatalog.CELL / 2 - float(inset)) + axis * along
+					if _stop_spot(p) and clearance(p) >= PLAN_MARGIN and p.distance_to(_cup2) >= 0.3:
+						cand.append([-clearance(p) - 10.0, p.x, p.y])   # entrance points: kept first, closer spacing
+				start = -1
+	cand.sort()
+	for item in cand:
+		var p := Vector2(item[1], item[2])
+		var gap := 0.2 if float(item[0]) < -9.0 else SQUARE_POINT_GAP
+		var near := false
+		for w in waypoints:
+			if Vector2(w.x, w.z).distance_to(p) < gap:
+				near = true
+				break
+		if near:
+			continue
+		waypoints.append(Vector3(p.x, floor_y(p), p.y))
+		is_centre.append(true)
+
+
 func _build_waypoints() -> void:
 	waypoints.append(cup)
 	is_centre.append(true)
@@ -597,6 +791,8 @@ func _build_waypoints() -> void:
 				continue
 			waypoints.append(Vector3(p.x, floor_y(p), p.y))
 			is_centre.append(off == Vector2.ZERO)
+	if not _sculpt.is_empty():
+		_square_waypoints()
 
 
 ## Somewhere a ball can come to rest: floor, flat, not on a kicker or wall.
@@ -613,7 +809,13 @@ func _stop_spot(p: Vector2) -> bool:
 ## Steeper than the ball can rest on, here or within 20 cm (so not the top
 ## of a mound or the bottom of a dip), or next to a hole in the floor.
 func _on_slope(p: Vector2) -> bool:
-	for off in [Vector2.ZERO, Vector2(0.2, 0), Vector2(-0.2, 0), Vector2(0, 0.2), Vector2(0, -0.2)]:
+	# On small floor look closer (lanes can be 0.5 m wide; clearance already
+	# keeps spots away from its edges).
+	var r := 0.2
+	var t := tile_at(p)
+	if not _sculpt.is_empty() and (t < 0 or not _on_tile_floor(p, t)):
+		r = 0.1
+	for off in [Vector2.ZERO, Vector2(r, 0), Vector2(-r, 0), Vector2(0, r), Vector2(0, -r)]:
 		var q: Vector2 = p + off
 		var dx := floor_y(q + Vector2(0.05, 0)) - floor_y(q - Vector2(0.05, 0))
 		var dz := floor_y(q + Vector2(0, 0.05)) - floor_y(q - Vector2(0, 0.05))
