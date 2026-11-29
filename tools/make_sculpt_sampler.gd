@@ -24,6 +24,11 @@ func _initialize() -> void:
 	ed.rail_outline(_rect(10, -16, 19, -15))
 	for z in range(-12, -4):
 		ed.set_fine_rail(Vector2i(-2, z), "w", false)
+	# A soft hill pulled up in the corner (Slope tool, 0.75 m radius).
+	var hill := []
+	for item in ed.slope_region(Vector2i(0, -15), 0.75, Vector2(0.05, -3.7)):
+		hill.append([item[0], item[1], 0.15 * float(item[2])])
+	ed.set_corner_heights(hill)
 	ed.hole.objects.clear()
 	var err := h.save_json("res://holes/sculpt_sampler.json")
 	print("saved: %s, valid: %s" % [error_string(err), HoleValidator.check(h).ok])

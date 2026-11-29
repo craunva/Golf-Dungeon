@@ -23,6 +23,7 @@ func _run() -> void:
 	await _test_small_floor()
 	await _test_ball()
 	await _test_select_bench()
+	await _test_slope_bench()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -607,6 +608,43 @@ func _test_select_bench() -> void:
 	var n := edit.hole.tiles.size()
 	ws.delete_selection()
 	_check(edit.hole.tiles.size() == n - 2 and not ws.has_selection, "Delete removes the selected tiles")
+	ws.queue_free()
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## The Slope tool on the bench: radius on the stick, trigger on a point of
+## small floor and lift the hand to pull it, one undo step.
+func _test_slope_bench() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	var r: XRController3D = ws.right
+	_put(ws.left, Vector3(-3, 0.3, 2))
+	edit.paint_squares(_sq(8, -8, 23, 7), 0.0)     # 4 m pad east of the tee row
+	await _frames(2)
+	ws.set_tool("slope")
+	_check(ws.slope_radius == 1.0, "Slope starts with a 1 m radius")
+	await _input(ws, r, {"stick": Vector2(1, 0)})
+	await _input(ws, r, {})
+	_check(ws.slope_radius == 2.0, "stick right widens it")
+	await _input(ws, r, {"stick": Vector2(-1, 0)})
+	await _input(ws, r, {})
+	var at := Vector3(4.0, 0, 0.0)
+	_put(r, _on_model(ws, at))
+	await _frames(1)
+	_check(ws.slope_cursor != null and ws.slope_cursor.visible, "the point and its radius show")
+	var undo_before := edit._undo.size()
+	await _input(ws, r, {"trigger": 1.0})
+	var s: float = ws.table_scale()
+	_put(r, _on_model(ws, at) + Vector3(0, 0.3 * s, 0))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	await _frames(2)
+	var sq := edit.square_index(Vector2i(16, 0))
+	_check(sq >= 0 and absf(float(edit.hole.sculpt[sq].h[Sculpt.NW]) - 0.3) < 0.03, "lifting the hand pulls the point up 0.3 m (%.3f)" % float(edit.hole.sculpt[sq].h[Sculpt.NW]))
+	_check(edit._undo.size() == undo_before + 1, "the whole pull is one undo step")
+	edit.undo()
+	_check(absf(float(edit.hole.sculpt[sq].h[Sculpt.NW])) < 1e-5, "undo flattens it")
 	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null

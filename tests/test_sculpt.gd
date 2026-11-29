@@ -13,7 +13,9 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_joins()
 	_test_path_and_save()
+	_test_slopes()
 	await _test_build_and_roll()
+	await _test_hump_roll()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -180,5 +182,96 @@ func _test_build_and_roll() -> void:
 			break
 	_check(main.ball.global_position.z > -1.0 and main.ball.global_position.y > -0.1, "the tee's rail beside the lane keeps the ball on (z %.2f)" % main.ball.global_position.z)
 	_check(bounced and bx < 0.5 - Sculpt.RAIL_THICKNESS and main.ball.global_position.y > -0.1, "the thin rail bounces the ball back onto the lane (x %.2f)" % bx)
+	main.queue_free()
+	await process_frame
+
+
+## A pad of small floor 4 m square centred on the origin's cell (0, -2).
+func _pad() -> HoleEdit:
+	var ed := HoleEdit.new()
+	ed.paint_squares(_rect(-8, -24, 7, -9), 0.0)
+	return ed
+
+
+func _corner_h(ed: HoleEdit, v: Vector2i) -> Array:
+	var out := []
+	var sc := Sculpt.new(ed.hole)
+	for c in [v, v - Vector2i(1, 0), v - Vector2i(0, 1), v - Vector2i(1, 1)]:
+		if sc.has(c):
+			var cs := Sculpt.corners(c)
+			for k in 4:
+				if cs[k].distance_to(Vector2(v) * Sculpt.Q) < 1e-4:
+					out.append(float(sc.heights(c)[k]))
+	return out
+
+
+func _test_slopes() -> void:
+	var ed := _pad()
+	var v := Vector2i(0, -16)                    # the point at (0, -4 m)
+	var region := ed.slope_region(v, 1.0, Vector2(0.1, -3.9))
+	_check(region.size() > 40, "a 1 m pull reaches the squares around the point (%d corners)" % region.size())
+	var changes := []
+	for item in region:
+		changes.append([item[0], item[1], 0.3 * float(item[2])])
+	ed.set_corner_heights(changes)
+	var top := _corner_h(ed, v)
+	_check(top.size() == 4 and top.min() > 0.299, "the pulled point rises 0.3 m in all four squares around it")
+	var half := _corner_h(ed, v + Vector2i(2, 0))   # 0.5 m away: half way down the cosine
+	_check(half.size() == 4 and absf(half[0] - 0.15) < 0.01 and half.max() - half.min() < 1e-5, "0.5 m out it is half as high, the same in every square (%s)" % [half])
+	var edge := _corner_h(ed, v + Vector2i(4, 0))
+	_check(edge.max() < 1e-5, "at the radius it does not move")
+	var sc := Sculpt.new(ed.hole)
+	var layout := HoleLayout.new(ed.hole)
+	var broken := 0
+	for c in sc.index:
+		for d in ["e", "s"]:
+			if sc.has(c + TileCatalog.DIR_VEC[d]) and sc.edge_kind(c, d, layout) != "square":
+				broken += 1
+	_check(broken == 0, "every square still joins its neighbours (smooth hill, no steps)")
+	_check(sc.floor_meshes(-1.0, null, null).size() == 1, "and builds as one floor piece")
+	_check(ed.steepest_slope() > 10.0 and ed.steepest_slope() < 30.0, "steepest slope %.1f degrees" % ed.steepest_slope())
+	# Radius 0: just the one point.
+	var ed2 := _pad()
+	var r0 := ed2.slope_region(v, 0.0, Vector2(0.1, -3.9))
+	_check(r0.size() == 4, "radius 0 moves only the point (4 corners)")
+	# A raised block beside the floor is left alone by a pull on the floor.
+	var ed3 := _pad()
+	ed3.paint_squares(_rect(0, -16, 1, -15), 0.5)
+	var r3 := ed3.slope_region(Vector2i(0, -16), 1.0, Vector2(-0.1, -4.1))
+	var touched := {}
+	for item in r3:
+		touched[item[0]] = true
+	_check(not touched.has(ed3.square_index(Vector2i(0, -16))), "a pull on the floor leaves a raised block beside it alone")
+
+
+## Real physics on a pulled hill: a ball dropped on its side rolls off it.
+func _test_hump_roll() -> void:
+	var ed := _pad()
+	ed.hole.add_tile("tee", 0, 0, 0)
+	ed.hole.add_tile("room_cup", 0, 0, -4)
+	var region := ed.slope_region(Vector2i(0, -16), 1.5, Vector2(0.1, -3.9))
+	var changes := []
+	for item in region:
+		changes.append([item[0], item[1], 0.25 * float(item[2])])
+	ed.set_corner_heights(changes)
+	var main: Node = load("res://main.tscn").instantiate()
+	main.hole_data = ed.hole
+	root.add_child(main)
+	for i in 10:
+		await physics_frame
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(0.01, 2, -3.99), Vector3(0.01, -2, -3.99), HoleBuilder.FLOOR_LAYER))
+	_check(not hit.is_empty() and absf(hit.position.y - 0.25) < 0.02, "the hill top is at 0.25 m (%.3f)" % (hit.position.y if not hit.is_empty() else -1.0))
+	var side := Vector3(0.5, 0, -4.0)
+	var fh := space.intersect_ray(PhysicsRayQueryParameters3D.create(side + Vector3(0, 2, 0), side - Vector3(0, 2, 0), HoleBuilder.FLOOR_LAYER))
+	main.ball.place(fh.position)
+	for i in 3:
+		await physics_frame
+	main.ball.putt(Vector3.RIGHT, 0.01)
+	for i in 300:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+	_check(main.ball.global_position.x > 1.2, "a ball dropped on its side rolls off the hill (x %.2f)" % main.ball.global_position.x)
 	main.queue_free()
 	await process_frame

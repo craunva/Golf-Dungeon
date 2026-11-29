@@ -69,6 +69,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 			piece.name = "Sculpt"
 			piece.mesh = m
 			csg.add_child(piece)
+		var shape := sculpt.felt_overlay(theme.palette.felt)
+		if shape:
+			root.add_child(shape)
 
 	# --- Cups --------------------------------------------------------------
 	var sensor: Area3D = null

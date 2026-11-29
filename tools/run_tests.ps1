@@ -44,7 +44,7 @@ foreach ($s in $suites) {
 	$sw.Stop()
 	$lines = Get-Content $log
 	$fails = @($lines | Where-Object { $_ -match "^\s*FAIL " })
-	$errors = @($lines | Where-Object { $_ -match "SCRIPT ERROR|Parse Error" })
+	$errors = @($lines | Where-Object { $_ -match "SCRIPT ERROR|Parse Error|String formatting error" })
 	# A script error (parse error, bad call) fails the suite even if it printed PASS.
 	$ok = ($code -eq 0) -and ($lines -match "^PASS \(").Count -gt 0 -and $errors.Count -eq 0
 	$status = if ($ok) { "PASS" } else { "FAIL" }

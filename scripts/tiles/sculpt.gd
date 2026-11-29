@@ -322,6 +322,55 @@ static func _rail_record(d: String, line: int, r: Dictionary) -> Dictionary:
 ## rejects), and the CSG union merges them with the tiles into one seamless
 ## floor, so the ball rolls from tiles onto squares with no seam.
 func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material) -> Array[ArrayMesh]:
+	var reg := _regions()
+	var out: Array[ArrayMesh] = []
+	for r in reg.list.size():
+		out.append(_region_mesh(reg.list[r], reg.of, r, bottom_y, top_mat, side_mat))
+	return out
+
+
+## Visual only: a smooth, height-tinted copy of the felt 2 mm above every
+## region that is not flat (lighter moss on rises), like the tiles' shaped
+## floors, because flat-shaded felt hides gentle slopes. null if all flat.
+func felt_overlay(felt: Color) -> MeshInstance3D:
+	var reg := _regions()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var any := false
+	for list in reg.list:
+		var lo := INF
+		var hi := -INF
+		for c in list:
+			for v in heights(c):
+				lo = minf(lo, float(v))
+				hi = maxf(hi, float(v))
+		if hi - lo < 1e-4:
+			continue
+		any = true
+		for c in list:
+			var cs := corners(c)
+			var h := heights(c)
+			for k in [0, 1, 2, 0, 2, 3]:
+				var lift: float = (float(h[k]) - lo) * HoleBuilder.FELT_TINT_PER_M
+				st.set_color(felt.lerp(HoleBuilder.FELT_HIGH, minf(1.0, lift * 2.5)))
+				st.add_vertex(Vector3(cs[k].x, float(h[k]) + 0.002, cs[k].y))
+	if not any:
+		return null
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "SculptFeltShape"
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.95
+	mi.material_override = m
+	return mi
+
+
+## Regions of squares whose shared edges match exactly: {list: [[cells]], of: {cell: region}}.
+func _regions() -> Dictionary:
 	var region := {}
 	var regions: Array = []
 	for c in index:
@@ -339,10 +388,7 @@ func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material) -> Arr
 					region[n] = regions.size()
 					list.append(n)
 		regions.append(list)
-	var out: Array[ArrayMesh] = []
-	for r in regions.size():
-		out.append(_region_mesh(regions[r], region, r, bottom_y, top_mat, side_mat))
-	return out
+	return {"list": regions, "of": region}
 
 
 func _exact(c: Vector2i, n: Vector2i, d: String) -> bool:

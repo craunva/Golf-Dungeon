@@ -17,6 +17,10 @@ extends Node3D
 ##     removes what is under the tip. Edges flips the nearest edge between a
 ##     rail and open.
 ##   Right stick (not holding anything): turns / raises the paint ghost.
+##   Ball: trigger picks up a test ball, release drops or flicks it.
+##   Select: trigger-drag a box; grip inside it moves it; Copy stamps copies.
+##   Slope: trigger on small floor and lift/lower the hand to pull a point;
+##     stick left/right sets the radius.
 ##   B: next tool.  A: play at life size.  Left X: undo.  Left Y: redo.
 ##   Point at the palette with the right hand and pull the trigger to click.
 ## Desktop (for checking without a headset): left click/drag = tool, right
@@ -79,7 +83,7 @@ var edit: HoleEdit
 var is_vr := false
 
 ## Tool state shared by VR and desktop.
-var tool := "paint"                 # paint, erase, edges, ball, select
+var tool := "paint"                 # paint, erase, edges, ball, select, slope
 var brush := "plaza"                # a TileCatalog id or a HoleEdit.OBJECTS type
 var rotation_deg := 0               # rotation for new tiles (90 steps) and objects
 var layer := 0                      # height step new tiles go on
@@ -122,6 +126,19 @@ var sel_box: MeshInstance3D
 var _sel_start := Vector2i.ZERO
 var _selecting := false
 var _clip_serial := 0
+
+## Slope tool: trigger on small floor grabs the nearest grid point; moving
+## the hand up or down pulls it (the point follows the tip's height in the
+## hole), and points within the radius follow with a smooth falloff. Stick
+## left/right sets the radius. Heights snap to SLOPE_SNAP unless Snap is off.
+const SLOPE_RADII := [0.0, 0.5, 1.0, 2.0, 4.0]
+const SLOPE_SNAP := 0.05
+## Warn when a square gets steeper than this (degrees); the ramp tile is 14.
+const SLOPE_WARN_DEG := 20.0
+var slope_radius := 1.0
+var slope_cursor: MeshInstance3D
+var _slope := {}                    # while pulling: {v, start_y, region, base}
+var _last_rebuild := 0.0
 var _sel_row: Control
 
 ## Node the hole is built under; its local space is hole metres.
@@ -225,8 +242,15 @@ func set_hole(h: HoleData, save_path := "") -> void:
 
 
 func _on_changed() -> void:
-	_autosave()
 	_sim_dirty = true
+	# While a slope is being pulled the model is rebuilt ten times a second
+	# at most (and once on release), and autosave waits for the release.
+	if not _slope.is_empty():
+		var now := Time.get_ticks_msec() / 1000.0
+		if now - _last_rebuild < 0.1:
+			_refresh_ui()
+			return
+	_autosave()
 	if not _rebuild_queued:
 		_rebuild_queued = true
 		_rebuild.call_deferred()
@@ -368,6 +392,7 @@ func table_scale() -> float:
 ## it is a model to look at, and the hands find things by grid maths.
 func _rebuild() -> void:
 	_rebuild_queued = false
+	_last_rebuild = Time.get_ticks_msec() / 1000.0
 	if hole_root:
 		hole_root.queue_free()
 	hole_root = Node3D.new()
@@ -502,6 +527,10 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			if edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z))) >= 0:
 				return edit.erase_squares(fine_block(p))
 			return edit.erase_at(cell)
+		"slope":
+			if first:
+				return slope_grab(p)
+			return slope_pull(p.y)
 		"select":
 			if first:
 				_sel_start = cell
@@ -618,6 +647,11 @@ func carrying() -> Dictionary:
 
 ## Stick or key turn: the carried piece if any, else the paint brush.
 func turn(steps: int) -> void:
+	if _carried.is_empty() and tool == "slope":
+		var i := clampi(SLOPE_RADII.find(slope_radius) - steps, 0, SLOPE_RADII.size() - 1)
+		slope_radius = SLOPE_RADII[i]
+		_refresh_ui()
+		return
 	if not _carried.is_empty() and _carried.kind in ["group", "stamp"]:
 		_set_status("Turning a selection is not in yet; move it, then turn single tiles.")
 		return
@@ -716,6 +750,56 @@ func _update_sel_box() -> void:
 	sel_box.position = Vector3(mid.x, layer * TileCatalog.STEP + 0.3, mid.y)
 
 
+# --- Slope tool ---------------------------------------------------------------------
+
+static func nearest_vertex(p: Vector3) -> Vector2i:
+	return Vector2i(roundi(p.x / Sculpt.Q), roundi(p.z / Sculpt.Q))
+
+
+## Grab the small-floor point nearest the tip. Returns false off small floor.
+func slope_grab(p: Vector3) -> bool:
+	var v := nearest_vertex(p)
+	var region := edit.slope_region(v, slope_radius, Vector2(p.x, p.z))
+	if region.is_empty():
+		_slope = {}
+		return false
+	var base := []
+	for item in region:
+		base.append(float(edit.hole.sculpt[item[0]].h[item[1]]))
+	_slope = {"v": v, "start_y": p.y, "region": region, "base": base}
+	return true
+
+
+## Pull the grabbed point to follow the tip's height (hole metres).
+func slope_pull(tip_y: float) -> bool:
+	if _slope.is_empty():
+		return false
+	var delta: float = tip_y - float(_slope.start_y)
+	if snap:
+		delta = snappedf(delta, SLOPE_SNAP)
+	var changes := []
+	var region: Array = _slope.region
+	for i in region.size():
+		var h: float = float(_slope.base[i]) + delta * float(region[i][2])
+		if snap:
+			h = snappedf(h, 0.005)
+		if absf(float(edit.hole.sculpt[region[i][0]].h[region[i][1]]) - h) > 1e-5:
+			changes.append([region[i][0], region[i][1], h])
+	return edit.set_corner_heights(changes)
+
+
+func slope_release() -> void:
+	if _slope.is_empty():
+		return
+	_slope = {}
+	var steep := edit.steepest_slope()
+	if steep > SLOPE_WARN_DEG:
+		_set_status("Steep: %d° somewhere (the ramp tile is 14°). A putt may not climb it." % roundi(steep))
+	if _rebuild_queued == false:
+		_rebuild_queued = true
+		_rebuild.call_deferred()
+
+
 func set_tool(t: String) -> void:
 	tool = t
 	_ghost_key = ""
@@ -723,7 +807,7 @@ func set_tool(t: String) -> void:
 
 
 func next_tool() -> void:
-	var tools := ["paint", "erase", "edges", "ball", "select"]
+	var tools := ["paint", "erase", "edges", "ball", "select", "slope"]
 	set_tool(tools[(tools.find(tool) + 1) % tools.size()])
 
 
@@ -757,6 +841,8 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 		edge_cursor.visible = false
 		ghost.visible = false
 		fine_cursor.visible = false
+		if slope_cursor:
+			slope_cursor.visible = false
 		return
 	var p := hole_point(world)
 	var cell := cell_of(p)
@@ -764,6 +850,8 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 	cursor.visible = false
 	ghost.visible = false
 	fine_cursor.visible = false
+	if slope_cursor:
+		slope_cursor.visible = false
 	var under := edit.square_index(Sculpt.fine_of(Vector2(p.x, p.z)))
 	if not _carried.is_empty():
 		if _carried.kind in ["group", "stamp"]:
@@ -781,6 +869,9 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			ghost.position = Vector3(xz.x, edit.level_at(xz) * TileCatalog.STEP, xz.y)
 		return
 	match tool:
+		"slope":
+			_show_slope_cursor(p)
+			return
 		"paint" when is_fine_brush():
 			_show_fine_cursor(p, fine_height(), Color(0.3, 0.9, 0.4, 0.5))
 		"erase" when under >= 0:
@@ -827,6 +918,34 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			edge_cursor.rotation = Vector3(0, PI / 2 if dv.x != 0 else 0.0, 0)
 			# Gold = railed now (will open), red = open now (will get a rail).
 			edge_cursor.material_override = _flat_material(Color(0.83, 0.69, 0.22, 0.7) if railed else Color(0.85, 0.25, 0.2, 0.7))
+
+
+## The point the Slope tool would grab, with a disc showing its radius.
+func _show_slope_cursor(p: Vector3) -> void:
+	if slope_cursor == null:
+		slope_cursor = MeshInstance3D.new()
+		slope_cursor.name = "SlopeCursor"
+		var cm := CylinderMesh.new()
+		cm.height = 0.02
+		cm.top_radius = 1.0
+		cm.bottom_radius = 1.0
+		slope_cursor.mesh = cm
+		slope_cursor.material_override = _flat_material(Color(0.95, 0.8, 0.3, 0.35))
+		content.add_child(slope_cursor)
+	var v := nearest_vertex(p) if _slope.is_empty() else (_slope.v as Vector2i)
+	var vp := Vector2(v) * Sculpt.Q
+	var y := p.y
+	var sc := Sculpt.new(edit.hole)
+	for c in [v, v - Vector2i(1, 0), v - Vector2i(0, 1), v - Vector2i(1, 1)]:
+		if sc.has(c):
+			var cs := Sculpt.corners(c)
+			for k in 4:
+				if cs[k].distance_to(vp) < 1e-4:
+					y = float(sc.heights(c)[k])
+	var r := maxf(slope_radius, Sculpt.Q * 0.3)
+	slope_cursor.visible = true
+	slope_cursor.scale = Vector3(r, 1, r)
+	slope_cursor.position = Vector3(vp.x, y + 0.02, vp.y)
 
 
 ## The Small floor brush footprint at a height, as a see-through slab.
@@ -1046,7 +1165,7 @@ func _build_ui() -> void:
 	var tools := HBoxContainer.new()
 	tools.add_theme_constant_override("separation", 4)
 	col.add_child(tools)
-	for t in ["paint", "erase", "edges", "ball", "select"]:
+	for t in ["paint", "erase", "edges", "ball", "select", "slope"]:
 		var b := _button(t.capitalize(), func(): set_tool(t), 16)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
@@ -1229,7 +1348,7 @@ func _refresh_ui() -> void:
 		(_brush_buttons[k] as Button).button_pressed = k == brush
 	for k in _tool_buttons:
 		(_tool_buttons[k] as Button).button_pressed = k == tool
-	_snap_button.text = "Snap objects: %s" % ("on (0.25 m, 15°)" if snap else "off")
+	_snap_button.text = "Snap: %s" % ("on (objects 0.25 m / 15°, slopes 5 cm)" if snap else "off")
 	_par_label.text = "  Par %d  " % edit.hole.par
 	if _sel_row:
 		_sel_row.visible = has_selection
@@ -1237,8 +1356,10 @@ func _refresh_ui() -> void:
 	if status_label:
 		var what: String = PALETTE_LABELS.get(brush, TileCatalog.get_def(brush).get("name", brush.capitalize())) if not is_object_brush() else brush.capitalize()
 		var report := HoleValidator.check(edit.hole)
-		var how := "size %d · height %.3g m" % [fine_size, fine_height()] if is_fine_brush() \
+		var how := "size %d · height %s m" % [fine_size, snappedf(fine_height(), 0.001)] if is_fine_brush() \
 				else "turn %d° · height %d" % [rotation_deg, layer]
+		if tool == "slope":
+			how = "radius %s m%s" % [slope_radius, " · snap 5 cm" if snap else ""]
 		status_label.text = "%s · %s · %s · 1:%d%s\n%s" % [
 			tool.capitalize(), what, how, roundi(1.0 / table_scale()),
 			"  · unsaved" if edit.dirty else "",
@@ -1506,10 +1627,13 @@ func vr_step(delta: float) -> void:
 		rs.trigger = false
 		if tool == "ball" and not _trigger_on_panel:
 			ball_release(hole_point(tip_of(right)))
+		if tool == "slope":
+			slope_release()
+			_autosave()
 		_selecting = false
 		_trigger_on_panel = false
 		end_stroke()
-	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select"] or (tool in ["paint", "erase"] and not is_object_brush())):
+	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope"] or (tool in ["paint", "erase"] and not is_object_brush())):
 		tool_at(hole_point(tip_of(right)), false)
 
 	# Right stick: turn / raise the carried piece or the brush (not while
@@ -1667,6 +1791,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					tool_at(hole_point(w), true)
 				elif not event.pressed:
 					_selecting = false
+					if tool == "slope":
+						slope_release()
+						_autosave()
 					if tool == "ball" and w != null:
 						ball_release(hole_point(w))
 					end_stroke()
@@ -1699,6 +1826,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _desk_pan:
 			drag_world(w)
+		elif _desk_tool_down and tool == "slope":
+			# Desktop: drag the mouse up to raise the point (1 cm per pixel).
+			if not _slope.is_empty():
+				_slope.mouse_y = float(_slope.get("mouse_y", 0.0)) - event.relative.y * 0.01
+				slope_pull(float(_slope.start_y) + float(_slope.mouse_y))
+			return
 		elif _desk_tool_down and (tool in ["edges", "ball", "select"] or (tool in ["paint", "erase"] and not is_object_brush())):
 			tool_at(hole_point(w), false)
 		show_cursor(w + Vector3(0, 0.01, 0))

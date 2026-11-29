@@ -604,6 +604,85 @@ func erase_squares(cells: Array[Vector2i]) -> bool:
 	return true
 
 
+## Slopes: the squares' corners a pull at fine vertex `v` (corner grid
+## coordinates, metres = v * Q) moves, and by how much (weight 0..1).
+## Starts from the squares touching v whose corner there is at the height of
+## the square the point `from` is in (so a raised block beside the floor is
+## left alone), then spreads through joined squares that have a corner within
+## `radius` metres. Weight falls off smoothly (cosine) to 0 at the radius;
+## radius 0 moves just that point. Returns [[square index, corner, weight]].
+func slope_region(v: Vector2i, radius: float, from: Vector2) -> Array:
+	var sc := Sculpt.new(hole)
+	var layout := HoleLayout.new(hole)
+	var vp := Vector2(v) * Sculpt.Q
+	var start := Sculpt.fine_of(from)
+	var h0 := NAN
+	if sc.has(start):
+		var cs := Sculpt.corners(start)
+		for k in 4:
+			if cs[k].distance_to(vp) < 1e-4:
+				h0 = float(sc.heights(start)[k])
+	var seeds: Array[Vector2i] = []
+	for c in [v, v - Vector2i(1, 0), v - Vector2i(0, 1), v - Vector2i(1, 1)]:
+		if not sc.has(c):
+			continue
+		var cs := Sculpt.corners(c)
+		for k in 4:
+			if cs[k].distance_to(vp) < 1e-4 and (is_nan(h0) or absf(float(sc.heights(c)[k]) - h0) <= Sculpt.JOIN_TOLERANCE):
+				seeds.append(c)
+	var seen := {}
+	var queue := seeds.duplicate()
+	for c in seeds:
+		seen[c] = true
+	var out: Array = []
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_front()
+		var cs := Sculpt.corners(c)
+		var any := false
+		for k in 4:
+			var d := cs[k].distance_to(vp)
+			var w := 0.0
+			if radius <= 0.0:
+				w = 1.0 if d < 1e-4 else 0.0
+			elif d < radius:
+				w = 0.5 * (1.0 + cos(PI * d / radius))
+			if w > 0.0:
+				out.append([sc.index[c], k, w])
+				any = true
+		if not any or radius <= 0.0:
+			continue
+		for d in TileCatalog.DIRS:
+			var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+			if not seen.has(n) and sc.has(n) and sc.edge_kind(c, d, layout) == "square":
+				seen[n] = true
+				queue.append(n)
+	return out
+
+
+## Set corner heights: [[square index, corner, height]] (one undo step, or
+## part of the current stroke).
+func set_corner_heights(changes: Array) -> bool:
+	if changes.is_empty():
+		return false
+	_begin()
+	for ch in changes:
+		var h: Array = (hole.sculpt[ch[0]].h as Array).duplicate()
+		h[ch[1]] = float(ch[2])
+		hole.sculpt[ch[0]].h = h
+	_done()
+	return true
+
+
+## Steepest slope of any square (degrees), measured along its edges.
+func steepest_slope() -> float:
+	var worst := 0.0
+	for q in hole.sculpt:
+		var h: Array = q.h
+		for e in [[0, 1], [1, 2], [2, 3], [3, 0]]:
+			worst = maxf(worst, rad_to_deg(atan(absf(float(h[e[0]]) - float(h[e[1]])) / Sculpt.Q)))
+	return worst
+
+
 ## The edge of the fine square under a point that the point is nearest.
 static func nearest_fine_edge(p: Vector2) -> Dictionary:
 	var c := Sculpt.fine_of(p)
