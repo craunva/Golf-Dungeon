@@ -14,6 +14,7 @@ extends Node3D
 ## once and goes straight into that hole.
 
 const GAME_SCENE := "res://main.tscn"
+const WORKSHOP_SCENE := "res://workshop.tscn"
 const HOLE_DIRS := ["res://holes", "user://holes"]
 ## Tabletop model of the highlighted hole in VR: its longest side, in metres.
 const DIORAMA_SIZE := 0.6
@@ -134,6 +135,16 @@ func start_game(path: String, data: HoleData = null) -> Node:
 	return game
 
 
+## Replace the menu with the hole workshop.
+func open_workshop() -> Node:
+	var ws: Node = load(WORKSHOP_SCENE).instantiate()
+	var tree := get_tree()
+	tree.root.add_child(ws)
+	tree.current_scene = ws
+	queue_free()
+	return ws
+
+
 func _cmdline_hole() -> String:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--hole="):
@@ -157,6 +168,10 @@ func _build_list_panel() -> PanelContainer:
 	col.add_child(UIStyle.label("Golf Dungeon", 34, UIStyle.GOLD))
 	col.add_child(UIStyle.label("Pick a hole", 18, UIStyle.MUTED))
 	col.add_child(_build_generator_row())
+	var ws := UIStyle.button("Hole workshop (build and edit holes)")
+	ws.name = "WorkshopButton"
+	ws.pressed.connect(open_workshop, CONNECT_DEFERRED)
+	col.add_child(ws)
 	_status = UIStyle.label("", 14, UIStyle.MUTED, true)
 	col.add_child(_status)
 

@@ -5,13 +5,16 @@ extends Resource
 ## generator all read and write. It saves as versioned JSON (see save_json),
 ## never as .tres/.tscn, because a Godot resource from a stranger can run code.
 ##
-## JSON layout (format "golfdungeon.hole", version 1):
+## JSON layout (format "golfdungeon.hole", version 2):
 ##   tiles:      [{t, x, y, z, r}]  t = TileCatalog id, x/z = cell, y = height step, r = degrees
 ##   objects:    [{type, x, y, z, r, params}]  e.g. "block" bumpers, "torch" decor
 ##   open_edges: [{x, y, z, d}]  cell edges left without a rail (the ball can fall off)
+##   rails:      [{x, y, z, d}]  cell edges that always get a rail, even where two
+##               tiles join (version 2; the workshop's edge toggle writes both lists)
+## Version history: 1 = first format; 2 = adds `rails` (v1 files load unchanged).
 
 const FORMAT := "golfdungeon.hole"
-const VERSION := 1
+const VERSION := 2
 ## Size cap so a bad file cannot freeze the game (cells).
 const MAX_SIZE := Vector3i(64, 16, 64)
 const MAX_TILES := 2048
@@ -27,6 +30,7 @@ const MAX_OBJECTS := 512
 @export var tiles: Array[Dictionary] = []
 @export var objects: Array[Dictionary] = []
 @export var open_edges: Array[Dictionary] = []
+@export var rails: Array[Dictionary] = []
 
 ## Derived from the tiles by refresh(): ball start point and cup centre (top of floor).
 var tee := Vector3.ZERO
@@ -50,11 +54,26 @@ func add_open_edge(x: int, y: int, z: int, d: String) -> HoleData:
 	return self
 
 
+func add_rail(x: int, y: int, z: int, d: String) -> HoleData:
+	rails.append({"x": x, "y": y, "z": z, "d": d})
+	return self
+
+
 func is_edge_open(x: int, y: int, z: int, d: String) -> bool:
-	for e in open_edges:
+	return _edge_index(open_edges, x, y, z, d) >= 0
+
+
+## A rail was asked for on this socket's edge, even if it joins a neighbour.
+func is_edge_railed(x: int, y: int, z: int, d: String) -> bool:
+	return _edge_index(rails, x, y, z, d) >= 0
+
+
+static func _edge_index(list: Array[Dictionary], x: int, y: int, z: int, d: String) -> int:
+	for i in list.size():
+		var e: Dictionary = list[i]
 		if e.x == x and e.y == y and e.z == z and e.d == d:
-			return true
-	return false
+			return i
+	return -1
 
 
 ## Recompute tee and cup positions from the tiles.
@@ -98,7 +117,7 @@ func to_dict() -> Dictionary:
 		"author": author, "theme": theme, "enclosure": enclosure, "par": par,
 		"catalog_version": TileCatalog.VERSION,
 		"tiles": tiles.duplicate(true), "objects": objects.duplicate(true),
-		"open_edges": open_edges.duplicate(true),
+		"open_edges": open_edges.duplicate(true), "rails": rails.duplicate(true),
 	}
 
 
@@ -110,9 +129,9 @@ func to_json() -> String:
 	var keys := ["format", "version", "id", "name", "author", "theme", "enclosure", "par", "catalog_version"]
 	for k in keys:
 		lines.append('  "%s": %s,' % [k, JSON.stringify(d[k])])
-	for list_key in ["tiles", "objects", "open_edges"]:
+	for list_key in ["tiles", "objects", "open_edges", "rails"]:
 		var arr: Array = d[list_key]
-		var last: bool = list_key == "open_edges"
+		var last: bool = list_key == "rails"
 		if arr.is_empty():
 			lines.append('  "%s": []%s' % [list_key, "" if last else ","])
 			continue
@@ -177,6 +196,9 @@ static func from_dict(d: Dictionary) -> HoleData:
 	for e in (d.get("open_edges", []) as Array).slice(0, MAX_TILES * 4):
 		if e is Dictionary and str(e.get("d", "")) in TileCatalog.DIRS:
 			h.add_open_edge(int(e.get("x", 0)), int(e.get("y", 0)), int(e.get("z", 0)), str(e.d))
+	for e in (d.get("rails", []) as Array).slice(0, MAX_TILES * 4):
+		if e is Dictionary and str(e.get("d", "")) in TileCatalog.DIRS:
+			h.add_rail(int(e.get("x", 0)), int(e.get("y", 0)), int(e.get("z", 0)), str(e.d))
 	h.refresh()
 	for w in h.load_warnings:
 		push_warning(w)
@@ -199,9 +221,16 @@ static func load_json(path: String) -> HoleData:
 	return from_json(f.get_as_text())
 
 
-## Upgrade older versions in small steps. Nothing to do yet at version 1.
+## Upgrade older versions in small steps. 1 -> 2 only adds the optional
+## `rails` list, so a v1 file needs no changes.
 static func _migrate(d: Dictionary, _from_version: int) -> Dictionary:
 	return d
+
+
+## A deep copy (for undo snapshots and "copy of an earlier hole").
+func duplicate_hole() -> HoleData:
+	var h := HoleData.from_dict(to_dict())
+	return h
 
 
 static func _new_id() -> String:

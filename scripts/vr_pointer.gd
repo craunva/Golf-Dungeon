@@ -27,6 +27,9 @@ var enabled := true:
 			_leave()
 			_held = false
 var active := true
+## false: the ray only shows while it is on a panel (the workshop, where the
+## hand is also a tool and a 4 m beam over the table would be in the way).
+var show_idle_ray := true
 var hovered: VRPanel
 var hit_point := Vector3.ZERO
 
@@ -94,6 +97,7 @@ func step(trigger: float, stick: Vector2, delta: float) -> void:
 		hovered = panel
 	if hovered == null:
 		_draw(LENGTH, false)
+		_ray.visible = show_idle_ray
 		return
 	_draw(global_position.distance_to(hit_point), true)
 	if press:

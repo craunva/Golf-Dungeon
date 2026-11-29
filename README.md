@@ -32,6 +32,13 @@ Everything works with the putter hand alone:
 - The club stretches or shrinks so its head always rests on the floor, however high you hold your hand (turn off with `AUTO_LENGTH`).
 - Putter steadiness (`putter_stability`, 0 to 1), grip angle, walk speed, vignette size and warp distance are values at the top of `scripts/vr_player.gd`, marked GUESS until tuned on a headset.
 
+**Hole workshop** (hole menu > "Hole workshop"; the hole stands on a stone bench as a model)
+- Right grip on a tile or object: pick it up and carry it over the grid (green ghost fits, red is taken; a red drop goes back). While holding, the right stick turns it 90 degrees (left/right) or raises/lowers it a step (up/down).
+- Grip on empty space: slide the hole. Both grips: pull apart to zoom, push together to shrink, twist to turn. Zoom snaps at 1:20, 1:5 and 1:1; letting go at life size plays the hole.
+- Right trigger uses the tool picked on the left-wrist palette: Paint (drag the palette tile into empty cells; neighbours join, outside edges get rails; objects are placed at the tip, snapped to 0.25 m / 15 degrees unless Snap is off), Erase, Edges (flip the nearest edge between rail and open).
+- B: next tool. A: play at life size (the in-hole menu's "Back to workshop" returns). Left X: undo. Left Y: redo. Point at the palette and pull the trigger to click it (tabs: Tiles, Objects, Hole for save/par/new/generate, Open for editing or copying a hole file).
+- Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
+
 ## How it works
 
 | File | What it does |
@@ -83,13 +90,13 @@ Physics notes:
 - Grid: 2 m x 2 m cells, heights in 0.5 m steps. Directions: n = -Z, e = +X, s = +Z, w = -X. Rotation `r` is degrees around +Y, so `r: 90` turns a tile's north edge to face west.
 - Tiles: `tee`, `cup`, `straight`, `corner` (with a 45 degree bank block in the outer corner), `curve` (turns round a quarter-circle rail), `t_junction`, `cross`, `dead_end`, `plaza` (open floor; tile several into a room) and `ramp` (1 x 2 cells, up one step: slope in the first cell, flat landing in the second).
 - Each tile edge has a socket: open (fairway continues) or wall. Two open sockets join when they face each other at the same height. Any edge that does not join gets a 15 cm stone rail automatically.
-- `open_edges` lists edges that should have no rail, so the ball can fall off there (hard holes). Falling 2 m below the lowest floor costs one stroke and puts the ball back where it was hit from.
+- `open_edges` lists edges that should have no rail, so the ball can fall off there (hard holes). `rails` (version 2) lists edges that always get a rail, even where two tiles join. Falling 2 m below the lowest floor costs one stroke and puts the ball back where it was hit from.
 - Objects sit on top of tiles: `block` (stone bumper, `params.size` and `params.offset` in metres), `kicker` (jump wedge, `params.size` = [width, height, run]), `pillar` (round post, `params.radius`) and `torch` (decor with a light; at most 3 lights per hole for Quest 2).
 - A theme only changes the look, never collision, so any hole can switch themes.
 
 ```json
 {
-  "format": "golfdungeon.hole", "version": 1, "name": "Test Hole", "theme": "dungeon", "enclosure": "indoor", "par": 2,
+  "format": "golfdungeon.hole", "version": 2, "name": "Test Hole", "theme": "dungeon", "enclosure": "indoor", "par": 2,
   "tiles": [
     {"t":"tee","x":0,"y":0,"z":0,"r":0},
     {"t":"straight","x":0,"y":0,"z":-1,"r":0},

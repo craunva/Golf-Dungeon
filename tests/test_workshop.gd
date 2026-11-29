@@ -1,0 +1,401 @@
+extends SceneTree
+## The hole workshop: the edit command layer (placing, joining, edge toggles,
+## moving, objects, undo, saving) and the VR bench driven without a headset.
+##   godot --headless --fixed-fps 90 --path . -s res://tests/test_workshop.gd
+
+var failures := 0
+const TMP := "user://test_workshop_hole.json"
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_test_place_and_join()
+	_test_edges()
+	_test_lift_and_move()
+	_test_objects()
+	_test_undo()
+	_test_save_load()
+	await _test_bench()
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+
+func _test_place_and_join() -> void:
+	var ed := HoleEdit.new()
+	_check(HoleValidator.check(ed.hole).ok, "a blank hole is playable (tee, straight, cup)")
+	_check(not ed.place_tile("plaza", 0, 0, 0), "cannot place on a taken cell")
+	_check(ed.place_tile("plaza", 1, 0, 0) and ed.place_tile("plaza", 2, 0, 0), "places room floor beside it")
+	var layout := HoleLayout.new(ed.hole)
+	_check(ed.edge_railed(1, 0, "e") == false, "two painted cells join (no rail between)")
+	_check(ed.edge_railed(2, 0, "e") == true and ed.edge_railed(1, 0, "n") == true, "outside edges get rails")
+	_check(ed.edge_railed(1, 0, "w") == true, "a straight's wall side next to room floor keeps its rail")
+	_check(layout.overlaps.is_empty(), "no overlaps")
+	_check(not ed.place_tile("ramp", 1, 0, 1, 0), "a 2-cell ramp will not cover a taken cell")
+	_check(ed.place_tile("ramp", 5, 0, 5, 0) and ed.tile_at(Vector2i(5, 4)) >= 0, "ramp covers both its cells")
+	_check(ed.erase_at(Vector2i(2, 0)) and ed.edge_railed(1, 0, "e") == true, "erasing leaves a gap with a rail on the edge")
+	_check(ed.place_tile("tee", 4, 0, 0) and _count(ed.hole, "tee") == 1, "placing a new tee moves the tee")
+
+
+func _count(h: HoleData, feature: String) -> int:
+	var n := 0
+	for t in h.tiles:
+		if TileCatalog.get_def(t.t).get("feature", "") == feature:
+			n += 1
+	return n
+
+
+func _test_edges() -> void:
+	var ed := HoleEdit.new()
+	ed.place_tile("plaza", 1, 0, 0)
+	ed.place_tile("plaza", 2, 0, 0)
+	_check(ed.toggle_edge(2, 0, "e") and ed.edge_railed(2, 0, "e") == false, "outside edge toggles open")
+	_check(HoleLayout.new(ed.hole).open_drop_edges().size() == 1, "and is a drop edge for the ball")
+	_check(ed.toggle_edge(2, 0, "e") and ed.edge_railed(2, 0, "e") == true, "and back to a rail")
+	_check(ed.toggle_edge(1, 0, "e") and ed.edge_railed(1, 0, "e") == true, "joined edge toggles to a rail")
+	var built := Node3D.new()
+	root.add_child(built)
+	var walls := _wall_count(ed.hole)
+	_check(ed.toggle_edge(2, 0, "w") and ed.edge_railed(1, 0, "e") == false, "toggling from the other side opens it again")
+	_check(_wall_count(ed.hole) == walls - 2, "the rail on both sides goes")
+	_check(ed.hole.rails.is_empty(), "no leftover rail entries")
+	_check(not ed.toggle_edge(9, 9, "n"), "an edge with no tile does nothing")
+	var e := HoleEdit.nearest_edge(Vector2(2 * 2 + 0.9, 0.1))
+	_check(e.cell == Vector2i(2, 0) and e.d == "e", "nearest edge from a point in the cell")
+	# The planner treats a toggled rail as a wall.
+	ed.toggle_edge(1, 0, "e")
+	var p := HolePlanner.new(ed.hole)
+	_check(p.sides.get(Vector3i(1, 0, TileCatalog.DIRS.find("e"))) == "wall", "planner sees the toggled rail")
+	built.queue_free()
+
+
+func _wall_count(h: HoleData) -> int:
+	var n := 0
+	for s in HoleLayout.new(h).sockets:
+		if s.wall:
+			n += 1
+	return n
+
+
+func _test_lift_and_move() -> void:
+	var ed := HoleEdit.new()
+	ed.place_tile("plaza", 2, 0, 0)
+	ed.toggle_edge(2, 0, "e")   # opened on its east side
+	ed.place_object("pillar", Vector2(4.5, 0.0), 0.0)
+	var i := ed.tile_at(Vector2i(2, 0))
+	var carried := ed.lift_tile(i)
+	_check(ed.tile_at(Vector2i(2, 0)) < 0 and ed.hole.objects.is_empty(), "lifting takes the tile and its objects off the hole")
+	_check(not ed.drop_lifted(carried, 0, 0, 0, 0), "cannot drop onto another tile")
+	_check(ed.drop_lifted(carried, 3, 1, -3, 90), "drops on a free cell, raised and turned")
+	var t: Dictionary = ed.hole.tiles[ed.tile_at(Vector2i(3, -3))]
+	_check(t.y == 1 and t.r == 90, "kept the new height and turn")
+	# East turned 90 degrees is north.
+	_check(ed.edge_railed(3, -3, "n") == false and ed.edge_railed(3, -3, "e") == true, "its open edge turned with it")
+	var o: Dictionary = ed.hole.objects[0]
+	var xz := HoleEdit.object_xz(o)
+	_check(xz.distance_to(Vector2(6.0, -6.5)) < 0.01 and o.y == 1, "its pillar came along (turned, raised): %s" % [xz])
+	ed.undo()
+	_check(ed.tile_at(Vector2i(2, 0)) >= 0 and ed.tile_at(Vector2i(3, -3)) < 0, "one undo puts the whole move back")
+	var c2 := ed.lift_tile(ed.tile_at(Vector2i(2, 0)))
+	ed.cancel_lift()
+	_check(ed.tile_at(Vector2i(2, 0)) >= 0 and not c2.is_empty(), "cancel puts a lifted tile back")
+
+
+func _test_objects() -> void:
+	var ed := HoleEdit.new()
+	var i := ed.place_object("rock", Vector2(0.37, -0.61), 22.0, true)
+	var o: Dictionary = ed.hole.objects[i]
+	_check(HoleEdit.object_xz(o).distance_to(Vector2(0.25, -0.5)) < 0.001 and o.r == 15, "snapping: 0.25 m and 15 degrees")
+	i = ed.place_object("rock", Vector2(0.37, -0.61), 22.0, false)
+	o = ed.hole.objects[i]
+	_check(HoleEdit.object_xz(o).distance_to(Vector2(0.37, -0.61)) < 0.002 and o.r == 22, "free placement keeps the exact spot")
+	_check(ed.object_near(Vector2(0.4, -0.6)) == i, "finds the nearest object")
+	_check(ed.move_object(i, Vector2(2.6, 0.2), 100, false) and HoleEdit.object_xz(ed.hole.objects[i]).distance_to(Vector2(2.6, 0.2)) < 0.002, "moves an object into the next cell")
+	_check(ed.hole.objects[i].x == 1, "its cell follows")
+	_check(ed.remove_object(i) and ed.hole.objects.size() == 1, "removes it")
+	_check(ed.place_object("dragon", Vector2.ZERO, 0) == -1, "unknown objects refused")
+	var node := Node3D.new()
+	root.add_child(node)
+	for type in HoleEdit.OBJECTS:
+		ed.place_object(type, Vector2(0, 0.5), 0)
+	HoleBuilder.build(ed.hole, node)
+	_check(true, "every palette object builds")
+	node.queue_free()
+
+
+func _test_undo() -> void:
+	var ed := HoleEdit.new()
+	var n := ed.hole.tiles.size()
+	ed.place_tile("plaza", 1, 0, 0)
+	ed.place_tile("plaza", 1, 0, 1)
+	ed.toggle_edge(1, 0, "s")
+	ed.undo()
+	_check(ed.edge_railed(1, 0, "s") == false, "undo the edge toggle")
+	ed.undo()
+	ed.undo()
+	_check(ed.hole.tiles.size() == n and not ed.can_undo(), "undo back to the start")
+	ed.redo()
+	_check(ed.hole.tiles.size() == n + 1, "redo")
+	ed.place_tile("plaza", 3, 0, 0)
+	_check(not ed.can_redo(), "a new edit clears redo")
+
+
+func _test_save_load() -> void:
+	var ed := HoleEdit.new()
+	ed.place_tile("plaza", 1, 0, 0)
+	ed.place_tile("plaza", 1, 0, -1)
+	ed.toggle_edge(1, 0, "n")
+	ed.toggle_edge(1, -1, "e")
+	ed.set_par(3)
+	var res := ed.save(TMP)
+	_check(res.ok and ed.path == TMP and not ed.dirty, "saves a valid hole")
+	var h := HoleData.load_json(TMP)
+	_check(h != null and h.rails.size() == 2 and h.open_edges.size() == 1 and h.par == 3, "rails and open edges round trip")
+	var ed2 := HoleEdit.new(h)
+	_check(ed2.edge_railed(1, 0, "n") == true and ed2.edge_railed(1, -1, "e") == false, "edge states survive loading")
+	var bad := HoleEdit.new()
+	bad.erase_at(Vector2i(0, -1))
+	_check(not bad.save(TMP + ".bad").ok, "a hole with no cup is not saved")
+	var v1 := HoleData.from_dict({"format": HoleData.FORMAT, "version": 1, "tiles": [{"t": "tee", "x": 0, "y": 0, "z": 0, "r": 0}]})
+	_check(v1 != null and v1.rails.is_empty(), "version 1 files still load")
+	_check(HoleData.from_json(ed.hole.to_json()).to_dict() == ed.hole.to_dict(), "JSON round trip is exact")
+	_check(HoleEdit.suggest_par(HoleEdit.blank()) == 2, "suggested par for the blank hole")
+	DirAccess.remove_absolute(TMP)
+
+
+# --- The VR bench -----------------------------------------------------------------
+
+const Workshop := preload("res://scripts/editor/workshop.gd")
+
+
+func _ws_start(h: HoleData = null) -> Node:
+	Workshop.force_vr = true
+	Workshop.session = HoleEdit.new(h)
+	var ws: Node = load("res://workshop.tscn").instantiate()
+	root.add_child(ws)
+	current_scene = ws
+	await _frames(2)
+	_point_away(ws)
+	return ws
+
+
+## Aim the palette pointer at the ceiling so it does not catch the panel.
+func _point_away(ws: Node) -> void:
+	ws.pointer.global_transform = Transform3D(Basis.looking_at(Vector3.UP, Vector3.BACK), Vector3(0, 1.2, 0))
+
+
+## World point just above a hole-space point on the model.
+func _on_model(ws: Node, p: Vector3) -> Vector3:
+	return ws.content.to_global(p) + Vector3(0, 0.01, 0)
+
+
+func _cell_point(ws: Node, x: int, y: int, z: int) -> Vector3:
+	return _on_model(ws, HoleData.cell_center(x, y, z))
+
+
+## Move a controller so its tool tip is at `world`.
+func _put(hand: XRController3D, world: Vector3) -> void:
+	hand.global_transform = Transform3D(Basis.IDENTITY, world - Workshop.TIP_OFFSET)
+
+
+func _input(ws: Node, hand: XRController3D, inp: Dictionary) -> void:
+	ws.fake_input[hand.name] = inp
+	await _frames(2)
+
+
+func _test_bench() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	var r: XRController3D = ws.right
+	var l: XRController3D = ws.left
+	_check(ws.is_vr and ws.palette.get_parent() == l, "VR bench with the palette on the left wrist")
+	var s0: float = ws.table_scale()
+	_check(s0 <= 0.05 + 1e-6 and s0 > 0.01, "starts at tabletop scale (%.3f)" % s0)
+	var bench_top: float = ws.bench.global_position.y + Workshop.BENCH_HEIGHT
+	var base_y: float = ws.content.to_global(Vector3.ZERO).y - HoleBuilder.BASE_THICKNESS * s0
+	_check(absf(base_y - bench_top) < 0.002, "the model's stone base sits on the bench")
+	_check(ws.hole_root.find_children("*", "OmniLight3D", true, false).is_empty(), "the model has no torch lights")
+
+	# Grab the straight and carry it one cell east.
+	_put(l, Vector3(-3, 0.3, 2))
+	_put(r, _cell_point(ws, 0, 0, 0))
+	await _input(ws, r, {"grip": 1.0})
+	_check(not ws.carrying().is_empty() and edit.tile_at(Vector2i(0, 0)) < 0, "grip on a tile picks it up")
+	_put(r, _cell_point(ws, 1, 0, 0))
+	await _frames(1)
+	_check(ws.ghost.visible, "a ghost shows where it will land")
+	await _input(ws, r, {"grip": 1.0, "stick": Vector2(1, 0)})
+	await _input(ws, r, {"grip": 1.0})
+	await _input(ws, r, {"grip": 1.0, "stick": Vector2(0, 1)})
+	await _input(ws, r, {"grip": 1.0})
+	await _input(ws, r, {"grip": 0.0})
+	var i := edit.tile_at(Vector2i(1, 0))
+	_check(i >= 0 and edit.hole.tiles[i].t == "straight", "release drops it on the new cell")
+	_check(i >= 0 and edit.hole.tiles[i].r == 270 and edit.hole.tiles[i].y == 1, "stick turned and raised it while held")
+	await _input(ws, l, {"ax": true})
+	await _input(ws, l, {})
+	_check(edit.tile_at(Vector2i(0, 0)) >= 0, "left X undoes the move")
+	await _input(ws, l, {"by": true})
+	await _input(ws, l, {})
+	_check(edit.tile_at(Vector2i(1, 0)) >= 0, "left Y redoes it")
+	edit.undo()
+	await _frames(1)
+
+	# Dropping onto a taken cell puts it back.
+	_put(r, _cell_point(ws, 0, 0, 0))
+	await _input(ws, r, {"grip": 1.0})
+	_put(r, _cell_point(ws, 0, 0, 1))
+	await _input(ws, r, {"grip": 0.0})
+	_check(edit.tile_at(Vector2i(0, 0)) >= 0 and edit.hole.tiles[edit.tile_at(Vector2i(0, 0))].t == "straight", "a red drop goes back where it was")
+
+	# Paint a strip of room floor with the trigger.
+	ws.set_brush("plaza")
+	for x in [1, 2, 3]:
+		_put(r, _cell_point(ws, x, 0, -1))
+		await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(edit.tile_at(Vector2i(1, -1)) >= 0 and edit.tile_at(Vector2i(3, -1)) >= 0, "trigger drag paints cells")
+	_check(edit.edge_railed(1, -1, "e") == false and edit.edge_railed(3, -1, "e") == true, "painted cells join, the outside gets rails")
+	_check(edit.edge_railed(0, -1, "e") == true, "the cup's walled side keeps its rail next to the room")
+
+	# B steps to the edge tool; flip the room's far edge open.
+	for k in 2:
+		await _input(ws, r, {"by": true})
+		await _input(ws, r, {})
+	_check(ws.tool == "edges", "B steps through the tools")
+	_put(r, _on_model(ws, HoleData.cell_center(3, 0, -1) + Vector3(0.9, 0, 0)))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(edit.edge_railed(3, -1, "e") == false, "edge tool opens the outside edge")
+
+	ws.set_tool("erase")
+	_put(r, _cell_point(ws, 3, 0, -1))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(edit.tile_at(Vector2i(3, -1)) < 0 and edit.edge_railed(2, -1, "e") == true, "erase leaves a gap with a rail")
+
+	# Objects: free placement with snapping, carried with the grip.
+	ws.set_brush("pillar")
+	_put(r, _on_model(ws, Vector3(2.37, 0, -1.9)))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	_check(edit.hole.objects.size() == 1 and HoleEdit.object_xz(edit.hole.objects[0]).distance_to(Vector2(2.25, -2.0)) < 0.01, "trigger places an object, snapped")
+	_put(r, _on_model(ws, Vector3(2.25, 0, -2.0)))
+	await _input(ws, r, {"grip": 1.0})
+	_put(r, _on_model(ws, Vector3(4.0, 0, -2.5)))
+	await _input(ws, r, {"grip": 0.0})
+	_check(edit.hole.objects.size() == 1 and HoleEdit.object_xz(edit.hole.objects[0]).distance_to(Vector2(4.0, -2.5)) < 0.01, "grip carries an object")
+
+	# One hand on empty space slides the hole; two hands zoom and turn.
+	var empty: Vector3 = ws.content.to_global(Vector3(20, 0, 20)) + Vector3(0, 0.3, 0)
+	var start: Vector3 = ws.table.global_position
+	_put(r, empty)
+	await _input(ws, r, {"grip": 1.0})
+	_put(r, empty + Vector3(0.1, 0, 0))
+	await _frames(2)
+	_check(ws.table.global_position.distance_to(start + Vector3(0.1, 0, 0)) < 0.002, "one grip on empty space slides the hole")
+	await _input(ws, r, {"grip": 0.0})
+	var mid := Vector3(0, 1.4, -0.7)
+	_put(l, mid + Vector3(-0.1, 0, 0))
+	_put(r, mid + Vector3(0.1, 0, 0))
+	ws.fake_input[l.name] = {"grip": 1.0}
+	await _input(ws, r, {"grip": 1.0})
+	var before: float = ws.table_scale()
+	_put(l, mid + Vector3(-0.2, 0, 0))
+	_put(r, mid + Vector3(0.2, 0, 0))
+	await _frames(2)
+	_check(absf(ws.table_scale() / before - 2.0) < 0.02, "pulling both grips apart zooms (x%.2f)" % (ws.table_scale() / before))
+	_put(l, mid + Vector3(0, 0, 0.2))
+	_put(r, mid + Vector3(0, 0, -0.2))
+	await _frames(2)
+	var yaw: float = ws.table.global_basis.get_euler().y
+	_check(absf(absf(yaw) - PI / 2) < 0.05, "twisting turns the hole (%.2f rad)" % yaw)
+	_check(absf(ws.table.global_basis.y.normalized().dot(Vector3.UP) - 1.0) < 1e-4, "it stays level")
+	ws.fake_input[l.name] = {}
+	await _input(ws, r, {})
+	_check(not ws.world_grabbed(), "letting go ends the zoom")
+	ws.table.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.19), ws.table.position)
+	ws.grab_world(Vector3.ZERO, Vector3.ONE)
+	ws.release_world(ws.table.global_position)
+	_check(absf(ws.table_scale() - 0.2) < 1e-4, "zoom snaps to 1:5 when close")
+	ws._centre_table()
+
+	# Palette: point at the Erase button and click it with the trigger.
+	ws.set_tool("paint")
+	ws.set_brush("plaza")
+	var panel: VRPanel = ws.palette
+	var b: Button = ws._tool_buttons["erase"]
+	var uv := b.get_global_rect().get_center() / Vector2(panel.viewport.size)
+	var target := panel.to_global(Vector3((uv.x - 0.5) * panel.width_m, (0.5 - uv.y) * panel.height_m(), 0))
+	var from := target + panel.global_basis.z * 0.3
+	ws.pointer.global_transform = Transform3D(Basis.looking_at(target - from, Vector3.UP), from)
+	_put(r, _cell_point(ws, 5, 0, 5))
+	var tiles_before := edit.hole.tiles.size()
+	await _frames(2)
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	await process_frame
+	_check(ws.tool == "erase", "the wrist palette clicks with the right trigger")
+	_check(edit.hole.tiles.size() == tiles_before, "a palette click does not paint the table")
+	_point_away(ws)
+
+	# Save, play at life size with A, come back.
+	edit.path = TMP
+	var res: Dictionary = ws.save_hole()
+	_check(res.ok and FileAccess.file_exists(TMP), "Save writes the hole")
+	var tiles_now := edit.hole.tiles.size()
+	await _input(ws, r, {"ax": true})
+	await _frames(3)
+	var game: Node = current_scene
+	_check(game != ws and game.get("hole") != null and game.hole.tiles.size() == tiles_now, "A plays the hole at life size")
+	_check(game.get("ball") != null and game.ball.global_position.distance_to(game.hole.tee) < 0.1, "ball on the tee")
+	game.back_to_menu()
+	await _frames(4)
+	var back: Node = current_scene
+	_check(back != null and back.get("edit") == edit and edit.can_undo(), "back to the workshop with the same hole and undo")
+
+	# Zooming up to life size and letting go plays the hole too.
+	await _frames(1)
+	_point_away(back)
+	var l2: XRController3D = back.left
+	var r2: XRController3D = back.right
+	back.table.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.5), back.table.position)
+	_put(l2, mid + Vector3(-0.1, 0.5, 0))
+	_put(r2, mid + Vector3(0.1, 0.5, 0))
+	back.fake_input[l2.name] = {"grip": 1.0}
+	await _input(back, r2, {"grip": 1.0})
+	_put(l2, mid + Vector3(-0.2, 0.5, 0))
+	_put(r2, mid + Vector3(0.2, 0.5, 0))
+	await _frames(2)
+	back.fake_input[l2.name] = {}
+	await _input(back, r2, {})
+	await _frames(3)
+	_check(current_scene != back and current_scene.get("return_scene") == Workshop.SCENE, "letting go at life size plays the hole")
+	current_scene.queue_free()
+	await _frames(2)
+
+	# The hole menu opens the workshop.
+	var menu: Node = load("res://menu.tscn").instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await _frames(2)
+	var ws3: Node = menu.open_workshop()
+	await _frames(2)
+	_check(current_scene == ws3 and ws3.get("edit") == edit, "the hole menu opens the workshop on the same hole")
+	ws3.queue_free()
+	DirAccess.remove_absolute(TMP)
+	Workshop.force_vr = false
+	Workshop.session = null

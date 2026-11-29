@@ -19,7 +19,33 @@ func _run() -> void:
 			var kv := a.trim_prefix("--").split("=", true, 1)
 			args[kv[0]] = kv[1]
 	var cam: Camera3D
-	if args.what == "pause":
+	if args.what == "workshop":
+		# The hole workshop: a hole on the bench, the wrist palette raised, the
+		# right hand carrying a tile (ghost on the grid).
+		var ws_script: GDScript = load("res://scripts/editor/workshop.gd")
+		ws_script.force_vr = true
+		ws_script.session = HoleEdit.new(HoleData.load_json(args.get("hole", "res://holes/v_room.json")))
+		var ws: Node = load("res://workshop.tscn").instantiate()
+		root.add_child(ws)
+		current_scene = ws
+		for i in 3:
+			await process_frame
+		ws.camera.position = EYE
+		ws.camera.rotation_degrees = Vector3(-38, 0, 0)
+		ws.left.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(20), deg_to_rad(15), 0)), EYE + Vector3(-0.32, -0.5, -0.3))
+		ws.pointer.global_transform = Transform3D(Basis.looking_at(Vector3.UP, Vector3.BACK), Vector3(0, 1.2, 0))
+		var edit: HoleEdit = ws.edit
+		var r: XRController3D = ws.right
+		var tile_cell := Vector3i(edit.hole.tiles[1].x, edit.hole.tiles[1].y, edit.hole.tiles[1].z)
+		var at: Vector3 = ws.content.to_global(HoleData.cell_center(tile_cell.x, tile_cell.y, tile_cell.z)) + Vector3(0, 0.01, 0)
+		r.global_transform = Transform3D(Basis.IDENTITY, at - ws_script.TIP_OFFSET)
+		ws.fake_input = {"RightHand": {"grip": 1.0}}
+		for i in 3:
+			await physics_frame
+		var away: Vector3 = ws.content.to_global(HoleData.cell_center(tile_cell.x + 3, 0, tile_cell.z + 1)) + Vector3(0, 0.04, 0)
+		r.global_transform = Transform3D(Basis.IDENTITY, away - ws_script.TIP_OFFSET)
+		cam = ws.camera
+	elif args.what == "pause":
 		var main: Node = load("res://main.tscn").instantiate()
 		main.hole_path = "res://holes/test_hole.json"
 		root.add_child(main)

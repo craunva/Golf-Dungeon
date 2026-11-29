@@ -1,0 +1,470 @@
+class_name HoleEdit
+extends RefCounted
+## The workshop's edit command layer: every change to a hole goes through
+## here, so undo/redo, autosave and (later) the desktop editor share one path.
+## Works on plain HoleData; nothing here knows about VR.
+##
+## Tiles always sit on the 2 m grid. Objects are placed freely (metres), with
+## optional snapping to SNAP_STEP and SNAP_DEG. Undo keeps whole-hole
+## snapshots (holes are small, and it can never get out of step).
+##
+## Edges: a tile edge gets a rail when it is a wall side, or an open side with
+## no matching neighbour, so cells placed next to each other join on their own
+## and outside edges are railed. toggle_edge flips one edge either way: an
+## outside edge opens (the ball can fall off), a joined edge gets a rail.
+
+signal changed
+
+const SNAP_STEP := 0.25
+const SNAP_DEG := 15.0
+const MAX_UNDO := 200
+## Objects the palette offers, with their default params.
+const OBJECTS := {
+	"block": {},
+	"pillar": {"radius": 0.15},
+	"rock": {"radius": 0.18},
+	"kicker": {"size": [0.8, 0.15, 0.45]},
+	"low_wall": {"size": [1.6, 0.08, 0.15]},
+	"torch": {},
+}
+
+var hole: HoleData
+## Where save() writes when no path is given ("" = pick one from the id).
+var path := ""
+var dirty := false
+var _undo: Array[Dictionary] = []
+var _redo: Array[Dictionary] = []
+## While a tile is lifted (held in a hand) the snapshot from before the lift.
+var _lift_before: Dictionary = {}
+
+
+func _init(h: HoleData = null) -> void:
+	hole = h if h != null else blank()
+
+
+## A new hole: a tee, one straight and a cup, so it is playable from the start.
+static func blank() -> HoleData:
+	var h := HoleData.new()
+	h.id = HoleData._new_id()
+	h.hole_name = "New hole"
+	h.author = "Casey"
+	h.par = 2
+	h.add_tile("tee", 0, 0, 1).add_tile("straight", 0, 0, 0).add_tile("cup", 0, 0, -1)
+	h.refresh()
+	return h
+
+
+# --- Undo --------------------------------------------------------------------
+
+func _snapshot() -> Dictionary:
+	return hole.to_dict()
+
+
+func _restore(d: Dictionary) -> void:
+	var h := HoleData.from_dict(d)
+	if h != null:
+		hole = h
+
+
+## Call before a change: records the undo step.
+func _begin() -> void:
+	_undo.append(_snapshot())
+	if _undo.size() > MAX_UNDO:
+		_undo.pop_front()
+	_redo.clear()
+
+
+func _done() -> void:
+	hole.refresh()
+	dirty = true
+	changed.emit()
+
+
+func can_undo() -> bool:
+	return not _undo.is_empty()
+
+
+func can_redo() -> bool:
+	return not _redo.is_empty()
+
+
+func undo() -> bool:
+	if _undo.is_empty() or not _lift_before.is_empty():
+		return false
+	_redo.append(_snapshot())
+	_restore(_undo.pop_back())
+	_done()
+	return true
+
+
+func redo() -> bool:
+	if _redo.is_empty() or not _lift_before.is_empty():
+		return false
+	_undo.append(_snapshot())
+	_restore(_redo.pop_back())
+	_done()
+	return true
+
+
+# --- Tiles -------------------------------------------------------------------
+
+## World cells (x, z) a tile of type `t` covers with its origin at x, z turned r.
+static func footprint(t: String, x: int, z: int, r: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for c in TileCatalog.get_def(t).get("cells", []):
+		var rc := TileCatalog.rotate_cell(c, r)
+		out.append(Vector2i(x + rc.x, z + rc.y))
+	return out
+
+
+## Index of the tile covering cell (x, z), or -1.
+func tile_at(cell: Vector2i) -> int:
+	for i in hole.tiles.size():
+		var tile: Dictionary = hole.tiles[i]
+		if cell in footprint(tile.t, tile.x, tile.z, tile.r):
+			return i
+	return -1
+
+
+## True when a tile could go here without covering another one. Tiles never
+## share a cell column (their stone bases would cut through each other).
+func fits(t: String, x: int, z: int, r: int, ignore := -1) -> bool:
+	if not TileCatalog.has(t):
+		return false
+	for c in footprint(t, x, z, r):
+		if absi(c.x) > HoleData.MAX_SIZE.x or absi(c.y) > HoleData.MAX_SIZE.z:
+			return false
+		var i := tile_at(c)
+		if i >= 0 and i != ignore:
+			return false
+	return true
+
+
+## Only one tee per hole: placing a new one moves it (the old tee is removed).
+func place_tile(t: String, x: int, y: int, z: int, r := 0) -> bool:
+	if not fits(t, x, z, r) or absi(y) > HoleData.MAX_SIZE.y:
+		return false
+	_begin()
+	if TileCatalog.get_def(t).get("feature", "") == "tee":
+		for i in range(hole.tiles.size() - 1, -1, -1):
+			if TileCatalog.get_def(hole.tiles[i].t).get("feature", "") == "tee":
+				_take_tile(i)
+	hole.add_tile(t, x, y, z, r)
+	_done()
+	return true
+
+
+## Remove the tile covering `cell`. Its neighbours keep their floors; the
+## edges that faced it get rails again (or stay open if toggled open).
+func erase_at(cell: Vector2i) -> bool:
+	var i := tile_at(cell)
+	if i < 0:
+		return false
+	_begin()
+	_take_tile(i)
+	_done()
+	return true
+
+
+## Lift a tile out of the hole to carry it: it is removed (with the edge
+## toggles and objects on it) and handed back in its own local form. Finish
+## with drop_lifted or cancel_lift; the whole move is one undo step.
+func lift_tile(i: int) -> Dictionary:
+	if i < 0 or i >= hole.tiles.size() or not _lift_before.is_empty():
+		return {}
+	_lift_before = _snapshot()
+	var carried := _take_tile(i)
+	hole.refresh()
+	changed.emit()
+	return carried
+
+
+func is_lifting() -> bool:
+	return not _lift_before.is_empty()
+
+
+## Put a lifted tile down at x, y, z turned r. Returns false (and leaves it
+## held) when it does not fit there.
+func drop_lifted(carried: Dictionary, x: int, y: int, z: int, r: int) -> bool:
+	if _lift_before.is_empty() or not fits(carried.tile.t, x, z, r):
+		return false
+	_put_tile(carried, x, y, z, r)
+	_undo.append(_lift_before)
+	_redo.clear()
+	_lift_before = {}
+	_done()
+	return true
+
+
+## Give up carrying: the tile goes back where it was.
+func cancel_lift() -> void:
+	if _lift_before.is_empty():
+		return
+	_restore(_lift_before)
+	_lift_before = {}
+	hole.refresh()
+	changed.emit()
+
+
+func move_tile(i: int, x: int, y: int, z: int, r: int) -> bool:
+	var carried := lift_tile(i)
+	if carried.is_empty():
+		return false
+	if drop_lifted(carried, x, y, z, r):
+		return true
+	cancel_lift()
+	return false
+
+
+## Pull tile i out with everything that belongs to it, in tile-local form:
+## {tile, edges: [{list, local: Vector2i, d}], objects: [{o, local: Vector2, dr}]}
+func _take_tile(i: int) -> Dictionary:
+	var tile: Dictionary = hole.tiles[i]
+	var cells := footprint(tile.t, tile.x, tile.z, tile.r)
+	var origin := Vector2i(tile.x, tile.z)
+	var carried := {"tile": tile.duplicate(), "edges": [], "objects": []}
+	for list_name in ["open_edges", "rails"]:
+		var list: Array[Dictionary] = hole.get(list_name)
+		for k in range(list.size() - 1, -1, -1):
+			var e: Dictionary = list[k]
+			var c := Vector2i(e.x, e.z)
+			if c in cells:
+				carried.edges.append({"list": list_name,
+						"local": TileCatalog.rotate_cell(c - origin, -tile.r),
+						"d": TileCatalog.rotate_dir(e.d, -tile.r)})
+				list.remove_at(k)
+	for k in range(hole.objects.size() - 1, -1, -1):
+		var o: Dictionary = hole.objects[k]
+		var xz := object_xz(o)
+		if Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL)) in cells:
+			var rel := TileCatalog.unrotate_point(xz - Vector2(origin) * TileCatalog.CELL, tile.r)
+			carried.objects.append({"o": o.duplicate(true), "local": rel, "dr": int(o.r) - int(tile.r)})
+			hole.objects.remove_at(k)
+	hole.tiles.remove_at(i)
+	return carried
+
+
+func _put_tile(carried: Dictionary, x: int, y: int, z: int, r: int) -> void:
+	var t: Dictionary = carried.tile
+	hole.add_tile(t.t, x, y, z, r)
+	var origin := Vector2i(x, z)
+	for e in carried.edges:
+		var c: Vector2i = origin + TileCatalog.rotate_cell(e.local, r)
+		var d := TileCatalog.rotate_dir(e.d, r)
+		if e.list == "rails":
+			hole.add_rail(c.x, y, c.y, d)
+		else:
+			hole.add_open_edge(c.x, y, c.y, d)
+	var dy: int = y - int(t.y)
+	for item in carried.objects:
+		var o: Dictionary = item.o
+		var xz: Vector2 = Vector2(origin) * TileCatalog.CELL + TileCatalog.rotate_point(item.local, r)
+		o.y = int(o.y) + dy
+		_set_object_xz(o, xz, posmod(int(item.dr) + r, 360))
+		hole.objects.append(o)
+
+
+# --- Edges -------------------------------------------------------------------
+
+## Sockets on the edge between cell (x, z) and its neighbour in direction d
+## (from both sides), with their current state.
+func edge_sockets(x: int, z: int, d: String) -> Array[Dictionary]:
+	var layout := HoleLayout.new(hole)
+	var dv: Vector2i = TileCatalog.DIR_VEC[d]
+	var out: Array[Dictionary] = []
+	for s in layout.sockets:
+		if (s.cell.x == x and s.cell.z == z and s.d == d) \
+				or (s.cell.x == x + dv.x and s.cell.z == z + dv.y and s.d == TileCatalog.OPPOSITE[d]):
+			out.append(s)
+	return out
+
+
+## Does this edge have a rail now? null when no tile touches it.
+func edge_railed(x: int, z: int, d: String) -> Variant:
+	var socks := edge_sockets(x, z, d)
+	if socks.is_empty():
+		return null
+	for s in socks:
+		if s.wall:
+			return true
+	return false
+
+
+## Flip one edge: railed -> open, open -> railed. Returns false if no tile
+## touches it.
+func toggle_edge(x: int, z: int, d: String) -> bool:
+	var socks := edge_sockets(x, z, d)
+	if socks.is_empty():
+		return false
+	var railed: bool = edge_railed(x, z, d)
+	_begin()
+	for s in socks:
+		var cx: int = s.cell.x
+		var cy: int = s.cell.y
+		var cz: int = s.cell.z
+		_remove_edge(hole.rails, cx, cy, cz, s.d)
+		_remove_edge(hole.open_edges, cx, cy, cz, s.d)
+	if railed:
+		# Open it: every side that would still get a rail by default is opened.
+		var after := edge_sockets(x, z, d)
+		for s in after:
+			if s.wall:
+				hole.add_open_edge(s.cell.x, s.cell.y, s.cell.z, s.d)
+	elif not edge_railed(x, z, d):
+		# Rail it: clearing an "open" toggle may already be enough; otherwise
+		# it is a joined edge and gets a rail on both sides.
+		for s in socks:
+			hole.add_rail(s.cell.x, s.cell.y, s.cell.z, s.d)
+	_done()
+	return true
+
+
+static func _remove_edge(list: Array[Dictionary], x: int, y: int, z: int, d: String) -> void:
+	var i := HoleData._edge_index(list, x, y, z, d)
+	while i >= 0:
+		list.remove_at(i)
+		i = HoleData._edge_index(list, x, y, z, d)
+
+
+## The edge of cell (x, z) nearest a point inside it (metres, hole space).
+static func nearest_edge(p: Vector2) -> Dictionary:
+	var cell := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
+	var rel := p - Vector2(cell) * TileCatalog.CELL
+	var d := ""
+	if absf(rel.x) > absf(rel.y):
+		d = "e" if rel.x > 0 else "w"
+	else:
+		d = "s" if rel.y > 0 else "n"
+	return {"cell": cell, "d": d}
+
+
+# --- Objects -----------------------------------------------------------------
+
+## Where an object stands, in metres on the hole's floor plane.
+static func object_xz(o: Dictionary) -> Vector2:
+	var params: Dictionary = o.get("params", {})
+	var off: Array = params.get("offset", [0, 0])
+	var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
+	return Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
+
+
+static func _set_object_xz(o: Dictionary, xz: Vector2, r: int) -> void:
+	var cell := Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL))
+	o.x = cell.x
+	o.z = cell.y
+	o.r = posmod(r, 360)
+	var local := TileCatalog.unrotate_point(xz - Vector2(cell) * TileCatalog.CELL, o.r)
+	if not o.has("params") or not (o.params is Dictionary):
+		o.params = {}
+	o.params.offset = [snappedf(local.x, 0.001), snappedf(local.y, 0.001)]
+
+
+static func snap_xz(xz: Vector2) -> Vector2:
+	return xz.snappedf(SNAP_STEP)
+
+
+static func snap_deg(r: float) -> int:
+	return posmod(roundi(snappedf(r, SNAP_DEG)), 360)
+
+
+## Height step of the floor under a point (the tile there, else 0).
+func level_at(xz: Vector2) -> int:
+	var i := tile_at(Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL)))
+	return int(hole.tiles[i].y) if i >= 0 else 0
+
+
+func place_object(type: String, xz: Vector2, r: float, snap := true) -> int:
+	if not OBJECTS.has(type):
+		return -1
+	if snap:
+		xz = snap_xz(xz)
+	var deg := snap_deg(r) if snap else posmod(roundi(r), 360)
+	_begin()
+	var o := {"type": type, "x": 0, "y": level_at(xz), "z": 0, "r": 0, "params": (OBJECTS[type] as Dictionary).duplicate(true)}
+	_set_object_xz(o, xz, deg)
+	hole.objects.append(o)
+	_done()
+	return hole.objects.size() - 1
+
+
+func move_object(i: int, xz: Vector2, r: float, snap := true) -> bool:
+	if i < 0 or i >= hole.objects.size():
+		return false
+	if snap:
+		xz = snap_xz(xz)
+	_begin()
+	var o: Dictionary = hole.objects[i]
+	o.y = level_at(xz)
+	_set_object_xz(o, xz, snap_deg(r) if snap else roundi(r))
+	_done()
+	return true
+
+
+func remove_object(i: int) -> bool:
+	if i < 0 or i >= hole.objects.size():
+		return false
+	_begin()
+	hole.objects.remove_at(i)
+	_done()
+	return true
+
+
+## The object nearest a point, within `radius` metres, or -1.
+func object_near(xz: Vector2, radius := 0.4) -> int:
+	var best := -1
+	var best_d := radius
+	for i in hole.objects.size():
+		var d := object_xz(hole.objects[i]).distance_to(xz)
+		if d <= best_d:
+			best_d = d
+			best = i
+	return best
+
+
+# --- Hole settings and saving --------------------------------------------------
+
+func set_par(p: int) -> void:
+	p = clampi(p, 1, 10)
+	if p == hole.par:
+		return
+	_begin()
+	hole.par = p
+	_done()
+
+
+## Folder holes are saved to: the project's holes/ when running from the
+## editor (so they ship with the game), else the player's user://holes.
+static func save_dir() -> String:
+	return "res://holes" if OS.has_feature("editor") else "user://holes"
+
+
+## Validate and write the hole. Returns {ok, errors, warnings, path}. Holes
+## with errors (no tee, no path to the cup...) are not written.
+func save(to := "") -> Dictionary:
+	var report := HoleValidator.check(hole)
+	var out := {"ok": false, "errors": report.errors, "warnings": report.warnings, "path": ""}
+	if not report.ok:
+		return out
+	if to == "":
+		to = path
+	if to == "":
+		DirAccess.make_dir_recursive_absolute(save_dir())
+		to = "%s/ws_%s.json" % [save_dir(), hole.id]
+	var err := hole.save_json(to)
+	if err != OK:
+		out.errors = PackedStringArray(["Could not write %s (error %d)" % [to, err]])
+		return out
+	path = to
+	dirty = false
+	out.ok = true
+	out.path = to
+	return out
+
+
+## Suggested par from the planner's lay-up putts (same rule as the generator).
+## Slow on big holes (up to a second); the workshop runs it on a thread.
+static func suggest_par(h: HoleData) -> int:
+	if not HoleValidator.check(h).ok:
+		return -1
+	var shots := HolePlanner.new(h).tee_shots()
+	return HoleGenerator.par_for(shots) if shots > 0 else -1

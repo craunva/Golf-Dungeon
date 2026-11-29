@@ -18,6 +18,9 @@ var theme: HoleTheme
 var hole_path := ""
 ## Or a hole already in memory (a generated one). Wins over hole_path.
 var hole_data: HoleData = null
+## Scene to go back to instead of the hole menu (the workshop sets this when
+## it plays a hole at life size).
+var return_scene := ""
 var ball: GolfBall
 var strokes := 0
 var is_holed := false
@@ -115,7 +118,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func back_to_menu() -> void:
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(return_scene if return_scene != "" else MENU_SCENE)
 
 
 func _on_cup_body_entered(body: Node) -> void:

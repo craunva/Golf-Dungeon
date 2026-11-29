@@ -46,13 +46,18 @@ func _init(h: HoleData) -> void:
 			for b in list:
 				var sa: Dictionary = sockets[a]
 				var sb: Dictionary = sockets[b]
-				if a < b and sa.tile != sb.tile and TileCatalog.OPPOSITE[sa.d] == sb.d:
+				# A rail asked for on either side splits the join (both sides get one).
+				if a < b and sa.tile != sb.tile and TileCatalog.OPPOSITE[sa.d] == sb.d 						and not _railed(sa) and not _railed(sb):
 					sa.connected = true
 					sb.connected = true
 					links.append(Vector2i(sa.tile, sb.tile))
 	for s in sockets:
 		var opened := h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d)
-		s.wall = not opened and (s.type == "wall" or not s.connected)
+		s.wall = _railed(s) or (not opened and (s.type == "wall" or not s.connected))
+
+
+func _railed(s: Dictionary) -> bool:
+	return hole.is_edge_railed(s.cell.x, s.cell.y, s.cell.z, s.d)
 
 
 static func world_cell(tile: Dictionary, local: Vector2i) -> Vector3i:

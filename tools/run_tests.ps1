@@ -45,7 +45,8 @@ foreach ($s in $suites) {
 	$lines = Get-Content $log
 	$fails = @($lines | Where-Object { $_ -match "^\s*FAIL " })
 	$errors = @($lines | Where-Object { $_ -match "SCRIPT ERROR|Parse Error" })
-	$ok = ($code -eq 0) -and ($lines -match "^PASS \(").Count -gt 0
+	# A script error (parse error, bad call) fails the suite even if it printed PASS.
+	$ok = ($code -eq 0) -and ($lines -match "^PASS \(").Count -gt 0 -and $errors.Count -eq 0
 	$status = if ($ok) { "PASS" } else { "FAIL" }
 	Write-Host ("{0}  {1,-20} {2,5:N1}s" -f $status, $s.BaseName, $sw.Elapsed.TotalSeconds)
 	if (-not $ok) {

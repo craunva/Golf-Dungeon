@@ -644,7 +644,7 @@ func _build_menu() -> void:
 		["Reset hole", func(): close_menu(); _reset_hole.call_deferred()],
 		["", toggle_vignette],
 		["Swap putter hand", swap_putter_hand],
-		["Choose another hole", func(): close_menu(); game.back_to_menu()],
+		["Back to workshop" if game and game.get("return_scene") else "Choose another hole", func(): close_menu(); game.back_to_menu()],
 	]
 	for item in items:
 		var b := UIStyle.button(item[0])
