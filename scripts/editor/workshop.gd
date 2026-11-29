@@ -34,8 +34,12 @@ const AUTOSAVE := "user://workshop_autosave.json"
 const AUTOSAVE_PATH := "user://workshop_autosave_path.txt"
 
 # --- Bench and table ---------------------------------------------------------------
-const BENCH_HEIGHT := 0.85         # top of the stone bench (m). GUESS
-const BENCH_SIZE := Vector3(1.8, 0.85, 1.1)
+## The bench is a low stone plinth well below the model, so the hole can be
+## slid and zoomed without running into it (Casey, 2026-11-29: the waist-high
+## bench got in the way). The model starts floating at TABLE_HEIGHT.
+const BENCH_HEIGHT := 0.3          # top of the plinth (m)
+const BENCH_SIZE := Vector3(1.8, 0.3, 1.1)
+const TABLE_HEIGHT := 0.85         # where the model's stone base starts (m). GUESS
 const BENCH_DISTANCE := 0.75       # bench centre in front of the player (m)
 ## Model scale steps (model metres per hole metre) the zoom snaps to.
 const SCALE_STEPS := [0.05, 0.2, 1.0]
@@ -248,7 +252,7 @@ func _build_room() -> void:
 	status_label.font_size = 28
 	status_label.pixel_size = 0.0009
 	status_label.outline_size = 8
-	status_label.position = Vector3(0, BENCH_HEIGHT + 0.02, BENCH_SIZE.z / 2 + 0.02)
+	status_label.position = Vector3(0, TABLE_HEIGHT - 0.1, BENCH_SIZE.z / 2)
 	status_label.rotation_degrees = Vector3(-60, 0, 0)
 	bench.add_child(status_label)
 
@@ -301,7 +305,7 @@ func _centre_table() -> void:
 	# Fit the hole on the bench, but no bigger than 1:20.
 	var s := minf(SCALE_STEPS[0], minf(BENCH_SIZE.x * 0.85 / span.x, BENCH_SIZE.z * 0.85 / span.y))
 	table.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s),
-			bench.position + Vector3(0, BENCH_HEIGHT + HoleBuilder.BASE_THICKNESS * s, 0))
+			bench.position + Vector3(0, TABLE_HEIGHT + HoleBuilder.BASE_THICKNESS * s, 0))
 	content.position = Vector3(-mid.x, 0, -mid.y)
 
 
@@ -817,10 +821,8 @@ func _build_ui() -> void:
 	tgrid.add_theme_constant_override("h_separation", 4)
 	tgrid.add_theme_constant_override("v_separation", 4)
 	tscroll.add_child(tgrid)
-	var ids := TileCatalog.ids()
-	ids.sort_custom(func(a, b): return _tile_order(a) < _tile_order(b))
-	for id in ids:
-		var b := _button(TileCatalog.get_def(id).name, func(): set_brush(id), 14, 34)
+	for id in palette_tiles():
+		var b := _button(PALETTE_LABELS.get(id, TileCatalog.get_def(id).name), func(): set_brush(id), 14, 34)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.x = 180
 		b.toggle_mode = true
@@ -900,10 +902,22 @@ func _gen_step(d: int) -> void:
 	_refresh_ui()
 
 
-static func _tile_order(id: String) -> int:
-	var order := ["plaza", "straight", "corner", "curve", "t_junction", "cross", "dead_end", "tee", "cup", "room_cup", "ramp", "ledge"]
-	var i := order.find(id)
-	return i if i >= 0 else 100 + TileCatalog.ids().find(id)
+## Tiles the palette offers. With auto-join and edge toggles, plain floor
+## covers every flat tile that only differs by its rails (straight, T, cross,
+## dead end, walled cup), so those stay in the catalog for old holes and the
+## generator but are left off the palette (Casey, 2026-11-29). Any tile added
+## to the catalog later shows up at the end unless it is listed in HIDDEN_TILES.
+const PALETTE_ORDER := ["plaza", "tee", "room_cup", "corner", "curve", "ramp", "ledge"]
+const HIDDEN_TILES := ["straight", "t_junction", "cross", "dead_end", "cup"]
+const PALETTE_LABELS := {"plaza": "Floor", "room_cup": "Cup", "corner": "Corner bank", "room_mound": "Floor with mound"}
+
+
+static func palette_tiles() -> Array:
+	var out := PALETTE_ORDER.duplicate()
+	for id in TileCatalog.ids():
+		if not id in out and not id in HIDDEN_TILES:
+			out.append(id)
+	return out
 
 
 func _button(text: String, cb: Callable, size := 16, height := 40) -> Button:
@@ -961,7 +975,7 @@ func _refresh_ui() -> void:
 	_par_label.text = "  Par %d  " % edit.hole.par
 	_gen_label.text = "  Difficulty %d  " % _gen_difficulty
 	if status_label:
-		var what: String = TileCatalog.get_def(brush).get("name", brush.capitalize()) if not is_object_brush() else brush.capitalize()
+		var what: String = PALETTE_LABELS.get(brush, TileCatalog.get_def(brush).get("name", brush.capitalize())) if not is_object_brush() else brush.capitalize()
 		var report := HoleValidator.check(edit.hole)
 		status_label.text = "%s · %s · turn %d° · height %d · 1:%d%s\n%s" % [
 			tool.capitalize(), what, rotation_deg, layer, roundi(1.0 / table_scale()),
@@ -1172,7 +1186,7 @@ func _build_desktop() -> void:
 
 
 func _place_desk_camera() -> void:
-	var target := bench.position + Vector3(0, BENCH_HEIGHT, 0)
+	var target := bench.position + Vector3(0, TABLE_HEIGHT, 0)
 	desk_camera.position = target + Basis(Vector3.UP, _desk_yaw) * Vector3(-0.35, 0.95, 1.0)
 	desk_camera.look_at(target + Vector3(-0.25, 0, 0), Vector3.UP)
 

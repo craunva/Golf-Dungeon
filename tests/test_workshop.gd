@@ -226,7 +226,10 @@ func _test_bench() -> void:
 	_check(s0 <= 0.05 + 1e-6 and s0 > 0.01, "starts at tabletop scale (%.3f)" % s0)
 	var bench_top: float = ws.bench.global_position.y + Workshop.BENCH_HEIGHT
 	var base_y: float = ws.content.to_global(Vector3.ZERO).y - HoleBuilder.BASE_THICKNESS * s0
-	_check(absf(base_y - bench_top) < 0.002, "the model's stone base sits on the bench")
+	_check(absf(base_y - Workshop.TABLE_HEIGHT) < 0.002 and base_y - bench_top > 0.4, "the model floats well above the low bench")
+	var pal: Array = Workshop.palette_tiles()
+	_check(pal[0] == "plaza" and not "t_junction" in pal and not "straight" in pal and "ramp" in pal and "pit" in pal, "palette leaves out the plain tiles that only differ by rails")
+	_check(ws._brush_buttons.has("room_cup") and not ws._brush_buttons.has("cross"), "palette buttons follow that list")
 	_check(ws.hole_root.find_children("*", "OmniLight3D", true, false).is_empty(), "the model has no torch lights")
 
 	# Grab the straight and carry it one cell east.
