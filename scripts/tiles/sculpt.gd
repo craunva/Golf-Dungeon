@@ -100,6 +100,78 @@ func floor_corners(c: Vector2i) -> Array[int]:
 	return out
 
 
+## Floor height of small floor at a point (bilinear over the square's
+## corners), or NAN where there is none (including the cut-off half).
+func height_at(p: Vector2) -> float:
+	var c := fine_of(p)
+	if not has(c):
+		return NAN
+	var o := Vector2(c) * Q
+	var u := clampf((p.x - o.x) / Q, 0.0, 1.0)
+	var v := clampf((p.y - o.y) / Q, 0.0, 1.0)
+	var k := cut_corner(c)
+	if k >= 0:
+		# Inside the kept triangle? Distance from the cut corner along the diagonal.
+		var cu := 1.0 if k == NE or k == SE else 0.0
+		var cv := 1.0 if k == SE or k == SW else 0.0
+		if absf(u - cu) + absf(v - cv) < 1.0:
+			return NAN
+	var h := heights(c)
+	var top := lerpf(float(h[NW]), float(h[NE]), u)
+	var bottom := lerpf(float(h[SW]), float(h[SE]), u)
+	return lerpf(top, bottom, v)
+
+
+## Is the square under a point flat (all corners level)?
+func flat_at(p: Vector2) -> bool:
+	var c := fine_of(p)
+	if not has(c):
+		return false
+	var h := heights(c)
+	return absf(float(h.max()) - float(h.min())) < 1e-4
+
+
+## For each square, the tiles its joined group of squares touches.
+func square_groups(layout: HoleLayout) -> Dictionary:
+	var parent := {}
+	for c in index:
+		parent[c] = c
+	var find := func(c: Vector2i) -> Vector2i:
+		var r: Vector2i = c
+		while parent[r] != r:
+			r = parent[r]
+		return r
+	var touch := {}
+	for c in index:
+		for d in ["e", "s", "n", "w"]:
+			var kind := edge_kind(c, d, layout)
+			if kind == "square":
+				var a: Vector2i = find.call(c)
+				var b: Vector2i = find.call(c + TileCatalog.DIR_VEC[d])
+				if a != b:
+					parent[a] = b
+			elif kind == "tile":
+				var t := _tile_beyond(c, d, layout)
+				if t >= 0 and _tile_open_toward(t, c, d, layout):
+					touch.get_or_add(c, []).append(t)
+		var p := centre(c)
+		var tf := tile_floor(p, layout)
+		var h := heights(c)
+		var avg := (float(h[0]) + float(h[1]) + float(h[2]) + float(h[3])) / 4.0
+		if not is_nan(tf) and absf(tf - avg) <= JOIN_TOLERANCE:
+			touch.get_or_add(c, []).append(_tile_at(p, layout))
+	var groups := {}
+	for c in touch:
+		var r: Vector2i = find.call(c)
+		for t in touch[c]:
+			if not groups.get_or_add(r, []).has(t):
+				groups[r].append(t)
+	var out := {}
+	for c in index:
+		out[c] = groups.get(find.call(c), [])
+	return out
+
+
 ## The diagonal edge of a half square: its two corner indices.
 func diagonal(c: Vector2i) -> Array[int]:
 	var k := cut_corner(c)
@@ -387,7 +459,7 @@ func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material) -> Arr
 ## Visual only: a smooth, height-tinted copy of the felt 2 mm above every
 ## region that is not flat (lighter moss on rises), like the tiles' shaped
 ## floors, because flat-shaded felt hides gentle slopes. null if all flat.
-func felt_overlay(felt: Color) -> MeshInstance3D:
+func felt_overlay(felt: Color, cups: Array[Vector3] = []) -> MeshInstance3D:
 	var reg := _regions()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -404,6 +476,12 @@ func felt_overlay(felt: Color) -> MeshInstance3D:
 			continue
 		any = true
 		for c in list:
+			# Leave the felt off round a cup, or it would cover the hole.
+			var near_cup := false
+			for cp in cups:
+				near_cup = near_cup or centre(c).distance_to(Vector2(cp.x, cp.z)) < HoleBuilder.CUP_RADIUS + Q
+			if near_cup:
+				continue
 			var cs := corners(c)
 			var h := heights(c)
 			var fc := floor_corners(c)

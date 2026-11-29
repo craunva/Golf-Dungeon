@@ -529,7 +529,15 @@ func tool_at(p: Vector3, first: bool) -> bool:
 	match tool:
 		"paint":
 			if is_object_brush():
-				return first and edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap) >= 0
+				if not first:
+					return false
+				if brush == "cup":
+					var cxz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
+					var why := edit.cup_spot_problem(cxz)
+					if why != "":
+						_set_status(why)
+						return false
+				return edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap) >= 0
 			if is_fine_brush():
 				return edit.paint_squares(fine_block(p), fine_height())
 			if edit.tile_at(cell) >= 0:
@@ -655,7 +663,13 @@ func drop_at(world: Vector3) -> bool:
 	elif _carried.kind == "stamp":
 		ok = false   # copies are stamped with the trigger; grip just stops
 	else:
-		ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap)
+		var mxz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
+		var why := edit.cup_spot_problem(mxz) if _carried.type == "cup" else ""
+		if why != "":
+			_set_status(why)
+			ok = false
+		else:
+			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap)
 	_carried = {}
 	_ghost_key = ""
 	ghost.visible = false
@@ -979,9 +993,9 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			_show_ghost("tile", t, _carried.r, edit.fits(t, cell.x, cell.y, _carried.r))
 			ghost.position = HoleData.cell_center(cell.x, _carried.layer, cell.y)
 		else:
-			_show_ghost("object", _carried.type, _carried.r, true)
 			var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
-			ghost.position = Vector3(xz.x, edit.level_at(xz) * TileCatalog.STEP, xz.y)
+			_show_ghost("object", _carried.type, _carried.r, _carried.type != "cup" or edit.cup_spot_problem(xz) == "")
+			ghost.position = Vector3(xz.x, _object_floor(xz), xz.y)
 		return
 	match tool:
 		"slope":
@@ -1019,9 +1033,9 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			edge_cursor.material_override = _flat_material(Color(0.83, 0.69, 0.22, 0.7) if fr else Color(0.85, 0.25, 0.2, 0.7))
 		"paint":
 			if is_object_brush():
-				_show_ghost("object", brush, rotation_deg, true)
 				var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
-				ghost.position = Vector3(xz.x, edit.level_at(xz) * TileCatalog.STEP, xz.y)
+				_show_ghost("object", brush, rotation_deg, brush != "cup" or edit.cup_spot_problem(xz) == "")
+				ghost.position = Vector3(xz.x, _object_floor(xz), xz.y)
 			else:
 				_show_ghost("tile", brush, snappedi(rotation_deg, 90), edit.fits(brush, cell.x, cell.y, snappedi(rotation_deg, 90)))
 				ghost.position = HoleData.cell_center(cell.x, layer, cell.y)
@@ -1073,6 +1087,12 @@ func _show_slope_cursor(p: Vector3) -> void:
 	slope_cursor.visible = true
 	slope_cursor.scale = Vector3(r, 1, r)
 	slope_cursor.position = Vector3(vp.x, y + 0.02, vp.y)
+
+
+## Floor height under an object spot (tile or small floor), for its ghost.
+func _object_floor(xz: Vector2) -> float:
+	var h := HoleLayout.new(edit.hole).floor_at(xz)
+	return edit.level_at(xz) * TileCatalog.STEP if is_nan(h) else h
 
 
 ## The Small floor brush footprint at a height, as a see-through slab.

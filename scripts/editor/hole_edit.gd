@@ -26,7 +26,13 @@ const OBJECTS := {
 	"kicker": {"size": [0.8, 0.15, 0.45]},
 	"low_wall": {"size": [1.6, 0.08, 0.15]},
 	"torch": {},
+	"cup": {},
 }
+## Where a cup object may go (design doc suggestions, not yet confirmed by
+## Casey; set CUP_RULES false to allow anywhere with floor): flat floor only,
+## and the rim at least CUP_CLEARANCE from any rail or open edge.
+const CUP_RULES := true
+const CUP_CLEARANCE := 0.10
 
 var hole: HoleData
 ## Where save() writes when no path is given ("" = pick one from the id).
@@ -951,6 +957,62 @@ static func snap_deg(r: float) -> int:
 func level_at(xz: Vector2) -> int:
 	var i := tile_at(Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL)))
 	return int(hole.tiles[i].y) if i >= 0 else 0
+
+
+## Why a cup can't go at xz ("" = it can). Checks a ring of points out to the
+## rim plus CUP_CLEARANCE: each must have floor level with the middle (so no
+## slopes, holes or open edges nearby) and must not be inside a rail.
+func cup_spot_problem(xz: Vector2) -> String:
+	var layout := HoleLayout.new(hole)
+	var h0 := layout.floor_at(xz)
+	if is_nan(h0):
+		return "No floor there."
+	if not CUP_RULES:
+		return ""
+	var t := layout.tile_at_point(xz)
+	if t >= 0 and is_equal_approx(HoleLayout.floor_height(hole.tiles[t], xz), h0) \
+			and TileCatalog.get_def(hole.tiles[t].t).get("floor", "flat") != "flat":
+		return "Cups go on flat floor (not ramps, hills or mounds)."
+	var reach := HoleBuilder.CUP_RADIUS + CUP_CLEARANCE
+	for ring in [0.5, 1.0]:
+		for i in 16:
+			var p: Vector2 = xz + Vector2.from_angle(TAU * i / 16.0) * reach * ring
+			var fh := layout.floor_at(p)
+			if is_nan(fh) or absf(fh - h0) > 0.003:
+				return "Cups go on flat floor at least %d cm from an edge or slope." % roundi(CUP_CLEARANCE * 100)
+			if _in_rail(layout, p):
+				return "The cup rim must be at least %d cm from a rail." % roundi(CUP_CLEARANCE * 100)
+	return ""
+
+
+## Is a point inside a rail (tile rails, small-floor rails, bank blocks)?
+func _in_rail(layout: HoleLayout, p: Vector2) -> bool:
+	for s in layout.sockets:
+		if not s.wall and s.get("gaps", []).is_empty():
+			continue
+		var centre := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
+		var n := Vector2(TileCatalog.DIR_VEC[s.d])
+		var rel := p - centre
+		var out := rel.dot(n)
+		var side := absf(rel.dot(Vector2(-n.y, n.x)))
+		if side <= TileCatalog.CELL / 2 and out <= TileCatalog.CELL / 2 and out >= TileCatalog.CELL / 2 - HoleBuilder.WALL_THICKNESS:
+			if s.wall:
+				return true
+			var along := int(floor((rel.dot(Vector2(1, 0) if s.d == "n" or s.d == "s" else Vector2(0, 1)) + TileCatalog.CELL / 2) / Sculpt.Q))
+			for g in s.gaps:
+				if along >= g.x and along < g.y:
+					return true
+	if not hole.sculpt_rails.is_empty():
+		var sc := Sculpt.new(hole)
+		for r in sc.rails(layout):
+			var a := Vector2(r.a.x, r.a.z)
+			var b := Vector2(r.b.x, r.b.z)
+			var inward: Vector2 = r.inward
+			var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+			var off := (p - q).dot(inward)
+			if (p - q).length() <= Sculpt.RAIL_THICKNESS + 0.001 and off >= -0.001:
+				return true
+	return false
 
 
 func place_object(type: String, xz: Vector2, r: float, snap := true) -> int:

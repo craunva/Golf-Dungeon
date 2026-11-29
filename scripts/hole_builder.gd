@@ -69,17 +69,20 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 			piece.name = "Sculpt"
 			piece.mesh = m
 			csg.add_child(piece)
-		var shape := sculpt.felt_overlay(theme.palette.felt)
+		var shape := sculpt.felt_overlay(theme.palette.felt, layout.cup_objects())
 		if shape:
 			root.add_child(shape)
 
 	# --- Cups --------------------------------------------------------------
 	var sensor: Area3D = null
 	var cups: Array[Vector3] = []
+	var cup_spots: Array[Vector3] = []
 	for tile in data.tiles:
-		if TileCatalog.get_def(tile.t).get("feature", "") != "cup":
-			continue
-		var cup_pos := HoleData.cell_center(tile.x, tile.y, tile.z)
+		if TileCatalog.get_def(tile.t).get("feature", "") == "cup":
+			cup_spots.append(HoleData.cell_center(tile.x, tile.y, tile.z))
+	# Cups placed freely as objects (workshop), on tiles or small floor.
+	cup_spots.append_array(layout.cup_objects())
+	for cup_pos in cup_spots:
 		var cut := CSGCylinder3D.new()
 		cut.operation = CSGShape3D.OPERATION_SUBTRACTION
 		cut.radius = CUP_RADIUS
@@ -226,6 +229,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 				_add_wall(walls, flat_tile, ra, rb, theme)
 				for end in [ra, rb]:
 					_add_post(root, end, base_y, theme)
+			"cup":
+				pass   # built with the cups above
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
 				if lit:

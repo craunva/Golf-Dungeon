@@ -18,6 +18,7 @@ func _run() -> void:
 	_test_objects()
 	_test_undo()
 	_test_selection()
+	_test_cup_rules()
 	_test_save_load()
 	await _test_bench()
 	await _test_small_floor()
@@ -25,6 +26,7 @@ func _run() -> void:
 	await _test_select_bench()
 	await _test_slope_bench()
 	await _test_shape_bench()
+	await _test_cup_object()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -687,6 +689,83 @@ func _test_shape_bench() -> void:
 	_check(ws.shape_dome and ws._dome_button.text == "Top: dome", "the top can be switched to a dome")
 	ws.clear_shape()
 	_check(ws.shape.is_empty() and not ws._shape_row.visible, "Clear removes the outline")
+	ws.queue_free()
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## A hole whose only cup is an object on a 3x2 room of floor tiles.
+func _cup_room() -> HoleEdit:
+	var ed := HoleEdit.new(HoleData.new())
+	ed.hole.id = "cup-object"
+	ed.place_tile("tee", 0, 0, 0)
+	for z in [-1, -2]:
+		for x in [-1, 0, 1]:
+			ed.place_tile("plaza", x, 0, z)
+	return ed
+
+
+## Where a free cup may go: flat floor, rim 10 cm clear of rails and edges.
+func _test_cup_rules() -> void:
+	var ed := _cup_room()
+	_check(not HoleValidator.check(ed.hole).ok, "no cup yet: not playable")
+	_check(ed.cup_spot_problem(Vector2(0.3, -3.1)) == "", "the middle of a room is fine for a cup")
+	_check(ed.cup_spot_problem(Vector2(2.75, -3.0)) != "", "too close to the room's rail (rail inner face at 2.8 m)")
+	_check(ed.cup_spot_problem(Vector2(2.6, -3.0)) == "", "15 cm clear of the rail is fine")
+	_check(ed.cup_spot_problem(Vector2(9.0, -3.0)) != "", "no floor, no cup")
+	var i := ed.place_object("cup", Vector2(0.3, -3.1), 0, false)
+	_check(i >= 0 and HoleValidator.check(ed.hole).ok, "a cup object makes the hole playable %s" % [HoleValidator.check(ed.hole).errors])
+	_check(ed.hole.cup.distance_to(Vector3(0.3, 0, -3.1)) < 0.01, "the hole's cup position is the object")
+	# On a ramp's slope: refused.
+	var ramp := HoleEdit.new()
+	ramp.place_tile("ramp", 3, 0, 0)
+	_check(ramp.cup_spot_problem(Vector2(6.0, 0.0)) != "", "not on a ramp")
+	# On small floor: flat squares fine, near their open edge not.
+	var sq := HoleEdit.new()
+	var cells: Array[Vector2i] = []
+	for z in range(-24, -16):
+		for x in range(-4, 4):
+			cells.append(Vector2i(x, z))
+	sq.paint_squares(cells, 0.25)
+	_check(sq.cup_spot_problem(Vector2(0.0, -5.0)) == "", "flat small floor is fine")
+	_check(sq.cup_spot_problem(Vector2(0.9, -5.0)) != "", "but not near its open edge")
+	sq.place_object("cup", Vector2(0.0, -5.0), 0, false)
+	_check(absf(HoleLayout.new(sq.hole).cup_objects()[0].y - 0.25) < 0.001, "a cup on raised small floor sits at its height")
+
+
+## Real physics: a putt into a cup object holes the ball.
+func _test_cup_object() -> void:
+	var ed := _cup_room()
+	ed.place_object("cup", Vector2(0.3, -3.1), 0, false)
+	var main: Node = load("res://main.tscn").instantiate()
+	main.hole_data = ed.hole
+	root.add_child(main)
+	for i in 10:
+		await physics_frame
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var hole_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(0.3, 1, -3.1), Vector3(0.3, -0.05, -3.1), HoleBuilder.FLOOR_LAYER))
+	_check(hole_hit.is_empty(), "the cup is cut into the floor")
+	var from := Vector3(0.3, 0, -1.6)
+	main.ball.place(from)
+	for i in 3:
+		await physics_frame
+	main.take_putt(Vector3(0.3, 0, -3.1) - from, 1.8)
+	for i in 500:
+		await physics_frame
+		if main.is_holed or main.ball.at_rest:
+			break
+	_check(main.is_holed, "a putt into the cup object holes the ball (ball at %s)" % [main.ball.global_position])
+	main.queue_free()
+	await process_frame
+	# Workshop: the cup is on the Objects palette and refuses a bad spot.
+	var ws: Node = await _ws_start(_cup_room().hole)
+	_check(ws._brush_buttons.has("cup"), "Cup is on the Objects palette")
+	ws.set_brush("cup")
+	var before: int = ws.edit.hole.objects.size()
+	ws.tool_at(Vector3(2.75, 0, -3.0), true)
+	_check(ws.edit.hole.objects.size() == before, "a cup is refused next to a rail")
+	ws.tool_at(Vector3(0.0, 0, -3.0), true)
+	_check(ws.edit.hole.objects.size() == before + 1 and HoleValidator.check(ws.edit.hole).ok, "and placed in the open")
 	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null

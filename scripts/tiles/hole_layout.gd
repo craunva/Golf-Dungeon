@@ -87,6 +87,43 @@ static func floor_height(tile: Dictionary, world_xz: Vector2) -> float:
 	return tile.y * TileCatalog.STEP + TileCatalog.local_floor_height(def, local)
 
 
+## The tile index covering the cell under a point, or -1.
+func tile_at_point(p: Vector2) -> int:
+	var cell := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
+	for k in cells:
+		if k.x == cell.x and k.z == cell.y:
+			return cells[k]
+	return -1
+
+
+## Floor height at a point: the higher of the tile floor and small floor
+## there, or NAN where there is no floor.
+func floor_at(p: Vector2) -> float:
+	var h := NAN
+	var t := tile_at_point(p)
+	if t >= 0:
+		h = floor_height(hole.tiles[t], p)
+	if not hole.sculpt.is_empty():
+		var s := Sculpt.new(hole).height_at(p)
+		if not is_nan(s) and (is_nan(h) or s > h):
+			h = s
+	return h
+
+
+## Where the cup objects stand (top of the floor), in order.
+func cup_objects() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for o in hole.objects:
+		if o.get("type", "") == "cup":
+			var params: Dictionary = o.get("params", {})
+			var off: Array = params.get("offset", [0, 0])
+			var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
+			var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
+			var y := floor_at(xz)
+			out.append(Vector3(xz.x, o.y * TileCatalog.STEP if is_nan(y) else y, xz.y))
+	return out
+
+
 ## Open sockets that lead nowhere and have no rail: places the ball can fall off.
 func open_drop_edges() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []

@@ -20,16 +20,30 @@ static func check(h: HoleData) -> Dictionary:
 			cups.append(i)
 	if tees.size() != 1:
 		errors.append("A hole needs exactly one tee (found %d)" % tees.size())
-	if cups.is_empty():
+	var cup_objects := layout.cup_objects()
+	if cups.is_empty() and cup_objects.is_empty():
 		errors.append("A hole needs at least one cup")
 	for c in layout.overlaps:
 		errors.append("Two tiles overlap at cell %s" % [c])
 
-	if tees.size() == 1 and not cups.is_empty():
+	if tees.size() == 1 and not (cups.is_empty() and cup_objects.is_empty()):
 		var seen := layout.reachable_from(tees[0])
 		var any_cup := false
 		for c in cups:
 			any_cup = any_cup or seen.has(c)
+		# A cup object counts when the floor it stands on is reachable: its tile,
+		# or small floor whose joined squares touch a reachable tile.
+		var groups := {}
+		if not h.sculpt.is_empty() and not cup_objects.is_empty():
+			groups = Sculpt.new(h).square_groups(layout)
+		for cp in cup_objects:
+			var p := Vector2(cp.x, cp.z)
+			var t := layout.tile_at_point(p)
+			if t >= 0 and absf(HoleLayout.floor_height(h.tiles[t], p) - cp.y) < 0.02 and seen.has(t):
+				any_cup = true
+			var sq := Sculpt.fine_of(p)
+			for tt in groups.get(sq, []):
+				any_cup = any_cup or seen.has(tt)
 		if not any_cup:
 			errors.append("No fairway path joins the tee to a cup")
 

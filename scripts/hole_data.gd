@@ -110,6 +110,12 @@ func refresh() -> void:
 			tee = cell_center(tile.x, tile.y, tile.z)
 		elif f == "cup":
 			cup = cell_center(tile.x, tile.y, tile.z)
+	for o in objects:
+		if o.get("type", "") == "cup":
+			var placed := HoleLayout.new(self).cup_objects()
+			if not placed.is_empty():
+				cup = placed[0]
+			break
 
 
 ## Lowest floor in the hole (metres); the kill zone sits below this.
