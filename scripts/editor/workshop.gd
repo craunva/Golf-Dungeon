@@ -174,6 +174,13 @@ var edge_cursor: MeshInstance3D
 var fine_cursor: MeshInstance3D
 var grid: MeshInstance3D
 var status_label: Label3D
+var check_label: Label3D
+## Save check (phase 2): after each save the planner suggests a par and the
+## physics bot test-plays the hole in the background (normal speed, its own
+## world). The result goes on the card above the status line and in `check`.
+## Par is never changed for you; Suggest on the Hole page applies it.
+var check := {}                     # {state: running|done, par, ok, strokes, reason, serial}
+var _check_serial := 0
 
 # VR
 var origin: XROrigin3D
@@ -345,6 +352,15 @@ func _build_room() -> void:
 	status_label.position = Vector3(0, TABLE_HEIGHT - 0.1, BENCH_SIZE.z / 2)
 	status_label.rotation_degrees = Vector3(-60, 0, 0)
 	bench.add_child(status_label)
+	# The save check's card: suggested par and how the test bot got on.
+	check_label = Label3D.new()
+	check_label.font_size = 26
+	check_label.pixel_size = 0.0009
+	check_label.outline_size = 8
+	check_label.modulate = Color("#F2D7A8")
+	check_label.position = status_label.position + Vector3(0, 0.07, -0.02)
+	check_label.rotation_degrees = Vector3(-60, 0, 0)
+	bench.add_child(check_label)
 
 
 func _build_table() -> void:
@@ -1267,9 +1283,54 @@ func save_hole() -> Dictionary:
 	var res := edit.save()
 	if res.ok:
 		_set_status("Saved %s" % res.path + ("" if res.warnings.is_empty() else "\n" + "\n".join(res.warnings)))
+		check_hole()
 	else:
 		_set_status("Not saved: " + "; ".join(res.errors))
 	return res
+
+
+## Planner par plus a physics bot round, in the background. A newer save
+## replaces a check still running.
+func check_hole() -> void:
+	_check_serial += 1
+	var serial := _check_serial
+	var h := edit.hole.duplicate_hole()
+	check = {"state": "running", "serial": serial}
+	_show_check("Checking: working out par...")
+	var th := Thread.new()
+	th.start(func(): return HoleEdit.suggest_par(h))
+	while th.is_alive():
+		await get_tree().process_frame
+	var par: int = th.wait_to_finish()
+	if serial != _check_serial or not is_inside_tree():
+		return
+	if par < 1:
+		check = {"state": "done", "serial": serial, "par": -1, "ok": false, "strokes": 0,
+				"reason": "the planner found no safe way round"}
+		_show_check("Check: no suggested par. The planner found no safe way round (it plays straight putts only, keeping off open edges).")
+		return
+	check.par = par
+	_show_check("Checking: par %d suggested. The test bot is playing it..." % par)
+	var bot := HoleBot.new()
+	bot.name = "CheckBot"
+	add_child(bot)
+	var r: Dictionary = await bot.play(h, par + 2)
+	if is_instance_valid(bot):
+		bot.queue_free()
+	if serial != _check_serial or not is_inside_tree():
+		return
+	check = {"state": "done", "serial": serial, "par": par, "ok": r.ok, "strokes": r.strokes, "reason": r.reason}
+	var set_par := edit.hole.par
+	if r.ok:
+		_show_check("Check: suggested par %d (yours: %d). The test bot holed it in %d." % [par, set_par, r.strokes])
+	else:
+		_show_check("Check: suggested par %d (yours: %d). The test bot could not finish it (%s)." % [par, set_par, r.reason])
+
+
+func _show_check(text: String) -> void:
+	if check_label:
+		check_label.text = text
+	_set_status(text)
 
 
 ## Planner's suggested par, worked out on a thread (it can take a second).

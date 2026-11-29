@@ -28,6 +28,7 @@ func _run() -> void:
 	await _test_shape_bench()
 	await _test_cup_object()
 	await _test_bridge_brush()
+	await _test_save_check()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -795,6 +796,27 @@ func _test_bridge_brush() -> void:
 	ws.tool_at(Vector3(4.1, 0.0, 0.1), true)
 	_check(edit.square_index(Sculpt.fine_of(Vector2(4.1, 0.1)), 0) >= 0, "small floor can go under it")
 	_check(ws.layer_at(Vector3(4.1, 0.45, 0.1)) == 1 and ws.layer_at(Vector3(4.1, 0.05, 0.1)) == 0, "the tools pick the bridge or the floor by the tip's height")
+	ws.queue_free()
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## Saving starts the check: planner par, then the bot plays it.
+func _test_save_check() -> void:
+	var ws: Node = await _ws_start()
+	ws.edit.path = TMP
+	var res: Dictionary = ws.save_hole()
+	_check(res.ok and ws.check.get("state", "") == "running", "saving starts the check")
+	var old := HoleBot.speed_up(8)
+	for i in 3000:
+		await process_frame
+		if ws.check.get("state", "") == "done":
+			break
+	HoleBot.restore(old)
+	_check(ws.check.get("state", "") == "done" and ws.check.par == 2 and ws.check.ok, "it suggests par 2 and the bot holes the blank hole (%s)" % [ws.check])
+	_check(ws.check_label.text.contains("holed it in"), "the card says how the bot did: %s" % ws.check_label.text)
+	_check(ws.edit.hole.par == 2, "par is left as it was")
+	DirAccess.remove_absolute(TMP)
 	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null
