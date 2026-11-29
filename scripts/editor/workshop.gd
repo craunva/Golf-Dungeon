@@ -578,7 +578,7 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			# Over small floor: draw rails. The press decides whether this
 			# drag places rails or rubs them out; the drag then does the same
 			# to every square edge it passes.
-			var fe := HoleEdit.nearest_fine_edge(Vector2(p.x, p.z))
+			var fe := edit.nearest_fine_edge(Vector2(p.x, p.z))
 			if edit.square_index(fe.cell) >= 0:
 				if first:
 					_rail_mode = not edit.fine_edge_railed(fe.cell, fe.d)
@@ -993,17 +993,29 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			var sq: Dictionary = edit.hole.sculpt[under]
 			_show_fine_cursor(p, float((sq.h as Array).max()), Color(0.85, 0.25, 0.2, 0.5))
 		"edges" when under >= 0:
-			var fe := HoleEdit.nearest_fine_edge(Vector2(p.x, p.z))
+			var fe := edit.nearest_fine_edge(Vector2(p.x, p.z))
 			var fr: Variant = edit.fine_edge_railed(fe.cell, fe.d)
 			if fr == null:
 				return
-			var eh := Sculpt.new(edit.hole).edge_heights(fe.cell, fe.d)
-			var dv2: Vector2i = TileCatalog.DIR_VEC[fe.d]
-			var mid := Sculpt.centre(fe.cell) + Vector2(dv2) * (Sculpt.Q / 2)
+			var sc := Sculpt.new(edit.hole)
 			edge_cursor.visible = true
-			edge_cursor.position = Vector3(mid.x, (eh[0] + eh[1]) / 2 + 0.1, mid.y)
-			edge_cursor.rotation = Vector3(0, PI / 2 if dv2.x != 0 else 0.0, 0)
-			edge_cursor.scale = Vector3(Sculpt.Q / TileCatalog.CELL, 0.6, 0.5)
+			if fe.d == "x":
+				# The diagonal of a half square.
+				var dg := sc.diagonal(fe.cell)
+				var cs := Sculpt.corners(fe.cell)
+				var hh := sc.heights(fe.cell)
+				var dmid := (cs[dg[0]] + cs[dg[1]]) / 2
+				var along := cs[dg[1]] - cs[dg[0]]
+				edge_cursor.position = Vector3(dmid.x, (float(hh[dg[0]]) + float(hh[dg[1]])) / 2 + 0.1, dmid.y)
+				edge_cursor.rotation = Vector3(0, -atan2(along.y, along.x), 0)
+				edge_cursor.scale = Vector3(Sculpt.Q * 1.414 / TileCatalog.CELL, 0.6, 0.5)
+			else:
+				var eh := sc.edge_heights(fe.cell, fe.d)
+				var dv2: Vector2i = TileCatalog.DIR_VEC[fe.d]
+				var mid := Sculpt.centre(fe.cell) + Vector2(dv2) * (Sculpt.Q / 2)
+				edge_cursor.position = Vector3(mid.x, (eh[0] + eh[1]) / 2 + 0.1, mid.y)
+				edge_cursor.rotation = Vector3(0, PI / 2 if dv2.x != 0 else 0.0, 0)
+				edge_cursor.scale = Vector3(Sculpt.Q / TileCatalog.CELL, 0.6, 0.5)
 			edge_cursor.material_override = _flat_material(Color(0.83, 0.69, 0.22, 0.7) if fr else Color(0.85, 0.25, 0.2, 0.7))
 		"paint":
 			if is_object_brush():

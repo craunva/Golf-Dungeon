@@ -41,7 +41,7 @@ Everything works with the putter hand alone:
 - Ball (fourth tool): pull the trigger to pick up a test ball at the tip, let go to drop it, or flick to roll it. It rolls with the real game physics and leaves a trail on the model.
 - Select (fifth tool): trigger-drag a box over the grid. Grip inside the box to move everything in it (stick up/down raises it); Copy on the palette puts a copy in your hand and each trigger pull stamps one down (grip or B stops); Delete removes it all.
 - Slope (sixth tool): on small floor, pull the trigger near a point and lift or lower your hand to pull it up or down; points around it follow smoothly. Stick left/right sets the radius (0 to 4 m). Heights snap to 5 cm while Snap is on. Rises show as lighter moss.
-- Shape (seventh tool): drag the trigger to draw any outline on the floor. Pull the trigger inside it and lift to raise it, with a flat top and a smooth skirt (stick sets the skirt width) or a dome (palette). Fill floor / Fill on ground fill the outline with small floor, flat or draped over what is there.
+- Shape (seventh tool): drag the trigger to draw any outline on the floor. Pull the trigger inside it and lift to raise it, with a flat top and a smooth skirt (stick sets the skirt width) or a dome (palette). Fill floor / Fill on ground fill the outline with small floor, flat or draped over what is there; squares on the outline are cut diagonally so the edge follows it at 45 degrees.
 - Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
 
 ## How it works

@@ -15,8 +15,10 @@ func _run() -> void:
 	_test_path_and_save()
 	_test_slopes()
 	_test_shapes()
+	_test_half_squares()
 	await _test_build_and_roll()
 	await _test_hump_roll()
+	await _test_half_square_roll()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -337,3 +339,84 @@ func _test_shapes() -> void:
 	var side: float = _corner_h(ed4, Vector2i(2, -16))[0]
 	var rim: float = _corner_h(ed4, Vector2i(4, -16))[0]
 	_check(top > 0.28 and side > 0.1 and side < top and rim < 0.01, "a dome peaks in the middle and meets the floor at the outline (%.2f, %.2f, %.2f)" % [top, side, rim])
+
+
+## Half squares: freehand fills cut their edge squares along the diagonal.
+func _test_half_squares() -> void:
+	var ed := HoleEdit.new()
+	var circle := _circle(Vector2(0, -4), 1.0)
+	ed.fill_shape(circle, 0.0)
+	var halves := 0
+	for q in ed.hole.sculpt:
+		if q.has("cut"):
+			halves += 1
+	_check(halves >= 8, "a filled circle has half squares round its edge (%d)" % halves)
+	# Every half square's cut corner is the one outside the circle.
+	var ok := true
+	var sc := Sculpt.new(ed.hole)
+	for c in sc.index:
+		var k := sc.cut_corner(c)
+		if k >= 0:
+			ok = ok and not Geometry2D.is_point_in_polygon(Sculpt.corners(c)[k], circle)
+	_check(ok, "each cuts off the corner that sticks out")
+	# Edges: a half square has its diagonal, not the two sides at the cut.
+	var h := HoleData.new()
+	h.add_square(0, 0, [0, 0, 0, 0], "ne")
+	h.add_square(1, 0, [0, 0, 0, 0])
+	h.add_square(0, 1, [0, 0, 0, 0])
+	var s2 := Sculpt.new(h)
+	var lay := HoleLayout.new(h)
+	_check(not s2.has_edge(Vector2i(0, 0), "n") and not s2.has_edge(Vector2i(0, 0), "e") and s2.has_edge(Vector2i(0, 0), "x"), "cut ne: no north or east side, a diagonal instead")
+	_check(s2.edge_kind(Vector2i(1, 0), "w", lay) == "open", "the square east of the cut does not join across the missing side")
+	_check(s2.edge_kind(Vector2i(0, 0), "s", lay) == "square", "the half square joins through its whole sides")
+	var ed2 := HoleEdit.new(h)
+	_check(ed2.nearest_fine_edge(Vector2(0.24, 0.01)).d == "x", "pointing at the cut picks the diagonal")
+	_check(ed2.set_fine_rail(Vector2i(0, 0), "x", true) and Sculpt.new(ed2.hole).rails(HoleLayout.new(ed2.hole)).size() == 1, "a rail can go along the diagonal")
+	var back := HoleData.from_json(ed2.hole.to_json())
+	_check(str(back.sculpt[0].get("cut", "")) == "ne" and back.is_sculpt_railed(0, 0, "x"), "cuts and diagonal rails round trip")
+	_check(s2.floor_meshes(-1.0, null, null).size() == 2, "builds (the square beyond the cut is its own piece)")
+	ed2.paint_squares([Vector2i(0, 0)], 0.0)
+	_check(not ed2.hole.sculpt[0].has("cut"), "painting over a half square makes it whole")
+
+
+## Real physics: the diagonal edge of a half square is a real edge (no floor
+## past it), and the ball rolls over a filled circle with no hop at the cuts.
+func _test_half_square_roll() -> void:
+	var ed := HoleEdit.new(HoleData.new())
+	ed.place_tile("tee", 0, 0, 0)
+	ed.place_tile("room_cup", 0, 0, -4)
+	ed.fill_shape(_circle(Vector2(0, -4), 1.0), 0.0)
+	ed.paint_squares(_rect(-1, -12, 0, -5), 0.0)
+	var main: Node = load("res://main.tscn").instantiate()
+	main.hole_data = ed.hole
+	root.add_child(main)
+	for i in 10:
+		await physics_frame
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	# A cut square on the circle's edge: floor on its inner half only.
+	var sc := Sculpt.new(ed.hole)
+	var cut_c := Vector2i.ZERO
+	for c in sc.index:
+		if sc.cut_corner(c) >= 0:
+			cut_c = c
+			break
+	var k := sc.cut_corner(cut_c)
+	var cs := Sculpt.corners(cut_c)
+	var near_cut := cs[k].lerp(Sculpt.centre(cut_c), 0.3)
+	var near_far := cs[(k + 2) % 4].lerp(Sculpt.centre(cut_c), 0.3)
+	var hit_cut := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(near_cut.x, 1, near_cut.y), Vector3(near_cut.x, -1, near_cut.y), HoleBuilder.FLOOR_LAYER))
+	var hit_far := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(near_far.x, 1, near_far.y), Vector3(near_far.x, -1, near_far.y), HoleBuilder.FLOOR_LAYER))
+	_check(hit_cut.is_empty() and not hit_far.is_empty(), "a half square has floor on its inner side only")
+	main.ball.place(Vector3(-0.2, 0, -3.0))
+	for i in 3:
+		await physics_frame
+	main.take_putt(Vector3(0.3, 0, -1).normalized(), 2.0)
+	var max_y := 0.0
+	for i in 400:
+		await physics_frame
+		max_y = maxf(max_y, main.ball.global_position.y)
+		if main.ball.at_rest or main.is_holed or main.ball.global_position.y < -0.1:
+			break
+	_check(max_y < GolfBall.RADIUS + 0.004, "no hop rolling across the circle (%.4f m)" % (max_y - GolfBall.RADIUS))
+	main.queue_free()
+	await process_frame

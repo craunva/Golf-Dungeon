@@ -30,6 +30,11 @@ const NE := 1
 const SE := 2
 const SW := 3
 const EDGE_CORNERS := {"n": [NW, NE], "s": [SW, SE], "w": [NW, SW], "e": [NE, SE]}
+## Half squares: the corner named by `cut` is cut off along the diagonal
+## between its two neighbouring corners, so freehand fills get 45 degree
+## edges instead of 25 cm stair steps. The diagonal is edge "x" (it can carry
+## a rail like any edge; nothing joins across it).
+const CUTS := ["nw", "ne", "se", "sw"]
 
 var hole: HoleData
 ## Vector2i(x, z) -> index into hole.sculpt
@@ -71,6 +76,36 @@ func heights(c: Vector2i) -> Array:
 	return hole.sculpt[index[c]].h
 
 
+## The corner cut off a half square (NW..SW), or -1 for a whole square.
+func cut_corner(c: Vector2i) -> int:
+	return CUTS.find(str(hole.sculpt[index[c]].get("cut", "")))
+
+
+## Does the square have edge d? A half square lacks the two edges that touch
+## its cut corner and has the diagonal "x" instead.
+func has_edge(c: Vector2i, d: String) -> bool:
+	var k := cut_corner(c)
+	if d == "x":
+		return k >= 0
+	return k < 0 or not k in EDGE_CORNERS[d]
+
+
+## The corners a square's floor is made of (all four, or three for a half square).
+func floor_corners(c: Vector2i) -> Array[int]:
+	var k := cut_corner(c)
+	var out: Array[int] = []
+	for i in 4:
+		if i != k:
+			out.append(i)
+	return out
+
+
+## The diagonal edge of a half square: its two corner indices.
+func diagonal(c: Vector2i) -> Array[int]:
+	var k := cut_corner(c)
+	return [(k + 1) % 4, (k + 3) % 4]
+
+
 func edge_heights(c: Vector2i, d: String) -> Array:
 	var h := heights(c)
 	var ec: Array = EDGE_CORNERS[d]
@@ -88,6 +123,8 @@ func tile_floor(p: Vector2, layout: HoleLayout) -> float:
 
 ## A rail placed on this edge, from this square or the one across it.
 func railed(c: Vector2i, d: String) -> bool:
+	if d == "x":
+		return hole.is_sculpt_railed(c.x, c.y, d)
 	var n: Vector2i = c + TileCatalog.DIR_VEC[d]
 	return hole.is_sculpt_railed(c.x, c.y, d) or (has(n) and hole.is_sculpt_railed(n.x, n.y, TileCatalog.OPPOSITE[d]))
 
@@ -97,12 +134,18 @@ func railed(c: Vector2i, d: String) -> bool:
 ## (joins the neighbour square), "tile" (joins tile floor) or "open" (no rail:
 ## a drop, or a step up or down to a square at another height).
 func edge_kind(c: Vector2i, d: String, layout: HoleLayout) -> String:
+	if not has_edge(c, d):
+		return "none"   # a half square has no floor along that side
 	if railed(c, d):
 		return "rail"
+	if d == "x":
+		return "open"
 	var dv: Vector2i = TileCatalog.DIR_VEC[d]
 	var n := c + dv
 	var mine := edge_heights(c, d)
 	if has(n):
+		if not has_edge(n, TileCatalog.OPPOSITE[d]):
+			return "open"
 		var theirs := edge_heights(n, TileCatalog.OPPOSITE[d])
 		if absf(mine[0] - theirs[0]) <= JOIN_TOLERANCE and absf(mine[1] - theirs[1]) <= JOIN_TOLERANCE:
 			return "square"
@@ -142,7 +185,7 @@ static func squares_beyond(cell: Vector2i, d: String) -> Array[Vector2i]:
 func edge_cover(cell: Vector2i, d: String, h_m: float) -> Array[bool]:
 	var out: Array[bool] = []
 	for c in squares_beyond(cell, d):
-		var ok := has(c)
+		var ok := has(c) and has_edge(c, TileCatalog.OPPOSITE[d])
 		if ok:
 			for v in edge_heights(c, TileCatalog.OPPOSITE[d]):
 				ok = ok and absf(v - h_m) <= JOIN_TOLERANCE
@@ -268,8 +311,21 @@ func _tile_open_toward(t: int, c: Vector2i, d: String, layout: HoleLayout) -> bo
 ## the floor at the edge, metres).
 func rails(layout: HoleLayout) -> Array[Dictionary]:
 	var runs := {}   # line key -> list of {t0, t1, h0, h1}
+	var out: Array[Dictionary] = []
 	for c in index:
+		# Diagonal rails on half squares (not merged).
+		if has_edge(c, "x") and hole.is_sculpt_railed(c.x, c.y, "x"):
+			var dg := diagonal(c)
+			var cs := corners(c)
+			var h := heights(c)
+			var a := Vector3(cs[dg[0]].x, float(h[dg[0]]), cs[dg[0]].y)
+			var b := Vector3(cs[dg[1]].x, float(h[dg[1]]), cs[dg[1]].y)
+			var opposite := cs[(cut_corner(c) + 2) % 4]
+			var mid := (cs[dg[0]] + cs[dg[1]]) / 2
+			out.append({"a": a, "b": b, "inward": (opposite - mid).normalized()})
 		for d in ["n", "e", "s", "w"]:
+			if not has_edge(c, d):
+				continue
 			# Built on the side it was placed from (both if placed from both).
 			if not hole.is_sculpt_railed(c.x, c.y, d):
 				continue
@@ -278,7 +334,6 @@ func rails(layout: HoleLayout) -> Array[Dictionary]:
 			var line: int = (c.y + (1 if d == "s" else 0)) if horizontal else (c.x + (1 if d == "e" else 0))
 			var t0: int = c.x if horizontal else c.y
 			runs.get_or_add([d, line], []).append({"t0": t0, "h0": eh[0], "h1": eh[1]})
-	var out: Array[Dictionary] = []
 	for key in runs:
 		var d: String = key[0]
 		var line: int = key[1]
@@ -351,7 +406,9 @@ func felt_overlay(felt: Color) -> MeshInstance3D:
 		for c in list:
 			var cs := corners(c)
 			var h := heights(c)
-			for k in [0, 1, 2, 0, 2, 3]:
+			var fc := floor_corners(c)
+			var tris: Array = [fc[0], fc[1], fc[2]] if fc.size() == 3 else [0, 1, 2, 0, 2, 3]
+			for k in tris:
 				var lift: float = (float(h[k]) - lo) * HoleBuilder.FELT_TINT_PER_M
 				st.set_color(felt.lerp(HoleBuilder.FELT_HIGH, minf(1.0, lift * 2.5)))
 				st.add_vertex(Vector3(cs[k].x, float(h[k]) + 0.002, cs[k].y))
@@ -392,6 +449,8 @@ func _regions() -> Dictionary:
 
 
 func _exact(c: Vector2i, n: Vector2i, d: String) -> bool:
+	if not has_edge(c, d) or not has_edge(n, TileCatalog.OPPOSITE[d]):
+		return false
 	var a := edge_heights(c, d)
 	var b := edge_heights(n, TileCatalog.OPPOSITE[d])
 	return absf(a[0] - b[0]) < 1e-5 and absf(a[1] - b[1]) < 1e-5
@@ -409,6 +468,27 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 		var p: Array[Vector3] = []
 		for i in 4:
 			p.append(Vector3(cs[i].x, float(h[i]), cs[i].y))
+		var fc := floor_corners(c)
+		if fc.size() == 3:
+			# Half square: a triangle column with a wall along the diagonal.
+			var a3: Vector3 = p[fc[0]]
+			var b3: Vector3 = p[fc[1]]
+			var c3: Vector3 = p[fc[2]]
+			var m3 := (a3 + b3 + c3) / 3.0
+			_tri(top, a3, b3, c3, Vector3(m3.x, bottom_y - 1.0, m3.z))
+			_tri(sides, down.call(a3), down.call(b3), down.call(c3), m3 + Vector3.UP)
+			var in3 := Vector3(m3.x, (m3.y + bottom_y) / 2, m3.z)
+			var dg := diagonal(c)
+			HoleBuilder._quad(sides, p[dg[0]], p[dg[1]], down.call(p[dg[1]]), down.call(p[dg[0]]), in3)
+			for d in ["n", "e", "s", "w"]:
+				if not has_edge(c, d):
+					continue
+				var n3: Vector2i = c + TileCatalog.DIR_VEC[d]
+				if region.get(n3, -1) == r and _exact(c, n3, d):
+					continue
+				var e3: Array = EDGE_CORNERS[d]
+				HoleBuilder._quad(sides, p[e3[0]], p[e3[1]], down.call(p[e3[1]]), down.call(p[e3[0]]), in3)
+			continue
 		var mid := (p[0] + p[1] + p[2] + p[3]) / 4.0
 		HoleBuilder._quad(top, p[0], p[1], p[2], p[3], Vector3(mid.x, bottom_y - 1.0, mid.z))
 		HoleBuilder._quad(sides, down.call(p[0]), down.call(p[1]), down.call(p[2]), down.call(p[3]), mid + Vector3.UP)
@@ -427,3 +507,16 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 	sides.set_material(side_mat)
 	sides.commit(mesh)
 	return mesh
+
+
+## A triangle wound to face away from `centre` (like HoleBuilder._quad).
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, centre: Vector3) -> void:
+	var n := (b - a).cross(c - a)
+	if n.dot((a + b + c) / 3.0 - centre) > 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+		n = -n
+	st.set_normal(-n.normalized())
+	for p in [a, b, c]:
+		st.add_vertex(p)

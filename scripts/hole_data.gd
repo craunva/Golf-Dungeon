@@ -11,8 +11,10 @@ extends Resource
 ##   open_edges: [{x, y, z, d}]  cell edges left without a rail (the ball can fall off)
 ##   rails:      [{x, y, z, d}]  cell edges that always get a rail, even where two
 ##               tiles join (version 2; the workshop's edge toggle writes both lists)
-##   sculpt:     [{x, z, h: [nw, ne, se, sw]}]  small floor squares on the 0.25 m
-##               fine grid with their corner heights in metres (version 3, see Sculpt)
+##   sculpt:     [{x, z, h: [nw, ne, se, sw], cut?}]  small floor squares on the
+##               0.25 m fine grid with their corner heights in metres (version 3,
+##               see Sculpt); `cut` ("nw", "ne", "se" or "sw") makes it a half
+##               square, that corner cut off along the diagonal
 ##   sculpt_rails: [{x, z, d}]  fine square edges with a thin rail (squares
 ##               have no rails unless placed by hand, Casey 2026-11-29)
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
@@ -71,8 +73,11 @@ func is_edge_open(x: int, y: int, z: int, d: String) -> bool:
 	return _edge_index(open_edges, x, y, z, d) >= 0
 
 
-func add_square(x: int, z: int, h: Array) -> HoleData:
-	sculpt.append({"x": x, "z": z, "h": [float(h[0]), float(h[1]), float(h[2]), float(h[3])]})
+func add_square(x: int, z: int, h: Array, cut := "") -> HoleData:
+	var q := {"x": x, "z": z, "h": [float(h[0]), float(h[1]), float(h[2]), float(h[3])]}
+	if cut != "":
+		q.cut = cut
+	sculpt.append(q)
 	return self
 
 
@@ -238,9 +243,13 @@ static func from_dict(d: Dictionary) -> HoleData:
 			h.load_warnings.append("Skipped a bad sculpt square %s" % [q])
 			continue
 		seen[Vector2i(qx, qz)] = true
-		h.add_square(qx, qz, q.h)
+		var cut := str(q.get("cut", ""))
+		if cut != "" and not cut in Sculpt.CUTS:
+			h.load_warnings.append("Square %s has an unknown cut '%s'; made it whole" % [Vector2i(qx, qz), cut])
+			cut = ""
+		h.add_square(qx, qz, q.h, cut)
 	for e in (d.get("sculpt_rails", []) as Array).slice(0, MAX_SCULPT * 4):
-		if e is Dictionary and str(e.get("d", "")) in TileCatalog.DIRS:
+		if e is Dictionary and (str(e.get("d", "")) in TileCatalog.DIRS or str(e.get("d", "")) == "x"):
 			h.sculpt_rails.append({"x": int(e.get("x", 0)), "z": int(e.get("z", 0)), "d": str(e.d)})
 	h.refresh()
 	for w in h.load_warnings:

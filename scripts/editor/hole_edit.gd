@@ -359,7 +359,7 @@ static func clip_hole(clip: Dictionary) -> HoleData:
 		else:
 			h.add_open_edge(e.x, e.y, e.z, e.d)
 	for q in clip.squares:
-		h.add_square(q.x, q.z, q.h)
+		h.add_square(q.x, q.z, q.h, str(q.get("cut", "")))
 	for e in clip.square_rails:
 		h.sculpt_rails.append(e.duplicate())
 	for item in clip.objects:
@@ -425,8 +425,12 @@ func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:
 		var i := square_index(c)
 		if i >= 0:
 			hole.sculpt[i].h = h
+			if q.has("cut"):
+				hole.sculpt[i].cut = q.cut
+			else:
+				hole.sculpt[i].erase("cut")
 		else:
-			hole.add_square(c.x, c.y, h)
+			hole.add_square(c.x, c.y, h, str(q.get("cut", "")))
 	for e in clip.square_rails:
 		var c := Vector2i(e.x + fine.x, e.z + fine.y)
 		if not hole.is_sculpt_railed(c.x, c.y, e.d):
@@ -570,7 +574,7 @@ func paint_squares(cells: Array[Vector2i], h: float) -> bool:
 	var todo: Array[Vector2i] = []
 	for c in cells:
 		var i := square_index(c)
-		if i < 0 or hole.sculpt[i].h != [h, h, h, h]:
+		if i < 0 or hole.sculpt[i].h != [h, h, h, h] or hole.sculpt[i].has("cut"):
 			todo.append(c)
 	if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
 		return false
@@ -579,6 +583,7 @@ func paint_squares(cells: Array[Vector2i], h: float) -> bool:
 		var i := square_index(c)
 		if i >= 0:
 			hole.sculpt[i].h = [h, h, h, h]
+			hole.sculpt[i].erase("cut")   # painting makes it whole again
 		else:
 			hole.add_square(c.x, c.y, [h, h, h, h])
 	_done()
@@ -752,9 +757,12 @@ func shape_region(poly: PackedVector2Array, radius: float, dome: bool) -> Array:
 
 
 ## Fill the outline with small floor: every free square whose middle is
-## inside. `follow`: drape it over what is there (corners shared with small
-## floor take its height, else the tile floor under them, else h); otherwise
-## flat at h. Existing squares are left as they are. Returns squares added.
+## inside, and squares with three corners inside become half squares cut
+## along the diagonal, so the edge follows the outline at 45 degrees instead
+## of in 25 cm steps. `follow`: drape it over what is there (corners shared
+## with small floor take its height, else the tile floor under them, else h);
+## otherwise flat at h. Existing squares are left as they are. Returns squares
+## added (half squares count).
 func fill_shape(poly: PackedVector2Array, h: float, follow := false) -> int:
 	var lo := Vector2(INF, INF)
 	var hi := -lo
@@ -767,19 +775,30 @@ func fill_shape(poly: PackedVector2Array, h: float, follow := false) -> int:
 	for z in range(floori(lo.y / Sculpt.Q), ceili(hi.y / Sculpt.Q) + 1):
 		for x in range(floori(lo.x / Sculpt.Q), ceili(hi.x / Sculpt.Q) + 1):
 			var c := Vector2i(x, z)
-			if sc.has(c) or not Geometry2D.is_point_in_polygon(Sculpt.centre(c), poly):
+			if sc.has(c):
+				continue
+			var cs0 := Sculpt.corners(c)
+			var inside: Array[bool] = []
+			for k in 4:
+				inside.append(Geometry2D.is_point_in_polygon(cs0[k], poly))
+			var n_in := inside.count(true)
+			var centre_in := Geometry2D.is_point_in_polygon(Sculpt.centre(c), poly)
+			var cut := ""
+			if n_in == 3:
+				cut = Sculpt.CUTS[inside.find(false)]
+			elif n_in < 4 and not centre_in:
 				continue
 			var hs := [h, h, h, h]
 			if follow:
 				var cs := Sculpt.corners(c)
 				for k in 4:
 					hs[k] = _ground_at(sc, layout, cs[k], h)
-			todo.append([c, hs])
+			todo.append([c, hs, cut])
 	if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
 		return 0
 	_begin()
 	for item in todo:
-		hole.add_square(item[0].x, item[0].y, item[1])
+		hole.add_square(item[0].x, item[0].y, item[1], item[2])
 	_done()
 	return todo.size()
 
@@ -822,8 +841,9 @@ func steepest_slope() -> float:
 	return worst
 
 
-## The edge of the fine square under a point that the point is nearest.
-static func nearest_fine_edge(p: Vector2) -> Dictionary:
+## The edge of the fine square under a point that the point is nearest
+## (on a half square, its missing sides mean the diagonal "x").
+func nearest_fine_edge(p: Vector2) -> Dictionary:
 	var c := Sculpt.fine_of(p)
 	var rel := p - Sculpt.centre(c)
 	var d := ""
@@ -831,6 +851,9 @@ static func nearest_fine_edge(p: Vector2) -> Dictionary:
 		d = "e" if rel.x > 0 else "w"
 	else:
 		d = "s" if rel.y > 0 else "n"
+	var i := square_index(c)
+	if i >= 0 and hole.sculpt[i].has("cut") and not Sculpt.new(hole).has_edge(c, d):
+		d = "x"
 	return {"cell": c, "d": d}
 
 
@@ -839,7 +862,10 @@ static func nearest_fine_edge(p: Vector2) -> Dictionary:
 func fine_edge_railed(c: Vector2i, d: String) -> Variant:
 	if square_index(c) < 0:
 		return null
-	return Sculpt.new(hole).railed(c, d)
+	var sc := Sculpt.new(hole)
+	if not sc.has_edge(c, d):
+		return null
+	return sc.railed(c, d)
 
 
 ## Place (on = true) or remove a thin rail on a square's edge, anywhere: an
@@ -854,7 +880,8 @@ func set_fine_rail(c: Vector2i, d: String, on: bool) -> bool:
 		hole.sculpt_rails.append({"x": c.x, "z": c.y, "d": d})
 	else:
 		_remove_fine_rail(c, d)
-		_remove_fine_rail(c + TileCatalog.DIR_VEC[d], TileCatalog.OPPOSITE[d])
+		if d != "x":
+			_remove_fine_rail(c + TileCatalog.DIR_VEC[d], TileCatalog.OPPOSITE[d])
 	_done()
 	return true
 
@@ -873,8 +900,8 @@ func rail_outline(cells: Array[Vector2i]) -> int:
 	for c in cells:
 		if not sc.has(c):
 			continue
-		for d in TileCatalog.DIRS:
-			if sc.edge_kind(c, d, layout) == "open" and not sc.has(c + TileCatalog.DIR_VEC[d]):
+		for d in TileCatalog.DIRS + ["x"]:
+			if sc.edge_kind(c, d, layout) == "open" and (d == "x" or not sc.has(c + TileCatalog.DIR_VEC[d])):
 				todo.append({"x": c.x, "z": c.y, "d": d})
 	if todo.is_empty():
 		return 0
