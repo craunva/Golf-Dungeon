@@ -38,6 +38,7 @@ Everything works with the putter hand alone:
 - Right trigger uses the tool picked on the left-wrist palette: Paint (drag the palette tile into empty cells; neighbours join, outside edges get rails; objects are placed at the tip, snapped to 0.25 m / 15 degrees unless Snap is off), Erase, Edges (flip the nearest edge between rail and open).
 - B: next tool. A: play at life size (the in-hole menu's "Back to workshop" returns). Left X: undo. Left Y: redo. Point at the palette and pull the trigger to click it (tabs: Tiles, Objects, Hole for save/par/new/generate, Open for editing or copying a hole file).
 - Small floor (palette, second tile): paints 0.25 m squares for intricate holes. Stick left/right sets the brush width (1 to 8 squares), up/down its height (0.125 m steps). Squares join each other and tiles at the same height and have no rails until you place them; a tile keeps its rail only where no square meets it. Erase removes squares under the brush. Edges over squares draws thin rails along the edges you drag across (start on a rail to rub rails out instead). Suggested par does not work on holes with small floor yet.
+- Ball (fourth tool): pull the trigger to pick up a test ball at the tip, let go to drop it, or flick to roll it. It rolls with the real game physics and leaves a trail on the model.
 - Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
 
 ## How it works

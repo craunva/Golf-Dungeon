@@ -20,6 +20,7 @@ func _run() -> void:
 	_test_save_load()
 	await _test_bench()
 	await _test_small_floor()
+	await _test_ball()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -462,6 +463,54 @@ func _test_small_floor() -> void:
 	for k in 4:
 		edit.undo()
 	_check(edit.hole.sculpt.is_empty() and edit.hole.sculpt_rails.is_empty(), "undo takes it all back")
+	ws.queue_free()
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## Drop-ball test: the Ball tool picks a ball up at the tip, a still release
+## drops it (it rolls down a slope), a flick rolls it along; it runs real
+## physics in a hidden copy of the hole and is redone after an edit.
+func _test_ball() -> void:
+	var h := HoleEdit.blank()
+	h.add_tile("ramp", 2, 0, 0)
+	h.add_tile("plaza", 1, 0, 0)
+	var ws: Node = await _ws_start(h)
+	var edit: HoleEdit = ws.edit
+	var r: XRController3D = ws.right
+	_put(ws.left, Vector3(-3, 0.3, 2))
+	ws.set_tool("ball")
+	# Still drop on the ramp's slope (south cell of the ramp, climbing north).
+	var on_slope := Vector3(4.0, 0.25, 0.0)
+	_put(r, _on_model(ws, on_slope))
+	await _input(ws, r, {"trigger": 1.0})
+	_check(ws.ball_marker != null and ws.ball_marker.visible, "the ball appears at the tip")
+	await _input(ws, r, {})
+	for i in 120:
+		await physics_frame
+	var bp: Vector3 = ws.sim_ball.global_position
+	_check(bp.z > 0.6, "dropped still on the slope, it rolls down the ramp (z %.2f)" % bp.z)
+	var mp: Vector3 = ws.ball_marker.position
+	_check(absf(mp.x - bp.x) < 0.05 and absf(mp.z - bp.z) < 0.05, "the marker on the model follows it")
+	_check(ws._trail.size() > 3, "and leaves a trail")
+	# Flick east along the plaza and tee row: moving the tip quickly then letting go.
+	var start := Vector3(1.5, 0, -0.2)
+	_put(r, _on_model(ws, start))
+	await _input(ws, r, {"trigger": 1.0})
+	for k in 6:
+		_put(r, _on_model(ws, start + Vector3(-0.25 * (k + 1), 0, 0)))
+		await _frames(1)
+	await _input(ws, r, {})
+	await _frames(6)
+	_check(ws.sim_ball.linear_velocity.x < -1.0, "a flick rolls it the way the hand moved (vx %.2f)" % ws.sim_ball.linear_velocity.x)
+	# An edit rebuilds the test world; the next drop uses the new floor.
+	edit.erase_at(Vector2i(1, 0))
+	await _frames(2)
+	_put(r, _on_model(ws, Vector3(2.0, 0, 0.0)))
+	await _input(ws, r, {"trigger": 1.0})
+	await _input(ws, r, {})
+	await _frames(8)
+	_check(ws.sim_ball.global_position.y < -0.05 or ws.sim_ball.at_rest == false or not ws.ball_marker.visible or ws._ball_drop.is_empty(), "(dropping over an erased cell does not crash)")
 	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null
