@@ -33,6 +33,7 @@ func _run() -> void:
 	await _test_object_heights()
 	await _test_polish_tools()
 	await _test_free_height()
+	await _test_fast_model()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -464,7 +465,7 @@ func _test_small_floor() -> void:
 	_check(edit.hole.sculpt.size() >= 24, "a trigger drag paints small squares (%d)" % edit.hole.sculpt.size())
 	_check(edit._undo.size() == undo_before + 1, "the whole drag is one undo step")
 	await _frames(2)
-	_check(not ws.hole_root.find_children("Sculpt", "CSGMesh3D", true, false).is_empty(), "the squares are built into the model")
+	_check(not ws.hole_root.find_children("Sculpt", "", true, false).is_empty(), "the squares are built into the model")
 	ws.set_tool("edges")
 	var c := Sculpt.fine_of(Vector2(3.6, -0.2))
 	var edge_p := Sculpt.centre(c) + Vector2(0, -Sculpt.Q * 0.4)
@@ -988,5 +989,45 @@ func _test_free_height() -> void:
 	main.queue_free()
 	ws.queue_free()
 	await _frames(2)
+	Workshop.force_vr = false
+	Workshop.session = null
+
+
+## The model is built in 2 m pieces of plain meshes, and an edit rebuilds
+## only the pieces round it; it is much quicker than the full game build.
+func _test_fast_model() -> void:
+	var h := HoleData.load_json("res://holes/sculpt_sampler.json")
+	var ws: Node = await _ws_start(h)
+	await _frames(2)
+	var pieces: int = ws._pieces.size()
+	_check(pieces >= 8 and ws.hole_root.find_children("*", "CSGCombiner3D", true, false).is_empty(), "the model is %d pieces with no CSG floor" % pieces)
+	ws.edit.place_tile("plaza", 6, 0, 3)
+	await _frames(2)
+	_check(ws.last_rebuild_pieces >= 1 and ws.last_rebuild_pieces <= 2, "placing one tile far away rebuilds just its piece (%d)" % ws.last_rebuild_pieces)
+	ws.edit.set_corner_heights([[0, 0, 0.05]])
+	await _frames(2)
+	_check(ws.last_rebuild_pieces <= 5, "a small floor change rebuilds only its piece and the ones beside it (%d)" % ws.last_rebuild_pieces)
+	ws.edit.undo()
+	ws.edit.undo()
+	await _frames(2)
+	_check(ws._pieces.size() == pieces, "undo puts the pieces back (%d)" % ws._pieces.size())
+	# A big sculpted hole: an edit costs a fraction of building it all.
+	var big := HoleEdit.new()
+	var cells: Array[Vector2i] = []
+	for z in range(-60, -20):
+		for x in range(-20, 20):
+			cells.append(Vector2i(x, z))
+	big.paint_squares(cells, 0.0)
+	ws.set_hole(big.hole)
+	await _frames(3)
+	var first_ms: int = ws.last_rebuild_ms
+	var t0 := Time.get_ticks_usec()
+	HoleValidator.check(big.hole, false)
+	var check_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	ws.edit.set_corner_heights([[500, 0, 0.1]])
+	await _frames(3)
+	_check(ws.last_rebuild_ms * 2 < first_ms, "on 1600 squares an edit rebuilds in %d ms (whole model %d ms) %s" % [ws.last_rebuild_ms, first_ms, ws.rebuild_profile])
+	_check(check_ms < 100.0, "and the hole check takes %.0f ms (was about 170)" % check_ms)
+	ws.queue_free()
 	Workshop.force_vr = false
 	Workshop.session = null

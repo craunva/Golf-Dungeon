@@ -180,6 +180,9 @@ var _name_edit: Label
 var _typed := ""
 var _lower := false
 var _delete_armed := ""
+var _report_line := ""
+var _report_time := 0
+var _report_queued := false
 var _sel_row: Control
 
 ## Node the hole is built under; its local space is hole metres.
@@ -447,17 +450,91 @@ func table_scale() -> float:
 
 ## Rebuild the model from the hole (after any edit). Collision is switched off:
 ## it is a model to look at, and the hands find things by grid maths.
+## The model is built in pieces, one per 2 m tile cell, as plain meshes (no
+## merged CSG floor: it is only to look at). After an edit only the pieces
+## whose cell or neighbouring cells changed are rebuilt (Casey 2026-11-29:
+## big holes hitched when the whole model was rebuilt every change).
+var _pieces := {}                   # Vector2i cell -> {node, sig}
+var _pieces_hole_id := ""
+## How many pieces the last rebuild made, and how long it took (ms).
+var last_rebuild_pieces := 0
+var last_rebuild_ms := 0
+var rebuild_profile := {}
+
+
 func _rebuild() -> void:
 	_rebuild_queued = false
 	_last_rebuild = Time.get_ticks_msec() / 1000.0
-	if hole_root:
-		hole_root.queue_free()
-	hole_root = Node3D.new()
-	hole_root.name = "HoleModel"
-	content.add_child(hole_root)
-	HoleBuilder.build(edit.hole, hole_root)
-	_strip(hole_root)
+	var t0 := Time.get_ticks_usec()
+	if hole_root == null or _pieces_hole_id != edit.hole.id:
+		if hole_root:
+			hole_root.queue_free()
+		hole_root = Node3D.new()
+		hole_root.name = "HoleModel"
+		content.add_child(hole_root)
+		_pieces.clear()
+		_pieces_hole_id = edit.hole.id
+	var t_sig := Time.get_ticks_usec()
+	var sigs := _piece_signatures()
+	rebuild_profile = {"signatures": (Time.get_ticks_usec() - t_sig) / 1000.0}
+	for c in _pieces.keys():
+		if not sigs.has(c):
+			(_pieces[c].node as Node).queue_free()
+			_pieces.erase(c)
+	var t_lay := Time.get_ticks_usec()
+	var layout := HoleLayout.new(edit.hole)
+	var layers := Sculpt.all(edit.hole)
+	var bottom := edit.hole.min_floor_y() - HoleBuilder.BASE_THICKNESS
+	rebuild_profile.layout = (Time.get_ticks_usec() - t_lay) / 1000.0
+	var t_pieces := Time.get_ticks_usec()
+	var made := 0
+	for c in sigs:
+		if _pieces.has(c) and _pieces[c].sig == sigs[c]:
+			continue
+		if _pieces.has(c):
+			(_pieces[c].node as Node).queue_free()
+		var node := Node3D.new()
+		node.name = "Piece_%d_%d" % [c.x, c.y]
+		hole_root.add_child(node)
+		HoleBuilder.build(edit.hole, node, null, {"preview": true, "cells": {c: true}, "layout": layout, "sculpt": layers, "bottom": bottom})
+		_strip(node)
+		_pieces[c] = {"node": node, "sig": sigs[c]}
+		made += 1
+	rebuild_profile.pieces = (Time.get_ticks_usec() - t_pieces) / 1000.0
+	last_rebuild_pieces = made
+	last_rebuild_ms = (Time.get_ticks_usec() - t0) / 1000
 	_build_grid()
+
+
+## A fingerprint per tile cell that has anything in it: its own contents and
+## its four side neighbours' (rails, joins and walls depend on them), plus
+## the base depth all floors are built down to.
+func _piece_signatures() -> Dictionary:
+	var h := edit.hole
+	var bucket := {}
+	var put := func(c: Vector2i, thing: Variant) -> void:
+		bucket[c] = hash([bucket.get(c, 0), thing.hash()])
+	for t in h.tiles:
+		for c in HoleEdit.footprint(t.t, t.x, t.z, t.r):
+			put.call(c, t)
+	for list in [h.open_edges, h.rails]:
+		for e in list:
+			put.call(Vector2i(e.x, e.z), e)
+	for q in h.sculpt:
+		put.call(Sculpt.cell_of_fine(Vector2i(q.x, q.z)), q)
+	for e in h.sculpt_rails:
+		put.call(Sculpt.cell_of_fine(Vector2i(e.x, e.z)), e)
+	for o in h.objects:
+		var xz := HoleEdit.object_xz(o)
+		put.call(Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL)), o)
+	var base := h.min_floor_y()
+	var out := {}
+	for c in bucket:
+		var near := [base]
+		for dv in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			near.append(bucket.get(c + dv, 0))
+		out[c] = hash(near)
+	return out
 
 
 static func _strip(root: Node) -> void:
@@ -1870,7 +1947,20 @@ func _refresh_ui() -> void:
 	_gen_label.text = "  Difficulty %d  " % _gen_difficulty
 	if status_label:
 		var what: String = PALETTE_LABELS.get(brush, TileCatalog.get_def(brush).get("name", brush.capitalize())) if not is_object_brush() else brush.capitalize()
-		var report := HoleValidator.check(edit.hole, false)
+		# The hole check is the slow part of this (tens of ms on a big sculpted
+		# hole), so it runs at most a few times a second, not every change.
+		var now := Time.get_ticks_msec()
+		if _report_line == "" or now - _report_time > 300:
+			var report := HoleValidator.check(edit.hole, false)
+			_report_line = "Ready to play" if report.ok else report.errors[0]
+			_report_time = now
+		elif not _report_queued:
+			_report_queued = true
+			get_tree().create_timer(0.35).timeout.connect(func():
+				_report_queued = false
+				_report_line = ""
+				if is_inside_tree():
+					_refresh_ui())
 		var how := "size %d · height %s m" % [fine_size, snappedf(fine_height(), 0.001)] if is_fine_brush() \
 				else "turn %d° · height %d" % [rotation_deg, layer]
 		if tool in ["slope", "smooth", "flatten"]:
@@ -1880,7 +1970,7 @@ func _refresh_ui() -> void:
 		status_label.text = "%s · %s · %s · 1:%d%s\n%s" % [
 			tool.capitalize(), what, how, roundi(1.0 / table_scale()),
 			"  · unsaved" if edit.dirty else "",
-			"Ready to play" if report.ok else report.errors[0]]
+			_report_line]
 
 
 # --- VR --------------------------------------------------------------------------------

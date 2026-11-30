@@ -49,6 +49,36 @@ var layer := 0
 ## Vector2i(x, z) -> index into hole.sculpt (this layer only)
 var index := {}
 var _others: Array = []
+var _reg_cache := {}
+## For building the workshop model in pieces: squares and (unmerged) rails
+## per tile cell, worked out once per Sculpt.
+var _by_cell := {}
+var _rails_by_cell := {}
+var _rails_done := false
+
+
+## Squares of this layer in the given tile cells.
+func squares_in(only: Dictionary) -> Array[Vector2i]:
+	if _by_cell.is_empty():
+		for c in index:
+			(_by_cell.get_or_add(cell_of_fine(c), []) as Array).append(c)
+	var out: Array[Vector2i] = []
+	for cell in only:
+		out.append_array(_by_cell.get(cell, []))
+	return out
+
+
+## Placed rails (one per square edge) for squares in the given tile cells.
+func rails_in(layout: HoleLayout, only: Dictionary) -> Array[Dictionary]:
+	if not _rails_done:
+		_rails_done = true
+		for r in rails(layout, false):
+			(_rails_by_cell.get_or_add(cell_of_fine(r.sq), []) as Array).append(r)
+	var out: Array[Dictionary] = []
+	for cell in only:
+		for r in _rails_by_cell.get(cell, []):
+			out.append(r)
+	return out
 
 
 func _init(h: HoleData, layer_ := 0) -> void:
@@ -195,9 +225,12 @@ static func all_groups(h: HoleData, layout: HoleLayout) -> Dictionary:
 		for c in sc.index:
 			var k := Vector3i(c.x, c.y, sc.layer)
 			parent[k] = k
+	# Union-find with path halving (without it, long chains made this
+	# quadratic: 0.1 s an edit on a big sculpted hole).
 	var find := func(k: Vector3i) -> Vector3i:
 		var r: Vector3i = k
 		while parent[r] != r:
+			parent[r] = parent[parent[r]]
 			r = parent[r]
 		return r
 	var union := func(a: Vector3i, b: Vector3i) -> void:
@@ -206,12 +239,20 @@ static func all_groups(h: HoleData, layout: HoleLayout) -> Dictionary:
 		if ra != rb:
 			parent[ra] = rb
 	var touch := {}
+	var multi := layers.size() > 1
 	for sc in layers:
 		for c in sc.index:
 			var k := Vector3i(c.x, c.y, sc.layer)
 			for d in ["e", "s", "n", "w"]:
-				var kind := sc.edge_kind(c, d, layout)
 				var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+				# Quick skips (this runs for every square on every edit): a
+				# same-layer neighbour pair is checked once (from e/s); with no
+				# neighbour, only a tile beyond or another layer can join.
+				if sc.has(n) and (d == "n" or d == "w"):
+					continue
+				if not sc.has(n) and not multi and not layout.cells2.has(cell_of_fine(n)):
+					continue
+				var kind := sc.edge_kind(c, d, layout)
 				if kind == "square":
 					union.call(k, Vector3i(n.x, n.y, sc.layer))
 				elif kind == "cross":
@@ -269,11 +310,8 @@ func edge_heights(c: Vector2i, d: String) -> Array:
 
 ## Floor height of the tile under a point, or NAN (no tile, or a gap there).
 func tile_floor(p: Vector2, layout: HoleLayout) -> float:
-	var cell := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
-	for k in layout.cells:
-		if k.x == cell.x and k.z == cell.y:
-			return HoleLayout.floor_height(hole.tiles[layout.cells[k]], p)
-	return NAN
+	var t := layout.tile_at_point(p)
+	return NAN if t < 0 else HoleLayout.floor_height(hole.tiles[t], p)
 
 
 ## A rail placed on this edge, from this square or the one across it.
@@ -385,11 +423,7 @@ func min_height() -> float:
 # --- Connectivity (for the validator) ----------------------------------------------
 
 func _tile_at(p: Vector2, layout: HoleLayout) -> int:
-	var cell := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
-	for k in layout.cells:
-		if k.x == cell.x and k.z == cell.y:
-			return layout.cells[k]
-	return -1
+	return layout.tile_at_point(p)
 
 
 func _tile_beyond(c: Vector2i, d: String, layout: HoleLayout) -> int:
@@ -423,7 +457,9 @@ func _tile_open_toward(t: int, c: Vector2i, d: String, layout: HoleLayout) -> bo
 ## Rail runs along square edges, merged where they continue in a straight line
 ## at the same slope: [{a: Vector3, b: Vector3, inward: Vector2}] (a and b on
 ## the floor at the edge, metres).
-func rails(layout: HoleLayout) -> Array[Dictionary]:
+## merge = false: one record per square edge, each with its square `sq`
+## (the workshop's model is built in pieces and needs to know whose it is).
+func rails(layout: HoleLayout, merge := true) -> Array[Dictionary]:
 	var runs := {}   # line key -> list of {t0, t1, h0, h1}
 	var out: Array[Dictionary] = []
 	for c in index:
@@ -436,7 +472,7 @@ func rails(layout: HoleLayout) -> Array[Dictionary]:
 			var b := Vector3(cs[dg[1]].x, float(h[dg[1]]), cs[dg[1]].y)
 			var opposite := cs[(cut_corner(c) + 2) % 4]
 			var mid := (cs[dg[0]] + cs[dg[1]]) / 2
-			out.append({"a": a, "b": b, "inward": (opposite - mid).normalized()})
+			out.append({"a": a, "b": b, "inward": (opposite - mid).normalized(), "sq": c})
 		for d in ["n", "e", "s", "w"]:
 			if not has_edge(c, d):
 				continue
@@ -447,6 +483,11 @@ func rails(layout: HoleLayout) -> Array[Dictionary]:
 			var horizontal: bool = d == "n" or d == "s"
 			var line: int = (c.y + (1 if d == "s" else 0)) if horizontal else (c.x + (1 if d == "e" else 0))
 			var t0: int = c.x if horizontal else c.y
+			if not merge:
+				var rec := _rail_record(d, line, {"t0": t0, "t1": t0 + 1, "h0": eh[0], "h1": eh[1]})
+				rec.sq = c
+				out.append(rec)
+				continue
 			runs.get_or_add([d, line], []).append({"t0": t0, "h0": eh[0], "h1": eh[1]})
 	for key in runs:
 		var d: String = key[0]
@@ -490,31 +531,56 @@ static func _rail_record(d: String, line: int, r: Dictionary) -> Dictionary:
 ## meshes (a wall between them would leave T-junctions, which the CSG floor
 ## rejects), and the CSG union merges them with the tiles into one seamless
 ## floor, so the ball rolls from tiles onto squares with no seam.
-func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material) -> Array[ArrayMesh]:
+func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material, only_cells := {}) -> Array[ArrayMesh]:
 	var reg := _regions()
 	var out: Array[ArrayMesh] = []
 	for r in reg.list.size():
+		if not only_cells.is_empty():
+			break
 		out.append(_region_mesh(reg.list[r], reg.of, r, bottom_y, top_mat, side_mat))
+	if not only_cells.is_empty():
+		# Just the squares in these tile cells (the workshop's model pieces),
+		# grouped by region.
+		var by_region := {}
+		for c in squares_in(only_cells):
+			(by_region.get_or_add(reg.of[c], []) as Array).append(c)
+		for r in by_region:
+			out.append(_region_mesh(by_region[r], reg.of, r, bottom_y, top_mat, side_mat))
 	return out
 
 
 ## Visual only: a smooth, height-tinted copy of the felt 2 mm above every
 ## region that is not flat (lighter moss on rises), like the tiles' shaped
 ## floors, because flat-shaded felt hides gentle slopes. null if all flat.
-func felt_overlay(felt: Color, cups: Array[Vector3] = []) -> MeshInstance3D:
+func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> MeshInstance3D:
 	var reg := _regions()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(0)
 	var any := false
-	for list in reg.list:
-		var lo := INF
-		var hi := -INF
-		for c in list:
-			for v in heights(c):
-				lo = minf(lo, float(v))
-				hi = maxf(hi, float(v))
-		if hi - lo < 1e-4:
+	if not reg.has("range"):
+		var ranges := []
+		for list in reg.list:
+			var lo := INF
+			var hi := -INF
+			for c in list:
+				for v in heights(c):
+					lo = minf(lo, float(v))
+					hi = maxf(hi, float(v))
+			ranges.append(Vector2(lo, hi))
+		reg.range = ranges
+	var lists: Array = reg.list
+	if not only_cells.is_empty():
+		var by_region := {}
+		for c in squares_in(only_cells):
+			(by_region.get_or_add(reg.of[c], []) as Array).append(c)
+		lists = []
+		for r in by_region:
+			lists.append(by_region[r])
+	for list in lists:
+		var rr: Vector2 = reg.range[reg.of[list[0]]]
+		var lo := rr.x
+		if rr.y - rr.x < 1e-4:
 			continue
 		any = true
 		for c in list:
@@ -548,6 +614,8 @@ func felt_overlay(felt: Color, cups: Array[Vector3] = []) -> MeshInstance3D:
 
 ## Regions of squares whose shared edges match exactly: {list: [[cells]], of: {cell: region}}.
 func _regions() -> Dictionary:
+	if not _reg_cache.is_empty():
+		return _reg_cache
 	var region := {}
 	var regions: Array = []
 	for c in index:
@@ -565,7 +633,8 @@ func _regions() -> Dictionary:
 					region[n] = regions.size()
 					list.append(n)
 		regions.append(list)
-	return {"list": regions, "of": region}
+	_reg_cache = {"list": regions, "of": region}
+	return _reg_cache
 
 
 func _exact(c: Vector2i, n: Vector2i, d: String) -> bool:
@@ -642,3 +711,127 @@ static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, centre: Ve
 	st.set_normal(-n.normalized())
 	for p in [a, b, c]:
 		st.add_vertex(p)
+
+
+
+# --- Dressing (visual only) ----------------------------------------------------------
+
+## Stone cap trim along every open side of small floor: a small bevel and a
+## band just under the felt edge, sticking out a little, so the edges read
+## like finished stone (like the tiles' rails) instead of a bare cut. Not
+## part of the floor's collision. null when there are no open sides.
+const TRIM_OUT := 0.012
+const TRIM_BEVEL := 0.012
+const TRIM_DEPTH := 0.045
+func trim_mesh(mat: Material, only_cells := {}) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any := false
+	var list: Array[Vector2i] = []
+	if only_cells.is_empty():
+		list.assign(index.keys())
+	else:
+		list = squares_in(only_cells)
+	for c in list:
+		var cs := corners(c)
+		var h := heights(c)
+		var mid2 := centre(c)
+		for d in ["n", "e", "s", "w", "x"]:
+			if not has_edge(c, d):
+				continue
+			var ia: int
+			var ib: int
+			var out: Vector2
+			if d == "x":
+				var dg := diagonal(c)
+				ia = dg[0]
+				ib = dg[1]
+				out = ((cs[ia] + cs[ib]) / 2 - mid2).normalized()
+			else:
+				var n: Vector2i = c + TileCatalog.DIR_VEC[d]
+				if has(n) and _exact(c, n, d):
+					continue   # joined to the next square: no edge to trim
+				var ec: Array = EDGE_CORNERS[d]
+				ia = ec[0]
+				ib = ec[1]
+				out = Vector2(TileCatalog.DIR_VEC[d])
+				if has(n) and has_edge(n, TileCatalog.OPPOSITE[d]):
+					# A step to a neighbour square: only the higher side gets the trim.
+					var theirs := edge_heights(n, TileCatalog.OPPOSITE[d])
+					if float(h[ia]) + float(h[ib]) <= float(theirs[0]) + float(theirs[1]):
+						continue
+			any = true
+			var o3 := Vector3(out.x, 0, out.y)
+			var a := Vector3(cs[ia].x, float(h[ia]), cs[ia].y)
+			var b := Vector3(cs[ib].x, float(h[ib]), cs[ib].y)
+			var a1 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
+			var b1 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
+			var a2 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
+			var b2 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
+			var inside := (a + b) / 2 - o3 * 0.1 + Vector3.DOWN * 0.05
+			HoleBuilder._quad(st, a + Vector3.UP * 0.001, b + Vector3.UP * 0.001, b1, a1, inside)
+			HoleBuilder._quad(st, a1, b1, b2, a2, inside)
+	if not any:
+		return null
+	var mi := MeshInstance3D.new()
+	mi.name = "SculptTrim"
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	return mi
+
+
+## Stone posts under a bridge deck where there is nothing below it (open
+## space), every metre along its outline, down to the hole's base. Visual
+## only. Where floor runs under the deck (a lane), no post is put in the way.
+const SUPPORT_SIZE := 0.1
+const SUPPORT_EVERY := 4
+func support_mesh(layout: HoleLayout, bottom_y: float, mat: Material, only_cells := {}) -> MeshInstance3D:
+	if layer == 0:
+		return null
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any := false
+	var list: Array[Vector2i] = []
+	if only_cells.is_empty():
+		list.assign(index.keys())
+	else:
+		list = squares_in(only_cells)
+	for c in list:
+		# Every metre along the deck's outline: on an east or west side every
+		# fourth square in z, on a north or south side every fourth in x.
+		var want := false
+		for d in TileCatalog.DIRS:
+			if not has(c + TileCatalog.DIR_VEC[d]):
+				var along: int = c.y if d == "e" or d == "w" else c.x
+				want = want or posmod(along, SUPPORT_EVERY) == 0
+		if not want:
+			continue
+		var p := centre(c)
+		# Anything under this spot (tile floor or lower small floor)?
+		var below := layout.tile_at_point(p) >= 0
+		for o in _other_layers():
+			var other: Sculpt = o
+			if other.layer < layer and not is_nan(other.height_at(p)):
+				below = true
+		if below:
+			continue
+		var hs := heights(c)
+		var top := float((hs as Array).min()) - DECK_THICKNESS
+		if top - bottom_y < 0.05:
+			continue
+		any = true
+		var half := SUPPORT_SIZE / 2
+		var lo := Vector3(p.x - half, bottom_y, p.y - half)
+		var hi := Vector3(p.x + half, top, p.y + half)
+		var ctr := (lo + hi) / 2
+		var pts := [Vector3(lo.x, lo.y, lo.z), Vector3(hi.x, lo.y, lo.z), Vector3(hi.x, lo.y, hi.z), Vector3(lo.x, lo.y, hi.z),
+				Vector3(lo.x, hi.y, lo.z), Vector3(hi.x, hi.y, lo.z), Vector3(hi.x, hi.y, hi.z), Vector3(lo.x, hi.y, hi.z)]
+		for f in [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]:
+			HoleBuilder._quad(st, pts[f[0]], pts[f[1]], pts[f[2]], pts[f[3]], ctr)
+	if not any:
+		return null
+	var mi := MeshInstance3D.new()
+	mi.name = "DeckSupports"
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	return mi

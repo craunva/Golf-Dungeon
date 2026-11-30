@@ -16,6 +16,7 @@ func _run() -> void:
 	_test_slopes()
 	_test_planner()
 	_test_brushes()
+	_test_dressing()
 	_test_shapes()
 	_test_half_squares()
 	await _test_build_and_roll()
@@ -575,3 +576,27 @@ func _test_brushes() -> void:
 			if sc2.has(c + TileCatalog.DIR_VEC[d]) and sc2.edge_kind(c, d, lay) != "square":
 				joined = false
 	_check(joined, "smoothing keeps every square joined (no steps)")
+
+
+## Visual dressing: stone trim on open edges, posts under bridges over
+## open space but never in a lane under them.
+func _test_dressing() -> void:
+	var ed := HoleEdit.new(HoleData.new())
+	ed.paint_squares(_rect(0, 0, 3, 3), 0.0)
+	var sc := Sculpt.new(ed.hole)
+	var trim := sc.trim_mesh(StandardMaterial3D.new())
+	_check(trim != null and trim.mesh.get_faces().size() == 16 * 2 * 6, "trim runs round the 16 open edges of a 4x4 patch (%d verts)" % (trim.mesh.get_faces().size() if trim else 0))
+	trim.free()
+	var b := _bridge_hole()
+	var layout := HoleLayout.new(b.hole)
+	var deck := Sculpt.new(b.hole, 1)
+	var sup := deck.support_mesh(layout, -0.35, StandardMaterial3D.new())
+	_check(sup != null, "a bridge over open space gets posts under it")
+	var in_lane := false
+	if sup:
+		for v in sup.mesh.get_faces():
+			if v.z > -3.5 and v.z < -2.5:
+				in_lane = true
+		sup.free()
+	_check(not in_lane, "but none in the lane that runs under it")
+	_check(Sculpt.new(b.hole, 0).support_mesh(layout, -0.35, null) == null, "ground floor gets no posts")

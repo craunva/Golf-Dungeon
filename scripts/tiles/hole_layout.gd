@@ -8,6 +8,8 @@ extends RefCounted
 var sockets: Array[Dictionary] = []
 ## Vector3i(x, y, z) of each covered cell -> tile index. y is the tile's base level.
 var cells: Dictionary = {}
+## Vector2i(x, z) -> tile index (cells without the height, for quick lookups).
+var cells2: Dictionary = {}
 ## Pairs of tile indices joined through matching open sockets.
 var links: Array[Vector2i] = []
 var overlaps: Array[Vector3i] = []
@@ -27,6 +29,7 @@ func _init(h: HoleData) -> void:
 			if cells.has(wc):
 				overlaps.append(wc)
 			cells[wc] = i
+			cells2[Vector2i(wc.x, wc.z)] = i
 		for s in def.sockets:
 			var wc := world_cell(tile, s.cell)
 			var d := TileCatalog.rotate_dir(s.d, tile.r)
@@ -97,11 +100,7 @@ static func floor_height(tile: Dictionary, world_xz: Vector2) -> float:
 
 ## The tile index covering the cell under a point, or -1.
 func tile_at_point(p: Vector2) -> int:
-	var cell := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
-	for k in cells:
-		if k.x == cell.x and k.z == cell.y:
-			return cells[k]
-	return -1
+	return cells2.get(Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL)), -1)
 
 
 ## Floor height at a point: the higher of the tile floor and small floor

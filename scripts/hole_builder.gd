@@ -50,10 +50,23 @@ static func object_base(o: Dictionary) -> float:
 	return o.y * TileCatalog.STEP
 
 
-static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Dictionary:
+## opts (all optional), for the workshop's quick model:
+##   preview: true = visual only. Floors are plain meshes instead of one CSG
+##     union (the union is most of the build time), and cups are not cut.
+##   cells: {Vector2i: true} = build only what lies in these tile cells (the
+##     workshop rebuilds just the 2 m pieces an edit touched).
+##   layout, sculpt, bottom: a HoleLayout, Sculpt.all() and the base depth
+##     to reuse between pieces.
+static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts := {}) -> Dictionary:
 	if theme == null:
 		theme = HoleTheme.get_theme(data.theme)
-	var layout := HoleLayout.new(data)
+	var layout: HoleLayout = opts.get("layout", null)
+	if layout == null:
+		layout = HoleLayout.new(data)
+	var preview: bool = opts.get("preview", false)
+	var only: Dictionary = opts.get("cells", {})
+	var inc := func(c: Vector2i) -> bool: return only.is_empty() or only.has(c)
+	var cell_of := func(p: Vector2) -> Vector2i: return Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.y / TileCatalog.CELL))
 	var root := Node3D.new()
 	root.name = "Hole"
 	parent.add_child(root)
@@ -62,45 +75,65 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 	var floor_phys := BallPhysics.floor_material()
 
 	# --- Floors ----------------------------------------------------------
-	var csg := CSGCombiner3D.new()
+	var csg: Node3D
+	if preview:
+		csg = Node3D.new()
+	else:
+		var comb := CSGCombiner3D.new()
+		comb.use_collision = true
+		comb.collision_layer = 1 | FLOOR_LAYER
+		csg = comb
 	csg.name = "Floor"
-	csg.use_collision = true
-	csg.collision_layer = 1 | FLOOR_LAYER
 	root.add_child(csg)
-	var bottom := data.min_floor_y() - BASE_THICKNESS
+	var add_floor := func(m: Mesh, piece_name: String) -> void:
+		if preview:
+			var mi := MeshInstance3D.new()
+			mi.name = piece_name
+			mi.mesh = m
+			csg.add_child(mi)
+		else:
+			var piece := CSGMesh3D.new()
+			piece.name = piece_name
+			piece.mesh = m
+			csg.add_child(piece)
+	var bottom: float = opts.get("bottom", data.min_floor_y() - BASE_THICKNESS)
 	for tile in data.tiles:
 		var def := TileCatalog.get_def(tile.t)
 		if def.is_empty():
 			continue
 		for c in def.cells:
 			var wc := HoleLayout.world_cell(tile, c)
+			if not inc.call(Vector2i(wc.x, wc.z)):
+				continue
 			# One slab per cell: felt on top, stone on the sides and below.
-			var slab := CSGMesh3D.new()
 			if def.get("mesh", 1) > 1:
-				slab.mesh = _shaped_slab_mesh(tile, wc, def.mesh, bottom, theme.material("felt"), theme.material("stone_light", 1))
+				add_floor.call(_shaped_slab_mesh(tile, wc, def.mesh, bottom, theme.material("felt"), theme.material("stone_light", 1)), "Slab")
 				root.add_child(_felt_overlay(tile, wc, def.mesh, theme))
 			else:
 				var corners := _cell_corners(wc)
 				var heights: Array[float] = []
 				for p in corners:
 					heights.append(HoleLayout.floor_height(tile, p))
-				slab.mesh = _slab_mesh(corners, heights, bottom, theme.material("felt"), theme.material("stone_light", 1))
-			csg.add_child(slab)
+				add_floor.call(_slab_mesh(corners, heights, bottom, theme.material("felt"), theme.material("stone_light", 1)), "Slab")
 
 	# Small sculpted floor squares (workshop): one closed mesh per region, in
 	# the same CSG union so tiles and squares make one seamless floor.
 	var sculpt_layers: Array[Sculpt] = []
 	if not data.sculpt.is_empty():
-		sculpt_layers = Sculpt.all(data)
+		sculpt_layers.assign(opts.get("sculpt", Sculpt.all(data)))
 		for sculpt in sculpt_layers:
-			for m in sculpt.floor_meshes(bottom, theme.material("felt"), theme.material("stone_light", 1)):
-				var piece := CSGMesh3D.new()
-				piece.name = "Sculpt" if sculpt.layer == 0 else "Deck"
-				piece.mesh = m
-				csg.add_child(piece)
-			var shape := sculpt.felt_overlay(theme.palette.felt, layout.cup_objects())
+			for m in sculpt.floor_meshes(bottom, theme.material("felt"), theme.material("stone_light", 1), only):
+				add_floor.call(m, "Sculpt" if sculpt.layer == 0 else "Deck")
+			var shape := sculpt.felt_overlay(theme.palette.felt, layout.cup_objects(), only)
 			if shape:
 				root.add_child(shape)
+			# Visual dressing: stone trim on open edges, posts under bridges.
+			var trim := sculpt.trim_mesh(theme.material("stone_light", 2), only)
+			if trim:
+				root.add_child(trim)
+			var posts_under := sculpt.support_mesh(layout, bottom, theme.material("stone_dark"), only)
+			if posts_under:
+				root.add_child(posts_under)
 
 	# --- Cups --------------------------------------------------------------
 	var sensor: Area3D = null
@@ -112,13 +145,28 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 	# Cups placed freely as objects (workshop), on tiles or small floor.
 	cup_spots.append_array(layout.cup_objects())
 	for cup_pos in cup_spots:
+		if not inc.call(cell_of.call(Vector2(cup_pos.x, cup_pos.z))):
+			continue
+		cups.append(cup_pos)
+		if preview:
+			# No cut in the quick model: a dark disc for the hole.
+			var disc := MeshInstance3D.new()
+			var dm := CylinderMesh.new()
+			dm.top_radius = CUP_RADIUS
+			dm.bottom_radius = CUP_RADIUS
+			dm.height = 0.004
+			disc.mesh = dm
+			disc.position = cup_pos + Vector3(0, 0.002, 0)
+			disc.material_override = theme.material("stone_dark", 1)
+			root.add_child(disc)
+			_build_cup(root, cup_pos, theme, floor_phys)
+			continue
 		var cut := CSGCylinder3D.new()
 		cut.operation = CSGShape3D.OPERATION_SUBTRACTION
 		cut.radius = CUP_RADIUS
 		cut.height = 2.0
 		cut.sides = 32
 		cut.position = cup_pos
-		cups.append(cup_pos)
 		cut.material = theme.material("stone_dark", 1)
 		csg.add_child(cut)
 		var s := _build_cup(root, cup_pos, theme, floor_phys)
@@ -133,6 +181,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 	var posts := {}
 	var t := WALL_THICKNESS
 	for s in layout.sockets:
+		if not inc.call(Vector2i(s.cell.x, s.cell.z)):
+			continue
 		if not s.wall:
 			# Partly joined to small floor squares: rail only where they are missing.
 			for g in s.get("gaps", []):
@@ -162,7 +212,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 				_add_post(root, p, HoleLayout.floor_height(tile, p), theme)
 	for tile in data.tiles:
 		var bank: String = TileCatalog.get_def(tile.t).get("bank", "")
-		if bank.is_empty():
+		if bank.is_empty() or not inc.call(Vector2i(tile.x, tile.z)):
 			continue
 		# Local corner, e.g. "nw" = (-1, -1); the bank runs across it at 45 degrees.
 		var sx := -1.0 if bank.contains("w") else 1.0
@@ -174,22 +224,22 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 		_add_wall(walls, tile, origin + TileCatalog.rotate_point(la, tile.r), origin + TileCatalog.rotate_point(lb, tile.r), theme, 1)
 
 	for sculpt in sculpt_layers:
-		for r in sculpt.rails(layout):
+		for r in (sculpt.rails(layout) if only.is_empty() else sculpt.rails_in(layout, only)):
 			_add_thin_rail(walls, r.a, r.b, r.inward, theme)
 
 	for tile in data.tiles:
 		var curve: String = TileCatalog.get_def(tile.t).get("curve", "")
-		if not curve.is_empty():
+		if not curve.is_empty() and inc.call(Vector2i(tile.x, tile.z)):
 			_add_curved_rail(walls, tile, curve, theme)
 
 	# --- Spike pits (visual: spikes down in the hole, a red warning rim) -----
 	for tile in data.tiles:
-		if TileCatalog.get_def(tile.t).get("pit", false):
+		if TileCatalog.get_def(tile.t).get("pit", false) and inc.call(Vector2i(tile.x, tile.z)):
 			_add_pit_dressing(root, tile, theme)
 
 	# --- Tee -------------------------------------------------------------
 	for tile in data.tiles:
-		if TileCatalog.get_def(tile.t).get("feature", "") == "tee":
+		if TileCatalog.get_def(tile.t).get("feature", "") == "tee" and inc.call(Vector2i(tile.x, tile.z)):
 			var plate := MeshInstance3D.new()
 			plate.name = "TeePlate"
 			var pm := CylinderMesh.new()
@@ -208,6 +258,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null) -> Di
 		var off: Array = params.get("offset", [0, 0])
 		var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
 		var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
+		if not inc.call(cell_of.call(xz)):
+			continue
 		var base_y: float = object_base(o)
 		match o.type:
 			"block", "low_wall":
