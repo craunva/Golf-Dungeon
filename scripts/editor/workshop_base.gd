@@ -53,7 +53,7 @@ const PALETTE_TILT_DEG := -35.0
 const PALETTE_WIDTH := 0.34
 ## The palette's layout size (UI pixels). Everything must fit inside it:
 ## the VR quad shows only this much (test_workshop checks it).
-const PALETTE_SIZE := Vector2(470, 700)
+const PALETTE_SIZE := Vector2(470, 740)
 
 ## Set by tests to build the VR bench without a headset.
 static var force_vr := false
