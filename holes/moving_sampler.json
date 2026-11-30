@@ -1,0 +1,27 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 3,
+  "id": "moving-sampler",
+  "name": "Moving Parts Sampler",
+  "author": "Casey",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 3,
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-2,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-3,"r":0},
+    {"t":"cup","x":0,"y":0,"z":-4,"r":0}
+  ],
+  "objects": [
+    {"type":"gate","x":0,"y":0,"z":-1,"r":0,"params":{"width":1.6,"lift":0.35,"period":4.0,"phase":0.0,"offset":[0.0,0.0]}},
+    {"type":"sliding_wall","x":0,"y":0,"z":-2,"r":0,"params":{"size":[0.6,0.15,0.2],"travel":1.1,"period":3.0,"phase":0.25,"offset":[-0.55,0.0]}},
+    {"type":"piston","x":0,"y":0,"z":-3,"r":90,"params":{"size":[0.4,0.15,0.3],"travel":0.6,"period":3.0,"phase":0.5,"offset":[0.0,0.6]}}
+  ],
+  "open_edges": [],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

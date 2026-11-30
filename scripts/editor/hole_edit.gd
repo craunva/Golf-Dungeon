@@ -27,6 +27,10 @@ const OBJECTS := {
 	"low_wall": {"size": [1.6, 0.08, 0.15]},
 	"torch": {},
 	"cup": {},
+	# Moving parts (phase 3): see MovingPart for what each param does.
+	"gate": {"width": 1.6, "lift": 0.35, "period": 4.0, "phase": 0.0},
+	"sliding_wall": {"size": [0.6, 0.15, 0.2], "travel": 1.0, "period": 3.0, "phase": 0.0},
+	"piston": {"size": [0.4, 0.15, 0.3], "travel": 0.6, "period": 3.0, "phase": 0.0},
 }
 ## Where a cup object may go (design doc suggestions, not yet confirmed by
 ## Casey; set CUP_RULES false to allow anywhere with floor): flat floor only,
@@ -1473,6 +1477,21 @@ func set_hole_name(n: String) -> void:
 	_begin()
 	hole.hole_name = n.substr(0, 60)
 	_done()
+
+
+## Change one setting of an object (a moving part's period, travel...).
+func set_object_param(i: int, key: String, value: Variant) -> bool:
+	if i < 0 or i >= hole.objects.size():
+		return false
+	var o: Dictionary = hole.objects[i]
+	if not o.has("params") or not (o.params is Dictionary):
+		o.params = {}
+	if o.params.get(key) == value:
+		return false
+	_begin()
+	o.params[key] = value
+	_done()
+	return true
 
 
 func set_par(p: int) -> void:

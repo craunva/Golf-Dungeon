@@ -159,6 +159,11 @@ var _shape_row: Control
 var _dome_button: Button
 var _name_label: Label
 var _free_button: Button
+## The moving part the Objects page's settings change: the last one placed
+## or moved (-1 = none).
+var part_index := -1
+var _part_box: Control
+var _part_label: Label
 var drop_line: MeshInstance3D
 var _name_edit: Label
 var _typed := ""

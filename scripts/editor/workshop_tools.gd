@@ -66,7 +66,10 @@ func tool_at(p: Vector3, first: bool) -> bool:
 					if why != "":
 						_set_status(why)
 						return false
-				return edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap, p.y, free_y_at(p, brush)) >= 0
+				var placed := edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap, p.y, free_y_at(p, brush))
+				if placed >= 0 and brush in MovingPart.TYPES:
+					part_index = placed
+				return placed >= 0
 			if is_fine_brush():
 				var block := fine_block(p)
 				var done := edit.paint_squares(block, fine_height(), brush_layer())
@@ -228,6 +231,8 @@ func drop_at(world: Vector3) -> bool:
 			ok = false
 		else:
 			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap, p.y, free_y_at(p, _carried.type))
+			if _carried.type in MovingPart.TYPES:
+				part_index = _carried.index
 	_carried = {}
 	_ghost_key = ""
 	ghost.visible = false
@@ -328,6 +333,58 @@ func copy_selection() -> bool:
 	_ghost_key = ""
 	_set_status("Pull the trigger to stamp copies down. Grip or B stops.")
 	return true
+
+
+# --- Moving parts ------------------------------------------------------------------
+
+## The moving part the settings act on, or {} (none, or it was deleted).
+func current_part() -> Dictionary:
+	if part_index < 0 or part_index >= edit.hole.objects.size():
+		return {}
+	var o: Dictionary = edit.hole.objects[part_index]
+	return o if o.type in MovingPart.TYPES else {}
+
+
+## One line on the current moving part's settings ("" = none).
+func part_summary() -> String:
+	var o := current_part()
+	if o.is_empty():
+		return ""
+	var p: Dictionary = MovingPart.DEFAULTS[o.type].duplicate(true)
+	p.merge(o.get("params", {}), true)
+	var reach := "lifts %d cm" % roundi(float(p.lift) * 100) if o.type == "gate" else "moves %d cm" % roundi(float(p.travel) * 100)
+	var wide := float(p.width) if o.type == "gate" else float((p.size as Array)[0])
+	return "%s: a cycle every %.1f s, %s, %d cm wide, timing %d/8" % [String(o.type).capitalize(), float(p.period), reach, roundi(wide * 100), roundi(fposmod(float(p.phase), 1.0) * 8)]
+
+
+## Step one setting of the current moving part. `key` is period (seconds),
+## travel (a step; a gate's lift), width (a step) or phase (cycles).
+func adjust_part(key: String, step: float) -> bool:
+	var o := current_part()
+	if o.is_empty():
+		_set_status("Place or move a gate, sliding wall or piston first.")
+		return false
+	var p: Dictionary = MovingPart.DEFAULTS[o.type].duplicate(true)
+	p.merge(o.get("params", {}), true)
+	var ok := false
+	match key:
+		"period":
+			ok = edit.set_object_param(part_index, "period", clampf(float(p.period) + step, 1.0, 10.0))
+		"phase":
+			ok = edit.set_object_param(part_index, "phase", fposmod(float(p.phase) + step, 1.0))
+		"travel":
+			if o.type == "gate":
+				ok = edit.set_object_param(part_index, "lift", clampf(float(p.lift) + step * 0.05, 0.1, 0.6))
+			else:
+				ok = edit.set_object_param(part_index, "travel", clampf(float(p.travel) + step * 0.25, 0.25, 2.0))
+		"width":
+			if o.type == "gate":
+				ok = edit.set_object_param(part_index, "width", clampf(float(p.width) + step * 0.25, 0.5, 4.0))
+			else:
+				var sz: Array = (p.size as Array).duplicate()
+				sz[0] = clampf(float(sz[0]) + step * 0.25, 0.25, 2.0)
+				ok = edit.set_object_param(part_index, "size", sz)
+	return ok
 
 
 # --- Set pieces -------------------------------------------------------------------

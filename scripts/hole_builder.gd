@@ -303,6 +303,31 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				_add_wall(walls, flat_tile, ra, rb, theme)
 				for end in [ra, rb]:
 					_add_post(root, end, base_y, theme)
+			"gate", "sliding_wall", "piston":
+				# Moving parts: their own animated bodies (MovingPart).
+				var mxf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+				var part := MovingPart.create(o.type, params, mxf, theme)
+				root.add_child(part)
+				if o.type == "piston":
+					# The housing the ram slides out of, fixed behind it.
+					var hs := MovingPart.piston_housing_size(part.params)
+					var ram_z := float((part.params.size as Array)[2])
+					var hxf := mxf.translated_local(Vector3(0, hs.y / 2, ram_z / 2 + hs.z / 2))
+					_add_box(walls, hs, hxf, theme.material("stone_dark", 1))
+					# A brass band round the mouth so the housing reads apart from the rails.
+					var band := MeshInstance3D.new()
+					var bm := BoxMesh.new()
+					bm.size = Vector3(hs.x + 0.01, hs.y + 0.01, 0.03)
+					band.mesh = bm
+					band.transform = hxf.translated_local(Vector3(0, 0, -hs.z / 2 + 0.015))
+					band.material_override = theme.material("gold")
+					walls.add_child(band)
+				elif o.type == "gate":
+					# Stone posts at each side of the portcullis.
+					var gw := float(part.params.get("width", 1.6))
+					for sx in [-1.0, 1.0]:
+						_add_box(walls, Vector3(0.1, MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05, 0.12),
+								mxf.translated_local(Vector3(sx * (gw / 2 + 0.05), (MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05) / 2, 0)), theme.material("stone_light"))
 			"cup":
 				pass   # built with the cups above
 			"torch":

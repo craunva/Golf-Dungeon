@@ -38,6 +38,7 @@ func _ready() -> void:
 	hole = _load_hole()
 	theme = HoleTheme.get_theme(hole.theme)
 	theme.build_environment(self, hole)
+	MovingPart.restart_clock()   # moving parts start their cycles with the hole
 	var built := HoleBuilder.build(hole, self, theme)
 	(built.cup_sensor as Area3D).body_entered.connect(_on_cup_body_entered)
 

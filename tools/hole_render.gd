@@ -1,6 +1,6 @@
 extends SceneTree
 ## Renders one hole file from above at an angle to a PNG (needs a window).
-##   godot --path . -s res://tools/hole_render.gd -- --hole=res://holes/sculpt_sampler.json --out=res://docs/x.png [--pitch=-55]
+##   godot --path . -s res://tools/hole_render.gd -- --hole=res://holes/sculpt_sampler.json --out=res://docs/x.png [--pitch=-55] [--yaw=25] [--zoom=3 --focus=x,z]
 
 
 func _initialize() -> void:
@@ -8,7 +8,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var args := {"hole": "res://holes/test_hole.json", "out": "user://hole_render.png", "pitch": "-55", "yaw": "25"}
+	var args := {"hole": "res://holes/test_hole.json", "out": "user://hole_render.png", "pitch": "-55", "yaw": "25", "zoom": "1", "focus": ""}
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--") and a.contains("="):
 			var kv := a.trim_prefix("--").split("=", true, 1)
@@ -26,7 +26,11 @@ func _run() -> void:
 		lo = lo.min(p)
 		hi = hi.max(p)
 	var target := (lo + hi) / 2
-	var dist := (hi - lo).length() * 0.9 + 5.0
+	var dist := ((hi - lo).length() * 0.9 + 5.0) / float(args.zoom)
+	if args.focus != "":
+		# --focus=x,z: look at this point instead of the middle of the hole.
+		var f: PackedStringArray = args.focus.split(",")
+		target = Vector3(float(f[0]), target.y, float(f[1]))
 	var cam := Camera3D.new()
 	cam.fov = 50
 	world.add_child(cam)

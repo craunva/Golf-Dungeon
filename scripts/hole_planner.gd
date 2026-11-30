@@ -679,6 +679,10 @@ static func _object_height(o: Dictionary) -> float:
 			return float(params.get("height", HoleBuilder.WALL_HEIGHT + 0.05))
 		"rock":
 			return float(params.get("radius", 0.18))
+		"sliding_wall", "piston":
+			return float((params.get("size", [0.6, 0.15, 0.2]) as Array)[1])
+		"gate":
+			return MovingPart.GATE_HEIGHT + float(params.get("lift", 0.35))
 	return 1.0
 
 
@@ -722,6 +726,27 @@ func _collect_obstacles() -> void:
 				else:
 					# Narrow kickers: planned putts go round them.
 					obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(ks[0]) / 2, float(ks[2]) / 2 + 0.06), "rot": rot})
+			"sliding_wall", "piston":
+				# Moving parts: putts keep out of everywhere the part sweeps.
+				var sz: Array = params.get("size", [0.6, 0.15, 0.2])
+				var travel := float(params.get("travel", 0.6))
+				var half := Vector2(float(sz[0]), float(sz[2])) / 2
+				var shift := Vector2.ZERO
+				if o.type == "sliding_wall":
+					half.x += travel / 2
+					shift = Vector2(travel / 2, 0)
+				else:
+					# The ram shoots out towards local -Z; its housing sits behind.
+					var hz := MovingPart.piston_housing_size(params).z
+					half = Vector2(half.x + 0.04, half.y + travel / 2 + hz / 2)
+					shift = Vector2(0, (hz - travel) / 2)
+				obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(shift, o.r), "half": half, "rot": rot})
+			"gate":
+				# A gate is open half the time: the plan goes through it (and
+				# only its side posts block), timing is up to the player.
+				var gw := float(params.get("width", 1.6))
+				for sx in [-1.0, 1.0]:
+					obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(Vector2(sx * (gw / 2 + 0.05), 0), o.r), "half": Vector2(0.05, 0.06), "rot": rot})
 			"low_wall":
 				var ws: Array = params.get("size", [1.6, 0.08, 0.15])
 				jumpers.append({"kind": "wall", "c": c, "half": Vector2(float(ws[0]), float(ws[2])) / 2, "rot": rot,

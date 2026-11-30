@@ -35,6 +35,7 @@ func _run() -> void:
 	await _test_free_height()
 	await _test_fast_model()
 	await _test_set_pieces()
+	await _test_moving_parts()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -1102,5 +1103,43 @@ func _test_set_pieces() -> void:
 	_check(ws.delete_piece(mine) and not FileAccess.file_exists(mine.path), "then deletes the file")
 	ws.queue_free()
 	SetPiece.user_dir = "user://setpieces"
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
+
+
+## Moving parts on the bench: placed with the Objects page, the settings row
+## changes the last one placed, and the model's copy moves (with no collision).
+func _test_moving_parts() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	edit.place_tile("plaza", 0, 0, 0)
+	ws.tool = "paint"
+	ws.set_brush("sliding_wall")
+	_check(ws.tool_at(Vector3(0.0, 0, 0.0), true), "a sliding wall is placed with the Objects page brush")
+	_check(ws.part_index == edit.hole.objects.size() - 1 and ws.part_summary().begins_with("Sliding Wall"), "it becomes the part the settings change")
+	ws._refresh_ui()
+	_check(ws._part_box.visible, "the settings row shows")
+	ws.adjust_part("period", 0.5)
+	ws.adjust_part("travel", 1.0)
+	ws.adjust_part("width", -1.0)
+	ws.adjust_part("phase", -0.125)
+	var p: Dictionary = edit.hole.objects[ws.part_index].params
+	_check(float(p.period) == 3.5 and float(p.travel) == 1.25 and is_equal_approx(float((p.size as Array)[0]), 0.35) and float(p.phase) == 0.875,
+		"Slower, Longer, Narrower and Timing change its settings")
+	ws.set_brush("gate")
+	ws.tool_at(Vector3(1.0, 0, 0.5), true)
+	ws.adjust_part("travel", 1.0)
+	ws.adjust_part("width", 1.0)
+	var g: Dictionary = edit.hole.objects[ws.part_index].params
+	_check(ws.edit.hole.objects[ws.part_index].type == "gate" and is_equal_approx(float(g.lift), 0.40) and float(g.width) == 1.85, "for a gate they set its lift and width")
+	await _frames(3)
+	var parts: Array = ws.hole_root.find_children("*", "MovingPart", true, false)
+	_check(parts.size() == 2, "the model shows both parts")
+	if parts.size() == 2:
+		var mp: MovingPart = parts[0]
+		var at := mp.position
+		await _frames(30)
+		_check(mp.collision_layer == 0 and not mp.position.is_equal_approx(at), "and they move on the model, with no collision")
+	ws.queue_free()
 	WorkshopBase.force_vr = false
 	WorkshopBase.session = null

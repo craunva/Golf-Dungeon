@@ -104,6 +104,22 @@ func _build_ui() -> void:
 	objs.add_child(_snap_button)
 	_free_button = _button("", toggle_free_height, 14, 34)
 	objs.add_child(_free_button)
+	# Settings of the moving part last placed or moved.
+	var pbox := VBoxContainer.new()
+	objs.add_child(pbox)
+	_part_box = pbox
+	_part_label = UIStyle.label("", 14, UIStyle.MUTED, true)
+	pbox.add_child(_part_label)
+	for pair in [[["Slower", adjust_part.bind("period", 0.5)], ["Faster", adjust_part.bind("period", -0.5)]],
+			[["Shorter", adjust_part.bind("travel", -1.0)], ["Longer", adjust_part.bind("travel", 1.0)]],
+			[["Narrower", adjust_part.bind("width", -1.0)], ["Wider", adjust_part.bind("width", 1.0)]],
+			[["Timing -1/8", adjust_part.bind("phase", -0.125)], ["Timing +1/8", adjust_part.bind("phase", 0.125)]]]:
+		var prow := HBoxContainer.new()
+		pbox.add_child(prow)
+		for item in pair:
+			var pb := _button(item[0], item[1], 14, 32)
+			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			prow.add_child(pb)
 
 	var hole_page := _scroll_page(stack, "Hole")
 	var row := HBoxContainer.new()
@@ -431,6 +447,10 @@ func _refresh_ui() -> void:
 	if _free_button:
 		_free_button.text = "Height: %s" % ("free (follows your hand)" if free_height else "on the floor")
 	_par_label.text = "  Par %d  " % edit.hole.par
+	if _part_box:
+		var ps := part_summary()
+		_part_box.visible = ps != ""
+		_part_label.text = ps
 	if _name_label:
 		_name_label.text = edit.hole.hole_name
 	if _sel_row:

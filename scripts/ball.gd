@@ -89,6 +89,17 @@ func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void
 	angular_velocity = Vector3.UP.cross(linear_velocity) / RADIUS
 
 
+## Unfreeze a resting ball without hitting it, so something moving into it
+## (a moving part) can push it. It freezes again once it settles.
+func wake() -> void:
+	if not freeze or _place_hold > 0 or _cup_mode != CupMode.NONE:
+		return
+	freeze = false
+	sleeping = false
+	at_rest = false
+	_slow_time = 0.0
+
+
 func place(pos: Vector3) -> void:
 	freeze = true
 	linear_velocity = Vector3.ZERO
