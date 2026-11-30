@@ -13,7 +13,7 @@ func _build_ui() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 4)
 	col.add_child(tabs)
-	for page in ["Tiles", "Objects", "Hole", "Open"]:
+	for page in ["Tiles", "Objects", "Pieces", "Hole", "Open"]:
 		var b := _button(page, func(): _show_page(page), 16)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(b)
@@ -54,7 +54,7 @@ func _build_ui() -> void:
 	col.add_child(smooth_row)
 	var sel_row := HBoxContainer.new()
 	sel_row.add_theme_constant_override("separation", 4)
-	for item in [["Copy", copy_selection], ["Rails", rail_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
+	for item in [["Copy", copy_selection], ["Save piece", start_save_piece], ["Rails", rail_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
 		var sb := _button(item[0], item[1], 15, 34)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sel_row.add_child(sb)
@@ -153,10 +153,21 @@ func _build_ui() -> void:
 	var key_row := HBoxContainer.new()
 	key_row.add_theme_constant_override("separation", 4)
 	name_page.add_child(key_row)
-	for item in [["Space", type_key.bind(" ")], ["Lower", toggle_lower], ["Back", type_back], ["Cancel", func(): _show_page("Hole")], ["Done", finish_rename]]:
+	for item in [["Space", type_key.bind(" ")], ["Lower", toggle_lower], ["Back", type_back], ["Cancel", cancel_naming], ["Done", finish_rename]]:
 		var kb := _button(item[0], item[1], 14, 36)
 		kb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		key_row.add_child(kb)
+
+	# Pieces: the set piece library (phase 3). Place stamps a copy.
+	var pieces := _page(stack, "Pieces")
+	var pscroll := ScrollContainer.new()
+	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pscroll.custom_minimum_size = Vector2(0, 300)
+	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pieces.add_child(pscroll)
+	_piece_list = VBoxContainer.new()
+	_piece_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pscroll.add_child(_piece_list)
 
 	var open := _page(stack, "Open")
 	var scroll := ScrollContainer.new()
@@ -178,9 +189,25 @@ func _build_ui() -> void:
 # --- Name, delete, rails, play from here ------------------------------------------
 
 func start_rename() -> void:
+	_name_target = "hole"
 	_typed = edit.hole.hole_name
 	_name_edit.text = _typed + "_"
 	_show_page("Name")
+
+
+## Save the selection as a set piece: name it on the keyboard first.
+func start_save_piece() -> void:
+	if not has_selection:
+		_set_status("Select something first (Select tool), then Save piece.")
+		return
+	_name_target = "piece"
+	_typed = "Piece %d" % (SetPiece.list_all().size() + 1)
+	_name_edit.text = _typed + "_"
+	_show_page("Name")
+
+
+func cancel_naming() -> void:
+	_show_page("Pieces" if _name_target == "piece" else "Hole")
 
 
 func type_key(ch: String) -> void:
@@ -200,6 +227,10 @@ func toggle_lower() -> void:
 
 
 func finish_rename() -> void:
+	if _name_target == "piece":
+		save_selection_as_piece(_typed.strip_edges())
+		_show_page("Pieces")
+		return
 	edit.set_hole_name(_typed.strip_edges())
 	_show_page("Hole")
 	_set_status("Named \"%s\". Save to keep it." % edit.hole.hole_name)
@@ -340,6 +371,30 @@ func _show_page(name: String) -> void:
 		(_pages[k] as Control).visible = k == name
 	if name == "Open":
 		_fill_open_list()
+	elif name == "Pieces":
+		_fill_piece_list()
+
+
+func _fill_piece_list() -> void:
+	for c in _piece_list.get_children():
+		c.queue_free()
+	var all := SetPiece.list_all()
+	if all.is_empty():
+		_piece_list.add_child(UIStyle.label("No set pieces yet. Select part of a hole and press Save piece.", 14, UIStyle.MUTED, true))
+	for sp in all:
+		var row := HBoxContainer.new()
+		var label := UIStyle.label(sp.name, 14)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.clip_text = true
+		row.add_child(label)
+		row.add_child(_button("Place", place_piece.bind(sp), 14, 32))
+		var rnd := _button("Random: %s" % ("yes" if sp.random_ok else "no"), Callable(), 14, 32)
+		rnd.pressed.connect(toggle_piece_random.bind(sp, rnd), CONNECT_DEFERRED)
+		row.add_child(rnd)
+		var del := _button("Delete", Callable(), 14, 32)
+		del.pressed.connect(delete_piece.bind(sp, del), CONNECT_DEFERRED)
+		row.add_child(del)
+		_piece_list.add_child(row)
 
 
 func _fill_open_list() -> void:

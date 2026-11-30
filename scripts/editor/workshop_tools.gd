@@ -330,6 +330,60 @@ func copy_selection() -> bool:
 	return true
 
 
+# --- Set pieces -------------------------------------------------------------------
+
+## Save the selection as a set piece in the library. Returns it (null if
+## there was nothing to save). The tee is left out, as with Copy.
+func save_selection_as_piece(piece_name: String) -> SetPiece:
+	if not has_selection:
+		return null
+	var clip := edit.clip_from(edit.select_box(sel_lo, sel_hi), sel_lo, true)
+	var sp := SetPiece.from_clip(clip, piece_name if piece_name != "" else "Set piece")
+	if sp.is_empty():
+		_set_status("Nothing in the selection to save.")
+		return null
+	var err := sp.save()
+	if err != OK:
+		_set_status("Could not save the set piece (error %d)." % err)
+		return null
+	_set_status("Saved set piece \"%s\". Place it from the Pieces page." % sp.name)
+	return sp
+
+
+## Put a copy of a set piece in the right hand to stamp (like Copy): each
+## trigger pull places one, grip or B stops. The stick turns it.
+func place_piece(sp: SetPiece) -> bool:
+	cancel_carry()
+	var clip := sp.to_clip()
+	_clip_serial += 1
+	_carried = {"kind": "stamp", "clip": clip, "hand": "RightHand", "dy": 0, "serial": _clip_serial}
+	_ghost_key = ""
+	_set_status("Placing \"%s\": pull the trigger to put it down. Grip or B stops." % sp.name)
+	return true
+
+
+func toggle_piece_random(sp: SetPiece, button: Button = null) -> void:
+	sp.random_ok = not sp.random_ok
+	sp.save()
+	if button:
+		button.text = "Random: %s" % ("yes" if sp.random_ok else "no")
+
+
+## Delete a set piece file: the first press asks, the second deletes.
+func delete_piece(sp: SetPiece, button: Button = null) -> bool:
+	if _delete_armed != sp.path:
+		_delete_armed = sp.path
+		if button:
+			button.text = "Sure?"
+		_set_status("Press Sure? to delete the set piece \"%s\" for good." % sp.name)
+		return false
+	_delete_armed = ""
+	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(sp.path))
+	_set_status("Deleted set piece \"%s\"." % sp.name if err == OK else "Could not delete it (error %d)." % err)
+	_show_page("Pieces")
+	return err == OK
+
+
 ## Stamp the copied selection with its corner at this point.
 func stamp_at(p: Vector3) -> bool:
 	if _carried.is_empty() or _carried.kind != "stamp":

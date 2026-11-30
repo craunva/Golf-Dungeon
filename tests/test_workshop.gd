@@ -34,6 +34,7 @@ func _run() -> void:
 	await _test_polish_tools()
 	await _test_free_height()
 	await _test_fast_model()
+	await _test_set_pieces()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -1044,5 +1045,62 @@ func _test_fast_model() -> void:
 	_check(ws.last_rebuild_ms * 2 < first_ms, "on 1600 squares an edit rebuilds in %d ms (whole model %d ms) %s" % [ws.last_rebuild_ms, first_ms, ws.rebuild_profile])
 	_check(check_ms < 100.0, "and the hole check takes %.0f ms (was about 170)" % check_ms)
 	ws.queue_free()
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
+
+
+## Set piece library: save a selection, list it, place copies, flag, delete.
+func _test_set_pieces() -> void:
+	SetPiece.user_dir = "user://test_setpieces"
+	DirAccess.make_dir_recursive_absolute(SetPiece.user_dir)
+	for f in DirAccess.get_files_at(SetPiece.user_dir):
+		DirAccess.remove_absolute(SetPiece.user_dir + "/" + f)
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	edit.place_tile("plaza", 1, 0, 0)
+	edit.place_tile("plaza", 2, 0, 0)
+	edit.toggle_edge(2, 0, "e")
+	var cells: Array[Vector2i] = []
+	for x in range(12, 16):
+		cells.append(Vector2i(x, 0))
+	edit.paint_squares(cells, 0.25)
+	edit.place_object("pillar", Vector2(2.5, 0.25), 0, false)
+	ws.set_selection(Vector2i(1, 0), Vector2i(2, 0))
+	ws.start_save_piece()
+	_check(ws._pages["Name"].visible, "Save piece asks for a name on the keyboard")
+	for k in 20:
+		ws.type_back()
+	for ch in "GATEHOUSE":
+		ws.type_key(ch)
+	ws.finish_rename()
+	var all := SetPiece.list_all()
+	var mine: SetPiece = null
+	for sp in all:
+		if sp.name == "GATEHOUSE":
+			mine = sp
+	_check(mine != null and ws._pages["Pieces"].visible, "it is saved to the library and the Pieces page shows")
+	_check(mine != null and mine.hole.tiles.size() == 2 and mine.hole.sculpt.size() == 4 and mine.hole.objects.size() == 1 and not mine.random_ok, "the piece keeps its tiles, small floor and objects; not for random holes by default")
+	await _frames(2)
+	_check(ws._piece_list.get_child_count() >= 1, "the Pieces page lists it")
+	# Place two copies elsewhere, the second turned.
+	ws.place_piece(mine)
+	_check(ws.carrying().get("kind", "") == "stamp", "Place puts a copy in the hand")
+	_check(ws.stamp_at(Vector3(0.0, 0, -8.0)), "a trigger pull stamps it down")
+	_check(edit.tile_at(Vector2i(0, -4)) >= 0 and edit.tile_at(Vector2i(1, -4)) >= 0, "with its tiles where they belong")
+	_check(edit.edge_railed(1, -4, "e") == false, "and its open edge")
+	ws.turn(1)
+	_check(ws.stamp_at(Vector3(8.0, 0, -8.0)), "a turned copy stamps too")
+	_check(edit.tile_at(Vector2i(4, -4)) >= 0 and edit.tile_at(Vector2i(4, -5)) >= 0, "turned 90 degrees")
+	ws.cancel_carry()
+	# Copies are plain: editing one does not touch the library.
+	edit.erase_at(Vector2i(0, -4))
+	_check(SetPiece.load_file(mine.path).hole.tiles.size() == 2, "copies are not linked: the saved piece is unchanged")
+	# Random flag and delete.
+	ws.toggle_piece_random(mine)
+	_check(SetPiece.load_file(mine.path).random_ok, "the random-holes flag is saved")
+	_check(not ws.delete_piece(mine) and FileAccess.file_exists(mine.path), "Delete asks first")
+	_check(ws.delete_piece(mine) and not FileAccess.file_exists(mine.path), "then deletes the file")
+	ws.queue_free()
+	SetPiece.user_dir = "user://setpieces"
 	WorkshopBase.force_vr = false
 	WorkshopBase.session = null

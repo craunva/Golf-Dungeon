@@ -150,6 +150,8 @@ var shape_line: MeshInstance3D
 var _drawing := false
 var _draw_points := PackedVector2Array()
 var _draw_y := 0.0
+var _piece_list: VBoxContainer
+var _name_target := "hole"          # the keyboard names the hole or a new set piece
 var _smooth_row: Control
 var _smooth_heights_button: Button
 var _smooth_edges_button: Button
