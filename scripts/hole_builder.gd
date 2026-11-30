@@ -185,15 +185,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			continue
 		if not s.wall:
 			# Partly joined to small floor squares: rail only where they are missing.
-			for g in s.get("gaps", []):
-				var gt: Dictionary = data.tiles[s.tile]
-				var gc := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
-				var gn := Vector2(TileCatalog.DIR_VEC[s.d])
-				var gaxis := Vector2(1, 0) if s.d == "n" or s.d == "s" else Vector2(0, 1)
-				var gmid := gc + gn * (TileCatalog.CELL / 2 - t / 2)
-				var start: float = -TileCatalog.CELL / 2 + g.x * Sculpt.Q
-				var end: float = -TileCatalog.CELL / 2 + g.y * Sculpt.Q
-				_add_wall(walls, gt, gmid + gaxis * start, gmid + gaxis * end, theme)
+			for seg in HoleLayout.side_rails(s):
+				_add_wall(walls, data.tiles[s.tile], seg[0], seg[1], theme)
 			continue
 		var tile: Dictionary = data.tiles[s.tile]
 		var center := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL

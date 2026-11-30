@@ -166,6 +166,18 @@ func _test_undo() -> void:
 	_check(ed.hole.tiles.size() == n + 1, "redo")
 	ed.place_tile("plaza", 3, 0, 0)
 	_check(not ed.can_redo(), "a new edit clears redo")
+	# Cached views follow every change (paint, undo, lift) and are reused between.
+	var lay1 := ed.get_layout()
+	_check(ed.get_layout() == lay1, "the layout is worked out once between changes")
+	var cells: Array[Vector2i] = [Vector2i(30, 30)]
+	ed.paint_squares(cells, 0.0)
+	_check(ed.get_layout() != lay1 and ed.get_sculpt().has(Vector2i(30, 30)) and ed.square_index(Vector2i(30, 30)) >= 0, "a change refreshes the cached views")
+	ed.undo()
+	_check(not ed.get_sculpt().has(Vector2i(30, 30)) and ed.square_index(Vector2i(30, 30)) < 0, "so does undo")
+	var carried := ed.lift_tile(ed.tile_at(Vector2i(3, 0)))
+	_check(ed.get_layout().cells2.get(Vector2i(3, 0), -1) < 0, "and lifting a tile")
+	ed.cancel_lift()
+	_check(ed.get_layout().cells2.get(Vector2i(3, 0), -1) >= 0 and not carried.is_empty(), "and putting it back")
 
 
 func _test_save_load() -> void:

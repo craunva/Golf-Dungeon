@@ -81,6 +81,10 @@ func rails_in(layout: HoleLayout, only: Dictionary) -> Array[Dictionary]:
 	return out
 
 
+## Placed rails on this layer: Vector3i(x, z, dir) -> true (dir 0-3 = n e s w, 4 = x).
+var _rail_set := {}
+
+
 func _init(h: HoleData, layer_ := 0) -> void:
 	hole = h
 	layer = layer_
@@ -88,6 +92,18 @@ func _init(h: HoleData, layer_ := 0) -> void:
 		var s: Dictionary = h.sculpt[i]
 		if int(s.get("layer", 0)) == layer:
 			index[Vector2i(s.x, s.z)] = i
+	for e in h.sculpt_rails:
+		if int(e.get("layer", 0)) == layer:
+			_rail_set[Vector3i(e.x, e.z, _dir_index(e.d))] = true
+
+
+static func _dir_index(d: String) -> int:
+	return 4 if d == "x" else TileCatalog.DIRS.find(d)
+
+
+## Is a rail placed on this side of this square (from this square)?
+func rail_here(c: Vector2i, d: String) -> bool:
+	return _rail_set.has(Vector3i(c.x, c.y, _dir_index(d)))
 
 
 ## Layers that have squares (0 first).
@@ -317,9 +333,9 @@ func tile_floor(p: Vector2, layout: HoleLayout) -> float:
 ## A rail placed on this edge, from this square or the one across it.
 func railed(c: Vector2i, d: String) -> bool:
 	if d == "x":
-		return hole.is_sculpt_railed(c.x, c.y, d, layer)
+		return rail_here(c, d)
 	var n: Vector2i = c + TileCatalog.DIR_VEC[d]
-	return hole.is_sculpt_railed(c.x, c.y, d, layer) or (has(n) and hole.is_sculpt_railed(n.x, n.y, TileCatalog.OPPOSITE[d], layer))
+	return rail_here(c, d) or (has(n) and rail_here(n, TileCatalog.OPPOSITE[d]))
 
 
 ## How an edge of a square meets what is beyond it: "rail" (a rail is
@@ -391,12 +407,6 @@ func edge_cover(cell: Vector2i, d: String, h_m: float) -> Array[bool]:
 	return out
 
 
-## Does a tile's open socket at height h_m lead onto squares that fill its
-## whole edge at that height?
-func fills_edge(cell: Vector2i, d: String, h_m: float) -> bool:
-	return not edge_cover(cell, d, h_m).has(false)
-
-
 ## Runs [from, to) of squares along the edge that are missing: where the tile
 ## still needs its rail when squares cover only part of its side.
 static func gaps(cover: Array[bool]) -> Array[Vector2i]:
@@ -410,14 +420,6 @@ static func gaps(cover: Array[bool]) -> Array[Vector2i]:
 			out.append(Vector2i(start, i))
 			start = -1
 	return out
-
-
-func min_height() -> float:
-	var lo := INF
-	for s in hole.sculpt:
-		for v in s.h:
-			lo = minf(lo, float(v))
-	return lo
 
 
 # --- Connectivity (for the validator) ----------------------------------------------
@@ -464,7 +466,7 @@ func rails(layout: HoleLayout, merge := true) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for c in index:
 		# Diagonal rails on half squares (not merged).
-		if has_edge(c, "x") and hole.is_sculpt_railed(c.x, c.y, "x", layer):
+		if has_edge(c, "x") and rail_here(c, "x"):
 			var dg := diagonal(c)
 			var cs := corners(c)
 			var h := heights(c)
@@ -477,7 +479,7 @@ func rails(layout: HoleLayout, merge := true) -> Array[Dictionary]:
 			if not has_edge(c, d):
 				continue
 			# Built on the side it was placed from (both if placed from both).
-			if not hole.is_sculpt_railed(c.x, c.y, d, layer):
+			if not rail_here(c, d):
 				continue
 			var eh := edge_heights(c, d)
 			var horizontal: bool = d == "n" or d == "s"

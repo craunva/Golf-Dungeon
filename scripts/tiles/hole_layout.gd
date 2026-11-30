@@ -134,6 +134,25 @@ func cup_objects() -> Array[Vector3]:
 	return out
 
 
+## The rails a socket's tile side carries, as centre lines [a, b] (metres,
+## inset half a rail thickness into the tile): the whole side when it is a
+## wall, or just the gaps beside small floor that covers part of it. One
+## place for this geometry: the builder, planner and cup check all use it.
+static func side_rails(s: Dictionary) -> Array:
+	var out := []
+	var t := HoleBuilder.WALL_THICKNESS
+	var centre := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
+	var n := Vector2(TileCatalog.DIR_VEC[s.d])
+	var axis := Vector2(1, 0) if s.d == "n" or s.d == "s" else Vector2(0, 1)
+	var mid := centre + n * (TileCatalog.CELL / 2 - t / 2)
+	if s.wall:
+		out.append([mid - axis * TileCatalog.CELL / 2, mid + axis * TileCatalog.CELL / 2])
+		return out
+	for g in s.get("gaps", []):
+		out.append([mid + axis * (-TileCatalog.CELL / 2 + g.x * Sculpt.Q), mid + axis * (-TileCatalog.CELL / 2 + g.y * Sculpt.Q)])
+	return out
+
+
 ## Open sockets that lead nowhere and have no rail: places the ball can fall off.
 func open_drop_edges() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []

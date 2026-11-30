@@ -221,7 +221,6 @@ var _trigger_on_panel := false
 # Desktop
 var desk_camera: Camera3D
 var _desk_tool_down := false
-var _desk_carry := {}
 var _desk_pan := false
 var _desk_yaw := 0.0
 
@@ -301,14 +300,33 @@ func _on_changed() -> void:
 		if now - _last_rebuild < 0.1:
 			_refresh_ui()
 			return
-	_autosave()
+	_autosave_soon()
 	if not _rebuild_queued:
 		_rebuild_queued = true
 		_rebuild.call_deferred()
 	_refresh_ui()
 
 
+## Autosave, at most about once a second while edits keep coming (a drag
+## changes the hole every frame); `force` writes now (stroke end, play, exit).
+var _autosave_time := 0
+var _autosave_queued := false
+
+
+func _autosave_soon() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _autosave_time >= 1000:
+		_autosave()
+	elif not _autosave_queued:
+		_autosave_queued = true
+		get_tree().create_timer(1.0).timeout.connect(func():
+			_autosave_queued = false
+			if is_inside_tree():
+				_autosave())
+
+
 func _autosave() -> void:
+	_autosave_time = Time.get_ticks_msec()
 	edit.hole.save_json(AUTOSAVE)
 	var f := FileAccess.open(AUTOSAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -482,8 +500,8 @@ func _rebuild() -> void:
 			(_pieces[c].node as Node).queue_free()
 			_pieces.erase(c)
 	var t_lay := Time.get_ticks_usec()
-	var layout := HoleLayout.new(edit.hole)
-	var layers := Sculpt.all(edit.hole)
+	var layout := edit.get_layout()
+	var layers := edit.get_layers()
 	var bottom := edit.hole.min_floor_y() - HoleBuilder.BASE_THICKNESS
 	rebuild_profile.layout = (Time.get_ticks_usec() - t_lay) / 1000.0
 	var t_pieces := Time.get_ticks_usec()
@@ -637,7 +655,7 @@ func layer_at(p: Vector3) -> int:
 	var best := 0
 	var best_d := INF
 	for l in edit.layers_at(c):
-		var h := Sculpt.new(edit.hole, l).height_at(Vector2(p.x, p.z))
+		var h := edit.get_sculpt(l).height_at(Vector2(p.x, p.z))
 		if is_nan(h):
 			var q: Dictionary = edit.hole.sculpt[edit.square_index(c, l)]
 			h = float((q.h as Array).max())
@@ -708,7 +726,7 @@ func tool_at(p: Vector3, first: bool) -> bool:
 				_brushing = true
 				var vm := edit.vertex_map(xz, 0.0, _brush_layer)
 				var nv := nearest_vertex(p)
-				_flat_target = edit._vertex_height(vm[nv]) if vm.has(nv) else Sculpt.new(edit.hole, _brush_layer).height_at(xz)
+				_flat_target = edit._vertex_height(vm[nv]) if vm.has(nv) else edit.get_sculpt(_brush_layer).height_at(xz)
 				if snap:
 					_flat_target = snappedf(_flat_target, SLOPE_SNAP)
 				_set_status("Flatten to %s m" % snappedf(_flat_target, 0.001) if tool == "flatten" else "Smoothing")
@@ -769,6 +787,7 @@ func begin_stroke() -> void:
 
 func end_stroke() -> void:
 	edit.end_stroke()
+	_autosave()
 
 
 ## Pick up the tile or object at a world point. Returns true if something is
@@ -1087,12 +1106,12 @@ func _draw_shape_line(poly: PackedVector2Array, closed: bool) -> void:
 
 ## Floor height under an outline point (small floor, tile, or the draw height).
 func _outline_height(q: Vector2) -> float:
-	var sc := Sculpt.new(edit.hole)
+	var sc := edit.get_sculpt()
 	var c := Sculpt.fine_of(q)
 	if sc.has(c):
 		var h := sc.heights(c)
 		return (float(h[0]) + float(h[1]) + float(h[2]) + float(h[3])) / 4.0
-	var t := sc.tile_floor(q, HoleLayout.new(edit.hole))
+	var t := sc.tile_floor(q, edit.get_layout())
 	return _draw_y if is_nan(t) else t
 
 
@@ -1183,7 +1202,7 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			var fr: Variant = edit.fine_edge_railed(fe.cell, fe.d, under_layer)
 			if fr == null:
 				return
-			var sc := Sculpt.new(edit.hole, under_layer)
+			var sc := edit.get_sculpt(under_layer)
 			edge_cursor.visible = true
 			if fe.d == "x":
 				# The diagonal of a half square.
@@ -1262,7 +1281,7 @@ func _show_slope_cursor(p: Vector3) -> void:
 	var v := nearest_vertex(p) if _slope.is_empty() else (_slope.v as Vector2i)
 	var vp := Vector2(v) * Sculpt.Q
 	var y := p.y
-	var sc := Sculpt.new(edit.hole, layer_at(p))
+	var sc := edit.get_sculpt(layer_at(p))
 	for c in [v, v - Vector2i(1, 0), v - Vector2i(0, 1), v - Vector2i(1, 1)]:
 		if sc.has(c):
 			var cs := Sculpt.corners(c)
@@ -1315,7 +1334,7 @@ func _object_floor(xz: Vector2, hint := NAN) -> float:
 	var f := edit.floor_for_object(xz, hint)
 	if not is_nan(f):
 		return f
-	var h := HoleLayout.new(edit.hole).floor_at(xz)
+	var h := edit.get_layout().floor_at(xz)
 	return edit.level_at(xz) * TileCatalog.STEP if is_nan(h) else h
 
 
@@ -1347,7 +1366,7 @@ func _show_ghost(kind: String, id: String, r: int, fits: bool, clip := {}) -> vo
 		h.add_object(id, 0, 0, 0, r, (HoleEdit.OBJECTS.get(id, {}) as Dictionary).duplicate(true))
 	var holder := Node3D.new()
 	ghost.add_child(holder)
-	HoleBuilder.build(h, holder)
+	HoleBuilder.build(h, holder, null, {"preview": true})
 	_strip(holder)
 	var mat := _flat_material(Color(0.3, 0.9, 0.4, 0.45) if fits else Color(0.95, 0.2, 0.15, 0.45))
 	for n in holder.find_children("*", "GeometryInstance3D", true, false):

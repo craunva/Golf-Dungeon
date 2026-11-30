@@ -38,10 +38,53 @@ var hole: HoleData
 ## Where save() writes when no path is given ("" = pick one from the id).
 var path := ""
 var dirty := false
-var _undo: Array[Dictionary] = []
-var _redo: Array[Dictionary] = []
+## Undo/redo snapshots: the whole hole as zstd-compressed JSON (a few KB even
+## for big sculpted holes, where a Dictionary copy was hundreds of KB each).
+var _undo: Array[PackedByteArray] = []
+var _redo: Array[PackedByteArray] = []
 ## While a tile is lifted (held in a hand) the snapshot from before the lift.
-var _lift_before: Dictionary = {}
+var _lift_before := PackedByteArray()
+## Read-only views of the hole (its layout, small floor per layer, squares by
+## cell), worked out once per change instead of on every call: the tools ask
+## for them every frame. `_invalidate()` runs on every change.
+var _cache := {}
+
+
+func get_layout() -> HoleLayout:
+	if not _cache.has("layout"):
+		_cache.layout = HoleLayout.new(hole)
+	return _cache.layout
+
+
+func get_sculpt(layer := 0) -> Sculpt:
+	var key := "sc%d" % layer
+	if not _cache.has(key):
+		_cache[key] = Sculpt.new(hole, layer)
+	return _cache[key]
+
+
+func get_layers() -> Array[Sculpt]:
+	var out: Array[Sculpt] = []
+	for l in Sculpt.layers_in(hole):
+		out.append(get_sculpt(l))
+	return out
+
+
+## Square index per Vector3i(x, z, layer), for square_index and layers_at.
+func _square_map() -> Dictionary:
+	if not _cache.has("squares"):
+		var m := {}
+		for i in hole.sculpt.size():
+			var q: Dictionary = hole.sculpt[i]
+			m[Vector3i(q.x, q.z, int(q.get("layer", 0)))] = i
+		_cache.squares = m
+	return _cache.squares
+
+
+func _invalidate() -> void:
+	_cache.clear()
+
+
 ## Inside begin_stroke/end_stroke every change joins one undo step.
 var _in_stroke := false
 var _stroke_saved := false
@@ -65,12 +108,20 @@ static func blank() -> HoleData:
 
 # --- Undo --------------------------------------------------------------------
 
-func _snapshot() -> Dictionary:
-	return hole.to_dict()
+## The hole as compressed JSON: 4-byte length, then the zstd bytes.
+func _snapshot() -> PackedByteArray:
+	var raw := hole.to_json().to_utf8_buffer()
+	var out := PackedByteArray()
+	out.resize(4)
+	out.encode_u32(0, raw.size())
+	out.append_array(raw.compress(FileAccess.COMPRESSION_ZSTD))
+	return out
 
 
-func _restore(d: Dictionary) -> void:
-	var h := HoleData.from_dict(d)
+func _restore(snap: PackedByteArray) -> void:
+	var size := snap.decode_u32(0)
+	var raw := snap.slice(4).decompress(size, FileAccess.COMPRESSION_ZSTD)
+	var h := HoleData.from_json(raw.get_string_from_utf8())
 	if h != null:
 		hole = h
 
@@ -99,6 +150,7 @@ func _begin() -> void:
 
 
 func _done() -> void:
+	_invalidate()
 	hole.refresh()
 	dirty = true
 	changed.emit()
@@ -199,12 +251,9 @@ func lift_tile(i: int) -> Dictionary:
 	_lift_before = _snapshot()
 	var carried := _take_tile(i)
 	hole.refresh()
+	_invalidate()
 	changed.emit()
 	return carried
-
-
-func is_lifting() -> bool:
-	return not _lift_before.is_empty()
 
 
 ## Put a lifted tile down at x, y, z turned r. Returns false (and leaves it
@@ -215,7 +264,7 @@ func drop_lifted(carried: Dictionary, x: int, y: int, z: int, r: int) -> bool:
 	_put_tile(carried, x, y, z, r)
 	_undo.append(_lift_before)
 	_redo.clear()
-	_lift_before = {}
+	_lift_before = PackedByteArray()
 	_done()
 	return true
 
@@ -225,19 +274,10 @@ func cancel_lift() -> void:
 	if _lift_before.is_empty():
 		return
 	_restore(_lift_before)
-	_lift_before = {}
+	_lift_before = PackedByteArray()
 	hole.refresh()
+	_invalidate()
 	changed.emit()
-
-
-func move_tile(i: int, x: int, y: int, z: int, r: int) -> bool:
-	var carried := lift_tile(i)
-	if carried.is_empty():
-		return false
-	if drop_lifted(carried, x, y, z, r):
-		return true
-	cancel_lift()
-	return false
 
 
 ## Pull tile i out with everything that belongs to it, in tile-local form:
@@ -564,6 +604,7 @@ func lift_selection(sel: Dictionary, anchor: Vector2i) -> Dictionary:
 	var clip := clip_from(sel, anchor)
 	_remove_selection(sel)
 	hole.refresh()
+	_invalidate()
 	changed.emit()
 	return clip
 
@@ -574,7 +615,7 @@ func drop_clip(clip: Dictionary, at: Vector2i, dy := 0) -> bool:
 	_put_clip(clip, at, dy)
 	_undo.append(_lift_before)
 	_redo.clear()
-	_lift_before = {}
+	_lift_before = PackedByteArray()
 	_done()
 	return true
 
@@ -583,8 +624,8 @@ func drop_clip(clip: Dictionary, at: Vector2i, dy := 0) -> bool:
 
 ## Sockets on the edge between cell (x, z) and its neighbour in direction d
 ## (from both sides), with their current state.
-func edge_sockets(x: int, z: int, d: String) -> Array[Dictionary]:
-	var layout := HoleLayout.new(hole)
+func edge_sockets(x: int, z: int, d: String, fresh := false) -> Array[Dictionary]:
+	var layout := HoleLayout.new(hole) if fresh else get_layout()
 	var dv: Vector2i = TileCatalog.DIR_VEC[d]
 	var out: Array[Dictionary] = []
 	for s in layout.sockets:
@@ -621,11 +662,11 @@ func toggle_edge(x: int, z: int, d: String) -> bool:
 		_remove_edge(hole.open_edges, cx, cy, cz, s.d)
 	if railed:
 		# Open it: every side that would still get a rail by default is opened.
-		var after := edge_sockets(x, z, d)
+		var after := edge_sockets(x, z, d, true)
 		for s in after:
 			if s.wall:
 				hole.add_open_edge(s.cell.x, s.cell.y, s.cell.z, s.d)
-	elif not edge_railed(x, z, d):
+	elif not edge_sockets(x, z, d, true).any(func(s): return s.wall):
 		# Rail it: clearing an "open" toggle may already be enough; otherwise
 		# it is a joined edge and gets a rail on both sides.
 		for s in socks:
@@ -656,20 +697,16 @@ static func nearest_edge(p: Vector2) -> Dictionary:
 # --- Sculpted floor (small squares on the 0.25 m grid) ------------------------
 
 func square_index(c: Vector2i, layer := 0) -> int:
-	for i in hole.sculpt.size():
-		var q: Dictionary = hole.sculpt[i]
-		if q.x == c.x and q.z == c.y and int(q.get("layer", 0)) == layer:
-			return i
-	return -1
+	return _square_map().get(Vector3i(c.x, c.y, layer), -1)
 
 
 ## Layers that have a square at c.
 func layers_at(c: Vector2i) -> Array[int]:
 	var out: Array[int] = []
-	for q in hole.sculpt:
-		if q.x == c.x and q.z == c.y:
-			out.append(int(q.get("layer", 0)))
-	out.sort()
+	var m := _square_map()
+	for l in HoleData.MAX_LAYER + 1:
+		if m.has(Vector3i(c.x, c.y, l)):
+			out.append(l)
 	return out
 
 
@@ -684,10 +721,10 @@ func headroom_ok(c: Vector2i, h_lo: float, h_hi: float, layer: int) -> bool:
 		tile_h = HoleLayout.floor_height(hole.tiles[t], Sculpt.centre(c))
 	if layer > 0 and not is_nan(tile_h) and h_lo - Sculpt.DECK_THICKNESS - tile_h < Sculpt.HEADROOM - 1e-4:
 		return false
-	for q in hole.sculpt:
-		if q.x != c.x or q.z != c.y or int(q.get("layer", 0)) == layer:
+	for ql in layers_at(c):
+		if ql == layer:
 			continue
-		var ql := int(q.get("layer", 0))
+		var q: Dictionary = hole.sculpt[square_index(c, ql)]
 		var lo := float((q.h as Array).min())
 		var hi := float((q.h as Array).max())
 		if ql > layer:
@@ -754,8 +791,8 @@ func erase_squares(cells: Array[Vector2i], layer := -1) -> bool:
 ## `radius` metres. Weight falls off smoothly (cosine) to 0 at the radius;
 ## radius 0 moves just that point. Returns [[square index, corner, weight]].
 func slope_region(v: Vector2i, radius: float, from: Vector2, layer := 0) -> Array:
-	var sc := Sculpt.new(hole, layer)
-	var layout := HoleLayout.new(hole)
+	var sc := get_sculpt(layer)
+	var layout := get_layout()
 	var vp := Vector2(v) * Sculpt.Q
 	var start := Sculpt.fine_of(from)
 	var h0 := NAN
@@ -855,8 +892,8 @@ static func shape_weight(dist: float, radius: float, dome: bool, depth: float) -
 ## small floor connected (through joins) to the squares inside the outline,
 ## so a separate raised block next to it stays put.
 func shape_region(poly: PackedVector2Array, radius: float, dome: bool, layer := 0) -> Array:
-	var sc := Sculpt.new(hole, layer)
-	var layout := HoleLayout.new(hole)
+	var sc := get_sculpt(layer)
+	var layout := get_layout()
 	var depth := 0.0
 	var seeds: Array[Vector2i] = []
 	for c in sc.index:
@@ -906,8 +943,8 @@ func fill_shape(poly: PackedVector2Array, h: float, follow := false, layer := 0)
 	for p in poly:
 		lo = lo.min(p)
 		hi = hi.max(p)
-	var sc := Sculpt.new(hole, layer)
-	var layout := HoleLayout.new(hole)
+	var sc := get_sculpt(layer)
+	var layout := get_layout()
 	var todo := []
 	for z in range(floori(lo.y / Sculpt.Q), ceili(hi.y / Sculpt.Q) + 1):
 		for x in range(floori(lo.x / Sculpt.Q), ceili(hi.x / Sculpt.Q) + 1):
@@ -963,8 +1000,8 @@ func _ground_at(sc: Sculpt, layout: HoleLayout, p: Vector2, fallback: float) -> 
 ## Spreads from the square under `centre` through joined squares, so a ledge
 ## or a separate block next to it is not part of it.
 func vertex_map(centre: Vector2, radius: float, layer := 0) -> Dictionary:
-	var sc := Sculpt.new(hole, layer)
-	var layout := HoleLayout.new(hole)
+	var sc := get_sculpt(layer)
+	var layout := get_layout()
 	var start := Sculpt.fine_of(centre)
 	if not sc.has(start):
 		return {}
@@ -1073,7 +1110,7 @@ func nearest_fine_edge(p: Vector2, layer := 0) -> Dictionary:
 	else:
 		d = "s" if rel.y > 0 else "n"
 	var i := square_index(c, layer)
-	if i >= 0 and hole.sculpt[i].has("cut") and not Sculpt.new(hole, layer).has_edge(c, d):
+	if i >= 0 and hole.sculpt[i].has("cut") and not get_sculpt(layer).has_edge(c, d):
 		d = "x"
 	return {"cell": c, "d": d}
 
@@ -1083,7 +1120,7 @@ func nearest_fine_edge(p: Vector2, layer := 0) -> Dictionary:
 func fine_edge_railed(c: Vector2i, d: String, layer := 0) -> Variant:
 	if square_index(c, layer) < 0:
 		return null
-	var sc := Sculpt.new(hole, layer)
+	var sc := get_sculpt(layer)
 	if not sc.has_edge(c, d):
 		return null
 	return sc.railed(c, d)
@@ -1118,8 +1155,8 @@ func toggle_fine_edge(c: Vector2i, d: String, layer := 0) -> bool:
 ## Rail every outside edge of these squares (edges with no square or tile
 ## floor beyond them). Returns how many rails were placed.
 func rail_outline(cells: Array[Vector2i], layer := 0) -> int:
-	var sc := Sculpt.new(hole, layer)
-	var layout := HoleLayout.new(hole)
+	var sc := get_sculpt(layer)
+	var layout := get_layout()
 	var todo: Array[Dictionary] = []
 	for c in cells:
 		if not sc.has(c):
@@ -1184,7 +1221,7 @@ func level_at(xz: Vector2) -> int:
 ## rim plus CUP_CLEARANCE: each must have floor level with the middle (so no
 ## slopes, holes or open edges nearby) and must not be inside a rail.
 func cup_spot_problem(xz: Vector2) -> String:
-	var layout := HoleLayout.new(hole)
+	var layout := get_layout()
 	var h0 := layout.floor_at(xz)
 	if is_nan(h0):
 		return "No floor there."
@@ -1209,23 +1246,13 @@ func cup_spot_problem(xz: Vector2) -> String:
 ## Is a point inside a rail (tile rails, small-floor rails, bank blocks)?
 func _in_rail(layout: HoleLayout, p: Vector2) -> bool:
 	for s in layout.sockets:
-		if not s.wall and s.get("gaps", []).is_empty():
-			continue
-		var centre := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
-		var n := Vector2(TileCatalog.DIR_VEC[s.d])
-		var rel := p - centre
-		var out := rel.dot(n)
-		var side := absf(rel.dot(Vector2(-n.y, n.x)))
-		if side <= TileCatalog.CELL / 2 and out <= TileCatalog.CELL / 2 and out >= TileCatalog.CELL / 2 - HoleBuilder.WALL_THICKNESS:
-			if s.wall:
+		for seg in HoleLayout.side_rails(s):
+			var q := Geometry2D.get_closest_point_to_segment(p, seg[0], seg[1])
+			if q.distance_to(p) <= HoleBuilder.WALL_THICKNESS / 2 + 0.001:
 				return true
-			var along := int(floor((rel.dot(Vector2(1, 0) if s.d == "n" or s.d == "s" else Vector2(0, 1)) + TileCatalog.CELL / 2) / Sculpt.Q))
-			for g in s.gaps:
-				if along >= g.x and along < g.y:
-					return true
 	if not hole.sculpt_rails.is_empty():
 		var rails: Array[Dictionary] = []
-		for sc in Sculpt.all(hole):
+		for sc in get_layers():
 			rails.append_array(sc.rails(layout))
 		for r in rails:
 			var a := Vector2(r.a.x, r.a.z)
@@ -1243,7 +1270,7 @@ func _in_rail(layout: HoleLayout, p: Vector2) -> bool:
 ## nearer or there is no small floor there.
 func floor_for_object(xz: Vector2, hint := NAN) -> float:
 	var best := NAN
-	for sc in Sculpt.all(hole):
+	for sc in get_layers():
 		var h := sc.height_at(xz)
 		if is_nan(h):
 			continue

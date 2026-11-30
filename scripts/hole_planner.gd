@@ -234,16 +234,10 @@ func _collect_sculpt() -> void:
 				var eh := (sc.height_at(a.lerp(b, 0.25) - out_dir * 0.02) + sc.height_at(a.lerp(b, 0.75) - out_dir * 0.02)) / 2
 				add.call({"a": a, "b": b, "kind": "drop", "probe": mid - out_dir * 0.02, "h": eh})
 	# Tile sides partly met by squares keep rails across the gaps.
-	var wt := HoleBuilder.WALL_THICKNESS
 	for s in layout.sockets:
-		for g in s.get("gaps", []):
-			var centre := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
-			var n := Vector2(TileCatalog.DIR_VEC[s.d])
-			var axis := Vector2(1, 0) if s.d == "n" or s.d == "s" else Vector2(0, 1)
-			var mid := centre + n * (TileCatalog.CELL / 2 - wt / 2)
-			var a: Vector2 = mid + axis * (-TileCatalog.CELL / 2 + g.x * Sculpt.Q)
-			var b: Vector2 = mid + axis * (-TileCatalog.CELL / 2 + g.y * Sculpt.Q)
-			obstacles.append({"kind": "segment", "a": a, "b": b})
+		if not s.wall:
+			for seg in HoleLayout.side_rails(s):
+				obstacles.append({"kind": "segment", "a": seg[0], "b": seg[1]})
 
 
 ## Floor height from the grid (NAN off the hole).
