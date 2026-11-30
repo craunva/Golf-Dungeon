@@ -211,13 +211,15 @@ func _test_save_load() -> void:
 # --- The VR bench -----------------------------------------------------------------
 
 const Workshop := preload("res://scripts/editor/workshop.gd")
+## Static settings live on the workshop's base layer.
+const WorkshopBase := preload("res://scripts/editor/workshop_base.gd")
 
 
 func _ws_start(h: HoleData = null) -> Node:
-	Workshop.AUTOSAVE = "user://test_workshop_autosave.json"
-	Workshop.AUTOSAVE_PATH = "user://test_workshop_autosave_path.txt"
-	Workshop.force_vr = true
-	Workshop.session = HoleEdit.new(h)
+	WorkshopBase.AUTOSAVE = "user://test_workshop_autosave.json"
+	WorkshopBase.AUTOSAVE_PATH = "user://test_workshop_autosave_path.txt"
+	WorkshopBase.force_vr = true
+	WorkshopBase.session = HoleEdit.new(h)
 	var ws: Node = load("res://workshop.tscn").instantiate()
 	root.add_child(ws)
 	current_scene = ws
@@ -445,8 +447,8 @@ func _test_bench() -> void:
 	_check(current_scene == ws3 and ws3.get("edit") == edit, "the hole menu opens the workshop on the same hole")
 	ws3.queue_free()
 	DirAccess.remove_absolute(TMP)
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## The Small floor brush on the VR bench: size and height on the stick, a
@@ -506,8 +508,8 @@ func _test_small_floor() -> void:
 		edit.undo()
 	_check(edit.hole.sculpt.is_empty() and edit.hole.sculpt_rails.is_empty(), "undo takes it all back")
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## Drop-ball test: the Ball tool picks a ball up at the tip, a still release
@@ -554,8 +556,8 @@ func _test_ball() -> void:
 	await _frames(8)
 	_check(ws.sim_ball.global_position.y < -0.05 or ws.sim_ball.at_rest == false or not ws.ball_marker.visible or ws._ball_drop.is_empty(), "(dropping over an erased cell does not crash)")
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 func _sq(x0: int, z0: int, x1: int, z1: int) -> Array[Vector2i]:
@@ -649,8 +651,8 @@ func _test_select_bench() -> void:
 	ws.delete_selection()
 	_check(edit.hole.tiles.size() == n - 2 and not ws.has_selection, "Delete removes the selected tiles")
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## The Slope tool on the bench: radius on the stick, trigger on a point of
@@ -686,8 +688,8 @@ func _test_slope_bench() -> void:
 	edit.undo()
 	_check(absf(float(edit.hole.sculpt[sq].h[Sculpt.NW])) < 1e-5, "undo flattens it")
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## The Shape tool on the bench: draw a loop with the trigger, fill it, then
@@ -727,8 +729,8 @@ func _test_shape_bench() -> void:
 	ws.clear_shape()
 	_check(ws.shape.is_empty() and not ws._shape_row.visible, "Clear removes the outline")
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## A hole whose only cup is an object on a 3x2 room of floor tiles.
@@ -804,8 +806,8 @@ func _test_cup_object() -> void:
 	ws.tool_at(Vector3(0.0, 0, -3.0), true)
 	_check(ws.edit.hole.objects.size() == before + 1 and HoleValidator.check(ws.edit.hole).ok, "and placed in the open")
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## The Bridge brush paints deck squares half a metre up, over the floor.
@@ -822,8 +824,8 @@ func _test_bridge_brush() -> void:
 	_check(edit.square_index(Sculpt.fine_of(Vector2(4.1, 0.1)), 0) >= 0, "small floor can go under it")
 	_check(ws.layer_at(Vector3(4.1, 0.45, 0.1)) == 1 and ws.layer_at(Vector3(4.1, 0.05, 0.1)) == 0, "the tools pick the bridge or the floor by the tip's height")
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## Saving starts the check: planner par, then the bot plays it.
@@ -833,7 +835,7 @@ func _test_save_check() -> void:
 	ws.edit.set_par(4)
 	var res: Dictionary = ws.save_hole()
 	await _frames(5)
-	_check(res.ok and ws.check.is_empty(), "saving does not run the bot: par is yours on custom holes")
+	_check(res.ok and ws.find_children("*", "HoleBot", true, false).is_empty() and not ("check" in ws), "saving does not run the bot (that code is gone): par is yours on custom holes")
 	_check(ws.edit.hole.par == 4 and HoleData.load_json(TMP).par == 4, "the par you set is saved as it is")
 	var no_path := HoleEdit.new()
 	no_path.erase_at(Vector2i(0, 0))
@@ -844,8 +846,8 @@ func _test_save_check() -> void:
 	_check(ws._tool_buttons.has("smooth") and ws._tool_buttons.has("flatten"), "Smooth and Flatten are on the palette")
 	DirAccess.remove_absolute(TMP)
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## Turning a clip: tiles, edge toggles, small floor (heights, cuts, rails)
@@ -966,8 +968,8 @@ func _test_polish_tools() -> void:
 	_check(game.ball.global_position.distance_to(spot + Vector3(0, GolfBall.RADIUS, 0)) < 0.05, "and resets there")
 	game.queue_free()
 	await _frames(2)
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## Free height: objects at the tip's height, even in the air; the planner
@@ -1001,8 +1003,8 @@ func _test_free_height() -> void:
 	main.queue_free()
 	ws.queue_free()
 	await _frames(2)
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 ## The model is built in 2 m pieces of plain meshes, and an edit rebuilds
@@ -1041,5 +1043,5 @@ func _test_fast_model() -> void:
 	_check(ws.last_rebuild_ms * 2 < first_ms, "on 1600 squares an edit rebuilds in %d ms (whole model %d ms) %s" % [ws.last_rebuild_ms, first_ms, ws.rebuild_profile])
 	_check(check_ms < 100.0, "and the hole check takes %.0f ms (was about 170)" % check_ms)
 	ws.queue_free()
-	Workshop.force_vr = false
-	Workshop.session = null
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null

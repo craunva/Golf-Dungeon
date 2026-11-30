@@ -22,7 +22,7 @@ func _run() -> void:
 	if args.what == "workshop":
 		# The hole workshop: a hole on the bench, the wrist palette raised, the
 		# right hand carrying a tile (ghost on the grid).
-		var ws_script: GDScript = load("res://scripts/editor/workshop.gd")
+		var ws_script: GDScript = load("res://scripts/editor/workshop_base.gd")   # static settings live here
 		ws_script.force_vr = true
 		ws_script.AUTOSAVE = "user://screenshot_workshop_autosave.json"
 		ws_script.AUTOSAVE_PATH = "user://screenshot_workshop_autosave_path.txt"
