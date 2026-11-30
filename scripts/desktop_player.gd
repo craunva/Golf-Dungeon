@@ -1,44 +1,153 @@
 extends Node3D
-## Desktop controls: orbit camera behind the ball, pull-back putting.
-##   Left mouse: press, drag toward you to fill the power meter, release to putt
+## Desktop controls: orbit camera behind the ball and a putter you swing with
+## the mouse (design doc "Desktop putting feel", milestone 1).
+##   Mouse swing (default): hold the left button, pull the mouse toward you to
+##     draw the putter back, push it forward through the ball. The head follows
+##     the mouse; the ball's speed comes from how fast the head is moving when
+##     it reaches the ball, through the same curve as the VR putter. Letting go
+##     before the head reaches the ball cancels the stroke.
+##   Drag meter (option): hold the left button, drag toward you to fill the
+##     power meter, release to putt.
 ##   Right mouse drag or A/D: aim (rotates the camera around the ball)
-##   Mouse wheel: zoom.  R: reset.  Esc while charging: cancel.
+##   C or middle mouse (hold): crouch to read the green from ball height
+##   Mouse wheel: zoom.  R: reset.  Esc: cancel a stroke.  O: options.
 ##   L: toggle the aim line (off by default; read the aim from the putter face).
+## After a putt the follow cam trails the ball (or stays, or goes overhead:
+## an option for players who get motion sick).
 
 var game: Node   # set by main.gd before _ready
+
+enum Stroke { SWING, METER }
+enum CamMode { FOLLOW, STAY, OVERHEAD }
+const STROKE_NAMES := ["Mouse swing", "Drag meter"]
+const CAM_NAMES := ["Follow the ball", "Stay at the ball", "Overhead"]
 
 const MIN_DIST := 0.4
 const MAX_DIST := 4.0
 const DRAG_PIXELS_FOR_FULL := 300.0
 const AIM_KEY_SPEED := 1.6      # rad/s
-const SETTINGS_PATH := "user://settings.cfg"
+## Tests point this somewhere else so they never touch Casey's settings.
+static var settings_path := "user://settings.cfg"
 
-var yaw := 0.0                   # 0 = looking down -Z, toward the cup
+# --- Mouse swing ---------------------------------------------------------------
+## Mouse pixels per metre of putter travel at sensitivity 1. The options slider
+## divides it (sensitivity 2 = half the mouse travel). GUESS: tune by feel.
+const SWING_PIXELS_PER_METRE := 1000.0
+const MIN_SENSITIVITY := 0.25
+const MAX_SENSITIVITY := 4.0
+## Longest backswing (m), and how far the head may follow through after a hit.
+const MAX_BACKSWING := 0.6
+const FOLLOW_THROUGH := 0.25
+## A backswing shorter than this is not a stroke yet (m).
+const MIN_ARM := 0.01
+## The backswing caps the push: head speed is at most this x the backswing
+## (m/s per m), like a pendulum. 21 lets the longest backswing just reach the
+## VR slam (12.6 m/s head = 12 m/s ball); a 5 cm backswing tops out at about
+## 1 m/s head (a ~0.75 m putt), so tiny taps stay tiny. GUESS.
+const BACKSWING_SPEED_RATIO := 21.0
+## Head speed is measured over about this long before contact (s): two frames
+## at 60 fps, more at higher frame rates, which smooths out frames that bring
+## no mouse motion. A pause at the top of the backswing is never counted.
+const SPEED_WINDOW := 0.03
+## Slower than this at the ball and the head just stops against it.
+const MIN_HIT_HEAD_SPEED := 0.08
+
+# --- Crouch to read ------------------------------------------------------------
+const CROUCH_BACK := 0.45       # camera distance behind the ball (m)
+const CROUCH_EYE := 0.035       # camera height above the ball's centre (m)
+const CROUCH_RATE := 9.0        # how fast the camera drops and rises (1/s)
+
+# --- Follow cam ----------------------------------------------------------------
+const FOLLOW_TURN_RATE := 2.5    # how fast the camera swings behind the travel direction (1/s)
+const FOLLOW_TURN_MIN_SPEED := 0.25
+const FOLLOW_TURN_FULL_SPEED := 1.0  # full turn rate from this ball speed (m/s)
+const FOLLOW_PITCH := deg_to_rad(-20.0)
+const FOLLOW_MIN_DIST := 1.2
+const JUMP_EXTRA_DIST := 1.2     # pull back this much while the ball flies
+const JUMP_PITCH := deg_to_rad(-38.0)
+const CUP_CLOSE_RANGE := 1.2     # a slow ball this close to a cup gets the close-up
+const CUP_CLOSE_SPEED := 1.2
+const CUP_CLOSE_DIST := 0.7
+const CUP_CLOSE_PITCH := deg_to_rad(-30.0)
+const FALL_DROP := 0.3           # below the last floor by this much = falling: stop following
+const OVERHEAD_PITCH := deg_to_rad(-75.0)
+const OVERHEAD_DIST := 3.0
+const CAMERA_RAY_LIFT := 0.08   # wall check starts this far above the ball (m)
+const CAMERA_WALL_GAP := 0.08    # and keeps the camera this far in front of a wall
+const SETTLE_TIME := 0.5         # camera eases back to the aim view over this long
+## Near-miss slow-down (Casey: weak, single player only for now). Presentation
+## only: the physics step stays 1/90 s, there are just fewer steps per second.
+const SLOWMO_SCALE := 0.8
+const SLOWMO_TIME := 0.5         # real seconds
+const NEAR_MISS := 0.07          # ball centre within this of the rim counts
+
+var yaw := 0.0                   # aim; 0 = looking down -Z
 var pitch := deg_to_rad(-28.0)
 var distance := 1.4
+var stroke_mode := Stroke.SWING
+var cam_mode := CamMode.FOLLOW
+var sensitivity := 1.0
+## Multiplayer will turn this off (Casey: slow-down is single player for now).
+var slowmo_allowed := true
+## Off by default for a bit more challenge; L toggles it and the choice is saved.
+var show_aim_line := false
+
+# Drag meter
 var charging := false
 var power := 0.0                 # 0..1
 var _drag_start := Vector2.ZERO
-var _rotating := false
+var _swinging := false           # the meter's automatic forward swing
 
+# Mouse swing
+var swing_active := false        # button held, head follows the mouse
+var _swing_target := 0.0         # where the mouse puts the head (m behind address)
+var _head := 0.0                 # head position this physics step
+var _head_history: Array[Vector2] = []   # (head, frame time) per frame
+var _max_back := 0.0
+var _swing_hit := false
+var _putt_spot := Vector3.ZERO   # where the ball was hit from (the follow-through stays there)
+## Last stroke for the options readout: {head, ball} in m/s.
+var last_swing := {}
+
+# Camera
 var camera: Camera3D
+var crouch := 0.0                # 0 standing .. 1 crouched
+var _crouch_key := false
+var _crouch_mouse := false
+var _rotating := false
+var _following := false
+var _follow_yaw := 0.0
+var _follow_pitch := 0.0
+var _follow_dist := 0.0
+var _yaw_at_putt := 0.0
+var _fell := false
+var _ground_y := 0.0
+var _freeze_cam := false
+var _settle_t := INF
+var _min_cup_dist := INF
+var _slowmo_used := false
+var _slowmo_left := 0.0
+var _slowmo_restore := {}
+
 var _aim: MeshInstance3D
 var _aim_mat: StandardMaterial3D
 var _putter: Node3D
-var _backswing := 0.0            # metres the putter head is drawn back
-var _swinging := false
+var _backswing := 0.0            # metres the putter head is drawn back (negative: past address)
 var _meter: ProgressBar
-## Off by default for a bit more challenge; L toggles it and the choice is saved.
-var show_aim_line := false
+var options: PanelContainer
+var _opt_stroke: Button
+var _opt_sens: HSlider
+var _opt_sens_label: Label
+var _opt_cam: Button
+var _opt_aim: Button
+var _opt_last: Label
 
 
 func _ready() -> void:
 	# Start looking down the fairway from the tee.
 	var d: Vector3 = game.hole.tee_direction()
 	yaw = atan2(-d.x, -d.z)
-	var cfg := ConfigFile.new()
-	if cfg.load(SETTINGS_PATH) == OK:
-		show_aim_line = cfg.get_value("desktop", "show_aim_line", false)
+	_load_settings()
 	camera = Camera3D.new()
 	camera.fov = 65
 	camera.near = 0.02
@@ -84,10 +193,31 @@ func _ready() -> void:
 	_meter.add_theme_stylebox_override("fill", fill)
 	_meter.visible = false
 	layer.add_child(_meter)
+	_build_options(layer)
+
+	game.stroke_taken.connect(_on_putt)
+	game.ball.came_to_rest.connect(_on_rest)
+	game.ball.fell_out.connect(func(): _fell = true)
+	game.ball.lipped_out.connect(func():
+		if _following:
+			start_slowmo())
+	_place_camera(0.0)
+
+
+func _exit_tree() -> void:
+	_end_slowmo()
+	if swing_active:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func aim_direction() -> Vector3:
 	return Vector3(-sin(yaw), 0, -cos(yaw))
+
+
+func help_text() -> String:
+	var stroke := "Hold left mouse, pull back and push through the ball to putt (let go early to cancel)" \
+			if stroke_mode == Stroke.SWING else "Left-drag back to fill the power meter, release to putt"
+	return stroke + "\nRight-drag or A/D to aim, hold C or middle mouse to crouch, wheel to zoom\nR reset, L aim line, O options, M hole menu"
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -95,45 +225,151 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		match mb.button_index:
 			MOUSE_BUTTON_LEFT:
-				if mb.pressed and game.can_putt() and not _swinging:
-					charging = true
-					power = 0.0
-					_drag_start = mb.position
-				elif not mb.pressed and charging:
-					charging = false
-					if power > 0.02:
-						_swing(power)
-					power = 0.0
+				if options.visible:
+					return
+				if mb.pressed and game.can_putt() and not _swinging and not swing_active:
+					if stroke_mode == Stroke.SWING:
+						start_swing()
+					else:
+						charging = true
+						power = 0.0
+						_drag_start = mb.position
+				elif not mb.pressed:
+					if swing_active:
+						end_swing()
+					elif charging:
+						charging = false
+						if power > 0.02:
+							_swing(power)
+						power = 0.0
 			MOUSE_BUTTON_RIGHT:
 				_rotating = mb.pressed
+			MOUSE_BUTTON_MIDDLE:
+				_crouch_mouse = mb.pressed
 			MOUSE_BUTTON_WHEEL_UP:
 				distance = clampf(distance * 0.9, MIN_DIST, MAX_DIST)
 			MOUSE_BUTTON_WHEEL_DOWN:
 				distance = clampf(distance * 1.1, MIN_DIST, MAX_DIST)
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if charging:
+		if swing_active:
+			swing_move(mm.relative.y)
+		elif charging:
 			power = clampf((mm.position.y - _drag_start.y) / DRAG_PIXELS_FOR_FULL, 0.0, 1.0)
 		elif _rotating:
 			yaw -= mm.relative.x * 0.006
-			pitch = clampf(pitch - mm.relative.y * 0.004, deg_to_rad(-80), deg_to_rad(-5))
-	elif event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
+			if crouch < 0.5:
+				pitch = clampf(pitch - mm.relative.y * 0.004, deg_to_rad(-80), deg_to_rad(-5))
+	elif event is InputEventKey and not event.echo:
+		var key := event as InputEventKey
+		if key.keycode == KEY_C:
+			_crouch_key = key.pressed
+		if not key.pressed:
+			return
+		match key.keycode:
 			KEY_R:
-				charging = false
+				cancel_stroke()
 				game.reset_hole()
+				_following = false
+				_freeze_cam = false
 			KEY_ESCAPE:
-				charging = false
-				power = 0.0
+				if options.visible:
+					show_options(false)
+				else:
+					cancel_stroke()
+			KEY_O:
+				show_options(not options.visible)
 			KEY_L:
-				show_aim_line = not show_aim_line
-				var cfg := ConfigFile.new()
-				cfg.load(SETTINGS_PATH)   # keep any other saved settings
-				cfg.set_value("desktop", "show_aim_line", show_aim_line)
-				cfg.save(SETTINGS_PATH)
+				set_aim_line(not show_aim_line)
 
 
-## Forward swing: the putter head travels to the ball, then the ball is hit.
+func cancel_stroke() -> void:
+	charging = false
+	power = 0.0
+	if swing_active:
+		end_swing()
+
+
+# --- Mouse swing ---------------------------------------------------------------
+
+func start_swing() -> void:
+	swing_active = true
+	_swing_target = 0.0
+	_head = 0.0
+	_max_back = 0.0
+	_swing_hit = false
+	_head_history.clear()
+	# Captured, so the mouse never runs out of screen mid-swing.
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Mouse moved by dy pixels while swinging (positive = toward the player = back).
+func swing_move(dy: float) -> void:
+	# Once there is a backswing the mouse may carry the head past the ball (the
+	# hit frame measures the full push); before that it stops at the ball.
+	var lo := -FOLLOW_THROUGH if _swing_hit or maxf(_max_back, _swing_target) >= MIN_ARM else 0.0
+	_swing_target = clampf(_swing_target + dy / (SWING_PIXELS_PER_METRE / sensitivity), lo, MAX_BACKSWING)
+
+
+## Button released. Before contact this cancels the stroke.
+func end_swing() -> void:
+	swing_active = false
+	_head = 0.0
+	_backswing = 0.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## The head moves to where the mouse put it, once per frame (mouse input
+## arrives per frame); the frame where it passes the ball is the hit.
+func _step_swing(delta: float) -> void:
+	var prev := _head
+	_head = _swing_target
+	_head_history.append(Vector2(_head, delta))
+	if _head_history.size() > 64:
+		_head_history.pop_front()
+	_max_back = maxf(_max_back, _head)
+	if _swing_hit or prev <= 0.0 or _head > 0.0:
+		return
+	if _max_back < MIN_ARM:
+		_head = 0.0
+		_swing_target = 0.0
+		return
+	var head_speed := minf(contact_speed(_head_history), BACKSWING_SPEED_RATIO * _max_back)
+	if head_speed < MIN_HIT_HEAD_SPEED or not game.can_putt():
+		# Too gentle to count: the head stops against the ball.
+		_head = 0.0
+		_swing_target = 0.0
+		return
+	var ball_speed := BallPhysics.swing_ball_speed(head_speed)
+	if game.take_putt(aim_direction(), ball_speed, BallPhysics.MAX_VR_PUTT_SPEED):
+		_swing_hit = true
+		last_swing = {"head": head_speed, "ball": minf(ball_speed, BallPhysics.MAX_VR_PUTT_SPEED)}
+		_refresh_options()
+
+
+## Forward head speed at the last sample of `history` ((head, frame time) per
+## frame, head in metres behind the ball): the distance covered over the last
+## SPEED_WINDOW seconds of forward motion. Still frames at the start (a pause at
+## the top) and anything before the head last moved back are left out.
+static func contact_speed(history: Array[Vector2]) -> float:
+	var n := history.size()
+	if n < 2:
+		return 0.0
+	var first := n - 1
+	var time := 0.0
+	while first > 0 and time < SPEED_WINDOW - 1e-6 and history[first - 1].x >= history[first].x:
+		time += history[first].y
+		first -= 1
+	# Trim leading still frames (the pause at the top of the backswing).
+	while first < n - 1 and is_equal_approx(history[first].x, history[first + 1].x):
+		time -= history[first + 1].y
+		first += 1
+	if time <= 0.0:
+		return 0.0
+	return (history[first].x - history[n - 1].x) / time
+
+
+## Drag meter: the putter head travels to the ball, then the ball is hit.
 func _swing(p: float) -> void:
 	_swinging = true
 	var dir := aim_direction()
@@ -141,25 +377,46 @@ func _swing(p: float) -> void:
 	tw.tween_property(self, "_backswing", 0.0, 0.06 + 0.06 * p).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func():
 		game.take_putt(dir, p * GolfBall.MAX_PUTT_SPEED)
+		last_swing = {"ball": p * GolfBall.MAX_PUTT_SPEED}
+		_refresh_options()
 		_swinging = false)
 
 
-func _process(delta: float) -> void:
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
-		yaw += AIM_KEY_SPEED * delta
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-		yaw -= AIM_KEY_SPEED * delta
+# --- Every frame ---------------------------------------------------------------
 
-	var target: Vector3 = game.ball.global_position
-	var offset := Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3(0, 0, distance)
-	var desired := target + offset
-	camera.global_position = camera.global_position.lerp(desired, minf(1.0, 10.0 * delta)) if game.ball.linear_velocity.length() > 0.01 else desired
-	camera.look_at(target, Vector3.UP)
+func _process(delta: float) -> void:
+	var ball: GolfBall = game.ball
+	if swing_active:
+		_step_swing(delta)
+	if not swing_active and not options.visible:
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			yaw += AIM_KEY_SPEED * delta
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			yaw -= AIM_KEY_SPEED * delta
+
+	var want_crouch: bool = (_crouch_key or _crouch_mouse) and game.can_putt()
+	var want := 1.0 if want_crouch else 0.0
+	crouch = lerpf(crouch, want, 1.0 - exp(-CROUCH_RATE * delta))
+	if absf(crouch - want) < 0.01:
+		crouch = want
+
+	if _slowmo_left > 0.0:
+		# Count real time, not slowed game time.
+		_slowmo_left -= delta / maxf(Engine.time_scale, 0.01)
+		if _slowmo_left <= 0.0:
+			_end_slowmo()
+	_settle_t += delta
+	if _following:
+		_update_follow(delta, ball)
+	_place_camera(delta)
 
 	_meter.visible = charging
 	_meter.value = power
 	if charging:
 		_backswing = power * 0.3
+	elif swing_active:
+		_backswing = _head
+	var target := ball.global_position
 	_update_putter(target)
 
 	_aim.visible = show_aim_line and game.can_putt()
@@ -174,11 +431,179 @@ func _process(delta: float) -> void:
 		_aim_mat.albedo_color = Color(1, 1, 1, 0.8).lerp(Color(1, 0.2, 0.1, 0.9), power)
 
 
+## Where the camera wants to be when standing: the aim view at rest, or
+## whatever the follow mode says while the ball rolls.
+func _standing_view() -> Array:
+	var y := yaw
+	var p := pitch
+	var dist := distance
+	if _following:
+		y = _follow_yaw
+		p = _follow_pitch
+		dist = _follow_dist
+	return [y, p, dist]
+
+
+## Pulls the camera in front of any wall, rail or floor between it and the
+## ball, so following a ball into a corner never leaves the view behind stone.
+func _clear_of_walls(ball_pos: Vector3, want: Vector3) -> Vector3:
+	var from := ball_pos + Vector3.UP * CAMERA_RAY_LIFT
+	var q := PhysicsRayQueryParameters3D.create(from, want, GolfBall.SOLID_MASK)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return want
+	var p: Vector3 = hit.position
+	var back := from.distance_to(p) - CAMERA_WALL_GAP
+	return from + (want - from).normalized() * maxf(back, 0.05)
+
+
+func _place_camera(delta: float) -> void:
+	var ball_pos: Vector3 = game.ball.global_position
+	var view := _standing_view()
+	var offset := Basis.from_euler(Vector3(view[1], view[0], 0)) * Vector3(0, 0, view[2])
+	var stand_pos := _clear_of_walls(ball_pos, ball_pos + offset)
+	var pos := stand_pos
+	if _freeze_cam:
+		pos = camera.global_position   # watch the fall from the edge
+	elif _following or _settle_t < SETTLE_TIME:
+		var rate := 6.0 if _following else 10.0
+		pos = camera.global_position.lerp(stand_pos, 1.0 - exp(-rate * delta)) if delta > 0.0 else stand_pos
+	var look := Basis.looking_at(ball_pos - pos, Vector3.UP) if pos.distance_to(ball_pos) > 1e-3 else camera.global_basis
+	var t := smoothstep(0.0, 1.0, crouch)
+	if t > 0.0:
+		var aim := aim_direction()
+		var crouch_pos := ball_pos - aim * CROUCH_BACK + Vector3.UP * CROUCH_EYE
+		var crouch_look := Basis.looking_at(aim, Vector3.UP)
+		pos = pos.lerp(crouch_pos, t)
+		look = Basis(look.get_rotation_quaternion().slerp(crouch_look.get_rotation_quaternion(), t))
+	camera.global_transform = Transform3D(look, pos)
+
+
+# --- Follow cam ----------------------------------------------------------------
+
+func _on_putt(_strokes: int) -> void:
+	_following = true
+	_fell = false
+	_freeze_cam = false
+	_slowmo_used = false
+	_min_cup_dist = INF
+	_yaw_at_putt = yaw
+	_follow_yaw = yaw
+	_follow_pitch = pitch
+	_follow_dist = distance
+	_ground_y = game.ball.global_position.y
+
+
+func _on_rest() -> void:
+	if not _following:
+		return
+	_following = false
+	_freeze_cam = false
+	_settle_t = 0.0
+	if _fell:
+		yaw = _yaw_at_putt          # back where it was hit from: same aim as before
+	elif cam_mode == CamMode.FOLLOW:
+		yaw = _follow_yaw           # carry on facing the way the ball went
+	_fell = false
+
+
+func _update_follow(delta: float, ball: GolfBall) -> void:
+	var p := ball.global_position
+	var v := ball.linear_velocity
+	var flat := Vector3(v.x, 0, v.z)
+	var airborne := ball.is_airborne()
+	if not airborne:
+		_ground_y = p.y
+	elif p.y < _ground_y - FALL_DROP and v.y < 0.0:
+		_freeze_cam = true
+	var k := 1.0 - exp(-3.0 * delta)
+	match cam_mode:
+		CamMode.FOLLOW:
+			if flat.length() > FOLLOW_TURN_MIN_SPEED:
+				var travel := atan2(-flat.x, -flat.z)
+				# Slower balls turn the camera less, so the wobble of a ball
+				# coming to rest does not swing the view around.
+				var rate := FOLLOW_TURN_RATE * clampf(flat.length() / FOLLOW_TURN_FULL_SPEED, 0.0, 1.0)
+				_follow_yaw = lerp_angle(_follow_yaw, travel, 1.0 - exp(-rate * delta))
+			var want_dist := maxf(distance, FOLLOW_MIN_DIST)
+			var want_pitch := FOLLOW_PITCH
+			var cup_d := _nearest_cup_distance(p)
+			if airborne:
+				want_dist += JUMP_EXTRA_DIST
+				want_pitch = JUMP_PITCH
+			elif cup_d < CUP_CLOSE_RANGE and flat.length() < CUP_CLOSE_SPEED:
+				want_dist = CUP_CLOSE_DIST
+				want_pitch = CUP_CLOSE_PITCH
+			_follow_dist = lerpf(_follow_dist, want_dist, k)
+			_follow_pitch = lerpf(_follow_pitch, want_pitch, k)
+		CamMode.STAY:
+			_follow_yaw = yaw
+			_follow_dist = distance
+			_follow_pitch = pitch
+		CamMode.OVERHEAD:
+			_follow_yaw = yaw
+			_follow_dist = lerpf(_follow_dist, OVERHEAD_DIST, k)
+			_follow_pitch = lerpf(_follow_pitch, OVERHEAD_PITCH, k)
+	_check_near_miss(p, flat)
+
+
+func _nearest_cup_distance(p: Vector3) -> float:
+	var best := INF
+	for c in game.ball.cups:
+		best = minf(best, Vector2(p.x - c.x, p.z - c.z).length())
+	return best
+
+
+## A ball that passes just outside the rim and is moving away again.
+func _check_near_miss(p: Vector3, flat: Vector3) -> void:
+	for c: Vector3 in game.ball.cups:
+		var rel := Vector3(p.x - c.x, 0, p.z - c.z)
+		var d := rel.length()
+		if absf(p.y - GolfBall.RADIUS - c.y) > GolfBall.RADIUS * 2.0:
+			continue
+		_min_cup_dist = minf(_min_cup_dist, d)
+		if d < HoleBuilder.CUP_RADIUS + NEAR_MISS and _min_cup_dist >= HoleBuilder.CUP_RADIUS \
+				and flat.dot(rel) > 0.0 and flat.length() > 0.1:
+			start_slowmo()
+
+
+func start_slowmo() -> void:
+	if _slowmo_used or not slowmo_allowed or _slowmo_left > 0.0:
+		return
+	_slowmo_used = true
+	_slowmo_restore = {"ticks": Engine.physics_ticks_per_second, "scale": Engine.time_scale}
+	Engine.time_scale = _slowmo_restore.scale * SLOWMO_SCALE
+	# Fewer ticks per second keeps each physics step 1/90 s, so the ball does
+	# exactly what it would at full speed.
+	Engine.physics_ticks_per_second = roundi(_slowmo_restore.ticks * SLOWMO_SCALE)
+	_slowmo_left = SLOWMO_TIME
+
+
+func _end_slowmo() -> void:
+	if _slowmo_restore.is_empty():
+		return
+	Engine.time_scale = _slowmo_restore.scale
+	Engine.physics_ticks_per_second = _slowmo_restore.ticks
+	_slowmo_restore = {}
+	_slowmo_left = 0.0
+
+
+func is_slowmo() -> bool:
+	return not _slowmo_restore.is_empty()
+
+
+# --- Putter --------------------------------------------------------------------
+
 ## Stand the putter behind the ball, held by an unseen right-handed golfer.
 func _update_putter(ball_pos: Vector3) -> void:
-	_putter.visible = game.can_putt() or _swinging
+	var hit_follow := _swing_hit and swing_active
+	_putter.visible = (game.can_putt() or _swinging or hit_follow) and crouch < 0.5
 	if not _putter.visible:
 		return
+	if hit_follow:
+		ball_pos = _putt_spot
+	else:
+		_putt_spot = ball_pos
 	var dir := aim_direction()
 	var head_pos := ball_pos - dir * (GolfBall.RADIUS + PutterModel.HEAD_SIZE.y / 2 + 0.01 + _backswing)
 	head_pos.y = ball_pos.y - GolfBall.RADIUS + PutterModel.HEAD_SIZE.z / 2 + 0.002
@@ -192,3 +617,120 @@ func _update_putter(ball_pos: Vector3) -> void:
 	var x := dir.cross(z).normalized()
 	var y := z.cross(x)
 	_putter.global_transform = Transform3D(Basis(x, y, z), grip_pos)
+
+
+# --- Options -------------------------------------------------------------------
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(settings_path) != OK:
+		return
+	show_aim_line = cfg.get_value("desktop", "show_aim_line", false)
+	stroke_mode = clampi(cfg.get_value("desktop", "stroke", Stroke.SWING), 0, 1) as Stroke
+	cam_mode = clampi(cfg.get_value("desktop", "camera", CamMode.FOLLOW), 0, 2) as CamMode
+	sensitivity = clampf(cfg.get_value("desktop", "swing_sensitivity", 1.0), MIN_SENSITIVITY, MAX_SENSITIVITY)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(settings_path)   # keep any other saved settings
+	cfg.set_value("desktop", "show_aim_line", show_aim_line)
+	cfg.set_value("desktop", "stroke", stroke_mode)
+	cfg.set_value("desktop", "camera", cam_mode)
+	cfg.set_value("desktop", "swing_sensitivity", sensitivity)
+	cfg.save(settings_path)
+
+
+func set_aim_line(on: bool) -> void:
+	show_aim_line = on
+	_save_settings()
+	_refresh_options()
+
+
+func set_stroke_mode(m: Stroke) -> void:
+	cancel_stroke()
+	stroke_mode = m
+	_save_settings()
+	_refresh_options()
+	game._refresh_hud()
+
+
+func set_cam_mode(m: CamMode) -> void:
+	cam_mode = m
+	_save_settings()
+	_refresh_options()
+
+
+func set_sensitivity(s: float) -> void:
+	sensitivity = clampf(s, MIN_SENSITIVITY, MAX_SENSITIVITY)
+	_save_settings()
+	_refresh_options()
+
+
+func show_options(on: bool) -> void:
+	if on:
+		cancel_stroke()
+	options.visible = on
+	_refresh_options()
+
+
+func _build_options(layer: CanvasLayer) -> void:
+	options = UIStyle.frame()
+	options.anchor_left = 0.5
+	options.anchor_right = 0.5
+	options.anchor_top = 0.5
+	options.anchor_bottom = 0.5
+	options.offset_left = -230
+	options.offset_right = 230
+	options.offset_top = -200
+	options.offset_bottom = 200
+	options.visible = false
+	layer.add_child(options)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	options.add_child(box)
+	box.add_child(UIStyle.label("Putting options", 26, UIStyle.GOLD))
+	_opt_stroke = UIStyle.button("")
+	_opt_stroke.pressed.connect(func(): set_stroke_mode(((stroke_mode + 1) % 2) as Stroke))
+	box.add_child(_opt_stroke)
+	_opt_sens_label = UIStyle.label("", 18)
+	box.add_child(_opt_sens_label)
+	_opt_sens = HSlider.new()
+	_opt_sens.min_value = MIN_SENSITIVITY
+	_opt_sens.max_value = MAX_SENSITIVITY
+	_opt_sens.step = 0.05
+	_opt_sens.custom_minimum_size = Vector2(0, 28)
+	_opt_sens.value_changed.connect(func(v: float):
+		if not is_equal_approx(v, sensitivity):
+			set_sensitivity(v))
+	box.add_child(_opt_sens)
+	_opt_cam = UIStyle.button("")
+	_opt_cam.pressed.connect(func(): set_cam_mode(((cam_mode + 1) % 3) as CamMode))
+	box.add_child(_opt_cam)
+	_opt_aim = UIStyle.button("")
+	_opt_aim.pressed.connect(func(): set_aim_line(not show_aim_line))
+	box.add_child(_opt_aim)
+	_opt_last = UIStyle.label("", 16, UIStyle.MUTED, true)
+	box.add_child(_opt_last)
+	var close := UIStyle.button("Close (O)")
+	close.pressed.connect(func(): show_options(false))
+	box.add_child(close)
+	_refresh_options()
+
+
+func _refresh_options() -> void:
+	if options == null:
+		return
+	_opt_stroke.text = "Stroke: " + STROKE_NAMES[stroke_mode]
+	_opt_sens_label.text = "Swing sensitivity: %.2f  (%d px of mouse per 10 cm of putter)" % [sensitivity, roundi(SWING_PIXELS_PER_METRE / sensitivity * 0.1)]
+	_opt_sens.set_value_no_signal(sensitivity)
+	_opt_sens_label.visible = stroke_mode == Stroke.SWING
+	_opt_sens.visible = stroke_mode == Stroke.SWING
+	_opt_cam.text = "Camera after a putt: " + CAM_NAMES[cam_mode]
+	_opt_aim.text = "Aim line: " + ("on" if show_aim_line else "off")
+	if last_swing.has("head"):
+		_opt_last.text = "Last putt: head %.2f m/s, ball %.2f m/s. Try a medium putt on a flat stretch: a 1 m/s head rolls the ball about 0.75 m, 2 m/s about 2 m." % [last_swing.head, last_swing.ball]
+	elif last_swing.has("ball"):
+		_opt_last.text = "Last putt: ball %.2f m/s." % last_swing.ball
+	else:
+		_opt_last.text = "Take a putt to see its speed here, then set the sensitivity so a comfortable push gives the roll you expect."

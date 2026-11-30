@@ -15,8 +15,12 @@
 ## Controls
 
 **Desktop**
-- Left mouse: press, drag toward you to fill the power meter (the putter draws back with it), release to putt. Esc cancels.
+- Mouse swing (default): hold the left mouse button, pull the mouse toward you to draw the putter back, then push it forward through the ball. The ball's speed comes from how fast the head is moving when it reaches the ball, through the same curve as the VR putter; a short backswing caps how hard you can push. Let go before the head reaches the ball (or press Esc) to cancel.
+- Drag meter (option): hold the left button, drag toward you to fill the power meter, release to putt.
 - Right-drag or A/D (arrow keys): aim. The camera orbits the ball.
+- Hold C or the middle mouse button: crouch to ball height and read the line.
+- After a putt the camera follows the ball (pulls back for jumps, closes in near the cup, briefly slows down for a near miss or lip-out, watches a fall from the edge).
+- O: putting options (stroke mode, swing sensitivity, camera after a putt: follow / stay at the ball / overhead, aim line). L toggles the aim line (off by default).
 - Mouse wheel: zoom. R: reset the hole. M: back to the hole menu.
 
 **VR** (right-handed by default)
@@ -69,7 +73,7 @@ Everything works with the putter hand alone:
 | `tools/hole_preview.gd` | Overview camera for any hole file |
 | `tools/screenshot.gd` | Renders a scene and saves a PNG (used for the docs screenshots) |
 | `scripts/ball.gd` | Real size and mass golf ball (42.7 mm, 45.9 g). Constant rolling resistance, rest detection, out of bounds reset |
-| `scripts/desktop_player.gd` | Orbit camera and pull-back putting |
+| `scripts/desktop_player.gd` | Orbit camera, mouse swing (or drag meter), crouch to read, follow cam, putting options |
 | `scripts/putter_model.gd` | The putter mesh. The club is the player's only visible body in both modes, so cosmetic putters swap this |
 | `scripts/vr_player.gd` | XR origin, controllers, putter model, swept hit test between putter head and ball |
 | `tests/test_game.gd` | Headless test of putting, cup detection, stroke counting, reset and a simulated VR swing |
@@ -130,7 +134,7 @@ Or one suite directly: `godot --headless --fixed-fps 90 --path . -s res://tests/
 
 ## Planned later
 
-- Desktop: swing the club with the mouse instead of the power meter.
+- Desktop putting milestones 2-4 (impact sounds, rumble, gamepad swing, slope grain lines, walk-the-hole camera, replays), see the "Desktop putting feel" doc.
 - Cosmetic putter customisation.
 
 ## Not tuned yet (needs a headset)

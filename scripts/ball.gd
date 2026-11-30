@@ -5,6 +5,9 @@ extends RigidBody3D
 
 signal came_to_rest
 signal fell_out
+## The ball's centre crossed the cup rim too fast and it lipped out or skimmed
+## over (the desktop camera slows down for it).
+signal lipped_out
 
 const RADIUS := HoleBuilder.BALL_RADIUS
 const MAX_PUTT_SPEED := BallPhysics.MAX_PUTT_SPEED
@@ -87,6 +90,11 @@ func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void
 	linear_velocity = dir.normalized() * clampf(speed, 0.0, max_speed)
 	# Start it already rolling (not skidding) so friction does not eat the putt.
 	angular_velocity = Vector3.UP.cross(linear_velocity) / RADIUS
+
+
+## True while the ball has been off the floor for a few steps (a jump or a fall).
+func is_airborne() -> bool:
+	return not at_rest and _air_frames >= 3
 
 
 ## Unfreeze a resting ball without hitting it, so something moving into it
@@ -292,6 +300,7 @@ func _update_cup() -> void:
 			_lip_turn = out[1]
 			_rattled = false
 			if _cup_mode == CupMode.LIP_OUT or _cup_mode == CupMode.SKIM:
+				lipped_out.emit()
 				# Crossing on the rim is played out here, so stop colliding for
 				# a moment: the engine's contact prediction treats the sharp
 				# far edge as a wall and launched the ball off it.

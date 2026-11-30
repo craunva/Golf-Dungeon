@@ -31,6 +31,14 @@ const MAX_PUTT_SPEED := 4.5
 ## 9 to 12 m/s (Casey, 2026-11-28); with vr_player's power curve it takes a
 ## putter head moving about 12.6 m/s, a real slam.
 const MAX_VR_PUTT_SPEED := 12.0
+## Swing power curve shared by the VR putter and the desktop mouse swing, so
+## the same head speed gives the same ball on both (see vr_player.gd for the
+## tuning history): ball speed = HIT_GAIN * head_speed ^ HIT_CURVE up to
+## HIT_CURVE_END m/s of head speed, then HIT_SLAM_GAIN per extra 1 m/s.
+const HIT_GAIN := 1.15
+const HIT_CURVE := 0.72
+const HIT_CURVE_END := 2.0
+const HIT_SLAM_GAIN := 0.95
 ## Climb assist: share of gravity's downhill pull a ball feels while rolling
 ## UP a slope (rolling back down always gets all of it). 1 = real physics.
 ## Below 1 a medium putt makes it up a ramp; felt drag stays the same
@@ -161,3 +169,11 @@ static func _material(friction: float, bounce: float) -> PhysicsMaterial:
 	pm.friction = friction
 	pm.bounce = bounce
 	return pm
+
+
+## Ball speed (m/s) from putter head speed, before any speed cap.
+static func swing_ball_speed(head_speed: float) -> float:
+	var h := maxf(head_speed, 0.0)
+	if h <= HIT_CURVE_END:
+		return HIT_GAIN * pow(h, HIT_CURVE)
+	return HIT_GAIN * pow(HIT_CURVE_END, HIT_CURVE) + HIT_SLAM_GAIN * (h - HIT_CURVE_END)

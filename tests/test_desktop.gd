@@ -1,0 +1,379 @@
+extends SceneTree
+## Desktop putting (design doc "Desktop putting feel", milestone 1): mouse
+## swing, crouch to read, follow cam, near-miss slow-down and the options.
+## godot --headless --fixed-fps 90 -s res://tests/test_desktop.gd
+
+const DP := preload("res://scripts/desktop_player.gd")
+const TEST_SETTINGS := "user://test_desktop_settings.cfg"
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	DP.settings_path = TEST_SETTINGS
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
+	_check(is_equal_approx(load("res://scripts/vr_player.gd").hit_speed(1.7), BallPhysics.swing_ball_speed(1.7)),
+			"mouse swing and VR putter share one power curve")
+	_test_contact_speed()
+	await _test_swing()
+	await _test_crouch()
+	await _test_follow()
+	await _test_slowmo()
+	await _test_options()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _fresh_main() -> Node:
+	var main: Node = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	for i in 20:
+		await physics_frame
+	return main
+
+
+func _free(main: Node) -> void:
+	main.queue_free()
+	await process_frame
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _wait_rest(main: Node) -> void:
+	for i in 300:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+	await _frames(3)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+
+## Draws back `back` metres over 20 frames, pauses, then pushes at `speed` m/s
+## until the ball is hit or `max_steps` pass. One mouse move per frame, like
+## real input.
+func _swing(dp: Node, back: float, speed: float, max_steps := 200) -> void:
+	var px_per_m: float = DP.SWING_PIXELS_PER_METRE / dp.sensitivity
+	dp.start_swing()
+	for i in 20:
+		dp.swing_move(back / 20.0 * px_per_m)
+		await physics_frame
+	await _frames(5)
+	var step := speed / Engine.physics_ticks_per_second * px_per_m
+	for i in max_steps:
+		dp.swing_move(-step)
+		await physics_frame
+		if dp.game.strokes > 0:
+			break
+
+
+func _test_swing() -> void:
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	_check(dp.stroke_mode == DP.Stroke.SWING, "mouse swing is the default stroke")
+	dp.yaw = 0.3
+	await _swing(dp, 0.2, 1.5)
+	var v: Vector3 = main.ball.linear_velocity
+	var want := BallPhysics.swing_ball_speed(1.5)
+	_check(main.strokes == 1, "a pull back and push hits the ball once")
+	_check(absf(v.length() - want) < want * 0.04, "ball speed comes from head speed through the VR curve (%.3f, want %.3f)" % [v.length(), want])
+	_check(Vector3(v.x, 0, v.z).normalized().dot(dp.aim_direction()) > 0.9999, "swing putt goes along the aim")
+	_check(absf(dp.last_swing.get("head", 0.0) - 1.5) < 0.06, "options readout gets the head speed (%.2f)" % dp.last_swing.get("head", 0.0))
+	for i in 30:
+		dp.swing_move(-20.0)
+		await physics_frame
+	_check(main.strokes == 1, "pushing on after the hit does not hit again")
+	_check(dp._head < 0.0 and dp._head >= -DP.FOLLOW_THROUGH, "the head follows through past the ball, but not far (%.2f)" % dp._head)
+	dp.end_swing()
+	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "letting go frees the mouse")
+	await _free(main)
+
+	# A short backswing caps the push.
+	main = await _fresh_main()
+	dp = main.player
+	await _swing(dp, 0.03, 4.0)
+	v = main.ball.linear_velocity
+	want = BallPhysics.swing_ball_speed(DP.BACKSWING_SPEED_RATIO * 0.03)
+	_check(main.strokes == 1 and absf(v.length() - want) < want * 0.04, "a 3 cm backswing caps a flick at %.2f m/s ball (got %.2f)" % [want, v.length()])
+	await _free(main)
+
+	# A long backswing and a slam reach the VR cap and no further.
+	main = await _fresh_main()
+	dp = main.player
+	await _swing(dp, 0.6, 20.0)
+	v = main.ball.linear_velocity
+	_check(main.strokes == 1 and absf(v.length() - BallPhysics.MAX_VR_PUTT_SPEED) < 0.05, "a full slam is capped at the VR limit (%.2f)" % v.length())
+	await _free(main)
+
+	# Letting go before the head reaches the ball cancels.
+	main = await _fresh_main()
+	dp = main.player
+	var px: float = DP.SWING_PIXELS_PER_METRE
+	dp.start_swing()
+	for i in 20:
+		dp.swing_move(0.01 * px)
+		await physics_frame
+	for i in 10:
+		dp.swing_move(-0.01 * px)
+		await physics_frame
+	dp.end_swing()
+	await _frames(10)
+	_check(main.strokes == 0 and main.ball.at_rest and not dp.swing_active, "letting go before contact cancels the stroke")
+	# No backswing: pushing forward does nothing.
+	dp.start_swing()
+	for i in 20:
+		dp.swing_move(-30.0)
+		await physics_frame
+	_check(main.strokes == 0 and dp._head == 0.0, "pushing without a backswing never hits (head stays at the ball)")
+	dp.end_swing()
+	# Esc cancels too.
+	dp.start_swing()
+	dp.swing_move(100.0)
+	await physics_frame
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	dp._unhandled_input(esc)
+	_check(not dp.swing_active, "Esc cancels a swing")
+	# Sensitivity scales the mouse travel.
+	dp.sensitivity = 2.0
+	dp.start_swing()
+	dp.swing_move(100.0)
+	await physics_frame
+	_check(absf(dp._head - 0.2) < 1e-4, "sensitivity 2: 100 px draws the putter back 20 cm (%.3f)" % dp._head)
+	await process_frame
+	await process_frame
+	var to_head: Vector3 = main.ball.global_position - _putter_head(dp)
+	_check(Vector3(to_head.x, 0, to_head.z).length() > 0.19, "the putter model draws back with the mouse (head %.3f m from the ball)" % Vector3(to_head.x, 0, to_head.z).length())
+	dp.end_swing()
+	dp.sensitivity = 1.0
+	await _free(main)
+
+
+func _test_contact_speed() -> void:
+	var h: Array[Vector2] = []
+	for x in [0.2, 0.2, 0.2, 0.2, 0.18, 0.16, 0.14, 0.12, 0.10]:
+		h.append(Vector2(x, 0.01))
+	_check(is_equal_approx(DP.contact_speed(h), 2.0), "contact speed: steady 2 m/s push (%.2f)" % DP.contact_speed(h))
+	h = []
+	for x in [0.03, 0.03, 0.03, 0.03, -0.01]:
+		h.append(Vector2(x, 1.0 / 60.0))
+	_check(is_equal_approx(DP.contact_speed(h), 0.04 * 60.0), "contact speed: a pause at the top is not counted (%.2f)" % DP.contact_speed(h))
+	h = []
+	for x in [0.3, 0.25, 0.20, 0.20, 0.15]:
+		h.append(Vector2(x, 0.01))
+	_check(is_equal_approx(DP.contact_speed(h), 0.1 / 0.03), "contact speed: a frame with no mouse input mid-push is averaged in (%.2f)" % DP.contact_speed(h))
+	h = []
+	for x in [0.0, 0.1, 0.2, 0.15, 0.1]:
+		h.append(Vector2(x, 0.01))
+	_check(is_equal_approx(DP.contact_speed(h), 5.0), "contact speed: the backswing itself is not counted (%.2f)" % DP.contact_speed(h))
+
+
+func _putter_head(dp: Node) -> Vector3:
+	var p: Node3D = dp._putter
+	return p.global_position - p.global_basis.z * PutterModel.LENGTH
+
+
+func _test_crouch() -> void:
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	var ball: Vector3 = main.ball.global_position
+	var cam: Camera3D = dp.camera
+	var stand_y: float = cam.global_position.y
+	dp._crouch_key = true
+	await _frames(60)
+	_check(absf(cam.global_position.y - (ball.y + DP.CROUCH_EYE)) < 0.01, "crouching drops the camera to ball height (%.3f over the ball)" % (cam.global_position.y - ball.y))
+	var fwd := -cam.global_basis.z
+	_check(fwd.dot(dp.aim_direction()) > 0.999, "crouched camera looks along the aim")
+	_check(not dp._putter.visible, "the putter is out of the way while crouched")
+	dp.yaw += 0.4
+	await process_frame
+	await process_frame
+	fwd = -cam.global_basis.z
+	_check(fwd.dot(dp.aim_direction()) > 0.999, "aiming still works while crouched")
+	dp._crouch_key = false
+	await _frames(60)
+	_check(absf(cam.global_position.y - stand_y) < 0.01 and dp._putter.visible, "letting go stands back up")
+	# Middle mouse crouches too.
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_MIDDLE
+	mb.pressed = true
+	dp._unhandled_input(mb)
+	await _frames(60)
+	_check(dp.crouch > 0.99, "holding middle mouse crouches")
+	mb.pressed = false
+	dp._unhandled_input(mb)
+	await _free(main)
+
+
+func _test_follow() -> void:
+	# Aim 0.5 rad off the line the ball really travels: the follow cam swings
+	# round behind the ball and the next aim carries on that way.
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	dp.yaw = 0.5
+	main.take_putt(Vector3.FORWARD, 2.0)
+	await _frames(90)
+	_check(dp._following and absf(dp._follow_yaw) < 0.25, "follow cam swings behind the ball's travel (yaw %.2f)" % dp._follow_yaw)
+	var behind: Vector3 = dp.camera.global_position - main.ball.global_position
+	_check(behind.z > 0.5, "camera trails behind the ball (%.2f m)" % behind.z)
+	for i in 900:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+	await process_frame
+	_check(main.ball.at_rest and not dp._following and absf(dp.yaw) < 0.25, "after the roll the aim faces the way the ball went (yaw %.2f)" % dp.yaw)
+	await _frames(60)
+	var fwd: Vector3 = -dp.camera.global_basis.z
+	_check(Vector3(fwd.x, 0, fwd.z).normalized().dot(dp.aim_direction()) > 0.999, "camera settles back into the aim view")
+
+	# Falling: the aim goes back to what it was when the ball was hit.
+	dp.yaw = 0.3
+	dp._on_putt(1)
+	dp._follow_yaw = 1.2
+	main.ball.fell_out.emit()
+	dp._on_rest()
+	_check(is_equal_approx(dp.yaw, 0.3), "after a fall the aim is the one the ball was hit with")
+
+	# A ball in the air: the camera pulls back, and once it drops below where
+	# it left the floor it stops following and watches.
+	main.ball.place(Vector3(0, 1.2, -1))
+	await _frames(5)
+	dp._on_putt(1)
+	var base_dist: float = dp._follow_dist
+	main.ball.wake()
+	await _frames(12)
+	_check(dp._follow_dist > base_dist + 0.1, "a flying ball makes the camera pull back (%.2f -> %.2f)" % [base_dist, dp._follow_dist])
+	for i in 90:
+		await physics_frame
+		if dp._freeze_cam:
+			break
+	_check(dp._freeze_cam, "a falling ball stops the camera following")
+	var frozen: Vector3 = dp.camera.global_position
+	await _frames(5)
+	_check(dp.camera.global_position.distance_to(frozen) < 1e-4 or not dp._freeze_cam, "camera holds still and watches the drop")
+	for i in 300:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+	await process_frame
+	_check(not dp._freeze_cam and not dp._following, "the camera comes back once the ball rests")
+
+	# A camera spot behind the tee's end rail is pulled in front of it.
+	main.reset_hole()
+	await _wait_rest(main)
+	var bp: Vector3 = main.ball.global_position
+	var spot: Vector3 = dp._clear_of_walls(bp, bp + Vector3(0, 0.1, 3.0))
+	_check(spot.z < 1.0 - 0.03 and spot.z > 0.5, "a camera behind a rail pulls in front of it (z %.2f, rail at 1)" % spot.z)
+	var open_spot: Vector3 = dp._clear_of_walls(bp, bp + Vector3(0, 0.6, -1.5))
+	_check(open_spot.is_equal_approx(bp + Vector3(0, 0.6, -1.5)), "a clear view is left alone")
+
+	# Overhead option.
+	dp.cam_mode = DP.CamMode.OVERHEAD
+	main.reset_hole()
+	await _frames(5)
+	main.take_putt(Vector3.FORWARD, 1.5)
+	await _frames(120)
+	_check(dp.camera.global_position.y - main.ball.global_position.y > 2.0, "overhead mode rises above the ball")
+	dp.cam_mode = DP.CamMode.FOLLOW
+	await _free(main)
+
+
+func _test_slowmo() -> void:
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	var cup: Vector3 = main.hole.cup
+	var ticks := Engine.physics_ticks_per_second
+	# Roll past just outside the rim.
+	main.ball.place(Vector3(cup.x + HoleBuilder.CUP_RADIUS + 0.035, cup.y, cup.z + 2.0))
+	await _frames(5)
+	main.take_putt(Vector3.FORWARD, 2.6)
+	var slowed := false
+	var step_ok := true
+	for i in 200:
+		await physics_frame
+		if dp.is_slowmo():
+			slowed = true
+			step_ok = step_ok and is_equal_approx(Engine.time_scale / Engine.physics_ticks_per_second, 1.0 / ticks)
+	_check(slowed, "a near miss slows the game down")
+	_check(step_ok, "while slowed each physics step is still 1/%d s" % ticks)
+	_check(not dp.is_slowmo() and Engine.time_scale == 1.0 and Engine.physics_ticks_per_second == ticks, "full speed returns after half a second")
+	_check(not main.is_holed, "the near miss stayed out")
+
+	# A ball skimming over the cup lips out: also slowed.
+	main.reset_hole()
+	await _frames(5)
+	main.ball.place(Vector3(cup.x, cup.y, cup.z + 1.0))
+	await _wait_rest(main)
+	_check(main.take_putt(Vector3.FORWARD, 4.4), "(lip-out putt taken)")
+	slowed = false
+	var lipped := [false]
+	main.ball.lipped_out.connect(func(): lipped[0] = true)
+	for i in 120:
+		await physics_frame
+		slowed = slowed or dp.is_slowmo()
+	# (It comes back off the end rail and drops in afterwards, which is fine.)
+	_check(lipped[0] and slowed, "a lip-out slows the game down")
+	for i in 600:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+
+	# Off in multiplayer (and anywhere slowmo_allowed is false).
+	dp.slowmo_allowed = false
+	main.ball.place(Vector3(cup.x + HoleBuilder.CUP_RADIUS + 0.035, cup.y, cup.z + 2.0))
+	await _wait_rest(main)
+	main.take_putt(Vector3.FORWARD, 2.6)
+	slowed = false
+	for i in 150:
+		await physics_frame
+		slowed = slowed or dp.is_slowmo()
+	_check(not slowed, "no slow-down when it is not allowed")
+	await _free(main)
+	_check(Engine.time_scale == 1.0 and Engine.physics_ticks_per_second == ticks, "leaving the hole restores full speed")
+
+
+func _test_options() -> void:
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	var o := InputEventKey.new()
+	o.keycode = KEY_O
+	o.pressed = true
+	dp._unhandled_input(o)
+	_check(dp.options.visible, "O opens the putting options")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	dp._unhandled_input(click)
+	_check(not dp.swing_active and not dp.charging, "clicks do not start a stroke while the options are open")
+	dp._opt_stroke.pressed.emit()
+	_check(dp.stroke_mode == DP.Stroke.METER, "the stroke button switches to the drag meter")
+	_check(main._hud_label.text.contains("power meter"), "the help text follows the stroke mode")
+	dp._opt_sens.value = 1.5
+	_check(is_equal_approx(dp.sensitivity, 1.5), "the slider sets the sensitivity")
+	dp._opt_cam.pressed.emit()
+	_check(dp.cam_mode == DP.CamMode.STAY, "the camera button cycles the follow mode")
+	dp._unhandled_input(o)
+	_check(not dp.options.visible, "O closes them")
+	dp._unhandled_input(click)
+	_check(dp.charging and not dp.swing_active, "in drag meter mode a click charges the meter")
+	click.pressed = false
+	dp._unhandled_input(click)
+	await _free(main)
+
+	main = await _fresh_main()
+	dp = main.player
+	_check(dp.stroke_mode == DP.Stroke.METER and is_equal_approx(dp.sensitivity, 1.5) and dp.cam_mode == DP.CamMode.STAY, "the options are saved and load next time")
+	await _free(main)

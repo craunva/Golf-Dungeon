@@ -65,14 +65,15 @@ const HEAD_SIZE := PutterModel.HEAD_SIZE
 ## 0.35 m/s ball (a few cm of roll), 0.5 -> 0.7 m/s (about 0.3 m), 1 -> 1.15 m/s
 ## (about 0.75 m), 2 -> 1.9 m/s (about 2 m). GUESS: tune in headset.
 ## HIT_GAIN is the ball speed from a 1 m/s swing.
-const HIT_GAIN := 1.15
+## The curve now lives in BallPhysics so the desktop mouse swing shares it.
+const HIT_GAIN := BallPhysics.HIT_GAIN
 ## 1 = straight multiplier, lower = more even (soft taps boosted). GUESS: 0.72.
-const HIT_CURVE := 0.72
+const HIT_CURVE := BallPhysics.HIT_CURVE
 ## Above this head speed (m/s) every extra 1 m/s of swing adds HIT_SLAM_GAIN
 ## m/s of ball speed, so only a real slam reaches the VR cap (12 m/s ball),
 ## at about 12.6 m/s head speed. A hard 6 m/s swing gives about 5.7 m/s.
-const HIT_CURVE_END := 2.0
-const HIT_SLAM_GAIN := 0.95
+const HIT_CURVE_END := BallPhysics.HIT_CURVE_END
+const HIT_SLAM_GAIN := BallPhysics.HIT_SLAM_GAIN
 const MIN_HIT_SPEED := 0.08
 const HIT_COOLDOWN := 0.6
 ## How much the putter face, rather than the path of the swing, decides where
@@ -490,10 +491,7 @@ func _snap_turn(angle: float) -> void:
 
 ## Ball speed from putter head speed (m/s), before the VR speed cap.
 static func hit_speed(head_speed: float) -> float:
-	var h := maxf(head_speed, 0.0)
-	if h <= HIT_CURVE_END:
-		return HIT_GAIN * pow(h, HIT_CURVE)
-	return HIT_GAIN * pow(HIT_CURVE_END, HIT_CURVE) + HIT_SLAM_GAIN * (h - HIT_CURVE_END)
+	return BallPhysics.swing_ball_speed(head_speed)
 
 
 ## Where a putt starts: mostly where the face points, partly along the swing

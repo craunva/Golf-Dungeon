@@ -436,7 +436,7 @@ func _test_desktop_swing() -> void:
 	# Aim line is hidden unless the player turns it on.
 	main = await _fresh_main()
 	dp = main.player
-	if not FileAccess.file_exists(dp.SETTINGS_PATH):
+	if not FileAccess.file_exists(dp.settings_path):
 		await process_frame
 		_check(not dp._aim.visible, "aim line is hidden by default")
 	main.queue_free()
