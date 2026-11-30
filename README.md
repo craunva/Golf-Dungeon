@@ -46,7 +46,7 @@ Everything works with the putter hand alone:
 - Cup (Objects page): place the hole anywhere on floor, not only as the Cup tile. It needs flat floor with the rim at least 10 cm from a rail or edge; the ghost turns red where it can't go.
 - Bridge (Tiles page, after Small floor): paints small floor as a deck half a metre up, so floor can pass under it (it needs 25 cm clear underneath). The tools work on the bridge when the tip is near its height and on the floor below otherwise.
 - Hole page: Rename opens a keyboard on the palette. Open page: Delete (press twice) removes a hole file. With the Ball tool and a test ball dropped, A plays from where the ball lies instead of the tee (reset goes back there).
-- Smooth / Flatten (tools 8 and 9): on small floor, hold the trigger and sweep. Flatten holds everything it passes at the height where you pressed (5 cm steps with Snap on), so ledges line up; Smooth evens out bumps. Stick left/right sets the brush size.
+- Smooth / Flatten (tools 8 and 9): on small floor, hold the trigger and sweep. Flatten holds everything it passes at the height where you pressed (5 cm steps with Snap on), so ledges line up; Smooth evens out bumps and melts steps into slopes (Heights), and rounds blocky edges and fills notches with diagonal half squares (Round edges); both can be switched on the palette. Stick left/right sets the brush size.
 - Par on hand-built holes is yours: set it with - / + on the Hole page (the test bot only rates random holes). Saving only refuses a hole with no tee (or two); no cup or no path are just notes.
 - Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
 

@@ -17,6 +17,7 @@ func _run() -> void:
 	_test_planner()
 	_test_brushes()
 	_test_dressing()
+	_test_free_smooth()
 	_test_shapes()
 	_test_half_squares()
 	await _test_build_and_roll()
@@ -600,3 +601,48 @@ func _test_dressing() -> void:
 		sup.free()
 	_check(not in_lane, "but none in the lane that runs under it")
 	_check(Sculpt.new(b.hole, 0).support_mesh(layout, -0.35, null) == null, "ground floor gets no posts")
+
+
+## The freer Smooth brush: melts steps, keeps tile joins, rounds outlines.
+func _test_free_smooth() -> void:
+	# A 25 cm step between two pads melts into a slope and the pads join.
+	var ed := HoleEdit.new(HoleData.new())
+	ed.paint_squares(_rect(0, 0, 3, 3), 0.25)
+	ed.paint_squares(_rect(4, 0, 7, 3), 0.0)
+	for k in 12:
+		for z in [0.25, 0.5, 0.75]:
+			ed.smooth_step(Vector2(1.0, z), 0.6, 0.5, 0, true)
+	var sc := Sculpt.new(ed.hole)
+	var lay := HoleLayout.new(ed.hole)
+	_check(sc.edge_kind(Vector2i(3, 1), "e", lay) == "square", "smoothing across a step welds it: the pads now join")
+	_check(ed.steepest_slope() < 45.0, "and the cliff became a slope (%.0f deg)" % ed.steepest_slope())
+	# Edges against tile floor stay at the tile's height.
+	var t := HoleEdit.new(HoleData.new())
+	t.place_tile("plaza", 0, 0, 0)
+	t.paint_squares(_rect(4, -4, 7, 3), 0.0)
+	t.paint_squares(_rect(6, -1, 7, 0), 0.25)
+	for k in 8:
+		t.smooth_step(Vector2(1.25, 0.0), 0.75, 0.5, 0, true)
+	var st := Sculpt.new(t.hole)
+	_check(st.edge_kind(Vector2i(4, 0), "w", HoleLayout.new(t.hole)) == "tile", "squares beside a tile stay joined to it")
+	# Round edges: a 4x4 block gets its corners cut.
+	var r := HoleEdit.new(HoleData.new())
+	r.paint_squares(_rect(0, 0, 3, 3), 0.0)
+	for p in [Vector2(0.1, 0.1), Vector2(0.9, 0.1), Vector2(0.1, 0.9), Vector2(0.9, 0.9)]:
+		r.smooth_edges_step(p, 0.3)
+	var cuts := 0
+	for q in r.hole.sculpt:
+		if q.has("cut"):
+			cuts += 1
+	_check(cuts == 4, "round edges cuts the four corners of a block (%d)" % cuts)
+	var sr := Sculpt.new(r.hole)
+	_check(sr.cut_corner(Vector2i(0, 0)) == Sculpt.NW and sr.cut_corner(Vector2i(3, 3)) == Sculpt.SE, "each on its outer corner")
+	# A notch in an L gets a half square filling it.
+	var l := HoleEdit.new(HoleData.new())
+	l.paint_squares(_rect(0, 0, 1, 0), 0.0)
+	l.paint_squares(_rect(0, 1, 0, 1), 0.0)
+	# Empty (1, 1) has floor west (0, 1) and north (1, 0).
+	l.smooth_edges_step(Vector2(0.375, 0.375), 0.3)
+	var sl := Sculpt.new(l.hole)
+	_check(sl.has(Vector2i(1, 1)) and sl.cut_corner(Vector2i(1, 1)) == Sculpt.SE, "a notch gets a half square facing away from its neighbours")
+	_check(sl.edge_kind(Vector2i(1, 1), "w", HoleLayout.new(l.hole)) == "square" and sl.edge_kind(Vector2i(1, 1), "n", HoleLayout.new(l.hole)) == "square", "joined to both neighbours")

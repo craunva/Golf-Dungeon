@@ -41,6 +41,17 @@ func _build_ui() -> void:
 	shape_row.visible = false
 	_shape_row = shape_row
 	col.add_child(shape_row)
+	var smooth_row := HBoxContainer.new()
+	smooth_row.add_theme_constant_override("separation", 4)
+	_smooth_heights_button = _button("", func(): smooth_heights = not smooth_heights; _refresh_ui(), 14, 34)
+	_smooth_heights_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	smooth_row.add_child(_smooth_heights_button)
+	_smooth_edges_button = _button("", func(): smooth_edges = not smooth_edges; _refresh_ui(), 14, 34)
+	_smooth_edges_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	smooth_row.add_child(_smooth_edges_button)
+	smooth_row.visible = false
+	_smooth_row = smooth_row
+	col.add_child(smooth_row)
 	var sel_row := HBoxContainer.new()
 	sel_row.add_theme_constant_override("separation", 4)
 	for item in [["Copy", copy_selection], ["Rails", rail_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
@@ -369,6 +380,10 @@ func _refresh_ui() -> void:
 		_name_label.text = edit.hole.hole_name
 	if _sel_row:
 		_sel_row.visible = has_selection
+	if _smooth_row:
+		_smooth_row.visible = tool == "smooth"
+		_smooth_heights_button.text = "Heights: %s" % ("on" if smooth_heights else "off")
+		_smooth_edges_button.text = "Round edges: %s" % ("on" if smooth_edges else "off")
 	if _shape_row:
 		_shape_row.visible = tool == "shape" and shape.size() >= 3
 		_dome_button.text = "Top: dome" if shape_dome else "Top: flat"

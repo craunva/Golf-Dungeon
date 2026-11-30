@@ -264,6 +264,7 @@ func _test_bench() -> void:
 		ws._show_page(page)
 		ws._shape_row.visible = true
 		ws._sel_row.visible = true
+		ws._smooth_row.visible = true
 		worst = worst.max(ws._ui.get_combined_minimum_size())
 	ws._show_page("Tiles")
 	ws._refresh_ui()

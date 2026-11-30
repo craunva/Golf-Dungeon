@@ -999,14 +999,29 @@ func _ground_at(sc: Sculpt, layout: HoleLayout, p: Vector2, fallback: float) -> 
 ## each with the square corners that sit on it: {Vector2i vertex: [[i, k]]}.
 ## Spreads from the square under `centre` through joined squares, so a ledge
 ## or a separate block next to it is not part of it.
-func vertex_map(centre: Vector2, radius: float, layer := 0) -> Dictionary:
+## free = true: every square on the layer within the radius, joined or not
+## (so steps and ledges are part of it), and starting off small floor is fine.
+func vertex_map(centre: Vector2, radius: float, layer := 0, free := false) -> Dictionary:
 	var sc := get_sculpt(layer)
 	var layout := get_layout()
 	var start := Sculpt.fine_of(centre)
-	if not sc.has(start):
-		return {}
 	var r := maxf(radius, Sculpt.Q * 0.75)
 	var out := {}
+	if free:
+		var reach := ceili(r / Sculpt.Q) + 1
+		for dz in range(-reach, reach + 1):
+			for dx in range(-reach, reach + 1):
+				var c: Vector2i = start + Vector2i(dx, dz)
+				if not sc.has(c):
+					continue
+				var cs := Sculpt.corners(c)
+				for k in sc.floor_corners(c):
+					if cs[k].distance_to(centre) <= r:
+						var v := Vector2i(roundi(cs[k].x / Sculpt.Q), roundi(cs[k].y / Sculpt.Q))
+						(out.get_or_add(v, []) as Array).append([sc.index[c], k])
+		return out
+	if not sc.has(start):
+		return {}
 	var seen := {start: true}
 	var queue: Array[Vector2i] = [start]
 	while not queue.is_empty():
@@ -1049,12 +1064,28 @@ func flatten_step(centre: Vector2, radius: float, target: float, layer := 0) -> 
 
 ## Smooth: each point within the radius moves `strength` (0..1) of the way
 ## towards the average of its neighbours (more in the middle of the brush).
-func smooth_step(centre: Vector2, radius: float, strength := 0.3, layer := 0) -> bool:
+## free = true (the Smooth brush now): steps and ledges inside the brush are
+## smoothed too: corners that meet at a point are brought to one height (a
+## step melts into a slope over a few sweeps) and the brush crosses unjoined
+## edges. Points on an edge that joins tile floor stay put, so small floor
+## stays joined to the tiles it meets.
+func smooth_step(centre: Vector2, radius: float, strength := 0.3, layer := 0, free := false) -> bool:
 	var r := maxf(radius, Sculpt.Q * 0.75)
-	var vm := vertex_map(centre, r, layer)
+	var vm := vertex_map(centre, r, layer, free)
 	var h := {}
 	for v in vm:
 		h[v] = _vertex_height(vm[v])
+	var pinned := {}
+	if free:
+		var sc := get_sculpt(layer)
+		var layout := get_layout()
+		for v in vm:
+			for ik in vm[v]:
+				var q: Dictionary = hole.sculpt[ik[0]]
+				var c := Vector2i(q.x, q.z)
+				for d in TileCatalog.DIRS:
+					if Sculpt.EDGE_CORNERS[d].has(ik[1]) and sc.edge_kind(c, d, layout) == "tile":
+						pinned[v] = true
 	var changes := []
 	for v in vm:
 		var sum := 0.0
@@ -1063,16 +1094,99 @@ func smooth_step(centre: Vector2, radius: float, strength := 0.3, layer := 0) ->
 			if h.has(v + dv):
 				sum += h[v + dv]
 				n += 1
-		if n == 0:
+		if n == 0 or pinned.has(v):
 			continue
 		var d := (Vector2(v) * Sculpt.Q).distance_to(centre)
 		var w := strength * 0.5 * (1.0 + cos(PI * clampf(d / r, 0.0, 1.0)))
 		var nh: float = lerpf(h[v], sum / n, w)
-		if absf(nh - h[v]) < 1e-5:
+		var welded := true
+		for ik in vm[v]:
+			welded = welded and absf(float(hole.sculpt[ik[0]].h[ik[1]]) - nh) < 1e-5
+		if welded:
 			continue
 		for ik in vm[v]:
 			changes.append([ik[0], ik[1], nh])
 	return set_corner_heights(changes)
+
+
+## Smooth edges: rounds the outline of small floor inside the brush. A square
+## sticking out at a corner (two open sides that meet, with floor on its other
+## two sides) has that corner cut off into a half square, and a notch (an
+## empty spot with floor on two sides that meet) gets a half square filling
+## it. Stair-step edges become diagonals. Tiles are not touched.
+func smooth_edges_step(centre: Vector2, radius: float, layer := 0) -> bool:
+	var sc := get_sculpt(layer)
+	var layout := get_layout()
+	var r := maxf(radius, Sculpt.Q * 0.75)
+	var start := Sculpt.fine_of(centre)
+	var reach := ceili(r / Sculpt.Q) + 1
+	# Corner k is between these two sides (NW, NE, SE, SW).
+	var sides_of := [["n", "w"], ["n", "e"], ["s", "e"], ["s", "w"]]
+	var cuts := []        # [square index, corner name]
+	var fills := []       # [cell, heights, cut]
+	var floor_at := func(c: Vector2i) -> bool:
+		return sc.has(c) or layout.tile_at_point(Sculpt.centre(c)) >= 0
+	for dz in range(-reach, reach + 1):
+		for dx in range(-reach, reach + 1):
+			var c: Vector2i = start + Vector2i(dx, dz)
+			if Sculpt.centre(c).distance_to(centre) > r:
+				continue
+			if sc.has(c):
+				if sc.cut_corner(c) >= 0:
+					continue
+				for k in 4:
+					var a: String = sides_of[k][0]
+					var b: String = sides_of[k][1]
+					var oa: String = TileCatalog.OPPOSITE[a]
+					var ob: String = TileCatalog.OPPOSITE[b]
+					if not floor_at.call(c + TileCatalog.DIR_VEC[a]) and not floor_at.call(c + TileCatalog.DIR_VEC[b]) \
+							and sc.has(c + TileCatalog.DIR_VEC[oa]) and sc.has(c + TileCatalog.DIR_VEC[ob]):
+						cuts.append([sc.index[c], Sculpt.CUTS[k]])
+						break
+			elif not floor_at.call(c):
+				for k in 4:
+					# Floor on the two sides away from corner k: fill the half
+					# towards them, cutting corner k.
+					var a: String = sides_of[k][0]
+					var b: String = sides_of[k][1]
+					var oa: String = TileCatalog.OPPOSITE[a]
+					var ob: String = TileCatalog.OPPOSITE[b]
+					var na: Vector2i = c + TileCatalog.DIR_VEC[oa]
+					var nb: Vector2i = c + TileCatalog.DIR_VEC[ob]
+					if sc.has(na) and sc.has(nb) and not sc.has(c + TileCatalog.DIR_VEC[a]) and not sc.has(c + TileCatalog.DIR_VEC[b]) \
+							and sc.has_edge(na, TileCatalog.OPPOSITE[oa]) and sc.has_edge(nb, TileCatalog.OPPOSITE[ob]):
+						var cs := Sculpt.corners(c)
+						var hs := [0.0, 0.0, 0.0, 0.0]
+						var got := []
+						for i in 4:
+							hs[i] = _ground_at(sc, layout, cs[i], NAN)
+							if not is_nan(hs[i]):
+								got.append(hs[i])
+						if got.is_empty():
+							continue
+						var avg := 0.0
+						for v in got:
+							avg += float(v)
+						avg /= got.size()
+						for i in 4:
+							if is_nan(hs[i]):
+								hs[i] = avg
+						fills.append([c, hs, Sculpt.CUTS[k]])
+						break
+	if cuts.is_empty() and fills.is_empty():
+		return false
+	_begin()
+	for item in cuts:
+		var q: Dictionary = hole.sculpt[item[0]]
+		q.cut = item[1]
+		# The two sides at the cut corner are gone, and so are their rails.
+		var k := Sculpt.CUTS.find(item[1])
+		for d in sides_of[k]:
+			_remove_fine_rail(Vector2i(q.x, q.z), d, layer)
+	for item in fills:
+		hole.add_square(item[0].x, item[0].y, item[1], item[2], layer)
+	_done()
+	return true
 
 
 ## Set corner heights: [[square index, corner, height]] (one undo step, or

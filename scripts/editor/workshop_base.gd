@@ -133,6 +133,10 @@ var _last_rebuild := 0.0
 ## pressed (snapped to 5 cm with Snap on) and holds everything it passes at
 ## exactly that height, so ledges line up; Smooth evens out bumps while held.
 var _brushing := false
+## Smooth brush modes (palette toggles): heights (across steps too) and edges
+## (round off the outline with half squares).
+var smooth_heights := true
+var smooth_edges := true
 var _flat_target := 0.0
 var _brush_layer := 0
 
@@ -146,6 +150,9 @@ var shape_line: MeshInstance3D
 var _drawing := false
 var _draw_points := PackedVector2Array()
 var _draw_y := 0.0
+var _smooth_row: Control
+var _smooth_heights_button: Button
+var _smooth_edges_button: Button
 var _shape_row: Control
 var _dome_button: Button
 var _name_label: Label

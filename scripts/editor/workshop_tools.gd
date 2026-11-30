@@ -92,7 +92,7 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			var xz := Vector2(p.x, p.z)
 			if first:
 				_brush_layer = layer_at(p)
-				if edit.square_index(Sculpt.fine_of(xz), _brush_layer) < 0:
+				if edit.square_index(Sculpt.fine_of(xz), _brush_layer) < 0 and tool == "flatten":
 					return false
 				_brushing = true
 				var vm := edit.vertex_map(xz, 0.0, _brush_layer)
@@ -105,7 +105,12 @@ func tool_at(p: Vector3, first: bool) -> bool:
 				return false
 			if tool == "flatten":
 				return edit.flatten_step(xz, slope_radius, _flat_target, _brush_layer)
-			return edit.smooth_step(xz, slope_radius, 0.25, _brush_layer)
+			var did := false
+			if smooth_heights:
+				did = edit.smooth_step(xz, slope_radius, 0.25, _brush_layer, true) or did
+			if smooth_edges:
+				did = edit.smooth_edges_step(xz, slope_radius, _brush_layer) or did
+			return did
 		"shape":
 			if first:
 				if shape.size() >= 3 and Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), shape):
