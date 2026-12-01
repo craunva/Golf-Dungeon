@@ -158,6 +158,11 @@ func back_to_menu() -> void:
 func _on_cup_body_entered(body: Node) -> void:
 	if body != ball or is_holed or ball.puppet:
 		return
+	# In a match only our own putt can hole the ball. Without this, taking the
+	# ball back from another player's stream while it sat in the cup (they
+	# holed out) counted as us holing, and we could never putt again.
+	if net and not net.is_shooting():
+		return
 	if net:
 		net.on_holed()
 	is_holed = true

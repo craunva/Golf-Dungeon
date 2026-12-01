@@ -23,6 +23,7 @@ func _run() -> void:
 	_test_transport()
 	_test_clock_sync()
 	await _test_status_text()
+	await _test_guest_holes_first()
 	await _test_match()
 	await _test_drop_out()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -324,3 +325,57 @@ func _test_drop_out() -> void:
 	var r: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://net_peer_quit.json"))
 	_check(r is Dictionary and r.left_mid_hole and int(r.my_turns) == 1, "the guest putted once, then left on its next turn")
 	session.leave()
+
+
+## Casey's bug (2026-12-01): when the guest holed out first, the host could
+## not putt any more. The host's ball had been replaying the guest's putt into
+## the cup; handing it back to the host's physics at the cup made the cup
+## sensor count it as holed. One process: the host plays for real, a pretend
+## guest (id 7) streams a putt into the cup and reports it holed.
+func _test_guest_holes_first() -> void:
+	var session := NetSession.instance(self)
+	var port := 46000 + randi() % 3000
+	if session.host(port, "Host") != "":
+		_check(false, "hosting for the hole-out test")
+		return
+	session.switch_scenes = false
+	var h := HoleData.load_json("res://holes/test_hole.json")
+	session.hole = h
+	session.in_match = true
+	session.turns = TurnManager.new()
+	session.turns.setup([{"id": 1, "name": "Host"}, {"id": 7, "name": "Guest"}], h.tee, h.cup, h.par, TurnManager.Order.ROTATION)
+	var game: Node = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	for i in 10:
+		await physics_frame
+	_check(game.net != null and game.can_putt(), "host's turn first")
+	# Host: a soft putt that stays short of the cup.
+	game.take_putt(h.cup - h.tee, 0.8)
+	var t0 := Time.get_ticks_msec()
+	while session.turns.current != 7 and Time.get_ticks_msec() - t0 < 10000:
+		await physics_frame
+	_check(session.turns.current == 7 and not game.can_putt(), "guest's turn, host can't putt")
+	# Guest streams a putt from the tee into the cup, then reports it holed.
+	var shot: int = session.turns.shot
+	session.shot_started.emit(7, shot, 2.0)
+	var top := h.cup + Vector3(0, GolfBall.RADIUS, 0)
+	for i in 30:
+		var k := i / 29.0
+		session.ball_sample.emit(7, i / 90.0, (h.tee + Vector3(0, GolfBall.RADIUS, 0)).lerp(top, k), Quaternion.IDENTITY)
+		await physics_frame
+	for i in 15:   # drop into the cup
+		session.ball_sample.emit(7, (30 + i) / 90.0, h.cup + Vector3(0, GolfBall.RADIUS - 0.004 * i, 0), Quaternion.IDENTITY)
+		await physics_frame
+	for i in 20:
+		await physics_frame
+	_check(game.ball.puppet and game.ball.global_position.distance_to(h.cup) < 0.1, "host's screen shows the guest's ball in the cup")
+	session._on_shot(7, shot, h.cup, true, 0)
+	for i in 30:
+		await physics_frame
+	_check(session.turns.current == 1 and session.turns.player(7).holed, "guest holed out, back to the host")
+	_check(not game.is_holed and game.can_putt(), "the host can still putt after the guest holed out")
+	_check(game.ball.global_position.distance_to(session.turns.player(1).pos) < 0.1, "host's ball is back where it stopped")
+	game.queue_free()
+	session.leave()
+	session.switch_scenes = true
+	await process_frame

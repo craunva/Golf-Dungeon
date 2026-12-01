@@ -216,8 +216,10 @@ func _new_turn() -> void:
 		return
 	ball.visible = true
 	var p := turns.player(turns.current)
-	ball.set_puppet(turns.current != my_id())
+	# Move it first, then hand it to physics, so it never wakes up in the cup
+	# the last player holed into.
 	ball.place(p.pos)
+	ball.set_puppet(turns.current != my_id())
 
 
 func _color(id: int) -> Color:
