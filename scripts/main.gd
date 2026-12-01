@@ -29,6 +29,8 @@ var strokes := 0
 var is_holed := false
 var is_vr := false
 var player: Node
+## What the last hit sounded like (PuttSound.params), for tests.
+var last_putt_sound := {}
 
 var _hud_label: Label
 var _hud_3d: Label3D
@@ -100,6 +102,7 @@ func take_putt(direction: Vector3, speed: float, max_speed := BallPhysics.MAX_PU
 		return false
 	strokes += 1
 	ball.putt(direction, speed, max_speed)
+	last_putt_sound = PuttSound.play(self, ball.global_position, minf(speed, max_speed))
 	stroke_taken.emit(strokes)
 	_refresh_hud()
 	return true

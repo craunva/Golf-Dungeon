@@ -26,6 +26,7 @@ func _run() -> void:
 	await _test_follow()
 	await _test_slowmo()
 	await _test_options()
+	await _test_milestone2()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -456,3 +457,74 @@ func _test_options() -> void:
 	dp = main.player
 	_check(dp.stroke_mode == DP.Stroke.METER and is_equal_approx(dp.sensitivity, 1.5) and dp.cam_mode == DP.CamMode.STAY and not dp.wobble, "the options are saved and load next time")
 	await _free(main)
+
+
+## Milestone 2: drag meter to 12 m/s, impact sounds, camera kick, slope grain.
+func _test_milestone2() -> void:
+	_check(is_equal_approx(DP.meter_speed(1.0), BallPhysics.MAX_VR_PUTT_SPEED) and is_equal_approx(DP.meter_speed(0.5), BallPhysics.MAX_VR_PUTT_SPEED * 0.25),
+			"drag meter: full is the VR cap, half is a quarter (fine control on soft putts)")
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	dp._swing(1.0)
+	await _frames(20)
+	_check(main.strokes == 1 and absf(dp.last_swing.ball - BallPhysics.MAX_VR_PUTT_SPEED) < 1e-3, "a full meter putts at %.0f m/s" % BallPhysics.MAX_VR_PUTT_SPEED)
+	_check(main.last_putt_sound.get("clack_db", -99.0) > main.last_putt_sound.get("tick_db", -99.0), "a hard putt clacks")
+	await _free(main)
+
+	# Sounds.
+	var soft := PuttSound.params(0.4)
+	var hard := PuttSound.params(8.0)
+	_check(soft.tick_db > soft.clack_db + 20.0, "a soft putt is a tick (%.0f dB tick, %.0f dB clack)" % [soft.tick_db, soft.clack_db])
+	_check(hard.clack_db > hard.tick_db + 20.0, "a hard putt is a clack")
+	_check(hard.clack_db > soft.tick_db + 6.0, "harder hits are louder")
+	_check(hard.pitch < soft.pitch, "harder hits are lower")
+	var mid := PuttSound.params(2.0)
+	_check(mid.tick_db > -40.0 and mid.clack_db > -40.0, "a medium putt blends both")
+	var tick := PuttSound.tick_stream()
+	var clack := PuttSound.clack_stream()
+	_check(tick.data.size() > 1000 and clack.data.size() > tick.data.size() and clack.get_length() < 0.2, "tick and clack are made in code, short, clack longer")
+	main = await _fresh_main()
+	main.take_putt(Vector3.FORWARD, 0.5)
+	_check(main.last_putt_sound.get("tick_db", -99.0) > main.last_putt_sound.get("clack_db", -99.0), "every putt plays its sound (soft: tick)")
+	var players := main.find_children("*", "AudioStreamPlayer3D", false, false)
+	_check(players.size() >= 1, "the hit sound plays at the ball")
+
+	# Camera kick.
+	dp = main.player
+	_check(dp.kick_for(2.0) == 0.0 and is_equal_approx(dp.kick_for(12.0), deg_to_rad(DP.KICK_MAX_DEG)), "camera kick: none on soft putts, the most at the cap")
+	dp.camera_kick = false
+	_check(dp.kick_for(12.0) == 0.0, "camera kick can be turned off")
+	dp.camera_kick = true
+	await _wait_rest(main)
+	main.reset_hole()
+	await _wait_rest(main)
+	main.take_putt(Vector3.FORWARD, 10.0)
+	var max_off := 0.0
+	for i in 20:
+		await process_frame
+		var to_ball: Vector3 = (main.ball.global_position - dp.camera.global_position).normalized()
+		max_off = maxf(max_off, rad_to_deg(acos(clampf(to_ball.dot(-dp.camera.global_basis.z), -1.0, 1.0))))
+	_check(max_off > 0.2 and max_off < DP.KICK_MAX_DEG + 0.5, "a hard hit nods the camera a little (%.2f deg)" % max_off)
+	for i in 90:
+		await process_frame
+	var to_ball2: Vector3 = (main.ball.global_position - dp.camera.global_position).normalized()
+	_check(to_ball2.dot(-dp.camera.global_basis.z) > 0.9999, "the kick dies away")
+	await _free(main)
+
+	# Slope grain on the Crypt Sampler's ramp and the showroom's shaped tiles.
+	for path in ["res://holes/crypt_sampler.json", "res://holes/tile_showroom.json", "res://holes/sculpt_sampler.json"]:
+		var h := HoleData.load_json(path)
+		var holder := Node3D.new()
+		root.add_child(holder)
+		HoleBuilder.build(h, holder, HoleTheme.get_theme(h.theme))
+		var overlays := holder.find_children("Felt*", "MeshInstance3D", true, false)
+		overlays.append_array(holder.find_children("SculptFelt*", "MeshInstance3D", true, false))
+		var all_grain := overlays.size() > 0
+		for o in overlays:
+			var m: Material = o.material_override
+			all_grain = all_grain and m is ShaderMaterial and (m as ShaderMaterial).shader == HoleBuilder.GRAIN_SHADER
+		_check(all_grain, "%s: every slope overlay uses the grain shader, no tint (%d overlays)" % [h.hole_name, overlays.size()])
+		if path.contains("crypt"):
+			_check(holder.find_children("FeltSlope*", "MeshInstance3D", true, false).size() >= 1, "the ramp gets a grain overlay")
+		holder.queue_free()
+	await process_frame

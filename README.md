@@ -16,11 +16,13 @@
 
 **Desktop**
 - Mouse swing (default): hold the left mouse button, pull the mouse toward you to draw the putter back, then push it forward through the ball. The ball's speed comes from how fast the head is moving when it reaches the ball, through the same curve as the VR putter; a short backswing caps how hard you can push. A jerky push (jabbing or easing off just before the ball) turns the face up to 3 degrees, which you can switch off in the options. Let go before the head reaches the ball (or press Esc) to cancel.
-- Drag meter (option): hold the left button, drag toward you to fill the power meter, release to putt.
+- Drag meter (option): hold the left button, drag toward you to fill the power meter, release to putt (a full meter is 12 m/s, like the hardest VR swing).
 - Right-drag or A/D (arrow keys): aim. The camera orbits the ball.
 - Hold C or the middle mouse button: crouch to ball height and read the line.
 - After a putt the camera follows the ball (pulls back for jumps, closes in near the cup, briefly slows down for a near miss or lip-out, watches a fall from the edge).
-- O: putting options (stroke mode, swing sensitivity, camera after a putt: follow / stay at the ball / overhead, aim line). L toggles the aim line (off by default).
+- Every putt clicks: a soft tick for gentle putts up to a solid clack for hard ones. Hard hits give the camera a small nod.
+- Slopes have faint grain streaks running downhill (thick end uphill), on desktop and in VR.
+- O: putting options (stroke mode, swing sensitivity, tempo wobble, camera kick, camera after a putt: follow / stay at the ball / overhead, aim line). L toggles the aim line (off by default).
 - Mouse wheel: zoom. R: reset the hole. M: back to the hole menu.
 
 **VR** (right-handed by default)
@@ -134,7 +136,7 @@ Or one suite directly: `godot --headless --fixed-fps 90 --path . -s res://tests/
 
 ## Planned later
 
-- Desktop putting milestones 2-4 (impact sounds, rumble, gamepad swing, slope grain lines, walk-the-hole camera, replays), see the "Desktop putting feel" doc.
+- Desktop putting: gamepad swing and rumble, the walk-the-hole camera, replays (milestones 2-4), see the "Desktop putting feel" doc.
 - Cosmetic putter customisation.
 
 ## Not tuned yet (needs a headset)

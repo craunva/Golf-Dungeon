@@ -425,8 +425,12 @@ func _test_desktop_swing() -> void:
 	_check(Vector3(cam_fwd.x, 0, cam_fwd.z).normalized().dot(aim) > 0.9999, "camera looks along the aim")
 	dp.charging = false
 	dp._swing(1.0)
+	# A full meter is 12 m/s now, so read the launch before it meets a rail.
 	for i in 30:
 		await physics_frame
+		if main.strokes > 0:
+			break
+	await physics_frame
 	v = main.ball.linear_velocity
 	_check(Vector3(v.x, 0, v.z).normalized().dot(aim) > 0.9999, "turned putt launches along the aim (v=%s)" % v.snapped(Vector3.ONE * 0.01))
 	dp.show_aim_line = false

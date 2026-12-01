@@ -115,6 +115,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				for p in corners:
 					heights.append(HoleLayout.floor_height(tile, p))
 				add_floor.call(_slab_mesh(corners, heights, bottom, theme.material("felt"), theme.material("stone_light", 1)), "Slab")
+				var slope := _slope_overlay(corners, heights, theme)
+				if slope:
+					root.add_child(slope)
 
 	# Small sculpted floor squares (workshop): one closed mesh per region, in
 	# the same CSG union so tiles and squares make one seamless floor.
@@ -434,16 +437,30 @@ static func _shaped_slab_mesh(tile: Dictionary, wc: Vector3i, n: int, bottom_y: 
 
 
 ## Visual only, for shaped floors: a smooth-shaded copy of the felt 2 mm above
-## it, lighter where it rises and darker where it dips, so hills, mounds and
-## dips read from the tee (flat-shaded felt barely showed them).
-const FELT_TINT_PER_M := 2.5
-const FELT_HIGH := Color("#7FA656")   # sunlit moss for the tops
+## it with the slope grain shader (streaks running downhill), so hills, mounds
+## and dips read from the tee. Before 2026-12-01 these were tinted lighter on
+## rises and darker in dips; Casey chose grain lines instead.
+const GRAIN_SHADER := preload("res://scripts/themes/felt_grain.gdshader")
+static var _grain_mats := {}
+
+
+## The shared slope grain material for a felt colour.
+static func grain_material(felt: Color) -> ShaderMaterial:
+	var key := felt.to_html()
+	if _grain_mats.has(key):
+		return _grain_mats[key]
+	var m := ShaderMaterial.new()
+	m.shader = GRAIN_SHADER
+	m.set_shader_parameter("felt_color", felt)
+	m.set_shader_parameter("grain_color", felt.lightened(0.3))
+	_grain_mats[key] = m
+	return m
+
+
 static func _felt_overlay(tile: Dictionary, wc: Vector3i, n: int, theme: HoleTheme) -> MeshInstance3D:
 	var c := Vector2(wc.x, wc.z) * TileCatalog.CELL
 	var half := TileCatalog.CELL / 2
 	var step := TileCatalog.CELL / n
-	var base_y: float = tile.y * TileCatalog.STEP
-	var felt: Color = theme.palette.felt
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(0)
@@ -460,19 +477,42 @@ static func _felt_overlay(tile: Dictionary, wc: Vector3i, n: int, theme: HoleThe
 			if is_nan(mid_h) or q.has(null):
 				continue
 			for k in [0, 1, 2, 0, 2, 3]:
-				var v: Vector3 = q[k]
-				var lift: float = (v.y - base_y) * FELT_TINT_PER_M
-				st.set_color(felt.lerp(FELT_HIGH, minf(1.0, lift * 2.5)) if lift > 0.0 else felt.darkened(-lift * 1.5))
-				st.add_vertex(v)
+				st.add_vertex(q[k])
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.name = "FeltShape"
 	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.vertex_color_is_srgb = true
-	m.roughness = 0.95
-	mi.material_override = m
+	mi.material_override = grain_material(theme.palette.felt)
+	return mi
+
+
+## Visual only: the grain overlay for a flat-topped but sloped cell (a ramp),
+## 2 mm above it. null when the cell is level.
+static func _slope_overlay(corners: Array, heights: Array[float], theme: HoleTheme) -> MeshInstance3D:
+	var lo := INF
+	var hi := -INF
+	for h in heights:
+		if is_nan(h):
+			return null
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+	if hi - lo < 1e-3:
+		return null
+	var v: Array[Vector3] = []
+	for i in 4:
+		v.append(Vector3(corners[i].x, heights[i] + 0.002, corners[i].y))
+	# Front faces wind clockwise seen from above.
+	if (v[1] - v[0]).cross(v[2] - v[0]).y > 0.0:
+		v.reverse()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in [0, 1, 2, 0, 2, 3]:
+		st.add_vertex(v[k])
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "FeltSlope"
+	mi.mesh = st.commit()
+	mi.material_override = grain_material(theme.palette.felt)
 	return mi
 
 

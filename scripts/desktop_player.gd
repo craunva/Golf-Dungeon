@@ -24,7 +24,12 @@ const CAM_NAMES := ["Follow the ball", "Stay at the ball", "Overhead"]
 
 const MIN_DIST := 0.4
 const MAX_DIST := 4.0
-const DRAG_PIXELS_FOR_FULL := 300.0
+## Drag meter: pixels of drag for a full meter, and the speed it gives. Casey
+## (2026-12-01) raised the meter to the VR cap; speed grows with the square of
+## the meter so soft putts keep the fine control they had at 4.5 m/s (a 2 m/s
+## putt is about 160 px of drag, it was 133).
+const DRAG_PIXELS_FOR_FULL := 400.0
+const METER_MAX_SPEED := BallPhysics.MAX_VR_PUTT_SPEED
 const AIM_KEY_SPEED := 1.6      # rad/s
 ## Tests point this somewhere else so they never touch Casey's settings.
 static var settings_path := "user://settings.cfg"
@@ -92,6 +97,12 @@ const SETTLE_TIME := 0.5         # camera eases back to the aim view over this l
 const SLOWMO_SCALE := 0.8
 const SLOWMO_TIME := 0.5         # real seconds
 const NEAR_MISS := 0.07          # ball centre within this of the rim counts
+## Camera kick on hard hits (milestone 2; off switch in the options): a small
+## damped nod, from nothing at KICK_FROM m/s to KICK_MAX_DEG at the 12 m/s cap.
+const KICK_FROM := 3.0
+const KICK_MAX_DEG := 1.2
+const KICK_DECAY := 9.0          # 1/s
+const KICK_FREQ := 38.0          # rad/s of the nod
 
 var yaw := 0.0                   # aim; 0 = looking down -Z
 var pitch := deg_to_rad(-28.0)
@@ -101,6 +112,10 @@ var cam_mode := CamMode.FOLLOW
 var sensitivity := 1.0
 ## Tempo wobble on/off (options), on by default.
 var wobble := true
+## Camera kick on hard hits on/off (options), on by default.
+var camera_kick := true
+var _kick_amp := 0.0             # radians at the start of the current kick
+var _kick_t := 0.0
 ## Multiplayer will turn this off (Casey: slow-down is single player for now).
 var slowmo_allowed := true
 ## Off by default for a bit more challenge; L toggles it and the choice is saved.
@@ -156,6 +171,7 @@ var _opt_sens_label: Label
 var _opt_cam: Button
 var _opt_wobble: Button
 var _opt_aim: Button
+var _opt_kick: Button
 var _opt_last: Label
 
 
@@ -425,6 +441,11 @@ static func contact_speed(history: Array[Vector2]) -> float:
 	return (history[first].x - history[n - 1].x) / time
 
 
+## Ball speed (m/s) for a meter fill of p (0..1).
+static func meter_speed(p: float) -> float:
+	return METER_MAX_SPEED * clampf(p, 0.0, 1.0) * clampf(p, 0.0, 1.0)
+
+
 ## Drag meter: the putter head travels to the ball, then the ball is hit.
 func _swing(p: float) -> void:
 	_swinging = true
@@ -432,8 +453,8 @@ func _swing(p: float) -> void:
 	var tw := create_tween()
 	tw.tween_property(self, "_backswing", 0.0, 0.06 + 0.06 * p).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func():
-		game.take_putt(dir, p * GolfBall.MAX_PUTT_SPEED)
-		last_swing = {"ball": p * GolfBall.MAX_PUTT_SPEED}
+		game.take_putt(dir, meter_speed(p), METER_MAX_SPEED)
+		last_swing = {"ball": meter_speed(p)}
 		_refresh_options()
 		_swinging = false)
 
@@ -532,12 +553,27 @@ func _place_camera(delta: float) -> void:
 		var crouch_look := Basis.looking_at(aim, Vector3.UP)
 		pos = pos.lerp(crouch_pos, t)
 		look = Basis(look.get_rotation_quaternion().slerp(crouch_look.get_rotation_quaternion(), t))
+	if _kick_amp > 0.0:
+		_kick_t += delta
+		var nod := _kick_amp * exp(-KICK_DECAY * _kick_t) * sin(KICK_FREQ * _kick_t)
+		if _kick_t > 1.0:
+			_kick_amp = 0.0
+		look = look * Basis(Vector3.RIGHT, nod)
 	camera.global_transform = Transform3D(look, pos)
 
 
 # --- Follow cam ----------------------------------------------------------------
 
+## Kick size (radians) for a putt of this speed (0 when kick is off or soft).
+func kick_for(speed: float) -> float:
+	if not camera_kick:
+		return 0.0
+	return deg_to_rad(KICK_MAX_DEG) * clampf((speed - KICK_FROM) / (BallPhysics.MAX_VR_PUTT_SPEED - KICK_FROM), 0.0, 1.0)
+
+
 func _on_putt(_strokes: int) -> void:
+	_kick_amp = kick_for(game.ball.linear_velocity.length())
+	_kick_t = 0.0
 	_following = true
 	_fell = false
 	_freeze_cam = false
@@ -693,6 +729,7 @@ func _load_settings() -> void:
 	cam_mode = clampi(cfg.get_value("desktop", "camera", CamMode.FOLLOW), 0, 2) as CamMode
 	sensitivity = clampf(cfg.get_value("desktop", "swing_sensitivity", 1.0), MIN_SENSITIVITY, MAX_SENSITIVITY)
 	wobble = cfg.get_value("desktop", "tempo_wobble", true)
+	camera_kick = cfg.get_value("desktop", "camera_kick", true)
 
 
 func _save_settings() -> void:
@@ -703,6 +740,7 @@ func _save_settings() -> void:
 	cfg.set_value("desktop", "camera", cam_mode)
 	cfg.set_value("desktop", "swing_sensitivity", sensitivity)
 	cfg.set_value("desktop", "tempo_wobble", wobble)
+	cfg.set_value("desktop", "camera_kick", camera_kick)
 	cfg.save(settings_path)
 
 
@@ -722,6 +760,12 @@ func set_stroke_mode(m: Stroke) -> void:
 
 func set_cam_mode(m: CamMode) -> void:
 	cam_mode = m
+	_save_settings()
+	_refresh_options()
+
+
+func set_camera_kick(on: bool) -> void:
+	camera_kick = on
 	_save_settings()
 	_refresh_options()
 
@@ -755,7 +799,7 @@ func _build_options(layer: CanvasLayer) -> void:
 	options.offset_right = 230
 	# Sits a little below centre, clear of the HUD text in the top left.
 	options.offset_top = -170
-	options.offset_bottom = 270
+	options.offset_bottom = 300
 	options.visible = false
 	layer.add_child(options)
 	var box := VBoxContainer.new()
@@ -782,6 +826,9 @@ func _build_options(layer: CanvasLayer) -> void:
 	_opt_cam = UIStyle.button("")
 	_opt_cam.pressed.connect(func(): set_cam_mode(((cam_mode + 1) % 3) as CamMode))
 	box.add_child(_opt_cam)
+	_opt_kick = UIStyle.button("")
+	_opt_kick.pressed.connect(func(): set_camera_kick(not camera_kick))
+	box.add_child(_opt_kick)
 	_opt_aim = UIStyle.button("")
 	_opt_aim.pressed.connect(func(): set_aim_line(not show_aim_line))
 	box.add_child(_opt_aim)
@@ -805,6 +852,7 @@ func _refresh_options() -> void:
 	_opt_wobble.visible = stroke_mode == Stroke.SWING
 	_opt_cam.text = "Camera after a putt: " + CAM_NAMES[cam_mode]
 	_opt_aim.text = "Aim line: " + ("on" if show_aim_line else "off")
+	_opt_kick.text = "Camera kick on hard hits: " + ("on" if camera_kick else "off")
 	if last_swing.has("head"):
 		var t: float = last_swing.get("turn", 0.0)
 		var face := "face square" if absf(t) < 0.05 else "face %.1f° %s" % [absf(t), "closed (left)" if t > 0.0 else "open (right)"]

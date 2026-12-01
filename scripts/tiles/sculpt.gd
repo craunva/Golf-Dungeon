@@ -551,9 +551,9 @@ func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material, only_c
 	return out
 
 
-## Visual only: a smooth, height-tinted copy of the felt 2 mm above every
-## region that is not flat (lighter moss on rises), like the tiles' shaped
-## floors, because flat-shaded felt hides gentle slopes. null if all flat.
+## Visual only: a smooth copy of the felt 2 mm above every region that is not
+## flat, with the slope grain shader like the tiles' shaped floors, because
+## flat-shaded felt hides gentle slopes. null if all flat.
 func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> MeshInstance3D:
 	var reg := _regions()
 	var st := SurfaceTool.new()
@@ -581,7 +581,6 @@ func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> M
 			lists.append(by_region[r])
 	for list in lists:
 		var rr: Vector2 = reg.range[reg.of[list[0]]]
-		var lo := rr.x
 		if rr.y - rr.x < 1e-4:
 			continue
 		any = true
@@ -597,8 +596,6 @@ func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> M
 			var fc := floor_corners(c)
 			var tris: Array = [fc[0], fc[1], fc[2]] if fc.size() == 3 else [0, 1, 2, 0, 2, 3]
 			for k in tris:
-				var lift: float = (float(h[k]) - lo) * HoleBuilder.FELT_TINT_PER_M
-				st.set_color(felt.lerp(HoleBuilder.FELT_HIGH, minf(1.0, lift * 2.5)))
 				st.add_vertex(Vector3(cs[k].x, float(h[k]) + 0.002, cs[k].y))
 	if not any:
 		return null
@@ -606,11 +603,7 @@ func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> M
 	var mi := MeshInstance3D.new()
 	mi.name = "SculptFeltShape"
 	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.vertex_color_is_srgb = true
-	m.roughness = 0.95
-	mi.material_override = m
+	mi.material_override = HoleBuilder.grain_material(felt)
 	return mi
 
 
