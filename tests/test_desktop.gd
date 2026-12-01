@@ -19,6 +19,8 @@ func _run() -> void:
 	_check(is_equal_approx(load("res://scripts/vr_player.gd").hit_speed(1.7), BallPhysics.swing_ball_speed(1.7)),
 			"mouse swing and VR putter share one power curve")
 	_test_contact_speed()
+	_test_tempo()
+	await _test_wobble_swing()
 	await _test_swing()
 	await _test_crouch()
 	await _test_follow()
@@ -160,6 +162,81 @@ func _test_swing() -> void:
 	dp.end_swing()
 	dp.sensitivity = 1.0
 	await _free(main)
+
+
+## Builds a head history: pause at `back`, then forward at each speed (m/s)
+## for one frame of `dt` each.
+func _history(back: float, speeds: Array, dt := 1.0 / 60.0) -> Array[Vector2]:
+	var h: Array[Vector2] = []
+	for i in 4:
+		h.append(Vector2(back, dt))
+	var x := back
+	for v in speeds:
+		x -= v * dt
+		h.append(Vector2(x, dt))
+	return h
+
+
+func _test_tempo() -> void:
+	var steady := []
+	steady.resize(12)
+	steady.fill(1.5)
+	_check(absf(DP.tempo_change(_history(0.3, steady))) < 1e-4, "tempo: a steady push has no wobble")
+	var late := [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 2.0, 2.0, 2.0]
+	var c: float = DP.tempo_change(_history(0.3, late))
+	_check(c > 0.6, "tempo: a jab at the end reads as speeding up (%.2f)" % c)
+	var slow := [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 0.7, 0.7, 0.7]
+	c = DP.tempo_change(_history(0.3, slow))
+	_check(c < -0.6, "tempo: easing off into the ball reads as slowing down (%.2f)" % c)
+	_check(DP.tempo_change(_history(0.03, [1.0, 1.0, 1.0])) == 0.0, "tempo: a tiny tap (shorter than two windows) never wobbles")
+	var starved := []
+	for i in 20:
+		starved.append(0.0 if i % 4 == 2 else 1.6)
+	c = DP.tempo_change(_history(0.3, starved, 1.0 / 144.0))
+	_check(absf(c) < DP.WOBBLE_DEADZONE, "tempo: frames with no mouse input at 144 fps stay smooth (%.2f)" % c)
+	var gentle := []
+	for i in 12:
+		gentle.append(0.5 + i * 0.08)
+	c = DP.tempo_change(_history(0.3, gentle))
+	_check(absf(DP.face_turn_for(c)) < deg_to_rad(0.5), "tempo: a smoothly accelerating push barely turns the face (%.2f deg)" % rad_to_deg(DP.face_turn_for(c)))
+	_check(DP.face_turn_for(0.2) == 0.0 and is_equal_approx(DP.face_turn_for(1.0), deg_to_rad(DP.WOBBLE_MAX_DEG)) 			and is_equal_approx(DP.face_turn_for(-1.0), -deg_to_rad(DP.WOBBLE_MAX_DEG)), "face turn: none inside the dead zone, the most at a full change, sign kept")
+
+
+## Pushes slowly then jabs: the face closes and the ball starts left of the aim.
+func _test_wobble_swing() -> void:
+	for on in [true, false]:
+		var main := await _fresh_main()
+		var dp: Node = main.player
+		dp.wobble = on
+		var px: float = DP.SWING_PIXELS_PER_METRE
+		dp.start_swing()
+		for i in 20:
+			dp.swing_move(0.25 / 20.0 * px)
+			await physics_frame
+		await _frames(5)
+		var speeds := [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6]
+		for i in 60:
+			speeds.append(2.5)
+		for v in speeds:
+			dp.swing_move(-v / Engine.physics_ticks_per_second * px)
+			await physics_frame
+			if main.strokes > 0:
+				break
+		var vel: Vector3 = main.ball.linear_velocity
+		var aim: Vector3 = dp.aim_direction()
+		var angle := rad_to_deg(Vector3(vel.x, 0, vel.z).signed_angle_to(aim, Vector3.UP))
+		if on:
+			_check(main.strokes == 1 and angle < -0.5 and angle >= -DP.WOBBLE_MAX_DEG - 0.01, "a jab at the end closes the face: ball starts %.2f deg left of the aim" % -angle)
+			await process_frame
+			await process_frame
+			var face: Vector3 = dp._putter.global_basis.y
+			var face_angle := rad_to_deg(Vector3(face.x, 0, face.z).signed_angle_to(aim, Vector3.UP))
+			_check(absf(face_angle - angle) < 0.05, "the putter face visibly turns with it (%.2f deg)" % -face_angle)
+			_check(dp.last_swing.get("turn", 0.0) > 0.5 and dp._opt_last.text.contains("closed"), "the options readout names the closed face")
+		else:
+			_check(main.strokes == 1 and absf(angle) < 0.01, "with tempo wobble off the same jab goes straight")
+		dp.end_swing()
+		await _free(main)
 
 
 func _test_contact_speed() -> void:
@@ -363,6 +440,8 @@ func _test_options() -> void:
 	_check(main._hud_label.text.contains("power meter"), "the help text follows the stroke mode")
 	dp._opt_sens.value = 1.5
 	_check(is_equal_approx(dp.sensitivity, 1.5), "the slider sets the sensitivity")
+	dp._opt_wobble.pressed.emit()
+	_check(not dp.wobble, "the wobble button turns tempo wobble off")
 	dp._opt_cam.pressed.emit()
 	_check(dp.cam_mode == DP.CamMode.STAY, "the camera button cycles the follow mode")
 	dp._unhandled_input(o)
@@ -375,5 +454,5 @@ func _test_options() -> void:
 
 	main = await _fresh_main()
 	dp = main.player
-	_check(dp.stroke_mode == DP.Stroke.METER and is_equal_approx(dp.sensitivity, 1.5) and dp.cam_mode == DP.CamMode.STAY, "the options are saved and load next time")
+	_check(dp.stroke_mode == DP.Stroke.METER and is_equal_approx(dp.sensitivity, 1.5) and dp.cam_mode == DP.CamMode.STAY and not dp.wobble, "the options are saved and load next time")
 	await _free(main)

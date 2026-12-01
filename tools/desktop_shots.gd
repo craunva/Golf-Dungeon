@@ -53,6 +53,20 @@ func _run() -> void:
 	await _frames(60)
 	await _shot(args.out + "after.png")
 
+	# Tempo wobble: follow-through with the face closed by the full 3 degrees,
+	# seen close up from behind.
+	var dist: float = dp.distance
+	dp.distance = 0.6
+	dp.start_swing()
+	dp._swing_hit = true
+	dp._face_turn = deg_to_rad(DP.WOBBLE_MAX_DEG)
+	dp._swing_target = -0.12
+	await _frames(20)
+	await _shot(args.out + "wobble.png")
+	dp.end_swing()
+	dp._face_turn = 0.0
+	dp.distance = dist
+	dp.last_swing = {"head": 1.42, "ball": 1.48, "turn": 1.6}
 	dp.show_options(true)
 	await _frames(5)
 	await _shot(args.out + "options.png")

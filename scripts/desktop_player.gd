@@ -51,6 +51,18 @@ const BACKSWING_SPEED_RATIO := 21.0
 const SPEED_WINDOW := 0.03
 ## Slower than this at the ball and the head just stops against it.
 const MIN_HIT_HEAD_SPEED := 0.08
+## Tempo wobble (Casey, 2026-12-01: try it): a push whose speed changes sharply
+## just before contact turns the face a little, like a wobbly wrist in VR.
+## Speeding up into the ball closes the face (ball starts left), slowing down
+## opens it (right). Measured as the change in head speed between the last two
+## WOBBLE_WINDOW stretches, over the faster of them. Changes under
+## WOBBLE_DEADZONE count as smooth; the turn grows to WOBBLE_MAX_DEG at a
+## change of 100%. Strokes shorter than two windows (tiny taps) never wobble.
+## The drag meter has none. GUESSes.
+const WOBBLE_WINDOW := 0.05
+const WOBBLE_DEADZONE := 0.25
+const WOBBLE_MAX_DEG := 3.0
+const WOBBLE_MIN_SPEED := 0.3
 
 # --- Crouch to read ------------------------------------------------------------
 const CROUCH_BACK := 0.45       # camera distance behind the ball (m)
@@ -87,6 +99,8 @@ var distance := 1.4
 var stroke_mode := Stroke.SWING
 var cam_mode := CamMode.FOLLOW
 var sensitivity := 1.0
+## Tempo wobble on/off (options), on by default.
+var wobble := true
 ## Multiplayer will turn this off (Casey: slow-down is single player for now).
 var slowmo_allowed := true
 ## Off by default for a bit more challenge; L toggles it and the choice is saved.
@@ -105,6 +119,7 @@ var _head := 0.0                 # head position this physics step
 var _head_history: Array[Vector2] = []   # (head, frame time) per frame
 var _max_back := 0.0
 var _swing_hit := false
+var _face_turn := 0.0            # radians the face turned at contact (+ = closed, left)
 var _putt_spot := Vector3.ZERO   # where the ball was hit from (the follow-through stays there)
 ## Last stroke for the options readout: {head, ball} in m/s.
 var last_swing := {}
@@ -139,6 +154,7 @@ var _opt_stroke: Button
 var _opt_sens: HSlider
 var _opt_sens_label: Label
 var _opt_cam: Button
+var _opt_wobble: Button
 var _opt_aim: Button
 var _opt_last: Label
 
@@ -298,6 +314,7 @@ func start_swing() -> void:
 	_head = 0.0
 	_max_back = 0.0
 	_swing_hit = false
+	_face_turn = 0.0
 	_head_history.clear()
 	# Captured, so the mouse never runs out of screen mid-swing.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -341,10 +358,49 @@ func _step_swing(delta: float) -> void:
 		_swing_target = 0.0
 		return
 	var ball_speed := BallPhysics.swing_ball_speed(head_speed)
-	if game.take_putt(aim_direction(), ball_speed, BallPhysics.MAX_VR_PUTT_SPEED):
+	var turn := face_turn_for(tempo_change(_head_history)) if wobble else 0.0
+	if game.take_putt(aim_direction().rotated(Vector3.UP, turn), ball_speed, BallPhysics.MAX_VR_PUTT_SPEED):
 		_swing_hit = true
-		last_swing = {"head": head_speed, "ball": minf(ball_speed, BallPhysics.MAX_VR_PUTT_SPEED)}
+		_face_turn = turn
+		last_swing = {"head": head_speed, "ball": minf(ball_speed, BallPhysics.MAX_VR_PUTT_SPEED), "turn": rad_to_deg(turn)}
 		_refresh_options()
+
+
+## How sharply the head's speed changed just before contact: (speed over the
+## last WOBBLE_WINDOW - speed over the window before it) / the faster of the two
+## (at least WOBBLE_MIN_SPEED). +1 = all of the speed came in the last moment,
+## -1 = the head slowed almost to a stop. 0 when the forward stroke (after any
+## pause at the top) is shorter than two windows.
+static func tempo_change(history: Array[Vector2]) -> float:
+	var n := history.size()
+	if n < 3:
+		return 0.0
+	var first := n - 1
+	while first > 0 and history[first - 1].x >= history[first].x:
+		first -= 1
+	while first < n - 1 and is_equal_approx(history[first].x, history[first + 1].x):
+		first += 1
+	var i := n - 1
+	var t := 0.0
+	var marks: Array[Vector2] = []   # (index, time back from contact)
+	for target in [WOBBLE_WINDOW, 2.0 * WOBBLE_WINDOW]:
+		while i > first and t < target - 1e-6:
+			t += history[i].y
+			i -= 1
+		if t < target - 1e-6:
+			return 0.0
+		marks.append(Vector2(i, t))
+	var a := int(marks[0].x)
+	var b := int(marks[1].x)
+	var v_last := (history[a].x - history[n - 1].x) / marks[0].y
+	var v_prev := (history[b].x - history[a].x) / (marks[1].y - marks[0].y)
+	return clampf((v_last - v_prev) / maxf(maxf(v_last, v_prev), WOBBLE_MIN_SPEED), -1.0, 1.0)
+
+
+## Face turn (radians, + = closed / left) for a tempo change.
+static func face_turn_for(change: float) -> float:
+	var amount := clampf((absf(change) - WOBBLE_DEADZONE) / (1.0 - WOBBLE_DEADZONE), 0.0, 1.0)
+	return signf(change) * deg_to_rad(WOBBLE_MAX_DEG) * amount
 
 
 ## Forward head speed at the last sample of `history` ((head, frame time) per
@@ -616,7 +672,14 @@ func _update_putter(ball_pos: Vector3) -> void:
 	var z := (grip_pos - head_pos).normalized()
 	var x := dir.cross(z).normalized()
 	var y := z.cross(x)
-	_putter.global_transform = Transform3D(Basis(x, y, z), grip_pos)
+	var xf := Transform3D(Basis(x, y, z), grip_pos)
+	if hit_follow and _face_turn != 0.0:
+		# A wobbly push leaves the face turned through the follow-through, so
+		# the player sees why the ball started off line: the club twists about
+		# the head, the way a rolled wrist turns it.
+		var twist := Transform3D(Basis(Vector3.UP, _face_turn), Vector3.ZERO)
+		xf = Transform3D.IDENTITY.translated(head_pos) * twist * Transform3D.IDENTITY.translated(-head_pos) * xf
+	_putter.global_transform = xf
 
 
 # --- Options -------------------------------------------------------------------
@@ -629,6 +692,7 @@ func _load_settings() -> void:
 	stroke_mode = clampi(cfg.get_value("desktop", "stroke", Stroke.SWING), 0, 1) as Stroke
 	cam_mode = clampi(cfg.get_value("desktop", "camera", CamMode.FOLLOW), 0, 2) as CamMode
 	sensitivity = clampf(cfg.get_value("desktop", "swing_sensitivity", 1.0), MIN_SENSITIVITY, MAX_SENSITIVITY)
+	wobble = cfg.get_value("desktop", "tempo_wobble", true)
 
 
 func _save_settings() -> void:
@@ -638,6 +702,7 @@ func _save_settings() -> void:
 	cfg.set_value("desktop", "stroke", stroke_mode)
 	cfg.set_value("desktop", "camera", cam_mode)
 	cfg.set_value("desktop", "swing_sensitivity", sensitivity)
+	cfg.set_value("desktop", "tempo_wobble", wobble)
 	cfg.save(settings_path)
 
 
@@ -657,6 +722,12 @@ func set_stroke_mode(m: Stroke) -> void:
 
 func set_cam_mode(m: CamMode) -> void:
 	cam_mode = m
+	_save_settings()
+	_refresh_options()
+
+
+func set_wobble(on: bool) -> void:
+	wobble = on
 	_save_settings()
 	_refresh_options()
 
@@ -682,8 +753,9 @@ func _build_options(layer: CanvasLayer) -> void:
 	options.anchor_bottom = 0.5
 	options.offset_left = -230
 	options.offset_right = 230
-	options.offset_top = -200
-	options.offset_bottom = 200
+	# Sits a little below centre, clear of the HUD text in the top left.
+	options.offset_top = -170
+	options.offset_bottom = 270
 	options.visible = false
 	layer.add_child(options)
 	var box := VBoxContainer.new()
@@ -704,6 +776,9 @@ func _build_options(layer: CanvasLayer) -> void:
 		if not is_equal_approx(v, sensitivity):
 			set_sensitivity(v))
 	box.add_child(_opt_sens)
+	_opt_wobble = UIStyle.button("")
+	_opt_wobble.pressed.connect(func(): set_wobble(not wobble))
+	box.add_child(_opt_wobble)
 	_opt_cam = UIStyle.button("")
 	_opt_cam.pressed.connect(func(): set_cam_mode(((cam_mode + 1) % 3) as CamMode))
 	box.add_child(_opt_cam)
@@ -726,10 +801,14 @@ func _refresh_options() -> void:
 	_opt_sens.set_value_no_signal(sensitivity)
 	_opt_sens_label.visible = stroke_mode == Stroke.SWING
 	_opt_sens.visible = stroke_mode == Stroke.SWING
+	_opt_wobble.text = "Tempo wobble: " + ("on (a jerky push turns the face)" if wobble else "off")
+	_opt_wobble.visible = stroke_mode == Stroke.SWING
 	_opt_cam.text = "Camera after a putt: " + CAM_NAMES[cam_mode]
 	_opt_aim.text = "Aim line: " + ("on" if show_aim_line else "off")
 	if last_swing.has("head"):
-		_opt_last.text = "Last putt: head %.2f m/s, ball %.2f m/s. Try a medium putt on a flat stretch: a 1 m/s head rolls the ball about 0.75 m, 2 m/s about 2 m." % [last_swing.head, last_swing.ball]
+		var t: float = last_swing.get("turn", 0.0)
+		var face := "face square" if absf(t) < 0.05 else "face %.1f° %s" % [absf(t), "closed (left)" if t > 0.0 else "open (right)"]
+		_opt_last.text = "Last putt: head %.2f m/s, ball %.2f m/s, %s. A 1 m/s head rolls the ball about 0.75 m on the flat, 2 m/s about 2 m." % [last_swing.head, last_swing.ball, face]
 	elif last_swing.has("ball"):
 		_opt_last.text = "Last putt: ball %.2f m/s." % last_swing.ball
 	else:
