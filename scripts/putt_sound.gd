@@ -2,7 +2,7 @@ class_name PuttSound
 extends RefCounted
 ## The sound of the putter meeting the ball (design doc "Desktop putting feel",
 ## feel cues). A soft tick for gentle putts blends into a solid clack for hard
-## ones, louder and a little lower the harder the hit. Both sounds are made in
+## ones, louder and a little lower the harder the hit. Woody, not metallic. Both sounds are made in
 ## code (no audio files), once, and shared. Desktop and VR use the same one
 ## through main.take_putt, so it never tells the platforms apart.
 
@@ -24,7 +24,7 @@ static func params(speed: float) -> Dictionary:
 	return {
 		"tick_db": loud + linear_to_db(maxf(1.0 - t, 0.001)),
 		"clack_db": loud + linear_to_db(maxf(t, 0.001)),
-		"pitch": lerpf(1.12, 0.9, clampf(speed / 8.0, 0.0, 1.0)),
+		"pitch": lerpf(1.08, 0.9, clampf(speed / 8.0, 0.0, 1.0)),
 	}
 
 
@@ -48,41 +48,51 @@ static func play(parent: Node, pos: Vector3, speed: float) -> Dictionary:
 	return p
 
 
-## A short bright tick: a high ping and a touch of noise, gone in ~40 ms.
+## A soft tick: a muffled knock, mostly filtered noise with a low body, ~40 ms.
+## (Casey, 2026-12-01: the first version was metallic and glassy; pure high
+## sine partials ring like glass, so these are low, short and noise-led.)
 static func tick_stream() -> AudioStreamWAV:
 	if _tick == null:
-		_tick = _make(0.045, [[2600.0, 1.0], [5200.0, 0.3]], 0.006, 0.25)
+		_tick = _make(0.05, [[650.0, 0.5, 0.004], [1050.0, 0.2, 0.003], [260.0, 0.4, 0.008]], 0.9, 1600.0, 0.004)
 	return _tick
 
 
-## A fuller clack: lower partials and a sharper knock, ringing ~100 ms.
+## A solid clack: a woody knock with a deeper thump under it, ~90 ms.
 static func clack_stream() -> AudioStreamWAV:
 	if _clack == null:
-		_clack = _make(0.11, [[950.0, 1.0], [1780.0, 0.6], [3100.0, 0.25]], 0.02, 0.5)
+		_clack = _make(0.09, [[520.0, 0.7, 0.007], [930.0, 0.35, 0.005], [170.0, 0.6, 0.016]], 1.0, 1700.0, 0.006)
 	return _clack
 
 
-## Sine partials [[hz, gain]] with an exponential decay `tau` (s), plus a noise
-## transient of `knock` strength in the first few milliseconds. 16-bit mono.
-static func _make(length: float, partials: Array, tau: float, knock: float) -> AudioStreamWAV:
+## Damped sine partials [[hz, gain, decay s]] under a burst of low-passed noise
+## (`noise` gain, `cutoff` Hz, `noise_tau` s decay): the noise is the knock,
+## the partials give it a wooden body. Normalised, 16-bit mono.
+static func _make(length: float, partials: Array, noise: float, cutoff: float, noise_tau: float) -> AudioStreamWAV:
 	var n := int(length * MIX_RATE)
-	var data := PackedByteArray()
-	data.resize(n * 2)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var total := 0.0
-	for pr in partials:
-		total += pr[1]
+	var k := 1.0 - exp(-TAU * cutoff / MIX_RATE)   # one-pole low-pass
+	var lp1 := 0.0
+	var lp2 := 0.0
+	var samples := PackedFloat32Array()
+	samples.resize(n)
+	var peak := 1e-6
 	for i in n:
 		var t := float(i) / MIX_RATE
 		var v := 0.0
 		for pr in partials:
-			v += sin(TAU * pr[0] * t) * pr[1]
-		v = v / total * exp(-t / tau)
-		v += rng.randf_range(-1.0, 1.0) * knock * exp(-t / 0.0015)
-		# Tiny fade-in so the start does not pop.
-		v *= minf(1.0, t / 0.0004)
-		data.encode_s16(i * 2, int(clampf(v * 0.8, -1.0, 1.0) * 32767.0))
+			v += sin(TAU * pr[0] * t) * pr[1] * exp(-t / pr[2])
+		# Two poles, so the noise is soft rather than hissy.
+		lp1 += (rng.randf_range(-1.0, 1.0) - lp1) * k
+		lp2 += (lp1 - lp2) * k
+		v += lp2 * noise * 3.0 * exp(-t / noise_tau)
+		v *= minf(1.0, t / 0.0005)   # no click at the very start
+		samples[i] = v
+		peak = maxf(peak, absf(v))
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in n:
+		data.encode_s16(i * 2, int(clampf(samples[i] / peak * 0.85, -1.0, 1.0) * 32767.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = MIX_RATE

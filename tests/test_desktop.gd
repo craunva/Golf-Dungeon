@@ -259,6 +259,19 @@ func _test_contact_speed() -> void:
 	_check(is_equal_approx(DP.contact_speed(h), 5.0), "contact speed: the backswing itself is not counted (%.2f)" % DP.contact_speed(h))
 
 
+func _brightness(st: AudioStreamWAV) -> float:
+	var n := st.data.size() / 2
+	var e := 0.0
+	var ed := 0.0
+	var prev := 0.0
+	for i in n:
+		var v := float(st.data.decode_s16(i * 2))
+		e += v * v
+		ed += (v - prev) * (v - prev)
+		prev = v
+	return sqrt(ed / maxf(e, 1.0))
+
+
 func _putter_head(dp: Node) -> Vector3:
 	var p: Node3D = dp._putter
 	return p.global_position - p.global_basis.z * PutterModel.LENGTH
@@ -483,6 +496,11 @@ func _test_milestone2() -> void:
 	var tick := PuttSound.tick_stream()
 	var clack := PuttSound.clack_stream()
 	_check(tick.data.size() > 1000 and clack.data.size() > tick.data.size() and clack.get_length() < 0.2, "tick and clack are made in code, short, clack longer")
+	# Not glassy (Casey): little high-frequency energy. The first difference of
+	# a signal over the signal itself is about 0.07 for 500 Hz, 0.37 for 2.6 kHz.
+	for st in [tick, clack]:
+		var hf := _brightness(st)
+		_check(hf < 0.2, "the %s is woody, not glassy (brightness %.2f)" % ["tick" if st == tick else "clack", hf])
 	main = await _fresh_main()
 	main.take_putt(Vector3.FORWARD, 0.5)
 	_check(main.last_putt_sound.get("tick_db", -99.0) > main.last_putt_sound.get("clack_db", -99.0), "every putt plays its sound (soft: tick)")

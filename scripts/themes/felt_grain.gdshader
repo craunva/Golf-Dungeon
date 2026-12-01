@@ -1,23 +1,24 @@
-// Felt with slope grain: short brushed streaks that run downhill, thick at
-// the uphill end and tapering to a point, so a slope's fall reads at a glance
-// without an aim line (design doc "Desktop putting feel": slope hints are part
-// of the map, the same for desktop and VR). Flat felt shows no streaks; they
-// fade in with steepness. Used on the felt overlays of shaped tiles, ramps and
-// sculpted small floor. Works in the mesh's own space, so a scaled tabletop
-// model shows the same grain as life size.
+// Felt with slope lines (Casey's sketch, 2026-12-01): light stripes across a
+// slope at equal height steps, like contour lines, each with a row of small
+// teeth hanging off its downhill side, so the stripes are closer together the
+// steeper the slope and the teeth point the way the ball will roll. Flat felt
+// shows nothing. Used on the felt overlays of shaped tiles, ramps and sculpted
+// small floor (design doc "Desktop putting feel": slope hints are part of the
+// map, the same for desktop and VR). Works in the mesh's own space, so the
+// workshop's scaled tabletop model shows the same lines as life size.
 shader_type spatial;
 render_mode cull_back;
 
 uniform vec4 felt_color : source_color = vec4(0.31, 0.48, 0.23, 1.0);
-uniform vec4 grain_color : source_color = vec4(0.55, 0.68, 0.38, 1.0);
-uniform float grain_strength = 0.3;
-uniform float cell = 0.13;          // one possible streak per cell (m)
-uniform float density = 0.5;        // share of cells that get a streak
-uniform float streak_length = 0.2;  // m
-uniform float streak_width = 0.011; // m at the thick end
-uniform float slope_start = 0.025;  // sin(slope) where streaks begin to show
-uniform float slope_full = 0.12;    // and where they are at full strength
-uniform float fade_far = 9.0;       // streaks fade out by this distance (m)
+uniform vec4 line_color : source_color = vec4(0.55, 0.68, 0.38, 1.0);
+uniform float line_strength = 0.55;
+uniform float height_step = 0.06;   // a stripe every this much height (m)
+uniform float line_width = 0.012;   // stripe thickness (m)
+uniform float tooth_width = 0.06;   // m along the stripe
+uniform float tooth_depth = 0.045;  // m downhill
+uniform float slope_start = 0.03;   // sin(slope) where stripes begin to show
+uniform float slope_full = 0.08;    // and where they are at full strength
+uniform float fade_far = 10.0;      // stripes fade out by this distance (m)
 
 varying vec3 local_pos;
 varying vec3 local_normal;
@@ -27,43 +28,49 @@ void vertex() {
 	local_normal = NORMAL;
 }
 
-float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
 void fragment() {
 	vec3 n = normalize(local_normal);
-	vec2 h = n.xz;                 // points downhill
-	float s = length(h);
+	if (n.y < 0.0) {
+		n = -n;   // whichever way a mesh was wound, read the slope from above
+	}
+	float s = length(n.xz);
 	float a = 0.0;
-	if (s > slope_start) {
-		vec2 d = h / s;
+	if (s > slope_start && n.y > 0.2) {
+		vec2 d = n.xz / s;                // downhill
 		vec2 across = vec2(-d.y, d.x);
-		vec2 p = local_pos.xz;
-		vec2 id = floor(p / cell);
-		for (int j = -1; j <= 1; j++) {
-			for (int i = -1; i <= 1; i++) {
-				vec2 cid = id + vec2(float(i), float(j));
-				if (hash(cid + 7.31) > density) {
-					continue;
-				}
-				vec2 c = (cid + vec2(hash(cid), hash(cid + 1.73))) * cell;
-				vec2 r = p - c;
-				float along = dot(r, d) / streak_length;   // -0.5 uphill .. 0.5 downhill
-				if (abs(along) > 0.5) {
-					continue;
-				}
-				float off = dot(r, across);
-				float w = max(streak_width * (0.5 - along), 1e-4);
-				float aa = fwidth(off);
-				// Streaks thinner than about a pixel would only shimmer: fade them.
-				float legible = 1.0 - smoothstep(streak_width * 0.4, streak_width * 1.2, aa);
-				a = max(a, (1.0 - smoothstep(w - aa, w + aa, abs(off))) * legible);
-			}
+		float tan_slope = s / n.y;
+		// Height in stripe units; stripes sit half a step off so level floor
+		// heights (multiples of 0.125 m) never carry one.
+		float f = local_pos.y / height_step - 0.5;
+		float above = ceil(f);
+		// Metres downhill from the stripe above, and to the nearest stripe.
+		float down = (above - f) * height_step / tan_slope;
+		float near = min(down, height_step / tan_slope - down);
+		float along = dot(local_pos.xz, across) / tooth_width;
+		// From the continuous height, not `down`, which jumps at each stripe.
+		float aa = max(fwidth(f) * height_step / tan_slope, 1e-5);
+		// A stripe never drawn thinner than two pixels; when it would be, it is
+		// widened and dimmed by the same amount, so it fades with distance
+		// instead of breaking up.
+		float lw = max(line_width, 2.0 * aa);
+		float line = (1.0 - smoothstep(lw * 0.5 - aa, lw * 0.5 + aa, near)) * line_width / lw;
+		// Teeth: a triangle under the stripe every tooth_width, its point downhill.
+		float half_w = 0.5 * (1.0 - down / tooth_depth);
+		float u = abs(fract(along) - 0.5) * tooth_width;
+		float tooth = 0.0;
+		if (down < tooth_depth) {
+			float aa_u = max(fwidth(along) * tooth_width, 1e-5);
+			tooth = 1.0 - smoothstep(half_w * tooth_width - aa_u, half_w * tooth_width + aa_u, u);
+			// Teeth only a pixel or two deep would just sparkle.
+			tooth *= 1.0 - smoothstep(tooth_depth * 0.2, tooth_depth * 0.45, max(aa, aa_u));
 		}
+		a = max(line, tooth);
+		// Stripes packed closer than a few pixels apart become noise: fade.
+		float spacing = height_step / tan_slope;
+		a *= 1.0 - smoothstep(spacing * 0.12, spacing * 0.25, aa);
 		a *= smoothstep(slope_start, slope_full, s);
 		a *= 1.0 - smoothstep(fade_far * 0.6, fade_far, length(VERTEX));
 	}
-	ALBEDO = mix(felt_color.rgb, grain_color.rgb, a * grain_strength);
+	ALBEDO = mix(felt_color.rgb, line_color.rgb, a * line_strength);
 	ROUGHNESS = 0.95;
 }

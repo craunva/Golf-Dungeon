@@ -437,9 +437,9 @@ static func _shaped_slab_mesh(tile: Dictionary, wc: Vector3i, n: int, bottom_y: 
 
 
 ## Visual only, for shaped floors: a smooth-shaded copy of the felt 2 mm above
-## it with the slope grain shader (streaks running downhill), so hills, mounds
-## and dips read from the tee. Before 2026-12-01 these were tinted lighter on
-## rises and darker in dips; Casey chose grain lines instead.
+## it with the slope line shader (stripes across the slope with teeth pointing
+## downhill), so hills, mounds and dips read from the tee. Before 2026-12-01
+## these were tinted lighter on rises and darker in dips; Casey chose lines.
 const GRAIN_SHADER := preload("res://scripts/themes/felt_grain.gdshader")
 static var _grain_mats := {}
 
@@ -452,7 +452,7 @@ static func grain_material(felt: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = GRAIN_SHADER
 	m.set_shader_parameter("felt_color", felt)
-	m.set_shader_parameter("grain_color", felt.lightened(0.3))
+	m.set_shader_parameter("line_color", felt.lightened(0.45))
 	_grain_mats[key] = m
 	return m
 

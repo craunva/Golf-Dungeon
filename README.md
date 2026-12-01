@@ -21,7 +21,7 @@
 - Hold C or the middle mouse button: crouch to ball height and read the line.
 - After a putt the camera follows the ball (pulls back for jumps, closes in near the cup, briefly slows down for a near miss or lip-out, watches a fall from the edge).
 - Every putt clicks: a soft tick for gentle putts up to a solid clack for hard ones. Hard hits give the camera a small nod.
-- Slopes have faint grain streaks running downhill (thick end uphill), on desktop and in VR.
+- Slopes carry light stripes across them with small teeth pointing downhill; the steeper the slope, the closer the stripes. Same on desktop and in VR.
 - O: putting options (stroke mode, swing sensitivity, tempo wobble, camera kick, camera after a putt: follow / stay at the ball / overhead, aim line). L toggles the aim line (off by default).
 - Mouse wheel: zoom. R: reset the hole. M: back to the hole menu.
 
