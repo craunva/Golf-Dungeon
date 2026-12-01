@@ -289,6 +289,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				kb.physics_material_override = kphys
 				root.add_child(kb)
 				_add_kicker(kb, Vector3(xz.x, base_y, xz.y), o.r, float(ks[0]), float(ks[1]), float(ks[2]), theme)
+				# The sheer back and the sides are rail (70% bounce): on the
+				# kicker's own zero-bounce body a ball hitting the back stuck
+				# to it (Casey, 2026-12-01).
+				_add_kicker_skins(walls, Vector3(xz.x, base_y, xz.y), o.r, float(ks[0]), float(ks[1]), float(ks[2]))
 			"rock":
 				# A low lumpy boulder. Collision is a short cylinder so the ball
 				# bounces off it sideways rather than riding up a sphere.
@@ -841,6 +845,53 @@ static func _add_kicker(body: StaticBody3D, pos: Vector3, r: int, width: float, 
 	lip.transform = xf.translated_local(Vector3(0, height - 0.002, -l + 0.015))
 	lip.material_override = theme.material("accent")
 	body.add_child(lip)
+
+
+## Thin rail-material shells just outside a kicker's back and sides (on the
+## rails' body), so only the slope keeps the kicker's no-bounce material. They
+## stop KICKER_SKIN_DROP below the lip and the slope, so a ball rolling up or
+## off the lip never touches them.
+const KICKER_SKIN := 0.01
+const KICKER_SKIN_DROP := 0.01
+
+static func _add_kicker_skins(body: StaticBody3D, pos: Vector3, r: int, width: float, height: float, run: float) -> void:
+	var w := width / 2
+	var l := run / 2
+	var sink := 0.03
+	var front := l + sink * run / height
+	var top := height - KICKER_SKIN_DROP
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(r)), pos)
+	# Back. Its top slopes steeply down away from the lip (3 in 1), so the
+	# ball's crest probe (ball.gd) never takes it for floor just past the lip
+	# and folds a jump flat.
+	var back := CollisionShape3D.new()
+	var bs := ConvexPolygonShape3D.new()
+	var bpts := PackedVector3Array()
+	for x in [-w - KICKER_SKIN, w + KICKER_SKIN]:
+		bpts.append(Vector3(x, -sink, -l))
+		bpts.append(Vector3(x, -sink, -l - KICKER_SKIN))
+		bpts.append(Vector3(x, top, -l))
+		bpts.append(Vector3(x, top - 3 * KICKER_SKIN, -l - KICKER_SKIN))
+	bs.points = bpts
+	back.shape = bs
+	back.transform = xf
+	back.name = "KickerBack"
+	body.add_child(back, true)
+	# Sides: the wedge's profile, lowered KICKER_SKIN_DROP under the slope.
+	var foot := front - KICKER_SKIN_DROP * (front + l) / (height + sink)
+	for sx in [-1.0, 1.0]:
+		var pts := PackedVector3Array()
+		for x in [sx * w, sx * (w + KICKER_SKIN)]:
+			pts.append(Vector3(x, -sink, foot))
+			pts.append(Vector3(x, -sink, -l))
+			pts.append(Vector3(x, top, -l))
+		var side := CollisionShape3D.new()
+		var ss := ConvexPolygonShape3D.new()
+		ss.points = pts
+		side.shape = ss
+		side.transform = xf
+		side.name = "KickerSide"
+		body.add_child(side, true)
 
 
 static func _add_pit_dressing(root: Node3D, tile: Dictionary, theme: HoleTheme) -> void:

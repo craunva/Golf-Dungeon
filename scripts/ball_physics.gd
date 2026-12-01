@@ -134,6 +134,11 @@ const WALL_BOUNCE := 0.7
 ## Low on purpose: a rolling ball's spin rubs on the rail and friction there
 ## turns into a hop. With 0.1 the ball keeps its speed along the rail.
 const WALL_FRICTION := 0.0
+## Steep floor faces (ledge steps, trench walls) bounce in script like a rail
+## (`GolfBall._bounce_off_floor_faces`): speeds into the face below this are
+## left alone, and the face is looked for this far past the ball's surface.
+const FACE_BOUNCE_MIN_SPEED := 0.05
+const FACE_PROBE := 0.004
 
 # --- Jolt engine settings (set in project.godot, checked by the tests) ----
 ## Jolt ignores bounce below this impact speed. Its default of 1 m/s made the

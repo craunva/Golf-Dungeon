@@ -218,6 +218,8 @@ func _physics_process(delta: float) -> void:
 			v += ln * (into * BallPhysics.LANDING_BOUNCE - v.dot(ln))
 			linear_velocity = v
 			ground = {}   # it is in the air again
+	if _cup_mode == CupMode.NONE:
+		v = _bounce_off_floor_faces(v)
 	_was_grounded = not ground.is_empty()
 	_air_frames = 0 if _was_grounded else _air_frames + 1
 	if _was_grounded:
@@ -268,6 +270,46 @@ func _physics_process(delta: float) -> void:
 	else:
 		_slow_time = 0.0
 	_last_velocity = linear_velocity
+
+
+## Steep faces of the floor itself (a ledge's step, a trench wall, the edge
+## of raised small floor) are part of the CSG floor, which cannot take a
+## physics material, so the engine stopped the ball dead on them. Bounce off
+## them like a rail: WALL_BOUNCE of the speed into the face comes back.
+## Returns the (maybe changed) velocity.
+func _bounce_off_floor_faces(v: Vector3) -> Vector3:
+	var flat_last := Vector3(_last_velocity.x, 0, _last_velocity.z)
+	if flat_last.length() < BallPhysics.FACE_BOUNCE_MIN_SPEED and Vector3(v.x, 0, v.z).length() < BallPhysics.FACE_BOUNCE_MIN_SPEED:
+		return v
+	for c in cups:
+		if Vector2(global_position.x - c.x, global_position.z - c.z).length() < HoleBuilder.CUP_RADIUS + RADIUS * 2:
+			return v   # the cup's own wall is the cup code's business
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = RADIUS + BallPhysics.FACE_PROBE
+	q.shape = sphere
+	q.transform = Transform3D(Basis.IDENTITY, global_position)
+	q.collision_mask = HoleBuilder.FLOOR_LAYER
+	q.exclude = [get_rid()]
+	var pts := get_world_3d().direct_space_state.collide_shape(q, 8)
+	var best_n := Vector3.ZERO
+	var best_into := 0.0
+	for i in range(1, pts.size(), 2):
+		var n: Vector3 = global_position - pts[i]
+		if n.length() < 1e-5:
+			continue
+		n = n.normalized()
+		if absf(n.y) > 0.5:
+			continue   # floor or ceiling, not a face
+		var into := maxf(-v.dot(n), -_last_velocity.dot(n))
+		if into > best_into:
+			best_into = into
+			best_n = n
+	if best_into < BallPhysics.FACE_BOUNCE_MIN_SPEED:
+		return v
+	v += best_n * (best_into * BallPhysics.WALL_BOUNCE - v.dot(best_n))
+	linear_velocity = v
+	return v
 
 
 ## The floor under the ball, if it is touching it: {normal, distance} where

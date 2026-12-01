@@ -27,6 +27,7 @@ func _run() -> void:
 	await _test_ledge()
 	await _test_gap()
 	await _test_wall_jump()
+	await _test_bouncy_faces()
 	_test_planner_and_bot(h)
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -138,6 +139,55 @@ func _test_wall_jump() -> void:
 	main.ball.putt(Vector3.FORWARD, 3.2)
 	await _until(func(): return main.ball.at_rest or main.is_holed, 900)
 	_check(main.ball.global_position.z < -26.1 or main.is_holed, "a firm putt jumps the low wall (z %.2f)" % main.ball.global_position.z)
+
+
+## Putt the ball from `from` along `dir` into something and return how much
+## of its speed came back: fastest speed against `dir` afterwards over the
+## speed it had just before it turned round.
+func _rebound(from: Vector3, dir: Vector3, speed: float) -> float:
+	main.ball.place(from)
+	await _frames(4)
+	main.ball.putt(dir, speed)
+	var into := 0.0
+	var back := 0.0
+	for i in 120:
+		await physics_frame
+		var along: float = (main.ball.linear_velocity as Vector3).dot(dir)
+		if back == 0.0 and along > 0.0:
+			into = along
+		back = maxf(back, -along)
+	return back / maxf(into, 0.001)
+
+
+## Casey (2026-12-01): a kicker's back stuck the ball (no bounce), and the
+## channel between the wall-jump kicker and its low wall shut a ball in.
+## Kicker backs and sides and the floor's own steep faces now bounce like a
+## rail, and the low wall leaves room at each end.
+func _test_bouncy_faces() -> void:
+	main.reset_hole()   # the wall jump test may have holed out
+	# The wall jump's kicker back is at z -25.75, the low wall from -25.99.
+	var back := await _rebound(Vector3(0, 0, -25.9), Vector3.BACK, 1.0)
+	_check(back > 0.55 and back < 0.8, "a ball rolled into a kicker's back bounces off like a rail (%.0f%% of its speed back)" % (back * 100))
+	var skins := 0
+	for n in main.find_children("*KickerSide*", "CollisionShape3D", true, false):
+		skins += 1
+	_check(skins == 4 and main.find_children("*KickerBack*", "CollisionShape3D", true, false).size() == 2, "each kicker has rail shells on its back and both sides (%d sides)" % skins)
+	# The step face of the ledge, from the lower floor.
+	var face_z := -17.0
+	for i in 200:
+		var z := -17.0 - i * 0.01
+		if _floor_at(0, z) < 0.25:
+			face_z = z
+			break
+	var ledge := await _rebound(Vector3(0, 0, face_z - 0.4), Vector3.BACK, 1.0)
+	_check(ledge > 0.55 and ledge < 0.8, "a ball rolled into the ledge's step face bounces off like a rail (%.0f%% back, face at z %.2f)" % [ledge * 100, face_z])
+	# Dropped in the channel behind the kicker, the ball putts out round the
+	# end of the wall and carries on.
+	main.ball.place(Vector3(0.68, 0, -25.87))
+	await _frames(4)
+	main.ball.putt(Vector3.FORWARD, 1.0)
+	await _until(func(): return main.ball.at_rest or main.is_holed, 900)
+	_check(main.ball.global_position.z < -26.2, "a ball in the channel behind the kicker gets out past the end of the low wall (z %.2f)" % main.ball.global_position.z)
 
 
 ## The planner models jumps, drops and slopes: it finds a way round the

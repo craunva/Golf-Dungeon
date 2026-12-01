@@ -22,6 +22,9 @@ const MAX_DIFFICULTY := 5
 ## Largest footprint in cells (x and z).
 const MAX_SPAN := 12
 const DEFAULT_ATTEMPTS := 400
+## Wall jumps: room left between the low wall and each rail (m), so a ball
+## that drops into the channel behind the kicker can get out.
+const WALL_JUMP_GAP := 0.2
 
 const TURN_LEFT := {"n": "w", "w": "s", "s": "e", "e": "n"}
 const TURN_RIGHT := {"n": "e", "e": "s", "s": "w", "w": "n"}
@@ -656,7 +659,10 @@ class _Walk:
 			reserved[c] = true
 		return _ahead(cells, h, level)
 
-	## A full-width kicker and, just past its lip, a low wall to jump.
+	## A full-width kicker and, just past its lip, a low wall to jump. The wall
+	## stops WALL_JUMP_GAP short of each rail: a ball that lands in the
+	## channel between kicker and wall can putt out round an end (it was
+	## shut in on all four sides, a soft lock, Casey 2026-12-01).
 	func _wall_jump(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
 		var cells := _run(cell, from, h, 1)
 		if cells.is_empty():
@@ -666,7 +672,7 @@ class _Walk:
 		objects.append({"type": "kicker", "x": cell.x, "y": level, "z": cell.y, "r": r,
 				"params": {"offset": [0.0, 0.45], "size": [1.6, 0.12, 0.4]}})
 		objects.append({"type": "low_wall", "x": cell.x, "y": level, "z": cell.y, "r": r,
-				"params": {"offset": [0.0, -0.05], "size": [1.6, 0.06, 0.12]}})
+				"params": {"offset": [0.0, -0.05], "size": [1.6 - 2 * HoleGenerator.WALL_JUMP_GAP, 0.06, 0.12]}})
 		level_of[cell] = level
 		no_decor[cell] = true
 		reserved[cell] = true

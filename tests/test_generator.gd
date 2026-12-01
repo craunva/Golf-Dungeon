@@ -118,6 +118,11 @@ func _test_rules() -> void:
 				var with_wall := h.objects.any(func(w): return w.type == "low_wall" and w.x == o.x and w.z == o.z)
 				if not on_gap and not with_wall:
 					bad.append("seed %d has a kicker with no purpose" % seed)
+			# A wall jump's low wall leaves a way out of the channel behind the
+			# kicker at each end (it used to shut a ball in, Casey 2026-12-01).
+			for o in h.objects:
+				if o.type == "low_wall" and float(o.params.size[0]) > 1.6 - 2 * HoleGenerator.WALL_JUMP_GAP + 0.001:
+					bad.append("seed %d has a low wall with no way round it" % seed)
 			total.open += h.open_edges.size()
 			total.par += h.par
 			total.levels += top
