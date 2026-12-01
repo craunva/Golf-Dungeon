@@ -27,6 +27,7 @@ func _run() -> void:
 	_test_round_trip()
 	await _test_referee()
 	_test_placement()
+	_test_combat_plan()
 	_test_pictures()
 	await _test_plain_hole()
 	await _test_solo_zone_and_hole()
@@ -292,13 +293,10 @@ func _test_placement() -> void:
 	var counts: Array[int] = []
 	var ok := true
 	var why := ""
-	for d in [1, 3, 5]:
-		var h := HoleGenerator.generate(d, 7)
-		if h == null:
-			ok = false
-			why = "no hole at %d" % d
-			continue
-		_no_enemies(h)
+	# Hand-made holes (generating holes here took seconds; test_generator
+	# covers generated ones).
+	for path in ["res://holes/crypt_sampler.json", "res://holes/v_room.json"]:
+		var h := _no_enemies(HoleData.load_json(path))
 		var list := CombatRules.place_enemies(h, 11, KINDS3)
 		counts.append(list.size())
 		var planner := HolePlanner.new(h)
@@ -321,7 +319,7 @@ func _test_placement() -> void:
 			ok = false
 			why = "not repeatable"
 	_check(ok, "placed enemies stand on the floor, 1.8 m+ from tee and cup, 2.5 m apart, facing in 15 degree steps, same seed same spots %s" % why)
-	_check(counts.size() == 3 and counts.min() >= 1 and counts[0] + counts[1] + counts[2] >= 5, "difficulty 1/3/5 holes take %s of 3 enemies" % [counts])
+	_check(counts.size() == 2 and counts.min() >= 1 and counts[0] + counts[1] >= 3, "Crypt Sampler and The V take %s of 3 enemies" % [counts])
 	# As hole objects: saved with the hole, read back to the same spots.
 	var crypt := HoleData.load_json("res://holes/crypt_sampler.json")
 	var placed := CombatRules.place_enemies(crypt, 3, [CombatRules.SLIME, CombatRules.CASTER])
@@ -342,6 +340,28 @@ func _test_placement() -> void:
 	var planner2 := HolePlanner.new(back)
 	var e0: Vector3 = found[0].pos
 	_check(not planner2.clear(Vector2(e0.x, e0.z)), "the planner treats a cutout as an obstacle (putts go round it)")
+
+
+## The generator's enemy plan by campaign progress (the real generated
+## holes are checked in test_generator).
+func _test_combat_plan() -> void:
+	var rng := RandomNumberGenerator.new()
+	var none := [0, 0]
+	var focus := [0, 0]
+	var casters := [0, 0]
+	for k in 2:
+		rng.seed = 99
+		for i in 400:
+			var plan := HoleGenerator.combat_plan(0.0 if k == 0 else 1.0, rng)
+			if plan.kinds.is_empty():
+				none[k] += 1
+			if plan.focus:
+				focus[k] += 1
+			if CombatRules.CASTER in plan.kinds:
+				casters[k] += 1
+	_check(none[0] > 200 and none[1] < 80, "early in the campaign most holes have no enemies, late most do (%d vs %d of 400)" % none)
+	_check(focus[0] == 0 and focus[1] > 60, "combat-focused holes only come later (%d late)" % focus[1])
+	_check(casters[0] == 0 and casters[1] > 40, "rune casters join later (%d late)" % casters[1])
 
 
 func _test_pictures() -> void:

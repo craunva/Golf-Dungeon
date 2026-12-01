@@ -1,7 +1,7 @@
 # Golf Dungeon: notes for Claude
 
 1. Read `HANDOVER.md` at the start of every session. Before you finish, update it: what changed, decisions made, known issues.
-2. Write a small automated test for each new or changed mechanic. After every change run the quick suite (about 15 s); run the full suite (about 80 s, adds the generator's bot runs) before each push. Never push with failures.
+2. Write a small automated test for each new or changed mechanic. After every change run the quick suite (about 35 s); run the full suite (about 80 s, adds the generator and bot runs) before each push. Never push with failures.
    ```powershell
    powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Quick
    powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1

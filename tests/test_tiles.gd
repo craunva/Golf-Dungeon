@@ -27,7 +27,7 @@ func _run() -> void:
 	await _test_ledge()
 	await _test_gap()
 	await _test_wall_jump()
-	await _test_planner_and_bot(h)
+	_test_planner_and_bot(h)
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -141,7 +141,8 @@ func _test_wall_jump() -> void:
 
 
 ## The planner models jumps, drops and slopes: it finds a way round the
-## showroom, and the physics bot holes it.
+## showroom. (The physics bot's round of it moved to the slow
+## test_sculpt_bot suite when the quick tests were trimmed, 2026-12-01.)
 func _test_planner_and_bot(h: HoleData) -> void:
 	var planner := HolePlanner.new(h)
 	var shots := planner.tee_shots()
@@ -152,13 +153,6 @@ func _test_planner_and_bot(h: HoleData) -> void:
 	_check(planner._stop_distance(Vector2(0, -20.0), Vector2(0, -1), 1.0) > 0.0 and not planner._sim_flew, "and a 1 m/s putt just stops short")
 	_check(planner._stop_distance(Vector2(0, -20.6), Vector2(0, -1), 2.2) < 0.0, "a putt that reaches the kicker but not far enough falls in (-1)")
 	_check(planner._stop_distance(Vector2(0, -19.0), Vector2(0, 1), 3.0) < 0.0, "the ledge cannot be climbed from below")
-	var old := HoleBot.speed_up(4)
-	var bot := HoleBot.new()
-	root.add_child(bot)
-	var r: Dictionary = await bot.play(h, h.par + 3)
-	bot.queue_free()
-	HoleBot.restore(old)
-	_check(r.ok, "the bot holes the Tile Showroom in %d (par %d, %d falls) %s" % [r.strokes, h.par, r.falls, r.reason])
 
 
 func _frames(n: int) -> void:

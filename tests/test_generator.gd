@@ -3,10 +3,16 @@ extends SceneTree
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_generator.gd
 ## Rule checks on many seeds per difficulty (valid, planned, par in range,
 ## same seed same hole), the difficulty ramp, the planner on hand-made holes,
-## the physics bot holing generated holes, and the menu's Generate button.
+## the physics bot holing generated holes, enemies by campaign progress, and
+## the menu's Generate button. Trimmed 2026-12-01 at Casey's request (the run
+## had grown to two minutes): 4 seeds per difficulty, and the bot and the
+## enemy checks reuse those holes instead of generating more.
 
-const SEEDS_PER_DIFFICULTY := 6
-const BOT_SEEDS_PER_DIFFICULTY := 3
+const SEEDS_PER_DIFFICULTY := 4
+const BOT_SEEDS_PER_DIFFICULTY := 2
+
+## Holes made by _test_rules, per difficulty, reused by the bot and enemy checks.
+var made_holes := {}
 
 var failures := 0
 
@@ -20,6 +26,7 @@ func _run() -> void:
 	_test_rules()
 	_test_determinism()
 	_test_save_round_trip()
+	_test_enemies()
 	await _test_bot()
 	await _test_menu()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -59,12 +66,14 @@ func _test_rules() -> void:
 		var bad := PackedStringArray()
 		var total := {"length": 0, "ramps": 0, "obstacles": 0, "jumps": 0, "open": 0, "par": 0, "levels": 0}
 		var t0 := Time.get_ticks_msec()
+		made_holes[d] = []
 		for seed in SEEDS_PER_DIFFICULTY:
 			var h := HoleGenerator.generate(d, 1000 * d + seed)
 			if h == null:
 				bad.append("seed %d: no hole" % seed)
 				continue
 			made += 1
+			made_holes[d].append(h)
 			var r := HoleValidator.check(h)
 			if not r.ok:
 				bad.append("seed %d invalid: %s" % [seed, r.errors])
@@ -97,7 +106,7 @@ func _test_rules() -> void:
 			total.jumps += m.features.filter(func(f): return f in ["gap", "wall", "drop"]).size()
 			# Every kicker is part of a jump (on a gap tile or with a low wall),
 			# and no hole is cluttered.
-			var props := h.objects.filter(func(o): return o.type != "torch")
+			var props := h.objects.filter(func(o): return o.type != "torch" and not o.type in HoleBuilder.ENEMY_TYPES)
 			if props.size() > 8:
 				bad.append("seed %d has %d objects" % [seed, props.size()])
 			for o in h.objects:
@@ -122,25 +131,51 @@ func _test_rules() -> void:
 		_check(made == SEEDS_PER_DIFFICULTY, "difficulty %d: every seed gives a hole" % d)
 		_check(bad.is_empty(), "difficulty %d: all valid, par %d-%d, inside %d cells, no surprises %s" % [d, p.par[0], p.par[1], HoleGenerator.MAX_SPAN, bad.slice(0, 5)])
 		_check(ms / n < 4000, "difficulty %d: under 4 s per hole (%.0f ms)" % [d, ms / n])
-	# Averages over a few seeds wobble, so compare across two difficulty steps.
-	var ramp_ok := true
+	# Averages over a few seeds wobble, so compare across two difficulty steps
+	# (lengths level off from difficulty 3, so allow half a cell there).
+	var ramp_ok: bool = stats[4].length > stats[0].length + 3.0
 	for i in range(2, stats.size()):
-		ramp_ok = ramp_ok and stats[i].length > stats[i - 2].length and stats[i].par >= stats[i - 2].par and stats[i].jumps + stats[i].open / 4.0 > stats[i - 2].jumps + stats[i - 2].open / 4.0
+		ramp_ok = ramp_ok and stats[i].length > stats[i - 2].length - 0.5 and stats[i].par >= stats[i - 2].par and stats[i].jumps + stats[i].open / 4.0 > stats[i - 2].jumps + stats[i - 2].open / 4.0
 	_check(ramp_ok, "harder holes are longer, have par as high or higher and more jumps and open edges (two steps apart)")
 	_check(stats[0].ramps == 0 and stats[4].ramps > stats[2].ramps, "ramps: none at difficulty 1, most at 5")
 	_check(stats[3].open > 0 and stats[4].open > stats[3].open, "open edges appear at difficulty 4 and grow at 5")
 
 
+## Enemies follow campaign progress (here the difficulty stands in for it):
+## first holes have at most one, the hardest carry them as hole objects and
+## at least one of those is a combat-focused hole (cleared by holing out or
+## knocking every enemy over). Uses the holes _test_rules made.
+func _test_enemies() -> void:
+	var early_ok := true
+	for h in made_holes.get(1, []):
+		early_ok = early_ok and CombatRules.enemies_from_hole(h).size() <= 1
+	_check(early_ok, "difficulty 1 (start of the campaign): at most one enemy per hole")
+	var late := 0
+	var focused: HoleData = null
+	var meta_ok := true
+	for d in [4, 5]:
+		for h in made_holes.get(d, []):
+			var n := CombatRules.enemies_from_hole(h).size()
+			meta_ok = meta_ok and h.get_meta("generator").enemies == n
+			if n > 0:
+				late += 1
+			if h.get_meta("generator").combat_focus and focused == null:
+				focused = h
+	_check(meta_ok and late >= 4, "difficulty 4-5: most holes carry enemies as objects (%d of 8)" % late)
+	_check(focused != null and focused.clear == "either" and CombatRules.enemies_from_hole(focused).size() >= 2,
+			"a combat-focused hole has several enemies and clears by holing out or knocking them all over")
+
+
 func _test_determinism() -> void:
-	var a := HoleGenerator.generate(3, 42)
-	var b := HoleGenerator.generate(3, 42)
-	var c := HoleGenerator.generate(3, 43)
+	var a := HoleGenerator.generate(1, 42)
+	var b := HoleGenerator.generate(1, 42)
+	var c := HoleGenerator.generate(1, 43)
 	_check(a.to_json() == b.to_json(), "same seed, same hole")
 	_check(a.to_json() != c.to_json(), "different seed, different hole")
 
 
 func _test_save_round_trip() -> void:
-	var h := HoleGenerator.generate(5, 7)
+	var h: HoleData = made_holes[5][0]
 	var back := HoleData.from_json(h.to_json())
 	_check(back != null and back.load_warnings.is_empty() and back.to_json() == h.to_json(), "a generated hole saves and loads like any hole file")
 
@@ -152,8 +187,8 @@ func _test_bot() -> void:
 	for d in range(1, 6):
 		var ok := 0
 		var lines := PackedStringArray()
-		for i in BOT_SEEDS_PER_DIFFICULTY:
-			var h := HoleGenerator.generate(d, 500 + 10 * d + i)
+		for i in mini(BOT_SEEDS_PER_DIFFICULTY, made_holes[d].size()):
+			var h: HoleData = made_holes[d][i]
 			var bot := HoleBot.new()
 			root.add_child(bot)
 			var r: Dictionary = await bot.play(h, h.par + 2)

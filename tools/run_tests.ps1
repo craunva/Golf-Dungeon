@@ -30,7 +30,7 @@ if ($Import) {
 $suites = Get-ChildItem (Join-Path $root "tests") -Filter "test_*.gd" | Where-Object { $_.BaseName -like "*$Filter*" } | Sort-Object Name
 # -Quick skips the slow suites (Casey, 2026-11-28: quick tests while working,
 # the full run before each push).
-$slow = @("test_generator", "test_sculpt_bot", "test_combat_gen")
+$slow = @("test_generator", "test_sculpt_bot")
 if ($Quick) { $suites = $suites | Where-Object { $slow -notcontains $_.BaseName } }
 if (-not $suites) { Write-Host "No test suites match '$Filter'"; exit 1 }
 

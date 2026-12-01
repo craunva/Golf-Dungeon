@@ -2,12 +2,13 @@ extends SceneTree
 ## Multiplayer tests:
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_net.gd
 ## Turn rules (TurnManager), the ENet transport, the moving-part clock sync,
-## and a real two-player match: this process hosts and a second copy of the
-## game (tests/net_peer.gd) joins over 127.0.0.1. Both play Crypt Sampler by
-## planner shots, go back to the lobby and the guest leaves; then a new guest
-## joins and drops out in the middle of a hole, and the host finishes alone.
-## Last, a combat match: both putt at the same time each round, enemy phases
-## run on the host, and both sides end with the same strokes and hearts.
+## then real matches against a second copy of the game (tests/net_peer.gd)
+## joining over 127.0.0.1: a turn-based guest who drops out in the middle of
+## a hole (the host finishes alone), and a match in rounds (what the lobby
+## plays): both putt at the same time each round, enemy phases run on the
+## host, both sides end with the same strokes and hearts, back to the lobby.
+## (The turn-based full match was dropped 2026-12-01 when the tests were
+## trimmed: the lobby no longer offers turns.)
 
 var failures := 0
 
@@ -26,7 +27,6 @@ func _run() -> void:
 	_test_clock_sync()
 	await _test_status_text()
 	await _test_guest_holes_first()
-	await _test_match()
 	await _test_drop_out()
 	await _test_combat_match()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -159,117 +159,6 @@ func _test_status_text() -> void:
 	await process_frame
 
 
-func _test_match() -> void:
-	var port := 35000 + randi() % 5000
-	var result_path := "user://net_peer_result.json"
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(result_path))
-	var session := NetSession.instance(self)
-	var err := session.host(port, "Host")
-	_check(err == "" and session.is_host() and session.join_order == [1], "hosting on port %d" % port)
-	if err != "":
-		return
-	var pid := _spawn_peer(port, ["--name=Host", "--result=" + result_path])
-	_check(pid > 0, "second copy of the game started")
-	if not await _wait_players(session, 2):
-		_check(false, "the guest joined the lobby")
-		OS.kill(pid)
-		return
-	_check(true, "the guest joined the lobby")
-	var guest: int = session.join_order[1]
-	_check(session.player_name(guest) == "Host 2", "a taken name gets a number (\"%s\")" % session.player_name(guest))
-
-	session.order_mode = TurnManager.Order.ROTATION
-	session.start_match(HoleData.load_json("res://holes/crypt_sampler.json"))
-	var planner: HolePlanner = null
-	var my_turns := 0
-	var saw_guest_turn := false
-	var saw_ghost := false
-	var ghost_wrong := false
-	var guest_samples := 0
-	var puppet_moved := false
-	var putted_out_of_turn := false
-	var t0 := Time.get_ticks_msec()
-	var game: Node = null
-	while Time.get_ticks_msec() - t0 < 45000:
-		await process_frame
-		game = current_scene
-		if game == null or game.get("net") == null:
-			continue
-		var net: NetPlay = game.net
-		if net.turns == null or net.turns.phase == TurnManager.PHASE_WAITING:
-			continue
-		if net.turns.is_finished():
-			break
-		var ball: GolfBall = game.ball
-		if net.turns.current == guest:
-			saw_guest_turn = true
-			# My ball rests somewhere (unless already holed): it shows as a ghost.
-			var want := 0 if net.turns.player(1).holed else 1
-			if net.ghost_count() == want:
-				saw_ghost = true
-			else:
-				ghost_wrong = true
-			guest_samples = net.samples_received
-			if ball.puppet and ball.global_position.distance_to(game.hole.tee) > 0.3:
-				puppet_moved = true
-			if game.take_putt(Vector3.FORWARD, 1.0):
-				putted_out_of_turn = true
-		elif game.can_putt():
-			if planner == null:
-				planner = HolePlanner.new(game.hole)
-			var at: Vector3 = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
-			var shot := planner.next_shot(at)
-			if game.take_putt(shot.dir if not shot.is_empty() else game.hole.cup - at, shot.speed if not shot.is_empty() else 2.0):
-				my_turns += 1
-	var turns := session.turns
-	var turns_hole_name: String = session.hole.hole_name if session.hole else "?"
-	_check(game != null and game.get("net") != null, "the host loaded the hole with multiplayer on")
-	_check(turns != null and turns.is_finished(), "the hole was finished by both players")
-	if turns == null:
-		OS.kill(pid)
-		return
-	_check(my_turns >= 2 and saw_guest_turn, "turns alternated (host putted %d times, saw the guest's turn)" % my_turns)
-	_check(not putted_out_of_turn, "the host could not putt during the guest's turn")
-	_check(saw_ghost and not ghost_wrong, "during the guest's turn the host's ball shows as a ghost only while it is not holed")
-	_check(guest_samples > 5 and puppet_moved, "the guest's ball streamed to the host and moved there (%d samples)" % guest_samples)
-	var all_holed := true
-	for p in turns.players:
-		all_holed = all_holed and p.holed and p.strokes >= 1
-	_check(all_holed, "both balls holed with strokes counted %s" % [turns.scoreboard().map(func(p): return [p.name, p.strokes])])
-	_check(game.score_text().contains("Hole finished") and game.score_text().contains("Host 2"), "the HUD shows the final scoreboard")
-	_check(not game.ball.visible and game.net.ghost_count() == 0, "at the end no ball or ghost is left on the course")
-	_check(not game.help_panel_text().contains("R  reset") and game.help_panel_text().contains("M  leave the game"), "the help drops the reset key and says M leaves")
-
-	# Back to the lobby together, then the guest leaves.
-	session.back_to_lobby()
-	t0 = Time.get_ticks_msec()
-	while OS.is_process_running(pid) and Time.get_ticks_msec() - t0 < 20000:
-		await process_frame
-	_check(not OS.is_process_running(pid), "the guest followed to the lobby, left and quit")
-	if OS.is_process_running(pid):
-		OS.kill(pid)
-	t0 = Time.get_ticks_msec()
-	while session.join_order.size() > 1 and Time.get_ticks_msec() - t0 < 5000:
-		await process_frame
-	_check(session.join_order == [1] and current_scene and current_scene.name == "Lobby", "the host is back in the lobby with the guest gone")
-
-	var text := FileAccess.get_file_as_string(result_path)
-	var r: Variant = JSON.parse_string(text)
-	_check(r is Dictionary, "the guest wrote its report")
-	if r is Dictionary:
-		_check(r.joined and r.hole_name == turns_hole_name, "guest joined and got the hole over the network (%s)" % r.hole_name)
-		_check(int(r.my_turns) >= 1, "guest putted on its own turns (%d)" % int(r.my_turns))
-		_check(int(r.samples) > 5 and r.puppet_moved, "the host's ball streamed to the guest and moved there (%d samples)" % int(r.samples))
-		_check(int(r.ghosts) >= 1, "guest saw the host's resting ball as a ghost")
-		_check(r.finished and r.lobby, "guest saw the hole finish and went back to the lobby")
-		var same := true
-		for p in r.final.get("players", []):
-			var mine := turns.player(int(p.id))
-			same = same and int(p.strokes) == mine.strokes and bool(p.holed) == mine.holed
-		_check(same, "guest's final scores match the host's")
-	session.leave()
-
-
 func _spawn_peer(port: int, args: Array) -> int:
 	return OS.create_process(OS.get_executable_path(), ["--headless", "--fixed-fps", "90",
 			"--path", ProjectSettings.globalize_path("res://"), "-s", "res://tests/net_peer.gd", "--",
@@ -396,12 +285,13 @@ func _test_combat_match() -> void:
 	var result_path := "user://net_peer_combat.json"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(result_path))
 	_check(session.host(port, "Host") == "", "hosting a combat match")
-	var pid := _spawn_peer(port, ["--name=Guest", "--result=" + result_path])
+	var pid := _spawn_peer(port, ["--name=Host", "--result=" + result_path])
 	if not await _wait_players(session, 2):
 		_check(false, "combat guest joined")
 		OS.kill(pid)
 		return
 	var guest: int = session.join_order[1]
+	_check(session.player_name(guest) == "Host 2", "a taken name gets a number (\"%s\")" % session.player_name(guest))
 	var h := HoleData.load_json("res://holes/crypt_sampler.json")
 	for e in CombatRules.place_enemies(h, 5, [CombatRules.SLIME, CombatRules.CASTER]):
 		h.objects.append(CombatRules.enemy_object(e))   # enemies are part of the hole
