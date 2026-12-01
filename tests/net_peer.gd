@@ -101,19 +101,31 @@ func _run() -> void:
 
 var _combat_planner: HolePlanner = null
 var _host_tee := Vector3.INF
+var _combat_game: Node = null
 
 
 ## One frame of a combat match: putt whenever the rules let us (everyone
 ## putts at once), record what we saw.
 func _combat_step(game: Node) -> bool:
 	var cp: CombatPlay = game.combat
+	if game != _combat_game:
+		# A new hole (a run reloads main.tscn for each one).
+		_combat_game = game
+		_combat_planner = null
+		_host_tee = Vector3.INF
+		result.finished = false
+		result.holes = int(result.get("holes", 0)) + 1
 	result.hole_name = game.hole.hole_name
 	result.combat = true
 	result.samples = maxi(result.samples, cp.samples_received)
 	if cp.rules == null:
 		return true
 	result.rounds = maxi(int(result.get("rounds", 0)), cp.rules.round)
-	result.cutouts = cp.cutouts.size()
+	result.cutouts = maxi(int(result.get("cutouts", 0)), cp.cutouts.size())
+	var session := NetSession.current(self)
+	if session and session.run and session.run.over and cp.run_hole_done():
+		result.run = session.run.to_dict()
+		result.run_text = game.score_text()
 	var host_ball := cp.remote_ball(1)
 	if host_ball:
 		if _host_tee == Vector3.INF:

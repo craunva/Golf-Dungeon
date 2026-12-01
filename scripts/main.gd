@@ -46,6 +46,8 @@ var help_button: Button
 var help_panel: PanelContainer
 var _help_label: Label
 var _help_details: Label
+## The end-of-run scoreboard (desktop), shown once a run is over.
+var run_panel: Control
 
 
 func _ready() -> void:
@@ -104,6 +106,9 @@ func _load_hole() -> HoleData:
 	var session := NetSession.current(get_tree())
 	if session and session.in_play() and session.hole:
 		return session.hole   # the host's hole, sent over the network
+	var director := RunDirector.current(get_tree())
+	if director and director.session == null and director.state.current_hole():
+		return director.state.current_hole()   # a solo run's current hole
 	var path := hole_path
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--hole=") and path.is_empty():
@@ -157,9 +162,14 @@ func start_point() -> Vector3:
 	return hole.tee if start_at == Vector3.INF else start_at
 
 
+## The 9-hole run this hole belongs to (RunState), or null.
+func run_state() -> RunState:
+	return combat.run_state() if combat else null
+
+
 func reset_hole() -> void:
-	if net or (combat and combat.session):
-		return   # no resets in a match: the host keeps the score
+	if net or (combat and combat.session) or run_state():
+		return   # no resets in a match (the host keeps the score) or a run (a wipe ends it)
 	strokes = 0
 	is_holed = false
 	ball.place(start_point())
@@ -185,6 +195,7 @@ func back_to_menu() -> void:
 		NetSession.last_message = "You left the game."
 		get_tree().change_scene_to_file(NetSession.LOBBY_SCENE)
 		return
+	RunDirector.stop(get_tree())   # leaving a solo run ends it
 	get_tree().change_scene_to_file(return_scene if return_scene != "" else MENU_SCENE)
 
 
@@ -218,9 +229,11 @@ func _on_ball_fell_out() -> void:
 func score_text() -> String:
 	if net:
 		return net.status_text()
-	if combat:
-		return combat.status_text()
-	return glance_text()
+	var text := combat.status_text() if combat else glance_text()
+	var run := run_state()
+	if run:
+		text += "\n\n" + run.scoreboard_text()
+	return text
 
 
 ## Only what matters mid-putt (Casey, 2026-12-01: the HUD was overwhelming):
@@ -247,6 +260,9 @@ func _plain_glance() -> String:
 		var names := {-2: "Eagle", -1: "Birdie", 0: "Par", 1: "Bogey", 2: "Double bogey"}
 		var name: String = "Hole in one!" if strokes == 1 else names.get(diff, "+%d" % diff)
 		return "%s  %d strokes (par %d)" % [name, strokes, hole.par]
+	var run := run_state()
+	if run:
+		return "%s  Par %d  Strokes: %d" % [run.header(), hole.par, strokes]
 	return "%s  Par %d  Strokes: %d" % [hole.hole_name, hole.par, strokes]
 
 
@@ -334,6 +350,20 @@ func _build_hud() -> void:
 		box.add_child(opts)
 
 
+## The end-of-run scoreboard in the middle of the screen (desktop).
+func show_run_scoreboard() -> void:
+	var run := run_state()
+	if run == null or _hud_label == null:
+		return
+	if run_panel:
+		run_panel.queue_free()
+	run_panel = RunScoreboard.build(run, combat.run_next_line().split("  ", false, 1)[-1])
+	run_panel.set_anchors_preset(Control.PRESET_CENTER)
+	run_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	run_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_hud_label.get_parent().add_child(run_panel)
+
+
 func show_help(on: bool) -> void:
 	if help_panel == null:
 		return
@@ -343,13 +373,18 @@ func show_help(on: bool) -> void:
 
 
 func _refresh_hud() -> void:
+	var run := run_state()
+	var run_over := run != null and run.over and combat.run_hole_done()
 	if _hud_3d:
-		_hud_3d.text = glance_text()
+		# VR has no scoreboard panel: the label over the cup shows the run.
+		_hud_3d.text = glance_text() if not run_over else run.scoreboard_text() + "\n" + combat.run_next_line()
 	if _hud_label:
 		var text := glance_text()
-		if is_holed and net == null and (combat == null or combat.session == null):
+		if is_holed and net == null and (combat == null or combat.session == null) and run == null:
 			text += "\nR: play again   M: hole menu"
 		_hud_label.text = text
+	if run_over and run_panel == null and _hud_label:
+		show_run_scoreboard()
 	if _help_label and help_panel.visible:
 		_help_details.text = help_details()
 		_help_details.visible = not _help_details.text.is_empty()

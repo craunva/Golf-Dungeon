@@ -73,6 +73,13 @@ Everything works with the putter hand alone:
 - You have 3 hearts. Falling off and reaching the stroke limit (par + 3) also cost a heart. At 0 you fall and leave a cairn with a white ring: a friend whose ball stops in the ring brings you back with 1 heart. Finishing under par gives a heart back.
 - Solo: R starts the hole over. Co-op: at the end the host presses Enter (back to the lobby, or play again after a wipe).
 
+### 9-hole run
+
+- Main menu: "9-hole run" with Easy (5 hearts), Normal (3) or Hard (1). In the multiplayer lobby the host picks "9-hole run: ..." as the hole.
+- Nine random holes in a row, getting harder (difficulty 1 up to 5, more enemies later in the run). Your hearts carry from hole to hole; finishing a hole under par gives one back. There are no restarts: if everyone falls, the run is over.
+- After each hole the next one starts by itself after 5 seconds (Enter: go now; in co-op the host's Enter). A golfer who fell while the others finished comes back for the next hole with 1 heart.
+- At the end (or after a wipe) a scoreboard shows every hole, the totals against par and the hearts left. Enter or M goes back to the menu (co-op: the host's Enter goes back to the lobby). M during a run leaves it.
+
 ## How it works
 
 | File | What it does |

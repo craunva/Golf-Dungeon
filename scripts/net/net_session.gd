@@ -71,6 +71,9 @@ var referee: CombatReferee
 var combat: CombatRules
 ## Host: the referee. Clients: the latest copy from the host.
 var turns: TurnManager
+## A 9-hole run (RunState): the host's RunDirector keeps it, clients get a
+## copy with every state ("run" in the state dict). Null outside a run.
+var run: RunState
 ## Latest state dictionary (what state_changed carried).
 var state := {}
 ## Scene changes on begin / back to lobby / session end (tests may switch off).
@@ -177,6 +180,14 @@ func _close() -> void:
 	_drop_referee()
 	state = {}
 	_loaded.clear()
+	_end_run()
+
+
+## A run ends with the match (back to the lobby, or the session closed).
+func _end_run() -> void:
+	run = null
+	if is_inside_tree():
+		RunDirector.stop(get_tree())
 
 
 func _drop_referee() -> void:
@@ -301,17 +312,19 @@ func _players(list: Dictionary, order: Array) -> void:
 
 ## Host: everyone plays `h`. Players load it, then the first turn starts.
 ## `with_combat` (default: `combat_mode`) plays it in rounds with the hole's
-## enemies and hearts, the host running the referee.
-func start_match(h: HoleData, with_combat: Variant = null) -> void:
+## enemies and hearts, the host running the referee. `entries` (combat):
+## [{id, name, hearts, max_hearts}] when hearts carry over (a run); default
+## everyone in join order with full hearts.
+func start_match(h: HoleData, with_combat: Variant = null, entries: Array = []) -> void:
 	if not is_host():
 		return
 	hole = h
 	in_match = true
 	combat_mode = combat_mode if with_combat == null else bool(with_combat)
 	_loaded.clear()
-	var entries: Array = []
-	for id in join_order:
-		entries.append({"id": id, "name": player_name(id)})
+	if entries.is_empty():
+		for id in join_order:
+			entries.append({"id": id, "name": player_name(id)})
 	_drop_referee()
 	turns = null
 	combat = null
@@ -387,8 +400,16 @@ func _maybe_start() -> void:
 		_broadcast_state()
 
 
+## Host: send the match state (and the run, if any) to everyone again.
+func broadcast_state() -> void:
+	if is_host() and (referee or turns):
+		_broadcast_state()
+
+
 func _broadcast_state() -> void:
 	var d := referee.state() if referee else turns.to_dict()
+	if run:
+		d["run"] = run.to_dict()
 	d["clock"] = Engine.get_physics_frames() - MovingPart.clock_origin
 	_state.rpc(d)
 	state = d
@@ -401,6 +422,8 @@ func _state(d: Dictionary) -> void:
 		combat = CombatRules.from_dict(d)
 	else:
 		turns = TurnManager.from_dict(d)
+	if d.has("run"):
+		run = RunState.from_dict(d.run)
 	state = d
 	_sync_clock(int(d.get("clock", 0)))
 	state_changed.emit(d)
@@ -541,6 +564,7 @@ func _to_lobby_local() -> void:
 	_drop_referee()
 	state = {}
 	_loaded.clear()
+	_end_run()
 	if switch_scenes:
 		_go(LOBBY_SCENE)
 

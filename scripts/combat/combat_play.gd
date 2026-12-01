@@ -67,6 +67,7 @@ var _clubs := {}       # id -> {node, target}
 var _marks_root: Node3D
 var _cairns := {}      # player id -> Node3D
 var _marked_round := -1
+var _countdown_shown := -1
 
 
 func _ready() -> void:
@@ -122,15 +123,19 @@ func _physics_ready() -> void:
 
 
 func _start_solo() -> void:
-	referee.setup([{"id": my_id(), "name": "You"}], game.hole, solo_hearts, solo_enemies, game.start_point())
+	var me := {"id": my_id(), "name": "You"}
+	var run := run_state()
+	if run:
+		me = run.entry(my_id(), "You")   # hearts carried from the last hole
+	referee.setup([me], game.hole, solo_hearts, solo_enemies, game.start_point())
 	referee.rules.reach_fn = zone_reach
 	referee.start()
 
 
 ## Solo: the hole starts over (R): hearts full, enemies back on their stands.
 func restart() -> void:
-	if session:
-		return
+	if session or run_state():
+		return   # a run never restarts a hole: a wipe ends it
 	_shooting = false
 	_awaiting = false
 	_my_fallen = false
@@ -145,6 +150,28 @@ func restart() -> void:
 
 func my_id() -> int:
 	return session.my_id() if session else 1
+
+
+## The 9-hole run this hole is part of (a copy on co-op clients), or null.
+func run_state() -> RunState:
+	if session:
+		return session.run
+	var d := director()
+	return d.state if d else null
+
+
+## The run's director where this machine drives the run (solo, co-op host).
+func director() -> RunDirector:
+	if session and not session.is_host():
+		return null
+	var d := RunDirector.current(get_tree()) if is_inside_tree() else null
+	return d if d and d.session == session else null
+
+
+## The run has this hole's result (the countdown or the scoreboard is next).
+func run_hole_done() -> bool:
+	var run := run_state()
+	return run != null and rules != null and rules.is_finished() and (run.over or run.results.size() > run.index)
 
 
 func _on_session_state(d: Dictionary) -> void:
@@ -245,6 +272,11 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	var d := director()
+	var shown := ceili(d.next_in) if d and d.next_in >= 0.0 else -1
+	if shown != _countdown_shown:
+		_countdown_shown = shown
+		game._refresh_hud()   # the next-hole countdown
 	if timer_left > 0.0:
 		timer_left = maxf(0.0, timer_left - delta)
 	for id in _remote:
@@ -327,6 +359,7 @@ func apply_state(d: Dictionary) -> void:
 	else:
 		timer_left = -1.0
 	if r.version == _version:
+		game._refresh_hud()   # e.g. the run's scoreboard came in with a repeat state
 		return
 	_version = r.version
 	_sync_enemies()
@@ -349,6 +382,8 @@ func apply_state(d: Dictionary) -> void:
 	var me := rules.player(my_id())
 	if not me.is_empty() and game.player and game.player.has_method("set_hearts_text"):
 		game.player.set_hearts_text(hearts_text(me.hearts, me.max_hearts))   # VR: on the club shaft
+	if r.is_finished() and director():
+		director().hole_finished(r)   # carries hearts, keeps the score, counts down
 	game._refresh_hud()
 	state_applied.emit()
 
@@ -742,10 +777,17 @@ func status_text(full := true) -> String:
 		return "Waiting for everyone to load the hole..."
 	var me := rules.player(my_id())
 	var lines: Array[String] = []
+	var run := run_state()
+	if run and session:
+		lines.append("%s  ·  par %d" % [run.header(), rules.par])
 	match rules.phase:
 		CombatRules.PHASE_FINISHED:
-			lines.append("Party wiped! The hole restarts." if rules.wiped and session else
-					("You fell. Try the hole again." if rules.wiped else "Hole cleared!  Par %d" % rules.par))
+			if run:
+				lines.append("Party wiped!" if rules.wiped and session else
+						("You fell." if rules.wiped else "Hole cleared!  Par %d" % rules.par))
+			else:
+				lines.append("Party wiped! The hole restarts." if rules.wiped and session else
+						("You fell. Try the hole again." if rules.wiped else "Hole cleared!  Par %d" % rules.par))
 		CombatRules.PHASE_ENEMY:
 			lines.append("Enemy phase!")
 		_:
@@ -806,11 +848,33 @@ func status_text(full := true) -> String:
 		for n in rules.news.slice(-2):
 			lines.append("· " + n)
 	if rules.is_finished():
-		if session:
+		if run:
+			lines.append(run_next_line())
+		elif session:
 			lines.append(("Enter: play it again" if rules.wiped else "Enter: back to the lobby") if session.is_host() else "Waiting for the host.")
 		else:
 			lines.append("R: play again   M: hole menu")
 	return "\n".join(lines)
+
+
+## In a run, after a hole: what happens next (countdown, or the run is over).
+func run_next_line() -> String:
+	var run := run_state()
+	if run == null:
+		return ""
+	var host := session == null or session.is_host()
+	if run.over and run_hole_done():
+		var head := "The run is over." if run.wiped else "Run complete!"
+		if session == null:
+			return head + "  Enter or M: back to the hole menu"
+		return head + ("  Enter: back to the lobby" if host else "  Waiting for the host.")
+	var d := director()
+	if d and d.busy:
+		return "Making the next hole..."
+	if d and d.next_in >= 0.0:
+		return "Next hole in %d s  (Enter: go now)" % ceili(d.next_in)
+	return "Next hole coming up..."
+
 
 
 ## Solo, at a glance (main.gd puts it under the hole, par and strokes):
@@ -825,14 +889,18 @@ func solo_glance() -> String:
 	elif rules.phase == CombatRules.PHASE_PLAYER and me.get("safe", false) and not rules.marks.is_empty():
 		lines.append("Safe from enemies this round (you fell)")
 	if rules.is_finished():
+		var run := run_state()
+		var again := "" if run else "  R: play again"
 		if rules.wiped:
-			lines.append("You fell. R: try the hole again")
+			lines.append("You fell." + ("" if run else " R: try the hole again"))
 		elif me.picked_up:
-			lines.append("Picked up at the stroke limit (par + 3).  R: play again")
+			lines.append("Picked up at the stroke limit (par + 3)." + again)
 		elif me.cleared:
-			lines.append("Every enemy is down: hole cleared!  R: play again")
+			lines.append("Every enemy is down: hole cleared!" + again)
 		elif me.holed and me.strokes < rules.par:
 			lines.append("Under par: +1 " + HEART)
+		if run:
+			lines.append(run_next_line())
 	return "\n".join(lines)
 
 
@@ -842,9 +910,30 @@ func _unhandled_input(event: InputEvent) -> void:
 	if rules == null or not rules.is_finished():
 		return
 	var k: int = event.keycode
+	if run_state() and (k == KEY_ENTER or k == KEY_KP_ENTER):
+		run_continue()
+		get_viewport().set_input_as_handled()
+		return
 	if session and session.is_host() and (k == KEY_ENTER or k == KEY_KP_ENTER):
 		if rules.wiped:
 			session.start_match(session.hole, true)
 		else:
 			session.back_to_lobby()
 		get_viewport().set_input_as_handled()
+
+
+## Run, after a hole (Enter): the next hole now, or once the run is over,
+## back to the hole menu (solo) or the lobby (host). Clients wait.
+func run_continue() -> void:
+	var run := run_state()
+	if run == null or rules == null or not rules.is_finished():
+		return
+	if session and not session.is_host():
+		return
+	if run.over:
+		if session:
+			session.back_to_lobby()
+		else:
+			game.back_to_menu()
+	elif director():
+		director().next_hole()

@@ -174,6 +174,7 @@ func _build_list_panel() -> PanelContainer:
 	col.add_child(UIStyle.label("Golf Dungeon", 34, UIStyle.GOLD))
 	col.add_child(UIStyle.label("Pick a hole", 18, UIStyle.MUTED))
 	col.add_child(_build_generator_row())
+	col.add_child(_build_run_row())
 	var ws := UIStyle.button("Hole workshop (build and edit holes)")
 	ws.name = "WorkshopButton"
 	ws.pressed.connect(open_workshop, CONNECT_DEFERRED)
@@ -248,6 +249,38 @@ func _build_generator_row() -> Control:
 	row.add_child(_generate_button)
 	set_difficulty(difficulty)
 	return row
+
+
+## "9-hole run" row: pick Easy (5 hearts), Normal (3) or Hard (1) and go.
+## Plain buttons, so the VR pointer works.
+func _build_run_row() -> Control:
+	var row := HBoxContainer.new()
+	row.name = "RunRow"
+	row.add_theme_constant_override("separation", 6)
+	var l := UIStyle.label("9-hole run:", 16, UIStyle.TEXT)
+	l.custom_minimum_size = Vector2(100, 0)
+	row.add_child(l)
+	for mode in RunState.MODES:
+		var b := UIStyle.button("%s %d%s" % [RunState.MODE_NAMES[mode], RunState.MODES[mode], CombatPlay.HEART], 17)
+		b.name = "Run_" + mode
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.pressed.connect(start_run.bind(mode), CONNECT_DEFERRED)
+		row.add_child(b)
+	return row
+
+
+## Start a 9-hole run (hearts carry from hole to hole, holes get harder).
+## The run lives in a RunDirector beside the scenes; it makes hole 1 and
+## loads it.
+func start_run(mode: String) -> RunDirector:
+	if _generating:
+		return null
+	_generating = true
+	_status.text = "Building hole 1 of the run..."
+	var director := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}])
+	director.start()
+	return director
 
 
 func set_difficulty(d: int) -> void:

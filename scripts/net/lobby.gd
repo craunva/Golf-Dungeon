@@ -56,7 +56,7 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 	col.add_child(UIStyle.label("Multiplayer", 34, UIStyle.GOLD))
-	col.add_child(UIStyle.label("Play one hole together: everyone putts at once, then the hole's enemies act. Local network for now (Steam later).", 15, UIStyle.MUTED, true))
+	col.add_child(UIStyle.label("Play together: everyone putts at once, then the hole's enemies act. A 9-hole run carries your hearts from hole to hole. Local network for now (Steam later).", 15, UIStyle.MUTED, true))
 
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
@@ -118,9 +118,12 @@ func _build() -> void:
 	col.add_child(back)
 
 
-## What the host can pick: random holes at each difficulty, then every hole file.
+## What the host can pick: a 9-hole run on each heart setting, random holes
+## at each difficulty, then every hole file.
 static func hole_choices() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	for mode in RunState.MODES:
+		out.append({"label": "9-hole run: %s (%d hearts each)" % [RunState.MODE_NAMES[mode], RunState.MODES[mode]], "run": mode})
 	for d in range(HoleGenerator.MIN_DIFFICULTY, HoleGenerator.MAX_DIFFICULTY + 1):
 		out.append({"label": "Random hole, difficulty %d" % d, "difficulty": d})
 	for e in preload("res://scripts/hole_menu.gd").list_holes():
@@ -208,6 +211,18 @@ func start_game() -> void:
 	# enemies act (Casey's player phase / enemy phase). The turn-based
 	# TurnManager mode is still in NetSession (tests use it) but not offered.
 	session.combat_mode = true
+	if e.has("run"):
+		# A run: hearts carry across 9 holes that get harder. The RunDirector
+		# makes each hole and starts its match (NetSession.start_match).
+		_starting = true
+		_refresh()
+		_set_status("Building hole 1 of the run...")
+		var entries: Array = []
+		for id in session.join_order:
+			entries.append({"id": id, "name": session.player_name(id)})
+		await RunDirector.begin(get_tree(), e.run, entries, session).start()
+		_starting = false
+		return
 	var h: HoleData = null
 	if e.has("difficulty"):
 		_starting = true
