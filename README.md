@@ -63,6 +63,14 @@ Everything works with the putter hand alone:
 - M leaves the game. When the hole is finished the host presses Enter to take everyone back to the lobby.
 - Two windows on one PC from the command line: `godot --path . res://lobby.tscn -- --desktop --name=A --host` and `godot --path . res://lobby.tscn -- --desktop --name=B --join=127.0.0.1`.
 
+### Combat holes (solo or co-op)
+
+- Solo: turn on "Combat" in the hole menu, then play any hole. Co-op: the host picks a "Combat co-op" option under "Play" in the lobby.
+- Everyone putts at the same time (player phase). When every ball has stopped, the enemies act (enemy phase): any ball resting in a red zone loses a heart. Zones are marked before you putt, so you can always see the danger. A rolling ball is never hurt or pushed.
+- The slime marks a circle round itself; the rune caster marks a circle round the healthiest golfer's ball. Hit a cardboard cutout with your ball to knock it over; its zone goes with it.
+- You have 3 hearts. Falling off and reaching the stroke limit (par + 3) also cost a heart. At 0 you fall and leave a cairn with a white ring: a friend whose ball stops in the ring brings you back with 1 heart. Finishing under par gives a heart back.
+- Solo: R plays the hole again. Co-op: at the end the host presses Enter (back to the lobby, or play again after a wipe).
+
 ## How it works
 
 | File | What it does |

@@ -15,10 +15,14 @@ extends Node
 ##     others, then reports where it stopped. The host only accepts reports
 ##     from the player whose turn it is, quoting the current shot number.
 ##   - Moving parts: the host's clock, sent with every state and once a second.
+##   - Combat holes (combat_mode): the host's CombatReferee keeps hearts,
+##     enemies and phases instead of the TurnManager. Everyone putts at once
+##     in the player phase; each shooter streams and reports their own ball,
+##     including the cutouts it knocked over (CombatPlay).
 ##
 ## The connection itself comes from a NetTransport (ENet now, Steam later).
 
-const PROTOCOL := 1
+const PROTOCOL := 2
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -42,6 +46,9 @@ signal ball_sample(from_id: int, t: float, pos: Vector3, rot: Quaternion)
 signal shot_started(from_id: int, shot: int, speed: float)
 ## A player's club (their only avatar), about 15 times a second.
 signal club_pose(from_id: int, xf: Transform3D, shown: bool)
+## Combat: someone's ball tipped a cutout over (for the live animation; the
+## referee only counts it from their stroke report).
+signal knock_seen(from_id: int, enemy_id: int)
 
 ## Why the last session ended, for the lobby to show.
 static var last_message := ""
@@ -55,6 +62,14 @@ var local_name := "Player"
 var hole: HoleData
 var in_match := false
 var order_mode := TurnManager.Order.FARTHEST
+## Combat hole instead of turns (lobby choice), and its settings.
+var combat_mode := false
+var combat_clear := CombatRules.Clear.HOLE_OUT
+var combat_difficulty := 2
+## Host, combat: the referee. Clients get its state.
+var referee: CombatReferee
+## Combat: latest copy of the rules (host and clients).
+var combat: CombatRules
 ## Host: the referee. Clients: the latest copy from the host.
 var turns: TurnManager
 ## Latest state dictionary (what state_changed carried).
@@ -159,8 +174,16 @@ func _close() -> void:
 	join_order.clear()
 	in_match = false
 	turns = null
+	combat = null
+	_drop_referee()
 	state = {}
 	_loaded.clear()
+
+
+func _drop_referee() -> void:
+	if referee:
+		referee.queue_free()
+		referee = null
 
 
 func _end(reason: String) -> void:
@@ -201,7 +224,13 @@ func _on_peer_disconnected(id: int) -> void:
 	players.erase(id)
 	join_order.erase(id)
 	_loaded.erase(id)
-	if in_match and turns:
+	if in_match and referee:
+		if referee.rules.phase == CombatRules.PHASE_WAITING:
+			referee.rules.remove_player(id)
+			_maybe_start()
+		else:
+			referee.remove_player(id)
+	elif in_match and turns:
 		if turns.phase == TurnManager.PHASE_WAITING:
 			turns.remove_player(id)
 			_maybe_start()
@@ -272,34 +301,53 @@ func _players(list: Dictionary, order: Array) -> void:
 # ---------------------------------------------------------------- the match
 
 ## Host: everyone plays `h`. Players load it, then the first turn starts.
-func start_match(h: HoleData) -> void:
+## `with_combat` (default: the lobby's choice) makes it a combat hole: the
+## host places the enemies and runs the referee.
+func start_match(h: HoleData, with_combat: Variant = null, enemies: Array = []) -> void:
 	if not is_host():
 		return
 	hole = h
 	in_match = true
+	combat_mode = combat_mode if with_combat == null else bool(with_combat)
 	_loaded.clear()
-	turns = TurnManager.new()
 	var entries: Array = []
 	for id in join_order:
 		entries.append({"id": id, "name": player_name(id)})
-	turns.setup(entries, h.tee, h.cup, h.par, order_mode)
-	state = turns.to_dict()
-	_begin.rpc(h.to_json())
+	_drop_referee()
+	turns = null
+	combat = null
+	if combat_mode:
+		if enemies.is_empty():
+			enemies = CombatRules.place_enemies(h, randi(), combat_difficulty)
+		referee = CombatReferee.new()
+		referee.name = "Referee"
+		add_child(referee)
+		referee.setup(entries, h, enemies, CombatRules.DEFAULT_HEARTS, combat_clear)
+		referee.changed.connect(func(_d): _broadcast_state())
+		combat = referee.rules
+		state = referee.state()
+	else:
+		turns = TurnManager.new()
+		turns.setup(entries, h.tee, h.cup, h.par, order_mode)
+		state = turns.to_dict()
+	_begin.rpc(h.to_json(), combat_mode)
 	if switch_scenes:
-		_go(GAME_SCENE)
+		_go(GAME_SCENE, true)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _begin(hole_json: String) -> void:
+func _begin(hole_json: String, with_combat := false) -> void:
 	hole = HoleData.from_json(hole_json)
 	if hole == null:
 		_end("The host's hole could not be read.")
 		return
 	in_match = true
+	combat_mode = with_combat
 	turns = null
+	combat = null
 	state = {}
 	if switch_scenes:
-		_go(GAME_SCENE)
+		_go(GAME_SCENE, true)
 
 
 ## Called by NetPlay once this machine has the hole built.
@@ -318,24 +366,32 @@ func _loaded_rpc() -> void:
 
 func _on_loaded(id: int) -> void:
 	_loaded[id] = true
-	if turns and turns.phase != TurnManager.PHASE_WAITING:
+	if referee and referee.rules.phase != CombatRules.PHASE_WAITING:
+		_broadcast_state()
+	elif turns and turns.phase != TurnManager.PHASE_WAITING:
 		_broadcast_state()   # a late loader still gets the state
 	else:
 		_maybe_start()
 
 
 func _maybe_start() -> void:
-	if turns == null or turns.phase != TurnManager.PHASE_WAITING:
+	if referee:
+		if referee.rules.phase != CombatRules.PHASE_WAITING:
+			return
+	elif turns == null or turns.phase != TurnManager.PHASE_WAITING:
 		return
 	for id in join_order:
 		if not _loaded.has(id):
 			return
-	turns.start()
-	_broadcast_state()
+	if referee:
+		referee.start()   # its changed signal broadcasts
+	else:
+		turns.start()
+		_broadcast_state()
 
 
 func _broadcast_state() -> void:
-	var d := turns.to_dict()
+	var d := referee.state() if referee else turns.to_dict()
 	d["clock"] = Engine.get_physics_frames() - MovingPart.clock_origin
 	_state.rpc(d)
 	state = d
@@ -344,7 +400,10 @@ func _broadcast_state() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _state(d: Dictionary) -> void:
-	turns = TurnManager.from_dict(d)
+	if String(d.get("mode", "")) == "combat":
+		combat = CombatRules.from_dict(d)
+	else:
+		turns = TurnManager.from_dict(d)
 	state = d
 	_sync_clock(int(d.get("clock", 0)))
 	state_changed.emit(d)
@@ -374,13 +433,26 @@ func _sync_clock(host_frames: int) -> void:
 ## Shooter: tell everyone a stroke started (they start watching, play the sound).
 func send_shot_start(shot_no: int, speed: float) -> void:
 	_shot_start.rpc(shot_no, speed)
+	if referee:
+		referee.shot_started(my_id())
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _shot_start(shot_no: int, speed: float) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if turns and turns.current == id:
+	if referee:
+		referee.shot_started(id)
+	if _may_stream(id):
 		shot_started.emit(id, shot_no, speed)
+
+
+## Whose ball samples to accept: the current player's in turns, anyone still
+## in the match in combat (everyone putts at once).
+func _may_stream(id: int) -> bool:
+	if combat:
+		var p := combat.player(id)
+		return not p.is_empty() and not p.gone
+	return turns != null and turns.current == id
 
 
 ## Shooter: one ball sample (unreliable: a lost one is just skipped).
@@ -391,7 +463,7 @@ func send_ball(t: float, pos: Vector3, rot: Quaternion) -> void:
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _ball(t: float, pos: Vector3, rot: Quaternion) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if turns and turns.current == id:
+	if _may_stream(id):
 		ball_sample.emit(id, t, pos, rot)
 
 
@@ -423,6 +495,35 @@ func _on_shot(id: int, shot_no: int, pos: Vector3, holed: bool, penalties: int) 
 		_broadcast_state()
 
 
+## Combat shooter: the stroke is over (see CombatRules.shot_done).
+func report_combat_shot(round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array) -> void:
+	if is_host():
+		_on_combat_shot(1, round_no, pos, holed, falls, knocked)
+	else:
+		_combat_shot_rpc.rpc_id(1, round_no, pos, holed, falls, knocked)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _combat_shot_rpc(round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array) -> void:
+	if is_host():
+		_on_combat_shot(multiplayer.get_remote_sender_id(), round_no, pos, holed, falls, knocked)
+
+
+func _on_combat_shot(id: int, round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array) -> void:
+	if referee:
+		referee.shot_done(id, round_no, pos, holed, falls, knocked)
+
+
+## Combat shooter: our ball just tipped a cutout (everyone animates it now).
+func send_knock(enemy_id: int) -> void:
+	_knock.rpc(enemy_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _knock(enemy_id: int) -> void:
+	knock_seen.emit(multiplayer.get_remote_sender_id(), enemy_id)
+
+
 ## Host: everyone goes back to the lobby (connection kept).
 func back_to_lobby() -> void:
 	if not is_host():
@@ -439,11 +540,17 @@ func _to_lobby() -> void:
 func _to_lobby_local() -> void:
 	in_match = false
 	turns = null
+	combat = null
+	_drop_referee()
 	state = {}
 	_loaded.clear()
 	if switch_scenes:
 		_go(LOBBY_SCENE)
 
 
-func _go(path: String) -> void:
+func _go(path: String, reload := false) -> void:
+	var cur := get_tree().current_scene
+	if reload and cur and cur.scene_file_path == path:
+		get_tree().reload_current_scene.call_deferred()   # play it again
+		return
 	get_tree().change_scene_to_file.call_deferred(path)

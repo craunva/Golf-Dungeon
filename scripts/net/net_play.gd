@@ -240,7 +240,7 @@ func _update_ghosts() -> void:
 			_ghosts.erase(id)
 	for id in want:
 		if not _ghosts.has(id):
-			_ghosts[id] = _make_ghost(want[id].name, _color(id))
+			_ghosts[id] = make_ghost(want[id].name, _color(id))
 			game.add_child(_ghosts[id])
 		(_ghosts[id] as Node3D).global_position = (want[id].pos as Vector3) + Vector3(0, GolfBall.RADIUS, 0)
 
@@ -249,7 +249,8 @@ func ghost_count() -> int:
 	return _ghosts.size()
 
 
-func _make_ghost(player_name: String, color: Color) -> Node3D:
+## A see-through ball in a player's colour with their name over it.
+static func make_ghost(player_name: String, color: Color, alpha := 0.45) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Ghost_" + player_name.validate_node_name()
 	var mi := MeshInstance3D.new()
@@ -259,7 +260,7 @@ func _make_ghost(player_name: String, color: Color) -> Node3D:
 	mi.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(color, 0.45)
+	mat.albedo_color = Color(color, alpha)
 	mat.emission_enabled = true
 	mat.emission = color
 	mat.emission_energy_multiplier = 0.4

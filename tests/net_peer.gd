@@ -54,6 +54,9 @@ func _run() -> void:
 			_log("session closed")
 			break
 		var game := current_scene
+		if game and game.get("combat") != null:
+			_combat_step(game)
+			continue
 		if game == null or game.get("net") == null:
 			if result.finished and game and game.name == "Lobby":
 				result.lobby = true
@@ -94,6 +97,52 @@ func _run() -> void:
 				_log("putt %d at %.2f m/s" % [result.my_turns, speed])
 	session.leave()
 	_write(out)
+
+
+var _combat_planner: HolePlanner = null
+var _host_tee := Vector3.INF
+
+
+## One frame of a combat match: putt whenever the rules let us (everyone
+## putts at once), record what we saw.
+func _combat_step(game: Node) -> bool:
+	var cp: CombatPlay = game.combat
+	result.hole_name = game.hole.hole_name
+	result.combat = true
+	result.samples = maxi(result.samples, cp.samples_received)
+	if cp.rules == null:
+		return true
+	result.rounds = maxi(int(result.get("rounds", 0)), cp.rules.round)
+	result.cutouts = cp.cutouts.size()
+	var host_ball := cp.remote_ball(1)
+	if host_ball:
+		if _host_tee == Vector3.INF:
+			_host_tee = host_ball.global_position
+		elif host_ball.global_position.distance_to(_host_tee) > 0.3:
+			result.puppet_moved = true
+	if cp.rules.is_finished():
+		if not result.finished:
+			result.finished = true
+			result.final = cp.rules.to_dict()
+			result.final.erase("cup")
+			for p in result.final.players:
+				p.erase("pos")
+				p.erase("cairn")
+			for e in result.final.enemies:
+				e.erase("pos")
+			result.final.erase("marks")
+			_log("finished")
+		return true
+	if game.can_putt():
+		if _combat_planner == null:
+			_combat_planner = HolePlanner.new(game.hole)
+		var ball: GolfBall = game.ball
+		var at: Vector3 = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
+		var shot := _combat_planner.next_shot(at)
+		if game.take_putt(shot.dir if not shot.is_empty() else game.hole.cup - at, shot.speed if not shot.is_empty() else 2.0):
+			result.my_turns += 1
+			_log("combat putt %d in round %d" % [result.my_turns, cp.rules.round])
+	return true
 
 
 func _write(path: String) -> void:

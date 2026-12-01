@@ -6,6 +6,8 @@ extends SceneTree
 ## game (tests/net_peer.gd) joins over 127.0.0.1. Both play Crypt Sampler by
 ## planner shots, go back to the lobby and the guest leaves; then a new guest
 ## joins and drops out in the middle of a hole, and the host finishes alone.
+## Last, a combat match: both putt at the same time each round, enemy phases
+## run on the host, and both sides end with the same strokes and hearts.
 
 var failures := 0
 
@@ -26,6 +28,7 @@ func _run() -> void:
 	await _test_guest_holes_first()
 	await _test_match()
 	await _test_drop_out()
+	await _test_combat_match()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -379,3 +382,96 @@ func _test_guest_holes_first() -> void:
 	session.leave()
 	session.switch_scenes = true
 	await process_frame
+
+
+## Combat co-op over the network: the host runs the referee, both machines
+## putt in the same player phase, the enemy phase happens between rounds, and
+## the guest ends up with the same scores and hearts as the host.
+func _test_combat_match() -> void:
+	var old := [CombatReferee.enemy_phase_time, CombatReferee.settle_time]
+	CombatReferee.enemy_phase_time = 0.4
+	CombatReferee.settle_time = 0.1
+	var session := NetSession.instance(self)
+	var port := 36000 + randi() % 4000
+	var result_path := "user://net_peer_combat.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(result_path))
+	_check(session.host(port, "Host") == "", "hosting a combat match")
+	var pid := _spawn_peer(port, ["--name=Guest", "--result=" + result_path])
+	if not await _wait_players(session, 2):
+		_check(false, "combat guest joined")
+		OS.kill(pid)
+		return
+	var guest: int = session.join_order[1]
+	var h := HoleData.load_json("res://holes/crypt_sampler.json")
+	session.start_match(h, true, CombatRules.place_enemies(h, 5, 2))
+	var planner: HolePlanner = null
+	var overlap := false
+	var guest_moved := false
+	var guest_start := Vector3.INF
+	var enemy_phases := 0
+	var last_phase := ""
+	var t0 := Time.get_ticks_msec()
+	var game: Node = null
+	while Time.get_ticks_msec() - t0 < 60000:
+		await process_frame
+		game = current_scene
+		if game == null or game.get("combat") == null:
+			continue
+		var cp: CombatPlay = game.combat
+		var rules := session.combat
+		if rules == null or rules.phase == CombatRules.PHASE_WAITING:
+			continue
+		if rules.phase != last_phase:
+			if rules.phase == CombatRules.PHASE_ENEMY:
+				enemy_phases += 1
+			last_phase = rules.phase
+		if rules.is_finished():
+			break
+		var gb := cp.remote_ball(guest)
+		if gb:
+			if guest_start == Vector3.INF:
+				guest_start = gb.global_position
+			elif gb.global_position.distance_to(guest_start) > 0.3:
+				guest_moved = true
+			if cp.is_shooting() and cp._remote[guest].streaming:
+				overlap = true
+		if game.can_putt():
+			if planner == null:
+				planner = HolePlanner.new(game.hole)
+			var at: Vector3 = game.ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
+			var shot := planner.next_shot(at)
+			game.take_putt(shot.dir if not shot.is_empty() else game.hole.cup - at, shot.speed if not shot.is_empty() else 2.0)
+	var rules := session.combat
+	_check(game != null and game.get("combat") != null and game.net == null, "the host plays the hole with combat glue, no turn glue")
+	_check(rules != null and rules.is_finished(), "the combat hole was finished")
+	if rules == null:
+		OS.kill(pid)
+		return
+	_check(enemy_phases >= 1 and rules.round >= 2, "enemy phases ran between rounds (%d, %d rounds)" % [enemy_phases, rules.round])
+	_check(overlap, "both golfers putted in the same player phase (the guest's ball rolled while ours did)")
+	_check(guest_moved and game.combat.samples_received > 5, "the guest's ball streamed to the host (%d samples)" % game.combat.samples_received)
+	_check(game.combat.cutouts.size() == 2, "the host sees both cutouts")
+	var done := true
+	for p in rules.players:
+		done = done and (p.holed or p.picked_up or p.fallen)
+	_check(done, "both golfers finished: %s" % [rules.scoreboard().map(func(p): return [p.name, p.strokes, p.hearts])])
+	_check(game.score_text().contains("Enter:"), "the host is offered Enter at the end")
+	session.back_to_lobby()
+	t0 = Time.get_ticks_msec()
+	while OS.is_process_running(pid) and Time.get_ticks_msec() - t0 < 20000:
+		await process_frame
+	if OS.is_process_running(pid):
+		OS.kill(pid)
+	var r: Variant = JSON.parse_string(FileAccess.get_file_as_string(result_path))
+	_check(r is Dictionary and r.get("combat", false), "the guest played the combat hole and wrote its report")
+	if r is Dictionary:
+		_check(int(r.my_turns) >= 1 and int(r.samples) > 5 and r.puppet_moved, "guest putted, and saw the host's ball stream (%d samples)" % int(r.samples))
+		_check(int(r.cutouts) == 2, "guest saw both cutouts")
+		var same := true
+		for p in r.final.get("players", []):
+			var mine := rules.player(int(p.id))
+			same = same and int(p.strokes) == mine.strokes and int(p.hearts) == mine.hearts and bool(p.holed) == mine.holed
+		_check(same and r.finished and r.lobby, "guest's final strokes and hearts match the host's, and it followed to the lobby")
+	session.leave()
+	CombatReferee.enemy_phase_time = old[0]
+	CombatReferee.settle_time = old[1]

@@ -1,0 +1,316 @@
+class_name Cutout
+extends StaticBody3D
+## A cardboard cutout enemy on a little wooden stand (combat design doc): a
+## flat painted picture that turns to face the player. For the ball it is
+## just a post with rail bounce (70%, `BallPhysics.wall_material`): a round
+## collision shape, so turning the picture never changes the physics.
+##
+## A ball hitting it tips it over backwards; it crumbles into cardboard
+## scraps and is gone, so it never becomes a bump for later shots (Casey).
+## The pictures are painted in code at first use (no image files).
+
+## Our own ball (not a puppet) touched it. CombatPlay records the knockdown.
+signal hit(cutout: Cutout, ball: GolfBall)
+
+const RADIUS := 0.2        # collision post radius
+const HEIGHT := 0.5
+## Picture width in metres; height follows the picture's aspect.
+const WIDTH := 0.5
+## How long after the touch the collision goes, so the ball still bounces off.
+const SOLID_AFTER_HIT := 0.08
+const TIP_TIME := 0.35
+const CRUMBLE_TIME := 0.35
+
+static var _textures := {}   # kind -> [front, back]
+
+var enemy_id := 0
+var kind := CombatRules.SLIME
+var knocked := false
+## Where the picture turns to face (the local camera). Set every frame.
+var face_toward := Vector3.INF
+
+var _pivot: Node3D     # turns to face the player
+var _tipper: Node3D    # rotates about the stand's foot when knocked
+var _yaw := 0.0
+
+
+static func make(id: int, enemy_kind: String) -> Cutout:
+	var c := Cutout.new()
+	c.enemy_id = id
+	c.kind = enemy_kind
+	c.name = "Enemy_%d_%s" % [id, enemy_kind]
+	return c
+
+
+func _ready() -> void:
+	collision_layer = 1
+	collision_mask = 0
+	physics_material_override = BallPhysics.wall_material()
+	var cs := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = RADIUS
+	shape.height = HEIGHT
+	cs.shape = shape
+	cs.position.y = HEIGHT / 2
+	add_child(cs)
+
+	var area := Area3D.new()
+	area.name = "Touch"
+	area.collision_layer = 0
+	area.collision_mask = 2   # the ball
+	area.monitorable = false
+	var acs := CollisionShape3D.new()
+	var ashape := CylinderShape3D.new()
+	ashape.radius = RADIUS + 0.015
+	ashape.height = HEIGHT
+	acs.shape = ashape
+	acs.position.y = HEIGHT / 2
+	area.add_child(acs)
+	area.body_entered.connect(_on_body)
+	add_child(area)
+
+	_pivot = Node3D.new()
+	_pivot.name = "Pivot"
+	add_child(_pivot)
+	_tipper = Node3D.new()
+	_tipper.name = "Tipper"
+	_pivot.add_child(_tipper)
+	_build_visual()
+
+
+func _build_visual() -> void:
+	var tex: Array = textures(kind)
+	var front: ImageTexture = tex[0]
+	var size := Vector2(WIDTH, WIDTH * front.get_height() / float(front.get_width()))
+	var lift := 0.035
+	for side in 2:
+		var q := MeshInstance3D.new()
+		q.name = "Front" if side == 0 else "Back"
+		var mesh := QuadMesh.new()
+		mesh.size = size
+		q.mesh = mesh
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = tex[side]
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		mat.alpha_scissor_threshold = 0.5
+		mat.roughness = 0.9
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		q.material_override = mat
+		q.position = Vector3(0, lift + size.y / 2, -0.004 if side == 1 else 0.004)
+		if side == 1:
+			q.rotation.y = PI
+		_tipper.add_child(q)
+	# The stand: a small wooden foot and a strut behind the picture.
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.45, 0.3, 0.18)
+	wood.roughness = 0.85
+	var foot := MeshInstance3D.new()
+	var fm := BoxMesh.new()
+	fm.size = Vector3(WIDTH * 0.6, 0.04, 0.16)
+	foot.mesh = fm
+	foot.material_override = wood
+	foot.position = Vector3(0, 0.02, -0.03)
+	_tipper.add_child(foot)
+	var strut := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(0.03, size.y * 0.55, 0.02)
+	strut.mesh = sm
+	strut.material_override = wood
+	strut.position = Vector3(0, lift + size.y * 0.27, -0.07)
+	strut.rotation.x = deg_to_rad(-12)
+	_tipper.add_child(strut)
+
+
+func _process(delta: float) -> void:
+	if knocked or face_toward == Vector3.INF:
+		return
+	var d := face_toward - global_position
+	if Vector2(d.x, d.z).length() < 0.05:
+		return
+	var want := atan2(d.x, d.z)   # the picture faces local +Z
+	_yaw = lerp_angle(_yaw, want, 1.0 - exp(-6.0 * delta))
+	_pivot.rotation.y = _yaw
+
+
+func _on_body(body: Node) -> void:
+	if knocked or not body is GolfBall or (body as GolfBall).puppet:
+		return
+	hit.emit(self, body)
+
+
+## Tip over away from `from` (a ball position), crumble and vanish.
+func knock_down(from := Vector3.INF) -> void:
+	if knocked:
+		return
+	knocked = true
+	var away := Vector3(0, 0, -1).rotated(Vector3.UP, _yaw)
+	if from != Vector3.INF:
+		var d := global_position - from
+		d.y = 0
+		if d.length() > 0.01:
+			away = d.normalized()
+	# Keep the collision a moment so the ball bounces off the way it hit.
+	get_tree().create_timer(SOLID_AFTER_HIT, true, true).timeout.connect(func():
+		if is_instance_valid(self):
+			collision_layer = 0)
+	# Tip about the foot: the axis is horizontal, across the fall direction.
+	var axis := Vector3.UP.cross(away).normalized()
+	var local_axis := (_pivot.global_transform.basis.inverse() * axis).normalized()
+	var tw := create_tween()
+	tw.tween_method(func(a: float): _tipper.transform.basis = Basis(local_axis, a), 0.0, PI / 2, TIP_TIME) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(_puff)
+	tw.tween_property(_tipper, "scale", Vector3(0.01, 0.01, 0.01), CRUMBLE_TIME)
+	tw.tween_callback(func(): _tipper.visible = false)
+
+
+## Already down when we got here (a late state): just gone.
+func remove_now() -> void:
+	knocked = true
+	collision_layer = 0
+	_tipper.visible = false
+
+
+## Enemy phase: a little hop as its attack lands.
+func attack() -> void:
+	if knocked:
+		return
+	var tw := create_tween()
+	tw.tween_property(_tipper, "position:y", 0.12, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_tipper, "position:y", 0.0, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
+func is_gone() -> bool:
+	return knocked
+
+
+## A one-shot burst of cardboard scraps.
+func _puff() -> void:
+	var p := CPUParticles3D.new()
+	p.name = "Scraps"
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = 28
+	p.lifetime = 0.9
+	var m := BoxMesh.new()
+	m.size = Vector3(0.04, 0.004, 0.03)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.72, 0.56, 0.36)
+	m.material = mat
+	p.mesh = m
+	p.direction = Vector3.UP
+	p.spread = 70.0
+	p.initial_velocity_min = 0.8
+	p.initial_velocity_max = 1.8
+	p.gravity = Vector3(0, -6, 0)
+	p.angular_velocity_min = -400
+	p.angular_velocity_max = 400
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.4
+	p.position = Vector3(0, 0.12, 0)
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.5).timeout.connect(p.queue_free)
+
+
+# ---------------------------------------------------------------- pictures
+
+const CARD := Color(0.78, 0.63, 0.43)
+## Pictures are drawn on a 128-wide grid and painted at this many pixels per unit.
+const PAINT_SCALE := 2
+const CARD_DARK := Color(0.6, 0.46, 0.3)
+
+## [front, back] textures for an enemy kind, painted once and kept.
+static func textures(enemy_kind: String) -> Array:
+	if _textures.has(enemy_kind):
+		return _textures[enemy_kind]
+	var shapes := _shapes(enemy_kind)
+	var w := 128 * PAINT_SCALE
+	var h := (176 if enemy_kind == CombatRules.CASTER else 128) * PAINT_SCALE
+	var front := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	front.fill(Color(0, 0, 0, 0))
+	# The cut-out margin, the dark outline, then the paint.
+	for s in shapes:
+		if s.get("body", false):
+			_paint(front, s, 6.0, CARD)
+	for s in shapes:
+		if s.get("body", false):
+			_paint(front, s, 2.0, s.get("line", Color(0.1, 0.08, 0.1)))
+	for s in shapes:
+		_paint(front, s, 0.0, s.col)
+	# The back: plain cardboard in the same outline, with corrugation stripes.
+	var back := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			if front.get_pixel(x, y).a > 0.5:
+				var stripe := 0.04 if (x / (5 * PAINT_SCALE)) % 2 == 0 else 0.0
+				back.set_pixel(w - 1 - x, y, CARD_DARK.lightened(stripe))
+			else:
+				back.set_pixel(w - 1 - x, y, Color(0, 0, 0, 0))
+	front.generate_mipmaps()
+	back.generate_mipmaps()
+	var out := [ImageTexture.create_from_image(front), ImageTexture.create_from_image(back)]
+	_textures[enemy_kind] = out
+	return out
+
+
+static func _shapes(enemy_kind: String) -> Array:
+	if enemy_kind == CombatRules.CASTER:
+		var robe := Color(0.42, 0.28, 0.62)
+		return [
+			{"t": "rect", "a": Vector2(101, 22), "b": Vector2(109, 172), "col": Color(0.45, 0.3, 0.17), "body": true},
+			{"t": "ellipse", "c": Vector2(105, 20), "r": Vector2(11, 11), "col": Color(0.95, 0.35, 0.3), "body": true},
+			{"t": "ellipse", "c": Vector2(102, 17), "r": Vector2(4, 3), "col": Color(1, 0.8, 0.7)},
+			{"t": "trap", "y0": 66.0, "y1": 172.0, "cx": 60.0, "w0": 18.0, "w1": 46.0, "col": robe, "body": true},
+			{"t": "ellipse", "c": Vector2(60, 56), "r": Vector2(28, 32), "col": robe.darkened(0.15), "body": true},
+			{"t": "ellipse", "c": Vector2(60, 62), "r": Vector2(16, 19), "col": Color(0.07, 0.05, 0.1)},
+			{"t": "ellipse", "c": Vector2(53, 60), "r": Vector2(4, 4), "col": Color(1, 0.85, 0.3)},
+			{"t": "ellipse", "c": Vector2(67, 60), "r": Vector2(4, 4), "col": Color(1, 0.85, 0.3)},
+			{"t": "ellipse", "c": Vector2(98, 108), "r": Vector2(10, 8), "col": Color(0.85, 0.75, 0.6), "body": true},
+			{"t": "rect", "a": Vector2(16, 158), "b": Vector2(104, 165), "col": Color(0.9, 0.72, 0.3)},
+			{"t": "ellipse", "c": Vector2(60, 118), "r": Vector2(7, 7), "col": Color(0.9, 0.72, 0.3)},
+		]
+	var green := Color(0.42, 0.78, 0.36)
+	return [
+		{"t": "ellipse", "c": Vector2(64, 86), "r": Vector2(54, 36), "col": green, "body": true, "line": Color(0.1, 0.25, 0.1)},
+		{"t": "ellipse", "c": Vector2(64, 62), "r": Vector2(36, 38), "col": green, "body": true, "line": Color(0.1, 0.25, 0.1)},
+		{"t": "rect", "a": Vector2(12, 100), "b": Vector2(116, 120), "col": green.darkened(0.12), "body": true, "line": Color(0.1, 0.25, 0.1)},
+		{"t": "ellipse", "c": Vector2(44, 46), "r": Vector2(10, 6), "col": green.lightened(0.45)},
+		{"t": "ellipse", "c": Vector2(49, 76), "r": Vector2(11, 12), "col": Color(1, 1, 1)},
+		{"t": "ellipse", "c": Vector2(79, 76), "r": Vector2(11, 12), "col": Color(1, 1, 1)},
+		{"t": "ellipse", "c": Vector2(52, 79), "r": Vector2(5, 6), "col": Color(0.08, 0.08, 0.1)},
+		{"t": "ellipse", "c": Vector2(82, 79), "r": Vector2(5, 6), "col": Color(0.08, 0.08, 0.1)},
+		{"t": "ellipse", "c": Vector2(64, 98), "r": Vector2(11, 4), "col": Color(0.15, 0.3, 0.12)},
+	]
+
+
+static func _paint(img: Image, s: Dictionary, grow: float, col: Color) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var k := float(PAINT_SCALE)
+	grow *= k
+	match s.t:
+		"ellipse":
+			var c: Vector2 = s.c * k
+			var r: Vector2 = s.r * k + Vector2(grow, grow)
+			for y in range(maxi(0, int(c.y - r.y)), mini(h, int(c.y + r.y) + 1)):
+				for x in range(maxi(0, int(c.x - r.x)), mini(w, int(c.x + r.x) + 1)):
+					var dx := (x + 0.5 - c.x) / r.x
+					var dy := (y + 0.5 - c.y) / r.y
+					if dx * dx + dy * dy <= 1.0:
+						img.set_pixel(x, y, col)
+		"rect":
+			var a: Vector2 = s.a * k - Vector2(grow, grow)
+			var b: Vector2 = s.b * k + Vector2(grow, grow)
+			for y in range(maxi(0, int(a.y)), mini(h, int(b.y))):
+				for x in range(maxi(0, int(a.x)), mini(w, int(b.x))):
+					img.set_pixel(x, y, col)
+		"trap":
+			var y0: float = s.y0 * k - grow
+			var y1: float = s.y1 * k + grow
+			var cx: float = s.cx * k
+			for y in range(maxi(0, int(y0)), mini(h, int(y1))):
+				var f := clampf((y - s.y0 * k) / ((s.y1 - s.y0) * k), 0.0, 1.0)
+				var half: float = lerpf(s.w0, s.w1, f) * k + grow
+				for x in range(maxi(0, int(cx - half)), mini(w, int(cx + half))):
+					img.set_pixel(x, y, col)

@@ -33,6 +33,14 @@ var player: Node
 var last_putt_sound := {}
 ## Multiplayer glue when a match is on (NetSession.in_play), else null.
 var net: NetPlay = null
+## Combat glue (solo or in a match), else null. A combat match has this
+## instead of `net`.
+var combat: CombatPlay = null
+## Solo: play this hole as a combat hole (hole menu's Combat toggle, or the
+## `--combat` run argument). Matches take it from the lobby instead.
+var combat_solo := false
+## Solo combat setup passed to CombatPlay (tests): {seed, difficulty, enemies, hearts}.
+var combat_options := {}
 
 var _hud_label: Label
 var _hud_3d: Label3D
@@ -65,12 +73,27 @@ func _ready() -> void:
 	add_child(player)
 
 	var session := NetSession.current(get_tree())
-	if session and session.in_play() and hole_data == null:
+	if session and session.in_play() and hole_data == null and session.combat_mode:
+		combat = CombatPlay.new()
+		combat.session = session
+	elif session and session.in_play() and hole_data == null:
 		net = NetPlay.new()
 		net.name = "NetPlay"
 		net.game = self
 		net.session = session
 		add_child(net)
+	elif combat_solo or "--combat" in OS.get_cmdline_user_args():
+		combat = CombatPlay.new()
+		combat.solo_seed = int(combat_options.get("seed", -1))
+		combat.solo_difficulty = int(combat_options.get("difficulty",
+				hole.get_meta("generator").get("difficulty", 2) if hole.has_meta("generator") else 2))
+		combat.solo_enemies = combat_options.get("enemies", [])
+		combat.solo_hearts = int(combat_options.get("hearts", CombatRules.DEFAULT_HEARTS))
+		combat.solo_clear = int(combat_options.get("clear", CombatRules.Clear.HOLE_OUT)) as CombatRules.Clear
+	if combat:
+		combat.name = "Combat"
+		combat.game = self
+		add_child(combat)
 
 	_build_hud()
 	_refresh_hud()
@@ -118,13 +141,16 @@ func take_putt(direction: Vector3, speed: float, max_speed := BallPhysics.MAX_PU
 	last_putt_sound = PuttSound.play(self, ball.global_position, minf(speed, max_speed))
 	if net:
 		net.on_local_putt(minf(speed, max_speed))
+	if combat:
+		combat.on_local_putt(minf(speed, max_speed))
 	stroke_taken.emit(strokes)
 	_refresh_hud()
 	return true
 
 
 func can_putt() -> bool:
-	return not is_holed and ball.at_rest and not ball.puppet and (net == null or net.is_my_turn())
+	return not is_holed and ball.at_rest and not ball.puppet and (net == null or net.is_my_turn()) \
+			and (combat == null or combat.can_putt())
 
 
 ## The ball's start: the tee, or the workshop's chosen spot.
@@ -133,8 +159,11 @@ func start_point() -> Vector3:
 
 
 func reset_hole() -> void:
-	if net:
+	if net or (combat and combat.session):
 		return   # no resets in a match: the host keeps the score
+	if combat:
+		replay_combat()
+		return
 	strokes = 0
 	is_holed = false
 	ball.place(start_point())
@@ -146,9 +175,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		back_to_menu()
 
 
+## Solo combat: play the hole again from the start (hearts full, new enemies'
+## marks), the way a wipe restarts it.
+func replay_combat() -> void:
+	var again: Node = load("res://main.tscn").instantiate()
+	again.hole_data = hole
+	again.return_scene = return_scene
+	again.start_at = start_at
+	again.combat_solo = true
+	again.combat_options = combat_options
+	var tree := get_tree()
+	tree.root.add_child(again)
+	tree.current_scene = again
+	queue_free()
+
+
 func back_to_menu() -> void:
-	if net:
-		net.session.leave()
+	var s: NetSession = net.session if net else (combat.session if combat else null)
+	if s:
+		s.leave()
 		NetSession.last_message = "You left the game."
 		get_tree().change_scene_to_file(NetSession.LOBBY_SCENE)
 		return
@@ -163,8 +208,12 @@ func _on_cup_body_entered(body: Node) -> void:
 	# holed out) counted as us holing, and we could never putt again.
 	if net and not net.is_shooting():
 		return
+	if combat and not combat.is_shooting():
+		return
 	if net:
 		net.on_holed()
+	if combat:
+		combat.on_holed()
 	is_holed = true
 	holed.emit(strokes)
 	_refresh_hud()
@@ -179,6 +228,8 @@ func _on_ball_fell_out() -> void:
 func score_text() -> String:
 	if net:
 		return net.status_text()
+	if combat:
+		return combat.status_text()
 	if is_holed:
 		var diff := strokes - hole.par
 		var names := {-2: "Eagle", -1: "Birdie", 0: "Par", 1: "Bogey", 2: "Double bogey"}
@@ -212,6 +263,8 @@ func _refresh_hud() -> void:
 		_hud_3d.text = score_text()
 	if _hud_label:
 		var help: String = player.help_text() if player and player.has_method("help_text") else ""
-		if net:
+		if net or (combat and combat.session):
 			help = NetPlay.adapt_help(help)
+		elif combat:
+			help = help.replace("R reset", "R restart")
 		_hud_label.text = score_text() + "\n" + help
