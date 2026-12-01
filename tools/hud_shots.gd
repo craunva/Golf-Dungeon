@@ -19,8 +19,10 @@ func _run() -> void:
 		var main: Node = load("res://main.tscn").instantiate()
 		main.hole_data = h
 		if combat:
-			main.combat_solo = true
-			main.combat_options = {"enemies": CombatRules.place_enemies(h, 5, 2)}
+			var hc := h.duplicate_hole()
+			for e in CombatRules.place_enemies(hc, 5, [CombatRules.SLIME, CombatRules.CASTER]):
+				hc.objects.append(CombatRules.enemy_object(e))
+			main.hole_data = hc
 		root.add_child(main)
 		current_scene = main
 		await _wait(1.0)

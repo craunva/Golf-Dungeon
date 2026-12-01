@@ -20,11 +20,17 @@ extends Resource
 ##               makes it a bridge deck at that level (0 = solid ground, default)
 ##   sculpt_rails: [{x, z, d}]  fine square edges with a thin rail (squares
 ##               have no rails unless placed by hand, Casey 2026-11-29)
+##   clear:      how the hole is cleared (version 4): "hole_out" (default) or
+##               "either" (hole out, or knock over every enemy). Enemies are
+##               objects ("slime", "caster": cardboard cutouts, see Cutout).
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
-## `sculpt_rails`. Older files load unchanged.
+## `sculpt_rails`; 4 = adds `clear`. Older files load unchanged.
 
 const FORMAT := "golfdungeon.hole"
-const VERSION := 3
+const VERSION := 4
+## The ways a hole can be cleared (Casey: hole out, clear all enemies, both,
+## or either; the first and last are built).
+const CLEAR_MODES := ["hole_out", "either"]
 const MAX_SCULPT := 16384
 ## Highest bridge deck layer (squares at layer 1..MAX_LAYER are decks).
 const MAX_LAYER := 3
@@ -40,6 +46,8 @@ const MAX_OBJECTS := 512
 ## "indoor" or "open_sky"; picks a ceiling/fog look or a sky from the theme.
 @export var enclosure := "indoor"
 @export var par := 2
+## "hole_out" or "either" (see CLEAR_MODES).
+@export var clear := "hole_out"
 @export var tiles: Array[Dictionary] = []
 @export var objects: Array[Dictionary] = []
 @export var open_edges: Array[Dictionary] = []
@@ -155,7 +163,7 @@ func tee_direction() -> Vector3:
 func to_dict() -> Dictionary:
 	return {
 		"format": FORMAT, "version": VERSION, "id": id, "name": hole_name,
-		"author": author, "theme": theme, "enclosure": enclosure, "par": par,
+		"author": author, "theme": theme, "enclosure": enclosure, "par": par, "clear": clear,
 		"catalog_version": TileCatalog.VERSION,
 		"tiles": tiles.duplicate(true), "objects": objects.duplicate(true),
 		"open_edges": open_edges.duplicate(true), "rails": rails.duplicate(true),
@@ -168,7 +176,7 @@ func to_json() -> String:
 	var lines := PackedStringArray()
 	lines.append("{")
 	var d := to_dict()
-	var keys := ["format", "version", "id", "name", "author", "theme", "enclosure", "par", "catalog_version"]
+	var keys := ["format", "version", "id", "name", "author", "theme", "enclosure", "par", "clear", "catalog_version"]
 	for k in keys:
 		lines.append('  "%s": %s,' % [k, JSON.stringify(d[k])])
 	for list_key in ["tiles", "objects", "open_edges", "rails", "sculpt", "sculpt_rails"]:
@@ -213,6 +221,10 @@ static func from_dict(d: Dictionary) -> HoleData:
 	h.theme = str(d.get("theme", "dungeon"))
 	h.enclosure = str(d.get("enclosure", "indoor"))
 	h.par = clampi(int(d.get("par", 2)), 1, 10)
+	h.clear = str(d.get("clear", "hole_out"))
+	if not h.clear in CLEAR_MODES:
+		h.load_warnings.append("Unknown clear mode '%s'; using hole_out" % h.clear)
+		h.clear = "hole_out"
 
 	var tiles_in: Array = d.get("tiles", [])
 	for t in tiles_in.slice(0, MAX_TILES):

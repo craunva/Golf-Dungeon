@@ -396,20 +396,40 @@ static func _kind_name(kind: String) -> String:
 	return {SLIME: "slime", CASTER: "rune caster"}.get(kind, kind)
 
 
-# ---------------------------------------------------------------- placement
+# ---------------------------------------------------------------- enemies in holes
 
-## Where the enemies stand on a hole: [{id, kind, pos}]. A slime about halfway
-## along, a rune caster further on, and a second slime at difficulty 4+.
-## Spots are the planner's cell-centre stopping points with room round them,
-## away from the tee and cup (no zone ever covers either). Same seed, same
-## spots. Works on hand-made holes too. Very short holes may get only one.
-static func place_enemies(h: HoleData, seed: int, difficulty := 2) -> Array[Dictionary]:
-	var planner := HolePlanner.new(h)
+## The enemies a hole holds: its "slime" and "caster" objects (Casey,
+## 2026-12-01: enemies are part of the hole, placed in the builder or by the
+## generator). Each one's id is its index in `h.objects`, the same on every
+## machine since the host sends the hole: [{id, kind, pos (floor point), r}]
+static func enemies_from_hole(h: HoleData) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in h.objects.size():
+		var o: Dictionary = h.objects[i]
+		if o.type in HoleBuilder.ENEMY_TYPES:
+			out.append({"id": i, "kind": String(o.type), "pos": HoleBuilder.object_point(o), "r": int(o.r)})
+	return out
+
+
+static func clear_from_hole(h: HoleData) -> Clear:
+	return Clear.EITHER if h.clear == "either" else Clear.HOLE_OUT
+
+
+## Where the generator puts enemies of `kinds` on a hole: [{kind, pos, r}],
+## spread evenly along the way from tee to cup. Spots are the planner's
+## cell-centre stopping points with room round them, away from the tee and
+## cup (no zone ever covers either) and 2.5 m apart. Each faces back towards
+## the tee, turned up to 30 degrees either way in 15 degree steps, so its
+## board sends a ball off at an angle. Same seed, same spots. Short holes may
+## get fewer than asked.
+static func place_enemies(h: HoleData, seed: int, kinds: Array, planner: HolePlanner = null) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if kinds.is_empty():
+		return out
+	if planner == null:
+		planner = HolePlanner.new(h)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	var kinds: Array[String] = [SLIME, CASTER]
-	if difficulty >= 4:
-		kinds.append(SLIME)
 	var spots: Array[Vector3] = []
 	for min_gap in [3.0, 2.2, 1.8]:
 		spots.clear()
@@ -422,12 +442,9 @@ static func place_enemies(h: HoleData, seed: int, difficulty := 2) -> Array[Dict
 			var s := _spot_in_cell(planner, w, rng)
 			if s != Vector3.INF and _flat(s, h.tee) >= 1.8 and _flat(s, h.cup) >= 1.8:
 				spots.append(s)
-		if spots.size() >= 2:
+		if spots.size() >= mini(kinds.size(), 2):
 			break
 	spots.sort_custom(func(a, b): return _flat(a, h.tee) < _flat(b, h.tee))
-	var out: Array[Dictionary] = []
-	# Aim each enemy at a share of the way along, then take a random nearby spot.
-	var shares := [0.45, 0.8, 0.25]
 	for k in kinds.size():
 		var free: Array[Vector3] = []
 		for s in spots:
@@ -438,9 +455,23 @@ static func place_enemies(h: HoleData, seed: int, difficulty := 2) -> Array[Dict
 				free.append(s)
 		if free.is_empty():
 			break
-		var want := clampi(roundi(shares[k] * (free.size() - 1)) + rng.randi_range(-1, 1), 0, free.size() - 1)
-		out.append({"id": k + 1, "kind": kinds[k], "pos": free[want]})
+		var share := (k + 1.0) / (kinds.size() + 1.0)
+		var want := clampi(roundi(share * (free.size() - 1)) + rng.randi_range(-1, 1), 0, free.size() - 1)
+		var p := free[want]
+		var to_tee := Vector2(h.tee.x - p.x, h.tee.z - p.z)
+		var r := snappedi(int(rad_to_deg(atan2(to_tee.x, to_tee.y))), 15) + rng.randi_range(-2, 2) * 15
+		out.append({"kind": String(kinds[k]), "pos": p, "r": posmod(r, 360)})
 	return out
+
+
+## A placed enemy as a hole object (tile level, offset from the cell centre).
+static func enemy_object(e: Dictionary) -> Dictionary:
+	var p: Vector3 = e.pos
+	var cell := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.z / TileCatalog.CELL))
+	var r := int(e.get("r", 0))
+	var local := TileCatalog.unrotate_point(Vector2(p.x, p.z) - Vector2(cell) * TileCatalog.CELL, r)
+	return {"type": String(e.kind), "x": cell.x, "y": roundi(p.y / TileCatalog.STEP), "z": cell.y, "r": r,
+			"params": {"offset": [snappedf(local.x, 0.001), snappedf(local.y, 0.001)]}}
 
 
 ## Where in the cell round centre point `c` an enemy may stand, or INF. In a

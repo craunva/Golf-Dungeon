@@ -32,8 +32,9 @@ func _run() -> void:
 	await _wait(0.3)
 	await _shot(out + "lobby.png")
 	lobby._hole_pick.select(lobby._holes.find_custom(func(e): return e.get("path", "") == "res://holes/crypt_sampler.json"))
-	lobby._order_pick.select(1)   # take turns in order
-	lobby.start_game()
+	# These views show the turn-based mode, which the lobby no longer offers.
+	session.order_mode = TurnManager.Order.ROTATION
+	session.start_match(HoleData.load_json("res://holes/crypt_sampler.json"), false)
 	# Host's first putt, then watch the guest's.
 	var putted := false
 	var shot_taken := false

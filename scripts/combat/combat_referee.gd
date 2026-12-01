@@ -27,10 +27,14 @@ var _timer_left := -1.0
 var _rolling := {}
 
 
-func setup(entries: Array, h: HoleData, enemies: Array, hearts := CombatRules.DEFAULT_HEARTS,
-		clear := CombatRules.Clear.HOLE_OUT) -> void:
+## Enemies and the clear condition come from the hole (`enemies` overrides
+## them, for tests). Balls start at the tee, or `start` (the workshop's
+## "play from here").
+func setup(entries: Array, h: HoleData, hearts := CombatRules.DEFAULT_HEARTS, enemies: Variant = null,
+		start := Vector3.INF) -> void:
 	rules = CombatRules.new()
-	rules.setup(entries, h.tee, h.cup, h.par, enemies, hearts, clear)
+	var list: Array = CombatRules.enemies_from_hole(h) if enemies == null else enemies
+	rules.setup(entries, h.tee if start == Vector3.INF else start, h.cup, h.par, list, hearts, CombatRules.clear_from_hole(h))
 	_enemy_t = -1.0
 	_settle_t = -1.0
 	_timer_left = -1.0
@@ -74,7 +78,15 @@ func remove_player(id: int) -> void:
 
 
 func _after_change() -> void:
-	if rules.all_shot():
+	if rules.all_shot() and rules.marks.is_empty():
+		# Nothing marked (no enemies standing): no enemy phase to wait for,
+		# the next round starts at once, like plain minigolf.
+		_timer_left = -1.0
+		rules.enemy_phase()
+		rules.next_round()
+		_rolling.clear()
+		_update_timer()
+	elif rules.all_shot():
 		_settle_t = 0.0
 		_timer_left = -1.0
 	else:

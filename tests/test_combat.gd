@@ -1,5 +1,5 @@
 extends SceneTree
-## Combat slice tests:
+## Combat tests (combat is part of every hole):
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_combat.gd
 ## The rules (hearts, zones, falls, stroke limit, fallen and revive, glory,
 ## wipes, clear conditions, rune caster aim, stale reports), the referee's
@@ -28,10 +28,11 @@ func _run() -> void:
 	await _test_referee()
 	_test_placement()
 	_test_pictures()
+	await _test_plain_hole()
 	await _test_solo_zone_and_hole()
 	await _test_knockdown()
 	await _test_solo_fall()
-	await _test_menu_toggle()
+	await _test_builder()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -245,7 +246,7 @@ func _test_referee() -> void:
 	var h := HoleData.test_hole()
 	var ref := CombatReferee.new()
 	root.add_child(ref)
-	ref.setup([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}], h, [_slime(Vector3(0, 0, -3))])
+	ref.setup([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}], h, 3, [_slime(Vector3(0, 0, -3))])
 	var seen: Array[String] = []
 	ref.changed.connect(func(d): seen.append(d.phase))
 	ref.start()
@@ -268,13 +269,23 @@ func _test_referee() -> void:
 	ref.queue_free()
 	var solo := CombatReferee.new()
 	root.add_child(solo)
-	solo.setup([{"id": 1, "name": "A"}], h, [])
+	solo.setup([{"id": 1, "name": "A"}], h, 3, [])
 	solo.start()
 	_check(solo.state().timer_id == 0, "no timer in solo")
 	solo.queue_free()
 	CombatReferee.enemy_phase_time = old[0]
 	CombatReferee.last_golfer_time = old[1]
 	CombatReferee.settle_time = old[2]
+
+
+# ---------------------------------------------------------------- holes hold enemies
+
+const KINDS3 := [CombatRules.SLIME, CombatRules.CASTER, CombatRules.SLIME]
+
+
+func _no_enemies(h: HoleData) -> HoleData:
+	h.objects = h.objects.filter(func(o): return not o.type in HoleBuilder.ENEMY_TYPES)
+	return h
 
 
 func _test_placement() -> void:
@@ -287,31 +298,50 @@ func _test_placement() -> void:
 			ok = false
 			why = "no hole at %d" % d
 			continue
-		var list := CombatRules.place_enemies(h, 11, d)
+		_no_enemies(h)
+		var list := CombatRules.place_enemies(h, 11, KINDS3)
 		counts.append(list.size())
 		var planner := HolePlanner.new(h)
 		for e in list:
 			var p: Vector3 = e.pos
-			var flat := Vector2(p.x, p.z)
 			if CombatRules._flat(p, h.tee) < 1.8 or CombatRules._flat(p, h.cup) < 1.8:
 				ok = false
 				why = "too near tee/cup"
-			if absf(planner.floor_y(flat) - p.y) > 0.01:
+			if absf(planner.floor_y(Vector2(p.x, p.z)) - p.y) > 0.01:
 				ok = false
 				why = "not on the floor"
+			if int(e.r) % 15 != 0:
+				ok = false
+				why = "facing not in 15 degree steps"
 			for o in list:
 				if o != e and CombatRules._flat(o.pos, p) < 2.5:
 					ok = false
 					why = "too close together"
-		if list != CombatRules.place_enemies(h, 11, d):
+		if list != CombatRules.place_enemies(h, 11, KINDS3):
 			ok = false
 			why = "not repeatable"
-	_check(ok, "enemies stand on the floor, 1.8 m+ from tee and cup (zones never reach them), 2.5 m apart, same seed same spots %s" % why)
-	_check(counts.size() == 3 and counts.min() >= 1 and counts[0] + counts[1] + counts[2] >= 5, "difficulty 1/3/5 get %s enemies" % [counts])
+	_check(ok, "placed enemies stand on the floor, 1.8 m+ from tee and cup, 2.5 m apart, facing in 15 degree steps, same seed same spots %s" % why)
+	_check(counts.size() == 3 and counts.min() >= 1 and counts[0] + counts[1] + counts[2] >= 5, "difficulty 1/3/5 holes take %s of 3 enemies" % [counts])
+	# As hole objects: saved with the hole, read back to the same spots.
 	var crypt := HoleData.load_json("res://holes/crypt_sampler.json")
-	var cl := CombatRules.place_enemies(crypt, 3, 2)
-	_check(cl.size() == 2 and cl[0].kind == CombatRules.SLIME and cl[1].kind == CombatRules.CASTER,
-			"a hand-made hole gets a slime and a rune caster")
+	var placed := CombatRules.place_enemies(crypt, 3, [CombatRules.SLIME, CombatRules.CASTER])
+	for e in placed:
+		crypt.objects.append(CombatRules.enemy_object(e))
+	var back := HoleData.from_json(crypt.to_json())
+	var found := CombatRules.enemies_from_hole(back)
+	var same := found.size() == 2
+	for i in mini(found.size(), placed.size()):
+		same = same and (found[i].pos as Vector3).distance_to(placed[i].pos) < 0.01 and found[i].r == placed[i].r \
+				and found[i].kind == placed[i].kind and back.objects[found[i].id].type == found[i].kind
+	_check(same, "enemies are hole objects: saved, loaded, same kind, spot and facing; id = object index")
+	_check(back.clear == "hole_out", "a hole is cleared by holing out unless it says otherwise")
+	back.clear = "either"
+	var again := HoleData.from_json(back.to_json())
+	_check(again.clear == "either" and CombatRules.clear_from_hole(again) == CombatRules.Clear.EITHER and HoleData.VERSION == 4,
+			"the clear condition is saved with the hole (format v4)")
+	var planner2 := HolePlanner.new(back)
+	var e0: Vector3 = found[0].pos
+	_check(not planner2.clear(Vector2(e0.x, e0.z)), "the planner treats a cutout as an obstacle (putts go round it)")
 
 
 func _test_pictures() -> void:
@@ -329,10 +359,17 @@ func _test_pictures() -> void:
 
 # ---------------------------------------------------------------- real play
 
-func _game(path: String, options: Dictionary) -> Node:
+## Test Hole (tee (0,0,0), cup (0,0,-6), par 2) with enemies at [kind, pos, r].
+func _hole(enemies: Array) -> HoleData:
+	var h := HoleData.load_json("res://holes/test_hole.json")
+	for e in enemies:
+		h.objects.append(CombatRules.enemy_object({"kind": e[0], "pos": e[1], "r": e[2]}))
+	return h
+
+
+func _game(h: HoleData, options := {}) -> Node:
 	var game: Node = load("res://main.tscn").instantiate()
-	game.hole_path = path
-	game.combat_solo = true
+	game.hole_data = h
 	game.combat_options = options
 	root.add_child(game)
 	current_scene = game
@@ -352,27 +389,53 @@ func _floor(game: Node) -> Vector3:
 	return game.ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
 
 
+func _test_plain_hole() -> void:
+	var game: Node = await _game(HoleData.load_json("res://holes/test_hole.json"))
+	var cp: CombatPlay = game.combat
+	_check(cp != null and cp.referee != null and cp.rules.enemies.is_empty(), "every hole has the rules and hearts, even with no enemies")
+	_check(game.glance_text().contains(CombatPlay.hearts_text(3, 3)) and game.glance_text().split("\n").size() == 1,
+			"the HUD line shows the hearts")
+	game.take_putt(Vector3.FORWARD, 1.0)
+	await _wait(game, func(): return game.ball.at_rest)
+	_check(game.can_putt() and cp.rules.round == 2 and cp.mark_count() == 0, "no enemies: the next putt is ready the moment the ball stops")
+	game.take_putt(Vector3.FORWARD, 0.3)
+	await _wait(game, func(): return game.ball.at_rest)
+	_check(game.strokes == 2 and cp.rules.player(1).strokes == 2, "strokes counted the same by the game and the rules")
+	for i in 3:
+		await _wait(game, func(): return game.can_putt(), 3.0)
+		game.take_putt(Vector3.BACK, 0.2)
+		await _wait(game, func(): return game.ball.at_rest)
+	var me := cp.rules.player(1)
+	_check(me.picked_up and me.hearts == 2 and not game.can_putt(), "stroking out (par + 3) picks the ball up and costs a heart")
+	_check(game.glance_text().contains("stroke limit"), "the HUD says why")
+	game.reset_hole()
+	await physics_frame
+	_check(game.can_putt() and cp.rules.player(1).hearts == 3 and game.strokes == 0, "R starts the hole over in place: hearts full, no strokes")
+	game.queue_free()
+	await process_frame
+	var menu: Node = load("res://menu.tscn").instantiate()
+	root.add_child(menu)
+	await process_frame
+	_check(menu.find_child("CombatButton", true, false) == null, "no Combat switch in the hole menu: enemies come with the hole")
+	menu.queue_free()
+	await process_frame
+
+
 func _test_solo_zone_and_hole() -> void:
 	var old := [CombatReferee.enemy_phase_time, CombatReferee.settle_time]
 	CombatReferee.enemy_phase_time = 0.3
 	CombatReferee.settle_time = 0.05
-	# Test Hole: tee (0,0,0), cup (0,0,-6), par 2. The slime stands beside the
-	# lane at z = -1.5, so its zone covers the middle there.
-	var game: Node = await _game("res://holes/test_hole.json", {"enemies": [_slime(Vector3(-0.7, 0, -1.6))]})
+	# The slime stands beside the lane at z = -1.6, so its zone covers the middle there.
+	var game: Node = await _game(_hole([[CombatRules.SLIME, Vector3(-0.7, 0, -1.6), 0]]))
 	var cp: CombatPlay = game.combat
-	_check(cp != null and game.net == null and cp.referee != null, "solo combat: a local referee, no network")
-	_check(cp.cutouts.size() == 1 and cp.mark_count() == 1, "the slime stands and its zone is marked before the first putt")
-	_check(game.score_text().contains("Your stroke") and game.score_text().contains(CombatPlay.hearts_text(3, 3)),
-			"HUD: your stroke and three hearts")
-	var glance: String = game.glance_text()
-	_check(glance.contains("Your stroke") and glance.contains(CombatPlay.hearts_text(3, 3))
-			and not glance.contains("Enemies standing") and game.score_text().contains("Enemies standing"),
-			"at-a-glance HUD keeps the stroke and hearts, the enemy count moves to the details")
-	_check(game._hud_3d.text == glance, "the label over the cup shows only the at-a-glance text")
-	_check(game.help_details().contains("Enemies standing") and not game.help_details().contains("Your stroke")
-			and game.controls_text().contains("R  restart the hole"),
-			"the help panel lists only what the HUD left out, and R restarts a combat hole")
-	var planner := HolePlanner.new(game.hole)
+	_check(cp != null and game.net == null and cp.referee != null, "solo: a local referee, no network")
+	_check(cp.cutouts.size() == 1 and cp.cutouts.has(game.hole.objects.size() - 1) and cp.mark_count() == 1,
+			"the hole's slime was built with the hole (id = its object index) and its zone is marked before the first putt")
+	_check(game.glance_text().contains(CombatPlay.hearts_text(3, 3)) and not game.glance_text().contains("Enemies standing")
+			and game.score_text().contains("Enemies standing"), "HUD: hearts at a glance, the enemy count in the details")
+	_check(game._hud_3d.text == game.glance_text(), "the label over the cup shows only the at-a-glance text")
+	_check(game.controls_text().contains("R  restart the hole"), "R restarts the hole")
+	var planner := HolePlanner.new(HoleData.load_json("res://holes/test_hole.json"))
 	var speed := planner.speed_for(Vector2(0, 0), Vector2(0, -1.6))
 	_check(game.take_putt(Vector3.FORWARD, speed), "first putt")
 	_check(not game.can_putt(), "no second putt while it rolls")
@@ -380,7 +443,7 @@ func _test_solo_zone_and_hole() -> void:
 	var rest := _floor(game)
 	_check(CombatRules._flat(rest, Vector3(-0.7, 0, -1.6)) < CombatRules.SLIME_RADIUS, "the ball stopped in the zone (%s)" % rest)
 	_check(cp.rules.player(1).hearts == 2, "the enemy phase took a heart")
-	_check(game.score_text().contains(CombatPlay.hearts_text(2, 3)), "HUD shows two hearts")
+	_check(game.glance_text().contains(CombatPlay.hearts_text(2, 3)), "HUD shows two hearts")
 	_check(game.can_putt(), "round 2: putt again")
 	var at := _floor(game)
 	var shot := planner.next_shot(at)
@@ -388,34 +451,54 @@ func _test_solo_zone_and_hole() -> void:
 	await _wait(game, func(): return cp.rules.is_finished())
 	var me := cp.rules.player(1)
 	_check(cp.rules.is_finished() and me.holed and me.strokes == 2, "holed in 2 (par 2): %s" % me.strokes)
-	_check(game.score_text().contains("Hole cleared") and game.score_text().contains("Par") and game.score_text().contains("R: play again"),
-			"HUD: cleared, the Par mark, R to play again")
-	game.reset_hole()
-	await process_frame
-	await process_frame
-	var again: Node = current_scene
-	_check(again != game and again.combat != null and again.combat.rules.player(1).strokes == 0, "R plays the combat hole again from the start")
-	again.queue_free()
+	_check(game.score_text().contains("Hole cleared") and game.score_text().contains("Par") and game._hud_label.text.contains("R: play again"),
+			"cleared, the Par mark, R to play again")
+	game.queue_free()
 	await process_frame
 	CombatReferee.enemy_phase_time = old[0]
 	CombatReferee.settle_time = old[1]
 
 
+## Cutouts are fixed boards facing the way they were turned (Casey): a ball
+## hitting a square-on one comes straight back, an angled one sends it off
+## to the side like a rail would.
 func _test_knockdown() -> void:
-	var game: Node = await _game("res://holes/test_hole.json", {"enemies": [_slime(Vector3(0, 0, -1.5))]})
+	var game: Node = await _game(_hole([[CombatRules.SLIME, Vector3(0, 0, -1.5), 0]]))
 	var cp: CombatPlay = game.combat
-	var c: Cutout = cp.cutouts[1]
+	var c: Cutout = cp.cutouts.values()[0]
+	var face := c.facing()
+	_check(face.distance_to(Vector3(0, 0, 1)) < 0.01, "r 0: the picture faces south, towards the tee")
 	game.take_putt(Vector3.FORWARD, 2.5)
 	var hit := await _wait(game, func(): return c.knocked, 5.0)
 	_check(hit, "the putt tipped the slime over")
 	await _wait(game, func(): return game.ball.at_rest and cp.rules.player(1).strokes == 1, 10.0)
-	var z: float = game.ball.global_position.z
-	_check(z > -1.3, "the ball bounced back off it like a post (rests at z %.2f)" % z)
-	_check(not cp.rules.enemy(1).alive and cp.rules.marks.is_empty() and cp.mark_count() == 0, "the referee counts it down and its zone is gone")
+	var p: Vector3 = game.ball.global_position
+	_check(p.z > -1.3 and absf(p.x) < 0.1, "square on, the ball bounced straight back (rests at %s)" % p)
+	_check(not cp.rules.enemy(c.enemy_id).alive and cp.rules.marks.is_empty() and cp.mark_count() == 0, "the referee counts it down and its zone is gone")
 	_check(cp.rules.news.any(func(n): return n.contains("knocked over a slime")), "news line about the knockdown")
 	for i in 80:
 		await physics_frame
 	_check(c.collision_layer == 0 and not c.get_node("Pivot/Tipper").visible, "it crumbled away: no collision, nothing left to bump")
+	game.reset_hole()
+	await physics_frame
+	_check(not c.knocked and c.collision_layer == 1 and c.get_node("Pivot/Tipper").visible and cp.rules.enemy(c.enemy_id).alive,
+			"R puts it back on its stand")
+	game.queue_free()
+	await process_frame
+	# Turned 45 degrees: the same putt glances off to the side.
+	game = await _game(_hole([[CombatRules.SLIME, Vector3(0, 0, -1.5), 45]]))
+	cp = game.combat
+	c = cp.cutouts.values()[0]
+	game.take_putt(Vector3.FORWARD, 2.0)
+	var t0 := Time.get_ticks_msec()
+	var side := 0.0
+	while Time.get_ticks_msec() - t0 < 3000 and game.ball.global_position.z > -1.45:
+		await physics_frame
+	for i in 6:
+		await physics_frame
+	var v: Vector3 = game.ball.linear_velocity
+	_check(c.knocked and absf(v.x) > absf(v.z) and absf(v.x) > 0.5,
+			"turned 45 degrees, the board sends the ball off sideways (velocity %s)" % v)
 	game.queue_free()
 	await process_frame
 
@@ -424,17 +507,20 @@ func _test_solo_fall() -> void:
 	var old := [CombatReferee.enemy_phase_time, CombatReferee.settle_time]
 	CombatReferee.enemy_phase_time = 0.2
 	CombatReferee.settle_time = 0.05
-	var game: Node = await _game("res://holes/test_hole.json", {"hearts": 1, "enemies": [_slime(Vector3(-0.7, 0, -1.6))]})
+	var game: Node = await _game(_hole([[CombatRules.SLIME, Vector3(-0.7, 0, -1.6), 0]]), {"hearts": 1})
 	var cp: CombatPlay = game.combat
-	var planner := HolePlanner.new(game.hole)
+	var planner := HolePlanner.new(HoleData.load_json("res://holes/test_hole.json"))
 	game.take_putt(Vector3.FORWARD, planner.speed_for(Vector2(0, 0), Vector2(0, -1.6)))
 	await _wait(game, func(): return cp.rules.is_finished())
-	_check(cp.rules.wiped and cp.rules.player(1).fallen, "at 1 heart the zone fells the solo golfer and the hole ends")
-	_check(game.score_text().contains("You fell") and not game.ball.visible, "HUD says you fell, the ball is gone")
+	_check(cp.rules.wiped and cp.rules.player(1).fallen, "at 1 heart the zone fells a solo golfer and the hole ends")
+	_check(game.glance_text().contains("You fell") and not game.ball.visible, "HUD says you fell, the ball is gone")
+	game.reset_hole()
+	await physics_frame
+	_check(game.ball.visible and game.can_putt() and cp.rules.player(1).hearts == 1, "R: back on the tee to try again")
 	game.queue_free()
 	await process_frame
 	# A fall during a stroke costs a heart.
-	game = await _game("res://holes/test_hole.json", {"hearts": 3, "enemies": []})
+	game = await _game(HoleData.load_json("res://holes/test_hole.json"))
 	cp = game.combat
 	game.take_putt(Vector3.FORWARD, 0.5)
 	game.ball.fell_out.emit()   # as if it went over an edge
@@ -446,18 +532,22 @@ func _test_solo_fall() -> void:
 	CombatReferee.settle_time = old[1]
 
 
-func _test_menu_toggle() -> void:
-	var menu: Node = load("res://menu.tscn").instantiate()
-	root.add_child(menu)
+## The hole builder: enemies on the Objects palette, turned in 15 degree
+## steps, and the clear condition on the Hole page.
+func _test_builder() -> void:
+	_check(HoleEdit.OBJECTS.has("slime") and HoleEdit.OBJECTS.has("caster"), "slime and rune caster are builder objects")
+	var edit := HoleEdit.new(HoleData.load_json("res://holes/test_hole.json"))
+	var i := edit.place_object("caster", Vector2(0.4, -2.0), 30, true)
+	_check(i >= 0 and edit.hole.objects[i].type == "caster" and int(edit.hole.objects[i].r) == 30, "a caster placed turned 30 degrees")
+	var root3 := Node3D.new()
+	root.add_child(root3)
+	var built := HoleBuilder.build(edit.hole, root3, HoleTheme.get_theme("dungeon"))
+	var c: Cutout = built.enemies.get(i)
 	await process_frame
-	var b: Button = menu.find_child("CombatButton", true, false)
-	_check(b != null and b.text.contains("off"), "hole menu has a Combat toggle, off by default")
-	b.pressed.emit()
-	_check(menu.combat and b.text.contains("on"), "pressing it turns combat on")
-	var game: Node = menu.start_game("res://holes/test_hole.json")
-	await process_frame
-	await process_frame
-	_check(game.combat != null, "a hole started from the menu is a combat hole")
-	load("res://scripts/hole_menu.gd").combat = false
-	game.queue_free()
-	await process_frame
+	_check(c != null and c.facing().distance_to(Vector3(sin(deg_to_rad(30)), 0, cos(deg_to_rad(30)))) < 0.01,
+			"HoleBuilder builds it as a cutout facing that way")
+	root3.queue_free()
+	edit.set_clear("either")
+	_check(edit.hole.clear == "either", "Hole page: clear by holing out or knocking every enemy over")
+	edit.undo()
+	_check(edit.hole.clear == "hole_out", "and undo")

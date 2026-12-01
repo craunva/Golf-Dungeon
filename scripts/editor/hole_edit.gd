@@ -31,6 +31,9 @@ const OBJECTS := {
 	"gate": {"width": 1.6, "lift": 0.35, "period": 4.0, "phase": 0.0},
 	"sliding_wall": {"size": [0.6, 0.15, 0.2], "travel": 1.0, "period": 3.0, "phase": 0.0},
 	"piston": {"size": [0.4, 0.15, 0.3], "travel": 0.6, "period": 3.0, "phase": 0.0},
+	# Cardboard cutout enemies (combat): fixed, facing the way they are turned.
+	"slime": {},
+	"caster": {},
 }
 ## Where a cup object may go (design doc suggestions, not yet confirmed by
 ## Casey; set CUP_RULES false to allow anywhere with floor): flat floor only,
@@ -1492,6 +1495,16 @@ func set_object_param(i: int, key: String, value: Variant) -> bool:
 	o.params[key] = value
 	_done()
 	return true
+
+
+## How the hole is cleared: "hole_out" or "either" (hole out, or knock over
+## every enemy). Undoable.
+func set_clear(mode: String) -> void:
+	if not mode in HoleData.CLEAR_MODES or mode == hole.clear:
+		return
+	_begin()
+	hole.clear = mode
+	_done()
 
 
 func set_par(p: int) -> void:

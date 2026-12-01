@@ -683,6 +683,8 @@ static func _object_height(o: Dictionary) -> float:
 			return float((params.get("size", [0.6, 0.15, 0.2]) as Array)[1])
 		"gate":
 			return MovingPart.GATE_HEIGHT + float(params.get("lift", 0.35))
+		"slime", "caster":
+			return Cutout.HEIGHT
 	return 1.0
 
 
@@ -747,6 +749,9 @@ func _collect_obstacles() -> void:
 				var gw := float(params.get("width", 1.6))
 				for sx in [-1.0, 1.0]:
 					obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(Vector2(sx * (gw / 2 + 0.05), 0), o.r), "half": Vector2(0.05, 0.06), "rot": rot})
+			"slime", "caster":
+				# A cardboard cutout is a thin board until someone knocks it over.
+				obstacles.append({"kind": "rect", "c": c, "half": Vector2(Cutout.body_width(o.type), Cutout.THICKNESS) / 2, "rot": rot})
 			"low_wall":
 				var ws: Array = params.get("size", [1.6, 0.08, 0.15])
 				jumpers.append({"kind": "wall", "c": c, "half": Vector2(float(ws[0]), float(ws[2])) / 2, "rot": rot,

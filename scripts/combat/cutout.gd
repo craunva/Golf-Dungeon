@@ -1,19 +1,29 @@
 class_name Cutout
 extends StaticBody3D
 ## A cardboard cutout enemy on a little wooden stand (combat design doc): a
-## flat painted picture that turns to face the player. For the ball it is
-## just a post with rail bounce (70%, `BallPhysics.wall_material`): a round
-## collision shape, so turning the picture never changes the physics.
+## flat painted picture standing where the hole's builder put it, facing the
+## way they turned it (Casey, 2026-12-01: fixed objects, so a hole can be
+## built around the bounces). The picture faces local +Z; HoleBuilder turns
+## the whole node by the object's `r`.
 ##
-## A ball hitting it tips it over backwards; it crumbles into cardboard
-## scraps and is gone, so it never becomes a bump for later shots (Casey).
-## The pictures are painted in code at first use (no image files).
+## For the ball it is a thin flat board with rail bounce (70%,
+## `BallPhysics.wall_material`) as wide as the picture's foot, so a ball
+## glancing off its face or edge goes where a rail would send it.
+##
+## A ball hitting it tips it over away from the ball; it crumbles into
+## cardboard scraps and is gone, so it never becomes a bump for later shots
+## (Casey). Only CombatPlay knocks it down (on our own ball's touch); in a
+## world without CombatPlay (the bot, the workshop's test ball) it is just a
+## board. The pictures are painted in code at first use (no image files).
 
 ## Our own ball (not a puppet) touched it. CombatPlay records the knockdown.
 signal hit(cutout: Cutout, ball: GolfBall)
 
-const RADIUS := 0.2        # collision post radius
-const HEIGHT := 0.5
+## The board the ball bounces off: height and thickness (width per kind).
+const HEIGHT := 0.3
+const THICKNESS := 0.04
+## Board width per kind (the picture's silhouette near the floor).
+const BODY_WIDTH := {CombatRules.SLIME: 0.44, CombatRules.CASTER: 0.42}
 ## Picture width in metres; height follows the picture's aspect.
 const WIDTH := 0.5
 ## How long after the touch the collision goes, so the ball still bounces off.
@@ -23,15 +33,14 @@ const CRUMBLE_TIME := 0.35
 
 static var _textures := {}   # kind -> [front, back]
 
+## The enemy's id in the rules: its index in the hole's objects.
 var enemy_id := 0
 var kind := CombatRules.SLIME
 var knocked := false
-## Where the picture turns to face (the local camera). Set every frame.
-var face_toward := Vector3.INF
 
-var _pivot: Node3D     # turns to face the player
+var _pivot: Node3D
 var _tipper: Node3D    # rotates about the stand's foot when knocked
-var _yaw := 0.0
+var _tween: Tween
 
 
 static func make(id: int, enemy_kind: String) -> Cutout:
@@ -39,30 +48,34 @@ static func make(id: int, enemy_kind: String) -> Cutout:
 	c.enemy_id = id
 	c.kind = enemy_kind
 	c.name = "Enemy_%d_%s" % [id, enemy_kind]
+	# Set here, not in _ready, so a caller can strip collision (the workshop
+	# model) before it enters the tree.
+	c.collision_layer = 1
+	c.collision_mask = 0
+	c.physics_material_override = BallPhysics.wall_material()
+	var cs := CollisionShape3D.new()
+	cs.name = "Board"
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(body_width(enemy_kind), HEIGHT, THICKNESS)
+	cs.shape = shape
+	cs.position.y = HEIGHT / 2
+	c.add_child(cs)
 	return c
 
 
-func _ready() -> void:
-	collision_layer = 1
-	collision_mask = 0
-	physics_material_override = BallPhysics.wall_material()
-	var cs := CollisionShape3D.new()
-	var shape := CylinderShape3D.new()
-	shape.radius = RADIUS
-	shape.height = HEIGHT
-	cs.shape = shape
-	cs.position.y = HEIGHT / 2
-	add_child(cs)
+static func body_width(enemy_kind: String) -> float:
+	return float(BODY_WIDTH.get(enemy_kind, 0.44))
 
+
+func _ready() -> void:
 	var area := Area3D.new()
 	area.name = "Touch"
 	area.collision_layer = 0
-	area.collision_mask = 2   # the ball
+	area.collision_mask = 2 if collision_layer != 0 else 0   # the ball (not on a stripped model)
 	area.monitorable = false
 	var acs := CollisionShape3D.new()
-	var ashape := CylinderShape3D.new()
-	ashape.radius = RADIUS + 0.015
-	ashape.height = HEIGHT
+	var ashape := BoxShape3D.new()
+	ashape.size = Vector3(body_width(kind) + 0.03, HEIGHT, THICKNESS + 0.03)
 	acs.shape = ashape
 	acs.position.y = HEIGHT / 2
 	area.add_child(acs)
@@ -106,30 +119,19 @@ func _build_visual() -> void:
 	wood.roughness = 0.85
 	var foot := MeshInstance3D.new()
 	var fm := BoxMesh.new()
-	fm.size = Vector3(WIDTH * 0.6, 0.04, 0.16)
+	fm.size = Vector3(body_width(kind), 0.04, THICKNESS)
 	foot.mesh = fm
 	foot.material_override = wood
-	foot.position = Vector3(0, 0.02, -0.03)
+	foot.position = Vector3(0, 0.02, 0)
 	_tipper.add_child(foot)
 	var strut := MeshInstance3D.new()
 	var sm := BoxMesh.new()
 	sm.size = Vector3(0.03, size.y * 0.55, 0.02)
 	strut.mesh = sm
 	strut.material_override = wood
-	strut.position = Vector3(0, lift + size.y * 0.27, -0.07)
+	strut.position = Vector3(0, lift + size.y * 0.27, -0.05)
 	strut.rotation.x = deg_to_rad(-12)
 	_tipper.add_child(strut)
-
-
-func _process(delta: float) -> void:
-	if knocked or face_toward == Vector3.INF:
-		return
-	var d := face_toward - global_position
-	if Vector2(d.x, d.z).length() < 0.05:
-		return
-	var want := atan2(d.x, d.z)   # the picture faces local +Z
-	_yaw = lerp_angle(_yaw, want, 1.0 - exp(-6.0 * delta))
-	_pivot.rotation.y = _yaw
 
 
 func _on_body(body: Node) -> void:
@@ -138,12 +140,19 @@ func _on_body(body: Node) -> void:
 	hit.emit(self, body)
 
 
+## Which way the picture faces (world, flat).
+func facing() -> Vector3:
+	var f := global_transform.basis.z
+	f.y = 0
+	return f.normalized()
+
+
 ## Tip over away from `from` (a ball position), crumble and vanish.
 func knock_down(from := Vector3.INF) -> void:
 	if knocked:
 		return
 	knocked = true
-	var away := Vector3(0, 0, -1).rotated(Vector3.UP, _yaw)
+	var away := -facing()
 	if from != Vector3.INF:
 		var d := global_position - from
 		d.y = 0
@@ -151,17 +160,17 @@ func knock_down(from := Vector3.INF) -> void:
 			away = d.normalized()
 	# Keep the collision a moment so the ball bounces off the way it hit.
 	get_tree().create_timer(SOLID_AFTER_HIT, true, true).timeout.connect(func():
-		if is_instance_valid(self):
+		if is_instance_valid(self) and knocked:
 			collision_layer = 0)
 	# Tip about the foot: the axis is horizontal, across the fall direction.
 	var axis := Vector3.UP.cross(away).normalized()
 	var local_axis := (_pivot.global_transform.basis.inverse() * axis).normalized()
-	var tw := create_tween()
-	tw.tween_method(func(a: float): _tipper.transform.basis = Basis(local_axis, a), 0.0, PI / 2, TIP_TIME) \
+	_tween = create_tween()
+	_tween.tween_method(func(a: float): _tipper.transform.basis = Basis(local_axis, a), 0.0, PI / 2, TIP_TIME) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_callback(_puff)
-	tw.tween_property(_tipper, "scale", Vector3(0.01, 0.01, 0.01), CRUMBLE_TIME)
-	tw.tween_callback(func(): _tipper.visible = false)
+	_tween.tween_callback(_puff)
+	_tween.tween_property(_tipper, "scale", Vector3(0.01, 0.01, 0.01), CRUMBLE_TIME)
+	_tween.tween_callback(func(): _tipper.visible = false)
 
 
 ## Already down when we got here (a late state): just gone.
@@ -169,6 +178,16 @@ func remove_now() -> void:
 	knocked = true
 	collision_layer = 0
 	_tipper.visible = false
+
+
+## Back on its stand (the hole restarted).
+func stand_up() -> void:
+	if _tween:
+		_tween.kill()
+	knocked = false
+	collision_layer = 1
+	_tipper.transform = Transform3D.IDENTITY
+	_tipper.visible = true
 
 
 ## Enemy phase: a little hop as its attack lands.

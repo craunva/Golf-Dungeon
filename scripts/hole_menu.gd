@@ -39,8 +39,6 @@ static var force_vr := false
 ## new one replaces it (also after coming back from playing it).
 static var last_generated: HoleData = null
 static var difficulty := 2
-## Play holes as combat holes (enemies, hearts; the Combat button).
-static var combat := false
 ## Physics runs this many times faster while the bot test-plays a new hole.
 const BOT_SPEEDUP := 8
 ## New holes tried before giving up (each one is test-played by the bot).
@@ -49,7 +47,6 @@ const GENERATE_TRIES := 8
 var _generating := false
 var _difficulty_label: Label
 var _generate_button: Button
-var _combat_button: Button
 var _status: Label
 
 var entries: Array[Dictionary] = []   # {path, hole, report}
@@ -132,7 +129,6 @@ func start_game(path: String, data: HoleData = null) -> Node:
 	var game: Node = load(GAME_SCENE).instantiate()
 	game.hole_path = path
 	game.hole_data = data
-	game.combat_solo = combat
 	var tree := get_tree()
 	tree.root.add_child(game)
 	tree.current_scene = game
@@ -178,11 +174,6 @@ func _build_list_panel() -> PanelContainer:
 	col.add_child(UIStyle.label("Golf Dungeon", 34, UIStyle.GOLD))
 	col.add_child(UIStyle.label("Pick a hole", 18, UIStyle.MUTED))
 	col.add_child(_build_generator_row())
-	_combat_button = UIStyle.button("")
-	_combat_button.name = "CombatButton"
-	_combat_button.pressed.connect(func(): set_combat(not combat))
-	col.add_child(_combat_button)
-	set_combat(combat)
 	var ws := UIStyle.button("Hole workshop (build and edit holes)")
 	ws.name = "WorkshopButton"
 	ws.pressed.connect(open_workshop, CONNECT_DEFERRED)
@@ -257,12 +248,6 @@ func _build_generator_row() -> Control:
 	row.add_child(_generate_button)
 	set_difficulty(difficulty)
 	return row
-
-
-func set_combat(on: bool) -> void:
-	combat = on
-	if _combat_button:
-		_combat_button.text = "Combat: on (enemies and hearts)" if on else "Combat: off (plain minigolf)"
 
 
 func set_difficulty(d: int) -> void:

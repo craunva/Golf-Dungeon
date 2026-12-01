@@ -20,9 +20,10 @@ func _run() -> void:
 	CombatReferee.enemy_phase_time = 2.5
 	var h := HoleData.load_json("res://holes/crypt_sampler.json")
 	var main: Node = load("res://main.tscn").instantiate()
+	for e in CombatRules.place_enemies(h, 5, [CombatRules.SLIME, CombatRules.CASTER]):
+		h.objects.append(CombatRules.enemy_object(e))
 	main.hole_data = h
-	main.combat_solo = true
-	main.combat_options = {"enemies": CombatRules.place_enemies(h, 5, 2)}
+	h.save_json(ProjectSettings.globalize_path(out + "hole.json") if out.begins_with("user://") else out + "hole.json")
 	root.add_child(main)
 	current_scene = main
 	await _wait(1.0)
@@ -32,20 +33,24 @@ func _run() -> void:
 	cam = Camera3D.new()
 	cam.fov = 55
 	main.add_child(cam)
-	var slime: Vector3 = cp.rules.enemy(1).pos
-	var caster: Vector3 = cp.rules.enemy(2).pos
+	var slime_id: int = cp.rules.enemies[0].id
+	var caster_id: int = cp.rules.enemies[1].id
+	var slime: Vector3 = cp.rules.enemy(slime_id).pos
+	var caster: Vector3 = cp.rules.enemy(caster_id).pos
+	var sf: Vector3 = cp.cutouts[slime_id].facing()
+	var cf: Vector3 = cp.cutouts[caster_id].facing()
 	_look(slime + Vector3(-3.2, 2.6, 3.2), slime)
 	await _wait(0.5)
 	await _shot(out + "zones.png")
-	_look(slime + Vector3(-0.9, 0.45, 0.9), slime + Vector3(0, 0.25, 0))
+	_look(slime + sf * 1.2 + sf.cross(Vector3.UP) * 0.3 + Vector3(0, 0.45, 0), slime + Vector3(0, 0.25, 0))
 	await _wait(0.6)
 	await _shot(out + "slime.png")
-	_look(caster + Vector3(-1.0, 0.5, -0.8), caster + Vector3(0, 0.3, 0))
+	_look(caster + cf * 1.3 + cf.cross(Vector3.UP) * 0.3 + Vector3(0, 0.5, 0), caster + Vector3(0, 0.3, 0))
 	await _wait(0.6)
 	await _shot(out + "caster.png")
 
 	# Enemy phase: the ball crawls to a stop inside the slime's zone.
-	var spot := slime + Vector3(0, 0, 0.7)
+	var spot := slime + sf * 0.7
 	main.ball.place(spot)
 	main.take_putt(Vector3.FORWARD, 0.05)
 	_look(slime + Vector3(-2.0, 1.6, 2.4), spot)
@@ -57,7 +62,7 @@ func _run() -> void:
 	# Knock the caster over.
 	var planner := HolePlanner.new(h)
 	var from := caster
-	for d in [Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 0, -1)]:
+	for d in [cf, Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 0, -1)]:
 		var p: Vector3 = caster + d * 1.1
 		if planner.clear(Vector2(p.x, p.z)) and absf(planner.floor_y(Vector2(p.x, p.z)) - caster.y) < 0.01:
 			from = p
@@ -67,7 +72,7 @@ func _run() -> void:
 	var side := (caster - from).cross(Vector3.UP).normalized()
 	_look(caster + side * 1.4 + (from - caster) * 0.5 + Vector3(0, 0.6, 0), caster + Vector3(0, 0.2, 0))
 	main.take_putt(caster - from, 2.0)
-	await _until(func(): return cp.cutouts[2].knocked)
+	await _until(func(): return cp.cutouts[caster_id].knocked)
 	await _wait(0.2)
 	await _shot(out + "knock.png")
 

@@ -62,10 +62,9 @@ var local_name := "Player"
 var hole: HoleData
 var in_match := false
 var order_mode := TurnManager.Order.FARTHEST
-## Combat hole instead of turns (lobby choice), and its settings.
+## Rounds with hearts and the hole's enemies (CombatReferee) instead of
+## turns. The lobby always sets it; the turn-based mode stays for tests.
 var combat_mode := false
-var combat_clear := CombatRules.Clear.HOLE_OUT
-var combat_difficulty := 2
 ## Host, combat: the referee. Clients get its state.
 var referee: CombatReferee
 ## Combat: latest copy of the rules (host and clients).
@@ -301,9 +300,9 @@ func _players(list: Dictionary, order: Array) -> void:
 # ---------------------------------------------------------------- the match
 
 ## Host: everyone plays `h`. Players load it, then the first turn starts.
-## `with_combat` (default: the lobby's choice) makes it a combat hole: the
-## host places the enemies and runs the referee.
-func start_match(h: HoleData, with_combat: Variant = null, enemies: Array = []) -> void:
+## `with_combat` (default: `combat_mode`) plays it in rounds with the hole's
+## enemies and hearts, the host running the referee.
+func start_match(h: HoleData, with_combat: Variant = null) -> void:
 	if not is_host():
 		return
 	hole = h
@@ -317,12 +316,10 @@ func start_match(h: HoleData, with_combat: Variant = null, enemies: Array = []) 
 	turns = null
 	combat = null
 	if combat_mode:
-		if enemies.is_empty():
-			enemies = CombatRules.place_enemies(h, randi(), combat_difficulty)
 		referee = CombatReferee.new()
 		referee.name = "Referee"
 		add_child(referee)
-		referee.setup(entries, h, enemies, CombatRules.DEFAULT_HEARTS, combat_clear)
+		referee.setup(entries, h)
 		referee.changed.connect(func(_d): _broadcast_state())
 		combat = referee.rules
 		state = referee.state()

@@ -211,6 +211,7 @@ var _ui: Control
 var _pages := {}
 var _status: Label
 var _par_label: Label
+var _clear_button: Button
 var _brush_buttons := {}
 var _tool_buttons := {}
 var _snap_button: Button

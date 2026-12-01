@@ -249,7 +249,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	# --- Objects -----------------------------------------------------------
 	var lights := 0
-	for o in data.objects:
+	var enemies := {}   # object index -> Cutout
+	for oi in data.objects.size():
+		var o: Dictionary = data.objects[oi]
 		var params: Dictionary = o.get("params", {})
 		var off: Array = params.get("offset", [0, 0])
 		var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
@@ -333,6 +335,13 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 								mxf.translated_local(Vector3(sx * (gw / 2 + 0.05), (MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05) / 2, 0)), theme.material("stone_light"))
 			"cup":
 				pass   # built with the cups above
+			"slime", "caster":
+				# Cardboard cutout enemies: fixed where they stand, facing the
+				# way they were turned (the picture faces local +Z).
+				var c := Cutout.make(oi, o.type)
+				c.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+				root.add_child(c)
+				enemies[oi] = c
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
 				if lit:
@@ -343,7 +352,20 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			_:
 				push_warning("Unknown object type '%s' skipped" % o.type)
 
-	return {"root": root, "cup_sensor": sensor, "cups": cups, "layout": layout}
+	return {"root": root, "cup_sensor": sensor, "cups": cups, "layout": layout, "enemies": enemies}
+
+
+## Enemy object types (cardboard cutouts, CombatRules kinds).
+const ENEMY_TYPES := ["slime", "caster"]
+
+
+## Where an object stands: its floor point in hole space.
+static func object_point(o: Dictionary) -> Vector3:
+	var params: Dictionary = o.get("params", {})
+	var off: Array = params.get("offset", [0, 0])
+	var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
+	var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
+	return Vector3(xz.x, object_base(o), xz.y)
 
 
 static func _cell_corners(wc: Vector3i) -> Array[Vector2]:

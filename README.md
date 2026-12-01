@@ -60,17 +60,18 @@ Everything works with the putter hand alone:
 ### Multiplayer (local network, 2-4 players)
 
 - Main menu (desktop) > Multiplayer. One player clicks Host; the others type the host's IP address and click Join (on the same PC use 127.0.0.1; on another PC use the host's IPv4 address from `ipconfig`, and let the game through the Windows firewall when it asks).
-- The host picks a hole (a random one or any hole file) and the turn order, then Start. Everyone plays the same hole, one putt at a time; the HUD shows whose turn it is and everyone's strokes. Other balls are see-through ghosts with names and do not collide with yours.
+- The host picks a hole (a random one or any hole file), then Start. Everyone putts at the same time; when every ball has stopped, the hole's enemies act. Other balls are shown in each player's colour with their name and do not collide with yours.
 - M leaves the game. When the hole is finished the host presses Enter to take everyone back to the lobby.
 - Two windows on one PC from the command line: `godot --path . res://lobby.tscn -- --desktop --name=A --host` and `godot --path . res://lobby.tscn -- --desktop --name=B --join=127.0.0.1`.
 
-### Combat holes (solo or co-op)
+### Enemies and hearts
 
-- Solo: turn on "Combat" in the hole menu, then play any hole. Co-op: the host picks a "Combat co-op" option under "Play" in the lobby.
+- Every hole has hearts, and a hole can hold cardboard cutout enemies: place them in the hole workshop (Objects: Slime, Caster; turn them like any object) or let the generator add them (more of them later in the campaign; some random holes are built around a fight). The workshop's Hole page sets how the hole is cleared: hole out, or hole out or knock every enemy over.
+- Cutouts never turn: they are flat boards that bounce the ball like a rail, so you can bank off them at an angle.
 - Everyone putts at the same time (player phase). When every ball has stopped, the enemies act (enemy phase): any ball resting in a red zone loses a heart. Zones are marked before you putt, so you can always see the danger. A rolling ball is never hurt or pushed.
 - The slime marks a circle round itself; the rune caster marks a circle round the healthiest golfer's ball. Hit a cardboard cutout with your ball to knock it over; its zone goes with it.
 - You have 3 hearts. Falling off and reaching the stroke limit (par + 3) also cost a heart. At 0 you fall and leave a cairn with a white ring: a friend whose ball stops in the ring brings you back with 1 heart. Finishing under par gives a heart back.
-- Solo: R plays the hole again. Co-op: at the end the host presses Enter (back to the lobby, or play again after a wipe).
+- Solo: R starts the hole over. Co-op: at the end the host presses Enter (back to the lobby, or play again after a wipe).
 
 ## How it works
 

@@ -1,8 +1,12 @@
 class_name CombatPlay
 extends Node
-## A combat hole inside main.tscn, solo or in a LAN match (combat design doc).
-## main.gd adds one when combat is on; it ties the game (ball, player, HUD)
-## to the combat rules.
+## The rules of every hole inside main.tscn, solo or in a LAN match (combat
+## design doc): hearts, rounds, and the hole's enemies if it has any. Casey
+## (2026-12-01): combat is built into holes, not switched on; hearts are
+## always there (stroking out costs one), and a hole without enemies plays
+## like plain minigolf (the next round starts the moment the ball stops).
+## main.gd adds one to every hole; it ties the game (ball, player, HUD) to
+## the rules.
 ##
 ## Who decides what:
 ##   - The referee (CombatReferee holding CombatRules) keeps hearts, strokes,
@@ -36,12 +40,11 @@ var rules: CombatRules
 var referee: CombatReferee
 ## Solo setup (tests may change them before adding the node).
 var solo_hearts := CombatRules.DEFAULT_HEARTS
-var solo_clear := CombatRules.Clear.HOLE_OUT
-var solo_seed := -1
-var solo_difficulty := 2
-var solo_enemies: Array = []   # given enemy list instead of placing them
+## Tests: an enemy list instead of the hole's own ([{id, kind, pos}]).
+var solo_enemies: Variant = null
 
-var cutouts := {}        # enemy id -> Cutout
+## enemy id -> Cutout. main.gd passes the ones HoleBuilder built.
+var cutouts := {}
 var samples_received := 0
 var timer_left := -1.0
 var timer_id := 0
@@ -81,6 +84,17 @@ func _ready() -> void:
 		session.shot_started.connect(_on_shot_started)
 		session.club_pose.connect(_on_club)
 		session.knock_seen.connect(_on_knock_seen)
+	for c in cutouts.values():
+		(c as Cutout).hit.connect(_on_cutout_hit)
+	# The ball's own contacts as well as each cutout's touch area: a fast
+	# square-on bounce can be over inside one physics step, before the area
+	# sees the ball overlap it.
+	game.ball.contact_monitor = true
+	game.ball.max_contacts_reported = 4
+	game.ball.body_entered.connect(func(body):
+		if body is Cutout and not (body as Cutout).knocked:
+			_on_cutout_hit(body, game.ball))
+	if session:
 		if not session.state.is_empty():
 			_on_session_state(session.state)
 		session.report_loaded()
@@ -88,13 +102,29 @@ func _ready() -> void:
 		referee = CombatReferee.new()
 		referee.name = "Referee"
 		add_child(referee)
-		var enemies: Array = solo_enemies
-		if enemies.is_empty():
-			var s := solo_seed if solo_seed >= 0 else randi()
-			enemies = CombatRules.place_enemies(game.hole, s, solo_difficulty)
-		referee.setup([{"id": my_id(), "name": "You"}], game.hole, enemies, solo_hearts, solo_clear)
 		referee.changed.connect(apply_state)
-		referee.start()
+		_start_solo()
+
+
+func _start_solo() -> void:
+	referee.setup([{"id": my_id(), "name": "You"}], game.hole, solo_hearts, solo_enemies, game.start_point())
+	referee.start()
+
+
+## Solo: the hole starts over (R): hearts full, enemies back on their stands.
+func restart() -> void:
+	if session:
+		return
+	_shooting = false
+	_awaiting = false
+	_my_fallen = false
+	_version = -1
+	_phase = ""
+	game.ball.set_puppet(false)
+	game.ball.visible = true
+	for c in cutouts.values():
+		(c as Cutout).stand_up()
+	_start_solo()
 
 
 func my_id() -> int:
@@ -201,10 +231,6 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if timer_left > 0.0:
 		timer_left = maxf(0.0, timer_left - delta)
-	var cam := get_viewport().get_camera_3d()
-	for id in cutouts:
-		var c: Cutout = cutouts[id]
-		c.face_toward = cam.global_position if cam else game.ball.global_position
 	for id in _remote:
 		var r: Dictionary = _remote[id]
 		if r.streaming and (r.samples as Array).size() > 0:
@@ -295,12 +321,13 @@ func apply_state(d: Dictionary) -> void:
 		_play_enemy_phase(prev)
 	else:
 		_show_marks()
-	if new_phase and r.phase == CombatRules.PHASE_PLAYER:
-		_awaiting = false
-	if r.phase == CombatRules.PHASE_FINISHED:
+	# A new player phase (also straight after the last one when there was no
+	# enemy phase to wait for).
+	var round_start := r.phase == CombatRules.PHASE_PLAYER and (new_phase or prev == null or prev.round != r.round)
+	if round_start or r.phase == CombatRules.PHASE_FINISHED:
 		_awaiting = false
 	_phase = r.phase
-	_sync_me(new_phase and r.phase == CombatRules.PHASE_PLAYER)
+	_sync_me(round_start)
 	_sync_remote()
 	_sync_cairns()
 	game._refresh_hud()
@@ -311,6 +338,7 @@ func _sync_enemies() -> void:
 	for e in rules.enemies:
 		var c: Cutout = cutouts.get(e.id)
 		if c == null:
+			# Not built with the hole (a test's own enemy list).
 			c = Cutout.make(e.id, e.kind)
 			game.add_child(c)
 			c.global_position = e.pos
@@ -590,7 +618,10 @@ func status_text(full := true) -> String:
 				lines.append("You have fallen. A friend can revive you" +
 						(": stop a ball in the white ring." if full else "."))
 			elif rules.can_shoot(my_id()):
-				lines.append("Your stroke  (round %d, stroke %d, par %d)" % [rules.round, int(me.strokes) + 1, rules.par])
+				if rules.enemies.is_empty():
+					lines.append("Your stroke  (stroke %d, par %d)" % [int(me.strokes) + 1, rules.par])
+				else:
+					lines.append("Your stroke  (round %d, stroke %d, par %d)" % [rules.round, int(me.strokes) + 1, rules.par])
 			elif rules.is_playing(me) or me.get("holed", false):
 				var names: Array[String] = []
 				for id in rules.waiting_on():
@@ -644,6 +675,27 @@ func status_text(full := true) -> String:
 			lines.append(("Enter: play it again" if rules.wiped else "Enter: back to the lobby") if session.is_host() else "Waiting for the host.")
 		else:
 			lines.append("R: play again   M: hole menu")
+	return "\n".join(lines)
+
+
+## Solo, at a glance (main.gd puts it under the hole, par and strokes):
+## hearts, and the combat news that matters right now.
+func solo_glance() -> String:
+	if rules == null or rules.players.is_empty():
+		return ""
+	var me: Dictionary = rules.players[0]
+	var lines: Array[String] = [hearts_text(me.hearts, me.max_hearts)]
+	if rules.phase == CombatRules.PHASE_ENEMY:
+		lines.append("Enemy phase!")
+	if rules.is_finished():
+		if rules.wiped:
+			lines.append("You fell. R: try the hole again")
+		elif me.picked_up:
+			lines.append("Picked up at the stroke limit (par + 3).  R: play again")
+		elif me.cleared:
+			lines.append("Every enemy is down: hole cleared!  R: play again")
+		elif me.holed and me.strokes < rules.par:
+			lines.append("Under par: +1 " + HEART)
 	return "\n".join(lines)
 
 

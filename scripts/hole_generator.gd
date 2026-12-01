@@ -101,17 +101,19 @@ static func r_for_open(id: String, open: Array) -> int:
 
 
 ## A new hole, rule-checked (not yet physics-checked). Tries sub-seeds of
-## `seed` until one passes; null if none of `attempts` does.
-static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS) -> HoleData:
+## `seed` until one passes; null if none of `attempts` does. `progress` is how
+## far into the campaign the player is (0 = first hole, 1 = the end), which
+## decides the enemies (see combat_plan); below 0 it follows the difficulty.
+static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, progress := -1.0) -> HoleData:
 	for a in attempts:
-		var h := generate_attempt(difficulty, seed, a)
+		var h := generate_attempt(difficulty, seed, a, progress)
 		if h:
 			return h
 	return null
 
 
 ## One try. Null when the walk boxes itself in or the checks fail.
-static func generate_attempt(difficulty: int, seed: int, attempt := 0) -> HoleData:
+static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress := -1.0) -> HoleData:
 	var g := _Walk.new(difficulty, hash([seed, attempt]))
 	if not g.run():
 		return null
@@ -129,10 +131,56 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0) -> HoleDa
 	h.id = "gen-%08x-%d" % [seed & 0xffffffff, attempt]
 	h.hole_name = "Random hole (difficulty %d)" % clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY)
 	h.author = "Generator"
+	if progress < 0.0:
+		progress = (clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY) - MIN_DIFFICULTY) / float(MAX_DIFFICULTY - MIN_DIFFICULTY)
+	var crng := RandomNumberGenerator.new()
+	crng.seed = hash([seed, attempt, "combat"])
+	var plan := combat_plan(progress, crng)
+	var placed := CombatRules.place_enemies(h, crng.randi(), plan.kinds, planner)
+	if not placed.is_empty():
+		for e in placed:
+			h.objects.append(CombatRules.enemy_object(e))
+		# The cutouts are boards the planner goes round: par again with them.
+		var with := HolePlanner.new(h).tee_shots()
+		if with < 1 or with > MAX_PLANNED_SHOTS:
+			h.objects = h.objects.filter(func(o): return not o.type in HoleBuilder.ENEMY_TYPES)
+			placed.clear()
+		else:
+			shots = with
+			h.par = par_for(shots)
+			if plan.focus:
+				h.clear = "either"   # a combat hole: knocking every enemy over clears it too
 	h.set_meta("generator", {"seed": seed, "attempt": attempt, "difficulty": difficulty,
 			"planned_shots": shots, "ramps": g.ramps, "rooms": g.rooms, "features": g.features,
-			"branches": g.branches, "length": g.length})
+			"branches": g.branches, "length": g.length, "progress": progress,
+			"enemies": placed.size(), "combat_focus": plan.focus and not placed.is_empty()})
 	return h
+
+
+## How many enemies a random hole gets and which (Casey, 2026-12-01: the
+## generator decides per hole, by how far into the campaign the player is;
+## some holes have an enemy, some are built around combat). Early on most
+## holes have none and the rest a single slime; later most have one or two,
+## rune casters join from about a third of the way in, and some holes are
+## combat holes with 3-5 enemies that can also be cleared by knocking every
+## enemy over. All the chances are GUESSes to tune with Casey.
+## Returns {kinds: [enemy kinds], focus: bool}.
+static func combat_plan(progress: float, rng: RandomNumberGenerator) -> Dictionary:
+	progress = clampf(progress, 0.0, 1.0)
+	var caster_chance := clampf((progress - 0.3) * 0.8, 0.0, 0.45)
+	var focus_chance := 0.0 if progress < 0.2 else 0.08 + 0.25 * progress
+	var kinds: Array[String] = []
+	if rng.randf() < focus_chance:
+		var n := 3 + (1 if progress > 0.6 else 0) + rng.randi_range(0, 1)
+		for i in n:
+			kinds.append(CombatRules.CASTER if rng.randf() < maxf(caster_chance, 0.25) else CombatRules.SLIME)
+		return {"kinds": kinds, "focus": true}
+	if rng.randf() < 0.65 - 0.55 * progress:
+		return {"kinds": kinds, "focus": false}   # no enemies on this one
+	var count := 1 + (1 if rng.randf() < progress * 0.7 else 0)
+	for i in count:
+		kinds.append(CombatRules.CASTER if rng.randf() < caster_chance else CombatRules.SLIME)
+	return {"kinds": kinds, "focus": false}
 
 
 ## The random walk and decoration for one attempt.

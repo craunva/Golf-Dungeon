@@ -1,6 +1,6 @@
 extends Control
 ## Multiplayer lobby (desktop). Host a game or join one by IP, see who is in,
-## and (host) pick the hole and how to play it (turns, or a combat hole), then start.
+## and (host) pick the hole, then start.
 ##
 ## Same-PC testing: run the game twice, host in one, join 127.0.0.1 in the
 ## other. Command line shortcuts for that: `-- --name=Casey --host` or
@@ -11,13 +11,6 @@ extends Control
 
 const MENU_SCENE := "res://menu.tscn"
 const SETTINGS := "user://settings.cfg"
-## The host's "Play" choices: turn-based golf, or a co-op combat hole.
-const MODES := [
-	{"label": "Turns: farthest from the cup plays next", "order": TurnManager.Order.FARTHEST},
-	{"label": "Turns: one each, in order", "order": TurnManager.Order.ROTATION},
-	{"label": "Combat co-op: all putt, then enemies act (hole out)", "combat": true, "clear": CombatRules.Clear.HOLE_OUT},
-	{"label": "Combat co-op: hole out or knock every enemy over", "combat": true, "clear": CombatRules.Clear.EITHER},
-]
 
 var session: NetSession
 var _name_edit: LineEdit
@@ -28,7 +21,6 @@ var _host_box: Control
 var _players_label: Label
 var _status: Label
 var _hole_pick: OptionButton
-var _order_pick: OptionButton
 var _start_button: Button
 var _holes: Array[Dictionary] = []   # {label, path} or {label, difficulty}
 var _starting := false
@@ -64,7 +56,7 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 	col.add_child(UIStyle.label("Multiplayer", 34, UIStyle.GOLD))
-	col.add_child(UIStyle.label("Play one hole together: take turns, or fight through a combat hole. Local network for now (Steam later).", 15, UIStyle.MUTED, true))
+	col.add_child(UIStyle.label("Play one hole together: everyone putts at once, then the hole's enemies act. Local network for now (Steam later).", 15, UIStyle.MUTED, true))
 
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
@@ -109,11 +101,7 @@ func _build() -> void:
 		_holes.append(e)
 		_hole_pick.add_item(e.label)
 	hbox.add_child(_row("Hole", _hole_pick))
-	_order_pick = OptionButton.new()
-	_order_pick.add_theme_font_size_override("font_size", 17)
-	for m in MODES:
-		_order_pick.add_item(m.label)
-	hbox.add_child(_row("Play", _order_pick))
+
 	_start_button = UIStyle.button("Start")
 	_start_button.name = "StartButton"
 	_start_button.pressed.connect(start_game)
@@ -216,11 +204,10 @@ func start_game() -> void:
 	if not session.is_host() or _starting:
 		return
 	var e: Dictionary = _holes[maxi(_hole_pick.selected, 0)]
-	var mode: Dictionary = MODES[maxi(_order_pick.selected, 0)]
-	session.combat_mode = mode.get("combat", false)
-	session.order_mode = mode.get("order", TurnManager.Order.FARTHEST)
-	session.combat_clear = mode.get("clear", CombatRules.Clear.HOLE_OUT)
-	session.combat_difficulty = e.get("difficulty", 2)
+	# Every match plays in rounds: everyone putts at once, then the hole's
+	# enemies act (Casey's player phase / enemy phase). The turn-based
+	# TurnManager mode is still in NetSession (tests use it) but not offered.
+	session.combat_mode = true
 	var h: HoleData = null
 	if e.has("difficulty"):
 		_starting = true

@@ -403,7 +403,9 @@ func _test_combat_match() -> void:
 		return
 	var guest: int = session.join_order[1]
 	var h := HoleData.load_json("res://holes/crypt_sampler.json")
-	session.start_match(h, true, CombatRules.place_enemies(h, 5, 2))
+	for e in CombatRules.place_enemies(h, 5, [CombatRules.SLIME, CombatRules.CASTER]):
+		h.objects.append(CombatRules.enemy_object(e))   # enemies are part of the hole
+	session.start_match(h, true)
 	var planner: HolePlanner = null
 	var overlap := false
 	var guest_moved := false
