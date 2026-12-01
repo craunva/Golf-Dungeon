@@ -188,7 +188,7 @@ func _test_solo_run() -> void:
 	_check(grid != null and grid.get_child_count() == 3 * 5, "the scoreboard has a row per hole plus totals and hearts")
 	_check(game2.score_text().contains("You: 2 strokes over 2 holes (-2)") and game2._hud_3d.text.contains("Run complete"),
 			"score text (pause menu) and the label over the cup (VR) show the run")
-	cp.run_continue()
+	cp._unhandled_input(_enter())   # leaves the scene mid-call: must not touch the viewport after
 	await _wait(func(): return current_scene and current_scene.scene_file_path == "res://menu.tscn", 5.0)
 	_check(RunDirector.current(self) == null and current_scene and current_scene.scene_file_path == "res://menu.tscn",
 			"Enter after the run goes back to the hole menu and ends the run")
@@ -213,10 +213,18 @@ func _test_solo_wipe() -> void:
 	_check(d.state.over and d.state.wiped and d.next_in < 0.0, "falling on the last heart ends the run, no next hole")
 	_check(game.run_panel != null and (game.run_panel.get_child(0).get_child(0) as Label).text == "Wiped out on hole 1",
 			"the scoreboard says where the run ended")
-	game.back_to_menu()
+	game.combat._unhandled_input(_enter())   # Casey's grey screen: Enter after falling on the last hole
 	await process_frame
-	_check(RunDirector.current(self) == null, "M leaves the run")
+	_check(RunDirector.current(self) == null and current_scene and current_scene.scene_file_path == "res://menu.tscn",
+			"Enter on the wiped scoreboard leaves the run for the hole menu without errors")
 	await process_frame
 	if current_scene:
 		current_scene.queue_free()
 	await process_frame
+
+
+func _enter() -> InputEventKey:
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_ENTER
+	ev.pressed = true
+	return ev

@@ -910,16 +910,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	if rules == null or not rules.is_finished():
 		return
 	var k: int = event.keycode
+	# Mark the key handled first: leaving to the menu takes this hole out of
+	# the tree at once, and get_viewport() is null after that (the script
+	# error froze the game on a grey screen when run from the editor, Casey
+	# 2026-12-01, Enter on the scoreboard after falling on hole 9).
 	if run_state() and (k == KEY_ENTER or k == KEY_KP_ENTER):
-		run_continue()
 		get_viewport().set_input_as_handled()
+		run_continue()
 		return
 	if session and session.is_host() and (k == KEY_ENTER or k == KEY_KP_ENTER):
+		get_viewport().set_input_as_handled()
 		if rules.wiped:
 			session.start_match(session.hole, true)
 		else:
 			session.back_to_lobby()
-		get_viewport().set_input_as_handled()
 
 
 ## Run, after a hole (Enter): the next hole now, or once the run is over,
