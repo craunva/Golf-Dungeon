@@ -47,10 +47,9 @@ static func create(type: String, p: Dictionary, xf: Transform3D, theme: HoleThem
 	m.transform = xf
 	m.sync_to_physics = true
 	m.name = type.capitalize().replace(" ", "")
-	var phys := PhysicsMaterial.new()
-	phys.friction = 0.0
-	phys.bounce = 0.0
-	m.physics_material_override = BallPhysics.wall_material() if type != "piston" else phys
+	# Rail material for every part, so the ball bounces off them like a rail
+	# (a zero-bounce piston made the ball thud and stop dead: Casey 2026-11-30).
+	m.physics_material_override = BallPhysics.wall_material()
 	m._build(theme)
 	return m
 

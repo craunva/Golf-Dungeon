@@ -19,6 +19,7 @@ func _run() -> void:
 	await _test_piston_shoots()
 	await _test_gate()
 	await _test_gate_on_ball()
+	await _test_bounce_off_sides()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -186,3 +187,26 @@ func _test_gate_on_ball() -> void:
 	_check(absf(b.global_position.z) > GolfBall.RADIUS or (gate != null and gate.position.y > 0.03), "the ball ends up out from under the gate (or the gate rests on it)")
 	world.queue_free()
 	await _frames(2)
+
+
+## A ball rolled into the side of a resting part bounces off like a rail,
+## not dead (Casey 2026-11-30: it thudded and stopped on a piston).
+func _test_bounce_off_sides() -> void:
+	for type in ["piston", "sliding_wall"]:
+		# Period 10 and timing near the end of the cycle: the part sits still at home.
+		var world := await _build(_room(type, Vector2.ZERO, 0, {"period": 10.0, "phase": 0.9}))
+		var b := await _ball(world, Vector3(-1.2, 0, 0))
+		b.putt(Vector3(1, 0, 0), 1.5)
+		var in_speed := 0.0
+		var back_speed := 0.0
+		for i in 120:
+			await physics_frame
+			if b.linear_velocity.x > 0.0 and back_speed == 0.0:
+				in_speed = b.linear_velocity.x
+			elif b.linear_velocity.x < 0.0:
+				back_speed = maxf(back_speed, -b.linear_velocity.x)
+		var ratio := back_speed / maxf(in_speed, 0.001)
+		print("    %s: hits at %.2f m/s, comes back at %.2f m/s (%d%%)" % [type, in_speed, back_speed, roundi(ratio * 100)])
+		_check(ratio > 0.55, "a ball bounces off the side of a %s like a rail (%d%% of its speed)" % [type, roundi(ratio * 100)])
+		world.queue_free()
+		await _frames(2)
