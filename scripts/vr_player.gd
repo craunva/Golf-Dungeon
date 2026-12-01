@@ -697,3 +697,7 @@ func close_menu() -> void:
 	_last_head_local = to_local(head.global_position)
 	_cooldown = HIT_COOLDOWN
 	_warp_ready = false   # the trigger that clicked may still be held
+
+## The club model (the player's avatar), for multiplayer to show to others.
+func club_node() -> Node3D:
+	return putter

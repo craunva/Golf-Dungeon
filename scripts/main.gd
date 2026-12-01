@@ -31,6 +31,8 @@ var is_vr := false
 var player: Node
 ## What the last hit sounded like (PuttSound.params), for tests.
 var last_putt_sound := {}
+## Multiplayer glue when a match is on (NetSession.in_play), else null.
+var net: NetPlay = null
 
 var _hud_label: Label
 var _hud_3d: Label3D
@@ -62,6 +64,14 @@ func _ready() -> void:
 	player.set("game", self)
 	add_child(player)
 
+	var session := NetSession.current(get_tree())
+	if session and session.in_play() and hole_data == null:
+		net = NetPlay.new()
+		net.name = "NetPlay"
+		net.game = self
+		net.session = session
+		add_child(net)
+
 	_build_hud()
 	_refresh_hud()
 
@@ -69,6 +79,9 @@ func _ready() -> void:
 func _load_hole() -> HoleData:
 	if hole_data:
 		return hole_data
+	var session := NetSession.current(get_tree())
+	if session and session.in_play() and session.hole:
+		return session.hole   # the host's hole, sent over the network
 	var path := hole_path
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--hole=") and path.is_empty():
@@ -98,18 +111,20 @@ func _try_start_xr() -> bool:
 
 ## Called by whichever player controller hits the ball.
 func take_putt(direction: Vector3, speed: float, max_speed := BallPhysics.MAX_PUTT_SPEED) -> bool:
-	if is_holed or not ball.at_rest:
+	if not can_putt():
 		return false
 	strokes += 1
 	ball.putt(direction, speed, max_speed)
 	last_putt_sound = PuttSound.play(self, ball.global_position, minf(speed, max_speed))
+	if net:
+		net.on_local_putt(minf(speed, max_speed))
 	stroke_taken.emit(strokes)
 	_refresh_hud()
 	return true
 
 
 func can_putt() -> bool:
-	return not is_holed and ball.at_rest
+	return not is_holed and ball.at_rest and not ball.puppet and (net == null or net.is_my_turn())
 
 
 ## The ball's start: the tee, or the workshop's chosen spot.
@@ -118,6 +133,8 @@ func start_point() -> Vector3:
 
 
 func reset_hole() -> void:
+	if net:
+		return   # no resets in a match: the host keeps the score
 	strokes = 0
 	is_holed = false
 	ball.place(start_point())
@@ -130,12 +147,19 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func back_to_menu() -> void:
+	if net:
+		net.session.leave()
+		NetSession.last_message = "You left the game."
+		get_tree().change_scene_to_file(NetSession.LOBBY_SCENE)
+		return
 	get_tree().change_scene_to_file(return_scene if return_scene != "" else MENU_SCENE)
 
 
 func _on_cup_body_entered(body: Node) -> void:
-	if body != ball or is_holed:
+	if body != ball or is_holed or ball.puppet:
 		return
+	if net:
+		net.on_holed()
 	is_holed = true
 	holed.emit(strokes)
 	_refresh_hud()
@@ -148,6 +172,8 @@ func _on_ball_fell_out() -> void:
 
 
 func score_text() -> String:
+	if net:
+		return net.status_text()
 	if is_holed:
 		var diff := strokes - hole.par
 		var names := {-2: "Eagle", -1: "Birdie", 0: "Par", 1: "Bogey", 2: "Double bogey"}
@@ -181,4 +207,6 @@ func _refresh_hud() -> void:
 		_hud_3d.text = score_text()
 	if _hud_label:
 		var help: String = player.help_text() if player and player.has_method("help_text") else ""
+		if net:
+			help = NetPlay.adapt_help(help)
 		_hud_label.text = score_text() + "\n" + help

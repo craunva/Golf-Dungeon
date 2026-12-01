@@ -15,6 +15,7 @@ extends Node3D
 
 const GAME_SCENE := "res://main.tscn"
 const WORKSHOP_SCENE := "res://workshop.tscn"
+const LOBBY_SCENE := "res://lobby.tscn"
 const HOLE_DIRS := ["res://holes", "user://holes"]
 ## Tabletop model of the highlighted hole in VR: its longest side, in metres.
 const DIORAMA_SIZE := 0.6
@@ -145,6 +146,11 @@ func open_workshop() -> Node:
 	return ws
 
 
+## Replace the menu with the multiplayer lobby.
+func open_lobby() -> void:
+	get_tree().change_scene_to_file(LOBBY_SCENE)
+
+
 func _cmdline_hole() -> String:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--hole="):
@@ -172,6 +178,11 @@ func _build_list_panel() -> PanelContainer:
 	ws.name = "WorkshopButton"
 	ws.pressed.connect(open_workshop, CONNECT_DEFERRED)
 	col.add_child(ws)
+	if not is_vr:   # the lobby is desktop only for now
+		var mp := UIStyle.button("Multiplayer (local network)")
+		mp.name = "MultiplayerButton"
+		mp.pressed.connect(open_lobby, CONNECT_DEFERRED)
+		col.add_child(mp)
 	_status = UIStyle.label("", 14, UIStyle.MUTED, true)
 	col.add_child(_status)
 

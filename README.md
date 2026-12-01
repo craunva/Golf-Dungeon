@@ -56,6 +56,13 @@ Everything works with the putter hand alone:
 - Par on hand-built holes is yours: set it with - / + on the Hole page (the test bot only rates random holes). Saving only refuses a hole with no tee (or two); no cup or no path are just notes.
 - Desktop (for checks): left click/drag tool, right drag carries, Q/E turn, PgUp/PgDn height, wheel zoom, middle drag pans, Ctrl+Z/Y/S, P plays, Esc leaves.
 
+### Multiplayer (local network, 2-4 players)
+
+- Main menu (desktop) > Multiplayer. One player clicks Host; the others type the host's IP address and click Join (on the same PC use 127.0.0.1; on another PC use the host's IPv4 address from `ipconfig`, and let the game through the Windows firewall when it asks).
+- The host picks a hole (a random one or any hole file) and the turn order, then Start. Everyone plays the same hole, one putt at a time; the HUD shows whose turn it is and everyone's strokes. Other balls are see-through ghosts with names and do not collide with yours.
+- M leaves the game. When the hole is finished the host presses Enter to take everyone back to the lobby.
+- Two windows on one PC from the command line: `godot --path . res://lobby.tscn -- --desktop --name=A --host` and `godot --path . res://lobby.tscn -- --desktop --name=B --join=127.0.0.1`.
+
 ## How it works
 
 | File | What it does |

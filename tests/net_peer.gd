@@ -1,0 +1,106 @@
+extends SceneTree
+## The second player for test_net.gd: a separate copy of the game that joins
+## the test's host on 127.0.0.1, plays its turns with HolePlanner shots, then
+## follows the host back to the lobby, leaves, and writes what it saw to a
+## JSON file for the host test to check. Not a suite on its own (the runner
+## only picks up test_*.gd).
+##
+##   godot --headless --fixed-fps 90 --path . -s res://tests/net_peer.gd -- --port=24680 --name=Bot --result=user://net_peer_result.json [--leave-after=1]
+
+const TIMEOUT_MS := 60000
+
+var result := {"joined": false, "my_turns": 0, "samples": 0, "ghosts": 0, "puppet_moved": false,
+		"finished": false, "final": {}, "lobby": false, "hole_name": "", "left_mid_hole": false, "log": []}
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _arg(key: String, fallback: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--%s=" % key):
+			return a.trim_prefix("--%s=" % key)
+	return fallback
+
+
+func _log(t: String) -> void:
+	result.log.append(t)
+	print(t)
+
+
+func _run() -> void:
+	var port := int(_arg("port", "24680"))
+	# Leave the match when this many of our turns are done (tests a player dropping out).
+	var leave_after := int(_arg("leave-after", "999"))
+	var out := _arg("result", "user://net_peer_result.json")
+	var session := NetSession.instance(self)
+	var err := session.join("127.0.0.1:%d" % port, _arg("name", "Bot"))
+	if err != "":
+		_log("join failed: " + err)
+		_write(out)
+		return
+	var start := Time.get_ticks_msec()
+	while not session._accepted and Time.get_ticks_msec() - start < 15000:
+		await process_frame
+	result.joined = session._accepted
+	_log("joined: %s" % result.joined)
+
+	var planner: HolePlanner = null
+	var tee_seen := Vector3.INF
+	while Time.get_ticks_msec() - start < TIMEOUT_MS:
+		await process_frame
+		if not session.active:
+			_log("session closed")
+			break
+		var game := current_scene
+		if game == null or game.get("net") == null:
+			if result.finished and game and game.name == "Lobby":
+				result.lobby = true
+				break
+			continue
+		var net: NetPlay = game.net
+		result.hole_name = game.hole.hole_name
+		result.samples = maxi(result.samples, net.samples_received)
+		result.ghosts = maxi(result.ghosts, net.ghost_count())
+		var ball: GolfBall = game.ball
+		if ball.puppet and net.turns and net.turns.phase == TurnManager.PHASE_PLAY:
+			if tee_seen == Vector3.INF:
+				tee_seen = ball.global_position
+			elif ball.global_position.distance_to(tee_seen) > 0.3:
+				result.puppet_moved = true
+		if net.turns and net.turns.is_finished():
+			if not result.finished:
+				result.finished = true
+				result.final = net.turns.to_dict()
+				result.final.erase("cup")
+				for p in result.final.players:
+					p.erase("pos")
+				_log("finished")
+			continue
+		if game.can_putt():
+			if result.my_turns >= leave_after:
+				_log("leaving in the middle of the hole")
+				result.left_mid_hole = true
+				break
+			if planner == null:
+				planner = HolePlanner.new(game.hole)
+			var at: Vector3 = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
+			var shot := planner.next_shot(at)
+			var dir: Vector3 = shot.dir if not shot.is_empty() else (game.hole.cup - at)
+			var speed: float = shot.speed if not shot.is_empty() else 2.0
+			if game.take_putt(dir, speed):
+				result.my_turns += 1
+				_log("putt %d at %.2f m/s" % [result.my_turns, speed])
+	session.leave()
+	_write(out)
+
+
+func _write(path: String) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(result, "  "))
+	f.close()
+	# Give ENet a moment to send the disconnect before the process ends.
+	for i in 10:
+		await process_frame
+	quit(0)

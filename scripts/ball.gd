@@ -37,6 +37,11 @@ var _last_ground_normal := Vector3.UP
 var _last_safe_position := Vector3.ZERO
 var _place_transform := Transform3D.IDENTITY
 var _place_hold := 0
+## Multiplayer: someone else is putting this ball. It runs no physics or rules
+## of its own and only shows where the shooter's stream puts it (NetPlay).
+var puppet := false
+## A puppet's speed as worked out from the stream (it has no physics speed).
+var puppet_velocity := Vector3.ZERO
 
 
 func _init() -> void:
@@ -100,7 +105,7 @@ func is_airborne() -> bool:
 ## Unfreeze a resting ball without hitting it, so something moving into it
 ## (a moving part) can push it. It freezes again once it settles.
 func wake() -> void:
-	if not freeze or _place_hold > 0 or _cup_mode != CupMode.NONE:
+	if puppet or not freeze or _place_hold > 0 or _cup_mode != CupMode.NONE:
 		return
 	freeze = false
 	sleeping = false
@@ -134,7 +139,36 @@ func _apply_place() -> void:
 	global_transform = _place_transform
 
 
+## Multiplayer: hand the ball to another player's stream (on) or back to
+## this machine's physics (off). A puppet is frozen and touches nothing, so
+## cup sensors and moving parts ignore it.
+func set_puppet(on: bool) -> void:
+	puppet = on
+	puppet_velocity = Vector3.ZERO
+	freeze = true
+	collision_layer = 0 if on else 2
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	at_rest = true
+	_cup_mode = CupMode.NONE
+	collision_mask = SOLID_MASK
+
+
+## Multiplayer: show the ball where the shooter's stream says it is.
+func show_at(pos: Vector3, rot: Quaternion, velocity := Vector3.ZERO) -> void:
+	global_transform = Transform3D(Basis(rot), pos)
+	puppet_velocity = velocity
+
+
+## How fast the ball is going, for cameras: the physics speed, or a puppet's
+## streamed speed.
+func travel_velocity() -> Vector3:
+	return puppet_velocity if puppet else linear_velocity
+
+
 func _physics_process(delta: float) -> void:
+	if puppet:
+		return
 	if _place_hold > 0:
 		_place_hold -= 1
 		if at_rest and freeze:

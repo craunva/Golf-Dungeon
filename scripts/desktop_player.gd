@@ -246,6 +246,11 @@ func aim_direction() -> Vector3:
 	return Vector3(-sin(yaw), 0, -cos(yaw))
 
 
+## The club model (the player's avatar), for multiplayer to show to others.
+func club_node() -> Node3D:
+	return _putter
+
+
 func help_text() -> String:
 	var stroke := "Hold left mouse, pull back and push through the ball to putt (let go early to cancel)" \
 			if stroke_mode == Stroke.SWING else "Left-drag back to fill the power meter, release to putt"
@@ -572,7 +577,7 @@ func kick_for(speed: float) -> float:
 
 
 func _on_putt(_strokes: int) -> void:
-	_kick_amp = kick_for(game.ball.linear_velocity.length())
+	_kick_amp = kick_for(game.ball.travel_velocity().length())
 	_kick_t = 0.0
 	_following = true
 	_fell = false
@@ -601,7 +606,7 @@ func _on_rest() -> void:
 
 func _update_follow(delta: float, ball: GolfBall) -> void:
 	var p := ball.global_position
-	var v := ball.linear_velocity
+	var v := ball.travel_velocity()
 	var flat := Vector3(v.x, 0, v.z)
 	var airborne := ball.is_airborne()
 	if not airborne:
