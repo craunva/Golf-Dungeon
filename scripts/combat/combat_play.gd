@@ -66,6 +66,7 @@ var _remote := {}      # id -> {node, samples: [[t, pos, rot]], offset, streamin
 var _clubs := {}       # id -> {node, target}
 var _marks_root: Node3D
 var _cairns := {}      # player id -> Node3D
+var _marked_round := -1
 
 
 func _ready() -> void:
@@ -95,19 +96,34 @@ func _ready() -> void:
 		if body is Cutout and not (body as Cutout).knocked:
 			_on_cutout_hit(body, game.ball))
 	if session:
+		if session.referee:
+			session.referee.rules.reach_fn = zone_reach   # the host marks zones in our world
 		if not session.state.is_empty():
 			_on_session_state(session.state)
+		await _physics_ready()
 		session.report_loaded()
 	else:
 		referee = CombatReferee.new()
 		referee.name = "Referee"
 		add_child(referee)
 		referee.changed.connect(apply_state)
+		await _physics_ready()
 		_start_solo()
+
+
+## Zones are shaped by raycasting the hole, and the merged floor's collision
+## is only built a frame after the hole, so a hole with enemies waits two
+## physics frames before its first marks. A hole without enemies starts at once.
+func _physics_ready() -> void:
+	var has_enemies := not cutouts.is_empty() or (solo_enemies is Array and not (solo_enemies as Array).is_empty())
+	if has_enemies:
+		for i in 2:
+			await get_tree().physics_frame
 
 
 func _start_solo() -> void:
 	referee.setup([{"id": my_id(), "name": "You"}], game.hole, solo_hearts, solo_enemies, game.start_point())
+	referee.rules.reach_fn = zone_reach
 	referee.start()
 
 
@@ -330,6 +346,9 @@ func apply_state(d: Dictionary) -> void:
 	_sync_me(round_start)
 	_sync_remote()
 	_sync_cairns()
+	var me := rules.player(my_id())
+	if not me.is_empty() and game.player and game.player.has_method("set_hearts_text"):
+		game.player.set_hearts_text(hearts_text(me.hearts, me.max_hearts))   # VR: on the club shaft
 	game._refresh_hud()
 	state_applied.emit()
 
@@ -416,12 +435,18 @@ func _color(id: int) -> Color:
 
 # ---------------------------------------------------------------- visuals
 
-## Marked attacks: a see-through red disc with a bright rim on the floor.
+## Marked attacks: a see-through red patch with a bright rim, lying on the
+## floor and stopping where the zone does (rails, walls, drops).
 func _show_marks() -> void:
 	for c in _marks_root.get_children():
 		c.queue_free()
+	var space := _space()
 	for m in rules.marks:
-		_marks_root.add_child(make_zone(m.center, m.radius, Color(0.95, 0.2, 0.15), m.target != 0))
+		_marks_root.add_child(make_zone(m.center, m.radius, Color(0.95, 0.2, 0.15), m.target != 0,
+				m.get("reach", []), space))
+	if not rules.marks.is_empty() and rules.round != _marked_round:
+		_marked_round = rules.round
+		CombatSound.play(game, rules.marks[0].center, "mark", -8.0)
 
 
 func mark_count() -> int:
@@ -432,37 +457,139 @@ func mark_count() -> int:
 	return n
 
 
-static func make_zone(center: Vector3, radius: float, color: Color, rune := false) -> Node3D:
+func _space() -> PhysicsDirectSpaceState3D:
+	return game.get_world_3d().direct_space_state if game and game.is_inside_tree() else null
+
+
+## How far a zone at `center` reaches along each of CombatRules.ZONE_SPOKES
+## directions (Casey, 2026-12-01: zones should hug the ground and stop at
+## rails). Walks out in 5 cm steps; a spoke ends at a rail, wall or other
+## solid (cutouts are left out, a slime stands in its own zone), where the
+## floor runs out, or where it steps up or down more than a slope would
+## (a ledge). The rules keep the result with the mark (CombatRules.reach_fn).
+func zone_reach(center: Vector3, radius: float) -> Array:
+	var space := _space()
+	var out := []
+	if space == null:
+		for i in CombatRules.ZONE_SPOKES:
+			out.append(radius)
+		return out
+	var exclude: Array[RID] = []
+	for c in cutouts.values():
+		exclude.append((c as Cutout).get_rid())
+	exclude.append(game.ball.get_rid())
+	const STEP := 0.05
+	for i in CombatRules.ZONE_SPOKES:
+		var a := TAU * i / CombatRules.ZONE_SPOKES
+		var dir := Vector3(cos(a), 0, sin(a))
+		var prev := Vector3(center.x, center.y, center.z)
+		var reach := radius
+		var d := STEP
+		while d <= radius + 0.001:
+			var p := center + dir * minf(d, radius)
+			var y := floor_at(space, p.x, p.z, prev.y)
+			if is_nan(y) or absf(y - prev.y) > 0.06:
+				reach = d - STEP
+				break
+			p.y = y
+			var q := PhysicsRayQueryParameters3D.create(prev + Vector3(0, 0.03, 0), p + Vector3(0, 0.03, 0), 1)
+			q.exclude = exclude
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty():
+				reach = Vector2(hit.position.x - center.x, hit.position.z - center.z).length()
+				break
+			prev = p
+			d += STEP
+		out.append(maxf(0.0, reach))
+	return out
+
+
+## The floor height under (x, z) near height `near_y` (NAN: no floor).
+static func floor_at(space: PhysicsDirectSpaceState3D, x: float, z: float, near_y: float) -> float:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, near_y + 0.3, z), Vector3(x, near_y - 0.6, z), HoleBuilder.FLOOR_LAYER)
+	var hit := space.intersect_ray(q)
+	return NAN if hit.is_empty() else float(hit.position.y)
+
+
+## A zone patch: a fan of rings and spokes out to the zone's reach, each point
+## set on the floor (a few mm up) when `space` is given, plus a bright rim
+## along its edge. The node sits at `center`. `reach` empty = full circle.
+static func make_zone(center: Vector3, radius: float, color: Color, rune := false, reach: Array = [],
+		space: PhysicsDirectSpaceState3D = null) -> Node3D:
+	var n := CombatRules.ZONE_SPOKES
+	var rings := 6
+	var lift := 0.012
 	var root := Node3D.new()
 	root.name = "Zone"
-	root.position = center + Vector3(0, 0.012, 0)
+	root.position = center
+	var spoke := func(i: int) -> float:
+		return float(reach[i % n]) if reach.size() == n else radius
+	var at := func(i: int, dist: float) -> Vector3:
+		var a := TAU * (i % n) / n
+		var p := Vector3(cos(a) * dist, 0, sin(a) * dist)
+		var y := center.y
+		if space:
+			var f := floor_at(space, center.x + p.x, center.z + p.z, center.y)
+			if not is_nan(f):
+				y = f
+		return Vector3(p.x, y - center.y + lift, p.z)
+	# Fill: a centre point, then rings out to each spoke's reach.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var grid := []
+	for i in n:
+		var col := []
+		for k in range(1, rings + 1):
+			col.append(at.call(i, spoke.call(i) * k / rings))
+		grid.append(col)
+	var mid: Vector3 = at.call(0, 0.0)
+	for i in n:
+		var j := (i + 1) % n
+		st.add_vertex(mid)
+		st.add_vertex(grid[j][0])
+		st.add_vertex(grid[i][0])
+		for k in range(rings - 1):
+			st.add_vertex(grid[i][k])
+			st.add_vertex(grid[j][k])
+			st.add_vertex(grid[j][k + 1])
+			st.add_vertex(grid[i][k])
+			st.add_vertex(grid[j][k + 1])
+			st.add_vertex(grid[i][k + 1])
 	var fill := MeshInstance3D.new()
 	fill.name = "Fill"
-	var disc := CylinderMesh.new()
-	disc.top_radius = radius
-	disc.bottom_radius = radius
-	disc.height = 0.004
-	disc.radial_segments = 48
-	disc.rings = 1
-	fill.mesh = disc
+	fill.mesh = st.commit()
 	var fm := StandardMaterial3D.new()
 	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	fm.albedo_color = Color(color, 0.15)
-	fm.no_depth_test = false
 	fill.material_override = fm
 	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(fill)
+	# Rim: a 3.5 cm ribbon just inside the edge.
+	var rs := SurfaceTool.new()
+	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var outer := []
+	var inner := []
+	for i in n:
+		var r: float = spoke.call(i)
+		outer.append((at.call(i, r) as Vector3) + Vector3(0, 0.002, 0))
+		inner.append((at.call(i, maxf(0.0, r - 0.035)) as Vector3) + Vector3(0, 0.002, 0))
+	for i in n:
+		var j := (i + 1) % n
+		rs.add_vertex(outer[i])
+		rs.add_vertex(outer[j])
+		rs.add_vertex(inner[j])
+		rs.add_vertex(outer[i])
+		rs.add_vertex(inner[j])
+		rs.add_vertex(inner[i])
 	var rim := MeshInstance3D.new()
 	rim.name = "Rim"
-	var torus := TorusMesh.new()
-	torus.inner_radius = radius - 0.035
-	torus.outer_radius = radius
-	torus.rings = 64
-	rim.mesh = torus
-	rim.scale = Vector3(1, 0.3, 1)
+	rim.mesh = rs.commit()
 	var rm := StandardMaterial3D.new()
 	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	rm.albedo_color = color.lightened(0.2)
 	rim.material_override = rm
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -508,8 +635,12 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 			_float_text(where + Vector3(0, 0.15, 0), "Safe", Color(0.85, 0.95, 1.0))
 		else:
 			_float_text(where + Vector3(0, 0.15, 0), "-1 " + HEART, Color(1, 0.3, 0.25))
-	if not rules.hits.is_empty():
-		PuttSound.play(game, game.ball.global_position, 0.8)
+	for h in rules.hits:
+		if int(h.damage) > 0:
+			var at: Vector3 = game.ball.global_position if h.player == my_id() or not _remote.has(h.player) \
+					else (_remote[h.player].node as Node3D).global_position
+			CombatSound.play(game, at, "hit")
+			break
 
 
 func _float_text(at: Vector3, text: String, color: Color) -> void:
@@ -543,7 +674,7 @@ func _sync_cairns() -> void:
 	for id in want:
 		if not _cairns.has(id):
 			var p: Dictionary = want[id]
-			var c := make_cairn(p.name if id != my_id() else "you")
+			var c := make_cairn(p.name if id != my_id() else "you", p.cairn, p.get("cairn_reach", []), _space())
 			game.add_child(c)
 			c.global_position = p.cairn
 			_cairns[id] = c
@@ -553,7 +684,7 @@ func cairn_count() -> int:
 	return _cairns.size()
 
 
-static func make_cairn(who: String) -> Node3D:
+static func make_cairn(who: String, at := Vector3.ZERO, reach: Array = [], space: PhysicsDirectSpaceState3D = null) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cairn"
 	var stone := StandardMaterial3D.new()
@@ -580,8 +711,9 @@ static func make_cairn(who: String) -> Node3D:
 	flame.material_override = fmat
 	flame.position = Vector3(0, 0.19, 0)
 	root.add_child(flame)
-	var ring := make_zone(Vector3.ZERO, CombatRules.REVIVE_RADIUS, Color(0.95, 0.95, 1.0))
+	var ring := make_zone(at, CombatRules.REVIVE_RADIUS, Color(0.95, 0.95, 1.0), false, reach, space)
 	ring.name = "ReviveRing"
+	ring.position = Vector3.ZERO   # the cairn node sits at `at`
 	root.add_child(ring)
 	var l := Label3D.new()
 	l.text = "Revive %s" % who if who != "you" else "Fallen: a friend can revive you"

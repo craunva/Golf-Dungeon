@@ -33,6 +33,8 @@ func _run() -> void:
 	await _test_solo_zone_and_hole()
 	await _test_knockdown()
 	await _test_solo_fall()
+	_test_sounds()
+	await _test_vr_hearts()
 	await _test_builder()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -81,7 +83,7 @@ func _test_rounds() -> void:
 func _test_damage() -> void:
 	var r := _rules(2, [_slime(Vector3(0, 0, -5))])
 	r.start()
-	r.shot_done(1, 1, Vector3(0.9, 0, -5.5), false)   # inside the 1.2 m zone
+	r.shot_done(1, 1, Vector3(0.4, 0, -5.4), false)   # inside the 0.72 m zone
 	r.shot_done(5, 1, Vector3(0, 0, -3.5), false)     # 1.5 m away
 	r.enemy_phase()
 	_check(r.player(1).hearts == 2 and r.player(5).hearts == 3, "a ball resting in the zone loses a heart, one outside does not")
@@ -131,8 +133,8 @@ func _test_fallen_and_revive() -> void:
 	_check(r.hits[0].fell, "the hit says it felled them")
 	r.next_round()
 	_check(not r.can_shoot(1) and r.waiting_on() == [5], "a fallen golfer sits out")
-	# B stops just inside the 1 m revive ring (also inside the slime's zone).
-	r.shot_done(5, 2, Vector3(0.9, 0, -5.5), false)
+	# B stops just inside the 0.6 m revive ring (also inside the slime's zone).
+	r.shot_done(5, 2, Vector3(0.5, 0, -5.5), false)
 	_check(not a.fallen and a.hearts == 1 and a.pos == a.cairn, "B's ball resting in the ring revives A with 1 heart, ball at the cairn")
 	_check(a.strokes == 1 and r.player(5).strokes == 2, "the revive costs only B's stroke")
 	_check(r.news[-1] == "B revived A", "news line: B revived A")
@@ -143,8 +145,8 @@ func _test_fallen_and_revive() -> void:
 	far.shot_done(5, 1, Vector3(0, 0, -1), false)
 	far.enemy_phase()
 	far.next_round()
-	far.shot_done(5, 2, Vector3(0, 0, -6.1), false)
-	_check(far.player(1).fallen, "a ball resting outside the ring (1.1 m) does not revive")
+	far.shot_done(5, 2, Vector3(0, 0, -5.7), false)
+	_check(far.player(1).fallen, "a ball resting outside the ring (0.7 m) does not revive")
 
 
 func _test_finish_and_marks() -> void:
@@ -459,14 +461,31 @@ func _test_solo_zone_and_hole() -> void:
 	CombatReferee.enemy_phase_time = 0.3
 	CombatReferee.settle_time = 0.05
 	# The slime stands beside the lane at z = -1.6, so its zone covers the middle there.
+	CombatSound.played.clear()
 	var game: Node = await _game(_hole([[CombatRules.SLIME, Vector3(-0.7, 0, -1.6), 0]]))
 	var cp: CombatPlay = game.combat
+	_check(CombatSound.played == ["mark"], "a sound cue when the slime marks its zone")
 	_check(cp != null and game.net == null and cp.referee != null, "solo: a local referee, no network")
 	_check(cp.cutouts.size() == 1 and cp.cutouts.has(game.hole.objects.size() - 1) and cp.mark_count() == 1,
 			"the hole's slime was built with the hole (id = its object index) and its zone is marked before the first putt")
 	_check(game.glance_text().contains(CombatPlay.hearts_text(3, 3)) and not game.glance_text().contains("Enemies standing")
 			and game.score_text().contains("Enemies standing"), "HUD: hearts at a glance, the enemy count in the details")
 	_check(game._hud_3d.text == game.glance_text(), "the label over the cup shows only the at-a-glance text")
+	# The zone hugs the floor and stops at the lane's rail (Casey).
+	var m: Dictionary = cp.rules.marks[0]
+	var reach: Array = m.reach
+	var west := CombatRules.reach_at(reach, PI)
+	var east := CombatRules.reach_at(reach, 0.0)
+	_check(reach.size() == CombatRules.ZONE_SPOKES and west < 0.35 and east > CombatRules.SLIME_RADIUS - 0.01,
+			"the slime's zone stops at the rail beside it (%.2f m that way, %.2f m the open way)" % [west, east])
+	_check(not CombatRules.inside(m.center, m.radius, reach, Vector3(-1.25, 0, -1.6))
+			and CombatRules.inside(m.center, m.radius, reach, Vector3(-0.2, 0, -1.6)),
+			"so a spot past the rail is not in it, the open lane is")
+	var fill: MeshInstance3D = cp._marks_root.get_child(0).get_node("Fill")
+	var top := -INF
+	for v in (fill.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		top = maxf(top, v.y)
+	_check(top < 0.03, "the zone lies on the floor (highest point %.3f m up)" % top)
 	_check(game.controls_text().contains("R  restart the hole"), "R restarts the hole")
 	var planner := HolePlanner.new(HoleData.load_json("res://holes/test_hole.json"))
 	var speed := planner.speed_for(Vector2(0, 0), Vector2(0, -1.6))
@@ -476,6 +495,7 @@ func _test_solo_zone_and_hole() -> void:
 	var rest := _floor(game)
 	_check(CombatRules._flat(rest, Vector3(-0.7, 0, -1.6)) < CombatRules.SLIME_RADIUS, "the ball stopped in the zone (%s)" % rest)
 	_check(cp.rules.player(1).hearts == 2, "the enemy phase took a heart")
+	_check(CombatSound.played.slice(-2) == ["hit", "mark"], "a hit cue in the enemy phase, then the next round's mark (%s)" % [CombatSound.played])
 	_check(game.glance_text().contains(CombatPlay.hearts_text(2, 3)), "HUD shows two hearts")
 	_check(game.can_putt(), "round 2: putt again")
 	var at := _floor(game)
@@ -504,6 +524,7 @@ func _test_knockdown() -> void:
 	game.take_putt(Vector3.FORWARD, 2.5)
 	var hit := await _wait(game, func(): return c.knocked, 5.0)
 	_check(hit, "the putt tipped the slime over")
+	_check(CombatSound.last_played == "knock", "with a cardboard knock sound")
 	await _wait(game, func(): return game.ball.at_rest and cp.rules.player(1).strokes == 1, 10.0)
 	var p: Vector3 = game.ball.global_position
 	_check(p.z > -1.3 and absf(p.x) < 0.1, "square on, the ball bounced straight back (rests at %s)" % p)
@@ -594,3 +615,39 @@ func _test_builder() -> void:
 	_check(edit.hole.clear == "either", "Hole page: clear by holing out or knocking every enemy over")
 	edit.undo()
 	_check(edit.hole.clear == "hole_out", "and undo")
+
+
+## The cues are short, made in code, and low (not glassy, like the putt sound).
+func _test_sounds() -> void:
+	for which in CombatSound.NAMES:
+		var st := CombatSound.stream(which)
+		var n := st.data.size() / 2
+		var e := 0.0
+		var ed := 0.0
+		var prev := 0.0
+		for i in n:
+			var v := float(st.data.decode_s16(i * 2))
+			e += v * v
+			ed += (v - prev) * (v - prev)
+			prev = v
+		var bright := sqrt(ed / maxf(e, 1.0))
+		_check(n > 0 and n / float(CombatSound.MIX_RATE) < 0.5 and bright < 0.15,
+				"%s cue: %.2f s, soft (brightness %.3f)" % [which, n / float(CombatSound.MIX_RATE), bright])
+	_check(CombatSound.stream("hit") == CombatSound.stream("hit"), "cues are made once and kept")
+
+
+## VR: the hearts sit on the club shaft (design doc), kept up to date.
+func _test_vr_hearts() -> void:
+	var game: Node = await _game(_hole([[CombatRules.SLIME, Vector3(-0.7, 0, -1.6), 0]]))
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.game = game
+	game.add_child(vr)
+	await physics_frame
+	game.player = vr
+	game.reset_hole()   # a fresh state reaches the player
+	await physics_frame
+	var label: Label3D = vr.shaft_hearts
+	_check(label != null and label.get_parent() == vr.putter and label.text == CombatPlay.hearts_text(3, 3),
+			"VR: three hearts on the club shaft (%s)" % (label.text if label else "none"))
+	game.queue_free()
+	await process_frame

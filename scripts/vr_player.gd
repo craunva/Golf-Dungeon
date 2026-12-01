@@ -55,6 +55,8 @@ const STABILITY_JITTER_SPEED := 0.12
 const SPEED_FILTER_RATE := 18.0    # how quickly the smoothing notices a swing (1/s)
 
 # --- Hitting -----------------------------------------------------------------
+## How far down the shaft from the grip the hearts sit (m). GUESS.
+const SHAFT_HEARTS_DOWN := 0.3
 const HEAD_SIZE := PutterModel.HEAD_SIZE
 ## Swing power curve: ball speed = HIT_GAIN * head_speed ^ HIT_CURVE (m/s).
 ## Roll-out grows with the square of ball speed, so a straight multiplier makes
@@ -161,6 +163,7 @@ func _ready() -> void:
 	right.button_pressed.connect(_on_button.bind(right))
 	putter = PutterModel.build()
 	head = putter.get_node("Head")
+	_build_shaft_hearts()
 	pointer = VRPointer.new()
 	pointer.name = "Pointer"
 	pointer.tracker = "right_hand"
@@ -173,6 +176,30 @@ func _ready() -> void:
 	# Start beside the tee, facing the cup.
 	await get_tree().process_frame
 	move_to_ball()
+
+
+## Hearts on the club shaft (combat design doc: you see them while lining
+## up). A small label part way down the shaft, turned to face the headset.
+## CombatPlay sets the text through set_hearts_text().
+var shaft_hearts: Label3D
+
+
+func _build_shaft_hearts() -> void:
+	shaft_hearts = Label3D.new()
+	shaft_hearts.name = "ShaftHearts"
+	shaft_hearts.font_size = 40
+	shaft_hearts.pixel_size = 0.0008
+	shaft_hearts.outline_size = 8
+	shaft_hearts.modulate = Color(1.0, 0.4, 0.38)
+	shaft_hearts.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	shaft_hearts.no_depth_test = true
+	shaft_hearts.position = Vector3(0.02, 0, -SHAFT_HEARTS_DOWN)
+	putter.add_child(shaft_hearts)
+
+
+func set_hearts_text(t: String) -> void:
+	if shaft_hearts:
+		shaft_hearts.text = t
 
 
 func _make_controller(tracker: String, node_name: String) -> XRController3D:

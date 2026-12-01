@@ -162,6 +162,7 @@ func knock_down(from := Vector3.INF) -> void:
 	get_tree().create_timer(SOLID_AFTER_HIT, true, true).timeout.connect(func():
 		if is_instance_valid(self) and knocked:
 			collision_layer = 0)
+	CombatSound.play(self, global_position + Vector3(0, 0.15, 0), "knock")
 	# Tip about the foot: the axis is horizontal, across the fall direction.
 	var axis := Vector3.UP.cross(away).normalized()
 	var local_axis := (_pivot.global_transform.basis.inverse() * axis).normalized()

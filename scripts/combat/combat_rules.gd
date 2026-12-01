@@ -28,12 +28,17 @@ enum Clear { HOLE_OUT, EITHER }
 
 const DEFAULT_HEARTS := 3
 const PICK_UP_OVER_PAR := 3
-## A ball resting this close to a fallen golfer's cairn revives them (doc: about 1 m).
-const REVIVE_RADIUS := 1.0
-## The slime's zone round itself. GUESS (the doc says "about 2 m").
-const SLIME_RADIUS := 1.2
-## The rune caster's circle round the ball it targets. GUESS.
-const CASTER_RADIUS := 0.8
+## Zone sizes: Casey (2026-12-01) asked for every damage and revive zone at
+## about 3/5 of the first sizes (revive 1 m, slime 1.2 m, caster 0.8 m).
+## A ball resting this close to a fallen golfer's cairn revives them.
+const REVIVE_RADIUS := 0.6
+## The slime's zone round itself.
+const SLIME_RADIUS := 0.72
+## The rune caster's circle round the ball it targets.
+const CASTER_RADIUS := 0.48
+## A zone's shape: how far it reaches along this many directions from its
+## centre (it stops at rails, walls and drops, see `reach_fn`).
+const ZONE_SPOKES := 48
 ## Enemy kinds.
 const SLIME := "slime"
 const CASTER := "caster"
@@ -61,6 +66,12 @@ var par := 3
 var clear := Clear.HOLE_OUT
 ## Every golfer fell (the party is wiped: the hole restarts, doc).
 var wiped := false
+## Whoever runs the rules with the hole's physics at hand (CombatPlay) sets
+## this: func(center: Vector3, radius: float) -> Array of ZONE_SPOKES
+## distances, how far a zone reaches each way before a rail, wall or drop.
+## Marks and cairns store it, so damage and revives cover exactly the floor
+## the zone is drawn on. Not set (tests, plain data): zones are full circles.
+var reach_fn: Callable
 
 
 func setup(entries: Array, tee: Vector3, cup_pos: Vector3, hole_par: int, enemy_list: Array,
@@ -71,7 +82,7 @@ func setup(entries: Array, tee: Vector3, cup_pos: Vector3, hole_par: int, enemy_
 		players.append({"id": int(e.id), "name": String(e.name), "strokes": 0, "pos": tee,
 				"hearts": h, "max_hearts": int(e.get("max_hearts", hearts)), "start_hearts": h, "lost": 0,
 				"holed": false, "cleared": false, "picked_up": false, "fallen": false,
-				"cairn": Vector3.ZERO, "gone": false, "shot": false, "safe": false})
+				"cairn": Vector3.ZERO, "cairn_reach": [], "gone": false, "shot": false, "safe": false})
 	enemies.clear()
 	for i in enemy_list.size():
 		var en: Dictionary = enemy_list[i]
@@ -217,7 +228,7 @@ func enemy_phase() -> void:
 		for p in players:
 			if not is_playing(p):
 				continue   # holed balls are safe, fallen golfers are out
-			if _flat(p.pos, m.center) <= m.radius:
+			if inside(m.center, m.radius, m.get("reach", []), p.pos):
 				if p.get("safe", false):
 					hits.append({"player": p.id, "enemy": m.enemy, "damage": 0, "fell": false, "safe": true})
 					continue
@@ -268,6 +279,7 @@ func _hurt(p: Dictionary, damage: int) -> bool:
 	if p.hearts == 0:
 		p.fallen = true
 		p.cairn = p.pos
+		p.cairn_reach = _reach(p.pos, REVIVE_RADIUS)
 		news.append("%s fell" % p.name)
 		return true
 	return false
@@ -276,7 +288,7 @@ func _hurt(p: Dictionary, damage: int) -> bool:
 ## `p`'s ball came to rest: bring back any fallen golfer whose cairn it is near.
 func _revive_near(p: Dictionary) -> void:
 	for f in players:
-		if f.fallen and not f.gone and _flat(f.cairn, p.pos) <= REVIVE_RADIUS:
+		if f.fallen and not f.gone and inside(f.cairn, REVIVE_RADIUS, f.get("cairn_reach", []), p.pos):
 			f.fallen = false
 			f.hearts = 1
 			f.pos = f.cairn
@@ -292,12 +304,12 @@ func _mark() -> void:
 		match e.kind:
 			SLIME:
 				marks.append({"enemy": e.id, "kind": "circle", "color": "red", "center": e.pos,
-						"radius": SLIME_RADIUS, "target": 0})
+						"radius": SLIME_RADIUS, "target": 0, "reach": _reach(e.pos, SLIME_RADIUS)})
 			CASTER:
 				var t := _caster_target(e.pos)
 				if not t.is_empty():
 					marks.append({"enemy": e.id, "kind": "circle", "color": "red", "center": t.pos,
-							"radius": CASTER_RADIUS, "target": t.id})
+							"radius": CASTER_RADIUS, "target": t.id, "reach": _reach(t.pos, CASTER_RADIUS)})
 
 
 ## The rune caster aims at the healthiest golfer still playing, the nearest
@@ -394,6 +406,30 @@ static func from_dict(d: Dictionary) -> CombatRules:
 	r.clear = int(d.get("clear", Clear.HOLE_OUT)) as Clear
 	r.wiped = bool(d.get("wiped", false))
 	return r
+
+
+func _reach(center: Vector3, radius: float) -> Array:
+	return reach_fn.call(center, radius) if reach_fn.is_valid() else []
+
+
+## Is `pos` inside the zone at `center`? `reach` (ZONE_SPOKES distances, see
+## reach_fn) trims the circle where rails, walls and drops cut it off; empty
+## means the full circle.
+static func inside(center: Vector3, radius: float, reach: Array, pos: Vector3) -> bool:
+	var d := _flat(pos, center)
+	if d > radius:
+		return false
+	if reach.is_empty() or d < 1e-4:
+		return true
+	return d <= reach_at(reach, atan2(pos.z - center.z, pos.x - center.x))
+
+
+## A zone's reach in direction `angle` (radians, atan2(z, x)), between spokes.
+static func reach_at(reach: Array, angle: float) -> float:
+	var n := reach.size()
+	var f := fposmod(angle / TAU * n, float(n))
+	var i := int(f) % n
+	return lerpf(float(reach[i]), float(reach[(i + 1) % n]), f - floorf(f))
 
 
 static func _flat(a: Vector3, b: Vector3) -> float:

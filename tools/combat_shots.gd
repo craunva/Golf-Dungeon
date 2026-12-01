@@ -77,13 +77,13 @@ func _run() -> void:
 	await _shot(out + "knock.png")
 
 	# A fallen friend's cairn with the white revive ring, and their ghost ball.
-	var c := CombatPlay.make_cairn("Bob")
+	var at := h.tee + Vector3(0.5, 0, -1.5)   # near the lane's side rail: the ring stops at it
+	var c := CombatPlay.make_cairn("Bob", at, cp.zone_reach(at, CombatRules.REVIVE_RADIUS), main.get_world_3d().direct_space_state)
 	main.add_child(c)
-	var at := h.tee + Vector3(0, 0, -1.5)
 	c.global_position = at
 	var g := NetPlay.make_ghost("Ann", NetPlay.COLORS[1], 0.95)
 	main.add_child(g)
-	g.global_position = at + Vector3(0.6, GolfBall.RADIUS, 0.3)
+	g.global_position = at + Vector3(-0.3, GolfBall.RADIUS, 0.2)
 	_look(at + Vector3(-1.6, 1.4, 1.6), at)
 	await _wait(0.5)
 	await _shot(out + "cairn.png")
