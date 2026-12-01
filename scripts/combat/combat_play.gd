@@ -504,7 +504,10 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 			where = (_remote[h.player].node as Node3D).global_position
 		else:
 			continue
-		_float_text(where + Vector3(0, 0.15, 0), "-1 " + HEART, Color(1, 0.3, 0.25))
+		if h.get("safe", false):
+			_float_text(where + Vector3(0, 0.15, 0), "Safe", Color(0.85, 0.95, 1.0))
+		else:
+			_float_text(where + Vector3(0, 0.15, 0), "-1 " + HEART, Color(1, 0.3, 0.25))
 	if not rules.hits.is_empty():
 		PuttSound.play(game, game.ball.global_position, 0.8)
 
@@ -687,6 +690,8 @@ func solo_glance() -> String:
 	var lines: Array[String] = [hearts_text(me.hearts, me.max_hearts)]
 	if rules.phase == CombatRules.PHASE_ENEMY:
 		lines.append("Enemy phase!")
+	elif rules.phase == CombatRules.PHASE_PLAYER and me.get("safe", false) and not rules.marks.is_empty():
+		lines.append("Safe from enemies this round (you fell)")
 	if rules.is_finished():
 		if rules.wiped:
 			lines.append("You fell. R: try the hole again")

@@ -71,7 +71,7 @@ func setup(entries: Array, tee: Vector3, cup_pos: Vector3, hole_par: int, enemy_
 		players.append({"id": int(e.id), "name": String(e.name), "strokes": 0, "pos": tee,
 				"hearts": h, "max_hearts": int(e.get("max_hearts", hearts)), "start_hearts": h, "lost": 0,
 				"holed": false, "cleared": false, "picked_up": false, "fallen": false,
-				"cairn": Vector3.ZERO, "gone": false, "shot": false})
+				"cairn": Vector3.ZERO, "gone": false, "shot": false, "safe": false})
 	enemies.clear()
 	for i in enemy_list.size():
 		var en: Dictionary = enemy_list[i]
@@ -159,6 +159,10 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 		knock(int(k), id)
 	for i in maxi(0, falls):
 		_hurt(p, 1)
+	# A fall already cost a heart and put the ball back, maybe inside a zone:
+	# it is safe from this round's enemy phase (Casey, 2026-12-01: falling,
+	# then losing a second heart where it respawned, felt too punishing).
+	p.safe = falls > 0
 	if not p.fallen:
 		if holed:
 			p.holed = true
@@ -214,6 +218,9 @@ func enemy_phase() -> void:
 			if not is_playing(p):
 				continue   # holed balls are safe, fallen golfers are out
 			if _flat(p.pos, m.center) <= m.radius:
+				if p.get("safe", false):
+					hits.append({"player": p.id, "enemy": m.enemy, "damage": 0, "fell": false, "safe": true})
+					continue
 				var fell := _hurt(p, 1)
 				hits.append({"player": p.id, "enemy": m.enemy, "damage": 1, "fell": fell})
 	marks.clear()
@@ -228,6 +235,7 @@ func next_round() -> void:
 	round += 1
 	for p in players:
 		p.shot = false
+		p.safe = false
 	phase = PHASE_PLAYER
 	hits.clear()
 	_mark()

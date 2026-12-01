@@ -12,7 +12,7 @@ extends Node
 signal changed(state: Dictionary)
 
 ## How long the enemy phase is shown before the next round (seconds).
-static var enemy_phase_time := 1.8
+static var enemy_phase_time := 1.1
 ## The last golfer's time to take their stroke (doc: about 30 s).
 static var last_golfer_time := 30.0
 ## Short pause after the last ball stops before the enemy phase.
