@@ -44,6 +44,10 @@ var combat_options := {}
 
 var _hud_label: Label
 var _hud_3d: Label3D
+var help_button: Button
+var help_panel: PanelContainer
+var _help_label: Label
+var _help_details: Label
 
 
 func _ready() -> void:
@@ -171,8 +175,13 @@ func reset_hole() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_vr and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
-		back_to_menu()
+	if is_vr or not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	match event.keycode:
+		KEY_M:
+			back_to_menu()
+		KEY_H, KEY_F1:
+			show_help(help_panel != null and not help_panel.visible)
 
 
 ## Solo combat: play the hole again from the start (hearts full, new enemies'
@@ -225,17 +234,56 @@ func _on_ball_fell_out() -> void:
 	_refresh_hud()
 
 
+## Everything about the hole's state: the full scoreboard, enemies and news.
+## The VR pause menu and the desktop help panel show this.
 func score_text() -> String:
 	if net:
 		return net.status_text()
 	if combat:
 		return combat.status_text()
+	return glance_text()
+
+
+## Only what matters mid-putt (Casey, 2026-12-01: the HUD was overwhelming):
+## hole, par and strokes, whose turn, hearts in combat, and the result.
+## Shown on the desktop HUD and on the label over the cup (desktop and VR).
+func glance_text() -> String:
+	if net:
+		return net.status_text(false)
+	if combat:
+		return combat.status_text(false)
 	if is_holed:
 		var diff := strokes - hole.par
 		var names := {-2: "Eagle", -1: "Birdie", 0: "Par", 1: "Bogey", 2: "Double bogey"}
 		var name: String = "Hole in one!" if strokes == 1 else names.get(diff, "+%d" % diff)
 		return "%s  %d strokes (par %d)" % [name, strokes, hole.par]
 	return "%s  Par %d  Strokes: %d" % [hole.hole_name, hole.par, strokes]
+
+
+## The desktop help panel's text: the details left off the HUD, then the controls.
+func help_panel_text() -> String:
+	var details := help_details()
+	return controls_text() if details.is_empty() else details + "\n\n" + controls_text()
+
+
+## The lines of `score_text()` the HUD leaves out (scoreboard, enemies, news).
+func help_details() -> String:
+	var shown := glance_text().split("\n")
+	var extra: Array[String] = []
+	for line in score_text().split("\n"):
+		if not line in shown:
+			extra.append(line)
+	return "\n".join(extra)
+
+
+## The player's control help, adapted to a match or a combat hole.
+func controls_text() -> String:
+	var help: String = player.help_text() if player and player.has_method("help_text") else ""
+	if net or (combat and combat.session):
+		help = NetPlay.adapt_help(help)
+	elif combat:
+		help = help.replace("R  reset the ball", "R  restart the hole")
+	return help
 
 
 func _build_hud() -> void:
@@ -247,24 +295,72 @@ func _build_hud() -> void:
 	_hud_3d.outline_size = 12
 	_hud_3d.position = hole.cup + Vector3(0, 1.35, 0)
 	add_child(_hud_3d)
-	if not is_vr:
-		var layer := CanvasLayer.new()
-		add_child(layer)
-		_hud_label = Label.new()
-		_hud_label.position = Vector2(16, 12)
-		_hud_label.add_theme_font_size_override("font_size", 22)
-		_hud_label.add_theme_color_override("font_outline_color", Color.BLACK)
-		_hud_label.add_theme_constant_override("outline_size", 6)
-		layer.add_child(_hud_label)
+	if is_vr:
+		return
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_hud_label = Label.new()
+	_hud_label.position = Vector2(16, 12)
+	_hud_label.add_theme_font_size_override("font_size", 22)
+	_hud_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_hud_label.add_theme_constant_override("outline_size", 6)
+	layer.add_child(_hud_label)
+
+	# Help: a "?" button top right (and the H key) opens a panel with the
+	# controls and the details the HUD leaves out.
+	help_button = UIStyle.button("?  Help (H)", 18, 38)
+	help_button.anchor_left = 1.0
+	help_button.anchor_right = 1.0
+	help_button.offset_left = -170
+	help_button.offset_right = -12
+	help_button.offset_top = 12
+	help_button.offset_bottom = 50
+	help_button.focus_mode = Control.FOCUS_NONE   # keys keep their game meaning
+	help_button.pressed.connect(func(): show_help(not help_panel.visible))
+	layer.add_child(help_button)
+
+	help_panel = UIStyle.frame(0.9)
+	help_panel.anchor_left = 1.0
+	help_panel.anchor_right = 1.0
+	help_panel.offset_left = -520
+	help_panel.offset_right = -12
+	help_panel.offset_top = 58
+	help_panel.visible = false
+	layer.add_child(help_panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	help_panel.add_child(box)
+	_help_details = UIStyle.label("", 17, UIStyle.TEXT, true)
+	box.add_child(_help_details)
+	box.add_child(UIStyle.label("Controls", 20, UIStyle.GOLD))
+	_help_label = UIStyle.label("", 17, UIStyle.TEXT, true)
+	box.add_child(_help_label)
+	if player and player.has_method("show_options"):
+		var opts := UIStyle.button("Putting options (O)", 17, 36)
+		opts.focus_mode = Control.FOCUS_NONE
+		opts.pressed.connect(func():
+			show_help(false)
+			player.show_options(true))
+		box.add_child(opts)
+
+
+func show_help(on: bool) -> void:
+	if help_panel == null:
+		return
+	help_panel.visible = on
+	help_button.text = "x  Close help (H)" if on else "?  Help (H)"
+	_refresh_hud()
 
 
 func _refresh_hud() -> void:
 	if _hud_3d:
-		_hud_3d.text = score_text()
+		_hud_3d.text = glance_text()
 	if _hud_label:
-		var help: String = player.help_text() if player and player.has_method("help_text") else ""
-		if net or (combat and combat.session):
-			help = NetPlay.adapt_help(help)
-		elif combat:
-			help = help.replace("R reset", "R restart")
-		_hud_label.text = score_text() + "\n" + help
+		var text := glance_text()
+		if is_holed and net == null and combat == null:
+			text += "\nR: play again   M: hole menu"
+		_hud_label.text = text
+	if _help_label and help_panel.visible:
+		_help_details.text = help_details()
+		_help_details.visible = not _help_details.text.is_empty()
+		_help_label.text = controls_text()

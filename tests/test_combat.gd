@@ -364,6 +364,14 @@ func _test_solo_zone_and_hole() -> void:
 	_check(cp.cutouts.size() == 1 and cp.mark_count() == 1, "the slime stands and its zone is marked before the first putt")
 	_check(game.score_text().contains("Your stroke") and game.score_text().contains(CombatPlay.hearts_text(3, 3)),
 			"HUD: your stroke and three hearts")
+	var glance: String = game.glance_text()
+	_check(glance.contains("Your stroke") and glance.contains(CombatPlay.hearts_text(3, 3))
+			and not glance.contains("Enemies standing") and game.score_text().contains("Enemies standing"),
+			"at-a-glance HUD keeps the stroke and hearts, the enemy count moves to the details")
+	_check(game._hud_3d.text == glance, "the label over the cup shows only the at-a-glance text")
+	_check(game.help_details().contains("Enemies standing") and not game.help_details().contains("Your stroke")
+			and game.controls_text().contains("R  restart the hole"),
+			"the help panel lists only what the HUD left out, and R restarts a combat hole")
 	var planner := HolePlanner.new(game.hole)
 	var speed := planner.speed_for(Vector2(0, 0), Vector2(0, -1.6))
 	_check(game.take_putt(Vector3.FORWARD, speed), "first putt")

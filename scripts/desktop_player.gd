@@ -252,9 +252,17 @@ func club_node() -> Node3D:
 
 
 func help_text() -> String:
-	var stroke := "Hold left mouse, pull back and push through the ball to putt (let go early to cancel)" \
-			if stroke_mode == Stroke.SWING else "Left-drag back to fill the power meter, release to putt"
-	return stroke + "\nRight-drag or A/D to aim, hold C or middle mouse to crouch, wheel to zoom\nR reset, L aim line, O options, M hole menu"
+	var stroke := "Left mouse  hold, pull back and push through the ball (let go early to cancel)" \
+			if stroke_mode == Stroke.SWING else "Left mouse  drag back to fill the power meter, release to putt"
+	return "\n".join([stroke,
+			"Right-drag or A/D  aim",
+			"C or middle mouse  hold to crouch and read the green",
+			"Wheel  zoom",
+			"L  aim line on/off",
+			"O  putting options",
+			"R  reset the ball",
+			"M  hole menu",
+			"H  show/hide this help"])
 
 
 func _unhandled_input(event: InputEvent) -> void:

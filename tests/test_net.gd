@@ -238,7 +238,7 @@ func _test_match() -> void:
 	_check(all_holed, "both balls holed with strokes counted %s" % [turns.scoreboard().map(func(p): return [p.name, p.strokes])])
 	_check(game.score_text().contains("Hole finished") and game.score_text().contains("Host 2"), "the HUD shows the final scoreboard")
 	_check(not game.ball.visible and game.net.ghost_count() == 0, "at the end no ball or ghost is left on the course")
-	_check(not game._hud_label.text.contains("R reset") and game._hud_label.text.contains("M leave the game"), "the help drops the reset key and says M leaves")
+	_check(not game.help_panel_text().contains("R  reset") and game.help_panel_text().contains("M  leave the game"), "the help drops the reset key and says M leaves")
 
 	# Back to the lobby together, then the guest leaves.
 	session.back_to_lobby()

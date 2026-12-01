@@ -571,7 +571,10 @@ static func hearts_text(n: int, most: int) -> String:
 	return HEART.repeat(maxi(0, n)) + NO_HEART.repeat(maxi(0, most - n))
 
 
-func status_text() -> String:
+## The HUD text. With `full` false (the at-a-glance HUD): the phase line,
+## the timer, each golfer's hearts and strokes and the end result, without
+## the enemy count, the news lines or how-to hints.
+func status_text(full := true) -> String:
 	if rules == null or rules.phase == CombatRules.PHASE_WAITING:
 		return "Waiting for everyone to load the hole..."
 	var me := rules.player(my_id())
@@ -584,7 +587,8 @@ func status_text() -> String:
 			lines.append("Enemy phase!")
 		_:
 			if me.get("fallen", false):
-				lines.append("You have fallen. A friend can revive you: stop a ball in the white ring.")
+				lines.append("You have fallen. A friend can revive you" +
+						(": stop a ball in the white ring." if full else "."))
 			elif rules.can_shoot(my_id()):
 				lines.append("Your stroke  (round %d, stroke %d, par %d)" % [rules.round, int(me.strokes) + 1, rules.par])
 			elif rules.is_playing(me) or me.get("holed", false):
@@ -630,10 +634,11 @@ func status_text() -> String:
 			if not got.is_empty():
 				line += "   [" + ", ".join(got) + "]"
 		lines.append(line)
-	if rules.alive_enemies() > 0 and not rules.is_finished():
+	if full and rules.alive_enemies() > 0 and not rules.is_finished():
 		lines.append("Enemies standing: %d   (knock them over with your ball)" % rules.alive_enemies())
-	for n in rules.news.slice(-2):
-		lines.append("· " + n)
+	if full:
+		for n in rules.news.slice(-2):
+			lines.append("· " + n)
 	if rules.is_finished():
 		if session:
 			lines.append(("Enter: play it again" if rules.wiped else "Enter: back to the lobby") if session.is_host() else "Waiting for the host.")

@@ -27,6 +27,7 @@ func _run() -> void:
 	await _test_slowmo()
 	await _test_options()
 	await _test_milestone2()
+	await _test_hud_help()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -451,7 +452,7 @@ func _test_options() -> void:
 	_check(not dp.swing_active and not dp.charging, "clicks do not start a stroke while the options are open")
 	dp._opt_stroke.pressed.emit()
 	_check(dp.stroke_mode == DP.Stroke.METER, "the stroke button switches to the drag meter")
-	_check(main._hud_label.text.contains("power meter"), "the help text follows the stroke mode")
+	_check(main.help_panel_text().contains("power meter"), "the help text follows the stroke mode")
 	dp._opt_sens.value = 1.5
 	_check(is_equal_approx(dp.sensitivity, 1.5), "the slider sets the sensitivity")
 	dp._opt_wobble.pressed.emit()
@@ -546,3 +547,33 @@ func _test_milestone2() -> void:
 			_check(holder.find_children("FeltSlope*", "MeshInstance3D", true, false).size() >= 1, "the ramp gets a grain overlay")
 		holder.queue_free()
 	await process_frame
+
+
+## The HUD keeps only hole, par and strokes; the controls hide behind H or
+## the "?" button (Casey, 2026-12-01: the HUD text was overwhelming).
+func _test_hud_help() -> void:
+	var main := await _fresh_main()
+	var hud: String = main._hud_label.text
+	_check(hud.contains("Par") and hud.contains("Strokes") and hud.split("\n").size() == 1,
+			"the HUD is one line: hole, par, strokes (%s)" % hud.replace("\n", " | "))
+	_check(not hud.contains("mouse") and not hud.contains("options"), "no control hints on the HUD")
+	_check(main.help_button.visible and not main.help_panel.visible, "a help button shows, the help panel starts hidden")
+	var h := InputEventKey.new()
+	h.keycode = KEY_H
+	h.pressed = true
+	main._unhandled_input(h)
+	_check(main.help_panel.visible and main._help_label.text.contains("aim") and main._help_label.text.contains("O  putting options"),
+			"H opens the help with the controls")
+	main._unhandled_input(h)
+	_check(not main.help_panel.visible, "H closes it")
+	main.help_button.pressed.emit()
+	_check(main.help_panel.visible, "the button opens it too")
+	main.help_button.pressed.emit()
+	_check(not main.help_panel.visible, "and closes it")
+	main.is_holed = true
+	main.strokes = main.hole.par
+	main._refresh_hud()
+	_check(main._hud_label.text.contains("Par") and main._hud_label.text.contains("R: play again"),
+			"after holing the HUD shows the result and what to press next")
+	_check(not main._hud_3d.text.contains("R:"), "the label over the cup leaves out the keys (VR sees it too)")
+	await _free(main)

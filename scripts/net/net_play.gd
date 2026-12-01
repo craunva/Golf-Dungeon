@@ -307,8 +307,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		session.back_to_lobby()
 
 
-## The HUD text in a match: whose turn, then everyone's strokes.
-func status_text() -> String:
+## The HUD text in a match: whose turn, then everyone's strokes. With `full`
+## false (the at-a-glance HUD) only whose turn it is, until the hole is
+## finished, when the whole scoreboard shows.
+func status_text(full := true) -> String:
 	if turns == null or turns.phase == TurnManager.PHASE_WAITING:
 		return "Waiting for everyone to load the hole..."
 	var lines: Array[String] = []
@@ -318,6 +320,8 @@ func status_text() -> String:
 		lines.append("Your turn  (stroke %d, par %d)" % [int(turns.player(my_id()).strokes) + 1, turns.par])
 	else:
 		lines.append("%s's turn  (par %d)" % [turns.player(turns.current).get("name", "?"), turns.par])
+	if not full and not turns.is_finished():
+		return lines[0]
 	for p in turns.players:
 		var note := ""
 		if p.holed:
@@ -336,4 +340,4 @@ func status_text() -> String:
 
 ## The player's control help with the single-player-only keys swapped out.
 static func adapt_help(help: String) -> String:
-	return help.replace("R reset, ", "").replace("M hole menu", "M leave the game")
+	return help.replace("R  reset the ball\n", "").replace("M  hole menu", "M  leave the game")

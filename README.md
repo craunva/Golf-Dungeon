@@ -22,6 +22,7 @@
 - After a putt the camera follows the ball (pulls back for jumps, closes in near the cup, briefly slows down for a near miss or lip-out, watches a fall from the edge).
 - Every putt clicks: a soft tick for gentle putts up to a solid clack for hard ones. Hard hits give the camera a small nod.
 - Slopes carry light stripes across them; the steeper the slope, the closer the stripes. Same on desktop and in VR.
+- H or the "? Help" button (top right): shows the controls and the details the HUD leaves out (full scoreboard, enemies, news). The HUD itself only shows hole, par, strokes, whose turn and hearts.
 - O: putting options (stroke mode, swing sensitivity, tempo wobble, camera kick, camera after a putt: follow / stay at the ball / overhead, aim line). L toggles the aim line (off by default).
 - Mouse wheel: zoom. R: reset the hole. M: back to the hole menu.
 
