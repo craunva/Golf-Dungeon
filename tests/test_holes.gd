@@ -92,6 +92,16 @@ func _test_validator() -> void:
 	_check(not HoleValidator.check(step).ok, "a height step without a ramp does not join")
 	var ok := HoleValidator.check(HoleData.test_hole())
 	_check(ok.ok and ok.warnings.is_empty(), "test hole is valid with no warnings")
+	# An edge opened by hand is a drop, unless small floor runs along all of it
+	# (Casey, 2026-12-02: a railed strip of squares widening a lane).
+	var opened := HoleData.test_hole().add_open_edge(0, 0, -1, "e")
+	opened.refresh()
+	_check(HoleValidator.check(opened).warnings.size() == 1, "an edge opened by hand warns: the ball can fall off")
+	for z in range(-12, -4):
+		opened.add_square(4, z, [0.0, 0.0, 0.0, 0.0])
+	opened.refresh()
+	var covered := HoleValidator.check(opened)
+	_check(covered.ok and covered.warnings.is_empty(), "with small floor along all of it, no drop warning %s" % [covered.warnings])
 
 
 func _test_sampler_layout() -> void:

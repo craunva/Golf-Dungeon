@@ -61,7 +61,8 @@ func _init(h: HoleData) -> void:
 	if not h.sculpt.is_empty():
 		var layers := Sculpt.all(h)
 		for s in sockets:
-			if s.type != "open" or s.connected or _railed(s) or h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d):
+			var opened := h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d)
+			if (s.type != "open" and not opened) or s.connected or _railed(s):
 				continue
 			# Squares on any layer (a bridge can land on a tile's side).
 			var cover: Array[bool] = []
@@ -72,6 +73,11 @@ func _init(h: HoleData) -> void:
 				else:
 					for i in cover.size():
 						cover[i] = cover[i] or cv[i]
+			if opened:
+				# Opened by hand: no rail, but small floor along all of it means
+				# the ball cannot fall there (Casey, 2026-12-02).
+				s.covered = not cover.is_empty() and not cover.has(false)
+				continue
 			if cover.has(true):
 				s.connected = true
 				s.sculpt = true
@@ -157,7 +163,7 @@ static func side_rails(s: Dictionary) -> Array:
 func open_drop_edges() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for s in sockets:
-		if not s.wall and not s.connected:
+		if not s.wall and not s.connected and not s.get("covered", false):
 			out.append(s)
 	return out
 
