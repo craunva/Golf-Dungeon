@@ -119,7 +119,8 @@ func load_hole_scene(_h: HoleData) -> void:
 			entries.append(state.entry(id, session.player_name(id)))
 		session.start_match(state.current_hole(), true, entries)
 	else:
-		get_tree().change_scene_to_file.call_deferred(GAME_SCENE)
+		var tree := get_tree()
+		VRFade.change(tree, func(): tree.change_scene_to_file.call_deferred(GAME_SCENE))   # black in VR
 
 
 func _make(i: int) -> HoleData:

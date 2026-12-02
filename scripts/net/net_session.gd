@@ -575,8 +575,10 @@ func _to_lobby_local() -> void:
 
 
 func _go(path: String, reload := false) -> void:
-	var cur := get_tree().current_scene
+	var tree := get_tree()
+	var cur := tree.current_scene
+	# In VR the view fades to black over the change (VRFade).
 	if reload and cur and cur.scene_file_path == path:
-		get_tree().reload_current_scene.call_deferred()   # play it again
+		VRFade.change(tree, func(): tree.reload_current_scene.call_deferred())   # play it again
 		return
-	get_tree().change_scene_to_file.call_deferred(path)
+	VRFade.change(tree, func(): tree.change_scene_to_file.call_deferred(path))

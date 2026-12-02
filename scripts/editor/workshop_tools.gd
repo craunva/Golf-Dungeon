@@ -956,11 +956,19 @@ func play(from := Vector3.INF) -> Node:
 		return null
 	session = edit
 	_autosave()
+	var hole := edit.hole.duplicate_hole()
+	var tree := get_tree()
+	if VRFade.active(tree):
+		VRFade.change(tree, func(): _swap_to_game(tree, hole, from))   # black over the load in VR
+		return null
+	return _swap_to_game(tree, hole, from)
+
+
+func _swap_to_game(tree: SceneTree, hole: HoleData, from: Vector3) -> Node:
 	var game: Node = load(GAME_SCENE).instantiate()
-	game.hole_data = edit.hole.duplicate_hole()
+	game.hole_data = hole
 	game.return_scene = SCENE
 	game.start_at = from
-	var tree := get_tree()
 	tree.root.add_child(game)
 	tree.current_scene = game
 	queue_free()

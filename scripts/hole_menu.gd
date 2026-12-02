@@ -124,12 +124,20 @@ static func list_holes() -> Array[Dictionary]:
 
 
 ## Replace the menu with the game scene playing `path` ("" = default hole),
-## or `data` when given (a generated hole).
+## or `data` when given (a generated hole). In VR the view fades to black
+## first (VRFade) and this returns null; on desktop it returns the game.
 func start_game(path: String, data: HoleData = null) -> Node:
+	var tree := get_tree()
+	if VRFade.active(tree):
+		VRFade.change(tree, func(): _swap_to_game(tree, path, data))
+		return null
+	return _swap_to_game(tree, path, data)
+
+
+func _swap_to_game(tree: SceneTree, path: String, data: HoleData) -> Node:
 	var game: Node = load(GAME_SCENE).instantiate()
 	game.hole_path = path
 	game.hole_data = data
-	var tree := get_tree()
 	tree.root.add_child(game)
 	tree.current_scene = game
 	queue_free()

@@ -191,13 +191,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func back_to_menu() -> void:
 	var s: NetSession = net.session if net else (combat.session if combat else null)
+	var tree := get_tree()
 	if s:
 		s.leave()
 		NetSession.last_message = "You left the game."
-		get_tree().change_scene_to_file(NetSession.LOBBY_SCENE)
+		VRFade.change(tree, func(): tree.change_scene_to_file(NetSession.LOBBY_SCENE))   # black in VR
 		return
-	RunDirector.stop(get_tree())   # leaving a solo run ends it
-	get_tree().change_scene_to_file(return_scene if return_scene != "" else MENU_SCENE)
+	RunDirector.stop(tree)   # leaving a solo run ends it
+	var to := return_scene if return_scene != "" else MENU_SCENE
+	VRFade.change(tree, func(): tree.change_scene_to_file(to))
 
 
 func _on_cup_body_entered(body: Node) -> void:
