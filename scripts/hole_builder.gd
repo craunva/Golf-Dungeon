@@ -250,6 +250,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	# --- Objects -----------------------------------------------------------
 	var lights := 0
 	var enemies := {}   # object index -> Cutout
+	var pickups := {}   # object index -> Pickup
 	for oi in data.objects.size():
 		var o: Dictionary = data.objects[oi]
 		var params: Dictionary = o.get("params", {})
@@ -339,13 +340,32 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 								mxf.translated_local(Vector3(sx * (gw / 2 + 0.05), (MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05) / 2, 0)), theme.material("stone_light"))
 			"cup":
 				pass   # built with the cups above
-			"slime", "caster":
+			"slime", "caster", "patroller", "shield_wall", "troll_bowler":
 				# Cardboard cutout enemies: fixed where they stand, facing the
 				# way they were turned (the picture faces local +Z).
 				var c := Cutout.make(oi, o.type)
 				c.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
 				root.add_child(c)
 				enemies[oi] = c
+				if o.type == "patroller":
+					# A dark groove along its track (across its facing), so
+					# players can see where it will slide.
+					var travel := float(params.get("travel", CombatRules.PATROL_TRAVEL))
+					var groove := MeshInstance3D.new()
+					groove.name = "PatrolTrack"
+					var gm := BoxMesh.new()
+					gm.size = Vector3(travel + Cutout.body_width("patroller"), 0.003, 0.06)
+					groove.mesh = gm
+					groove.material_override = theme.material("stone_dark", 1)
+					groove.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y + 0.0015, xz.y))
+					groove.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					root.add_child(groove)
+			"mead_horn", "brazier", "heal_spot":
+				# Recovery items and heal spots: no collision, the ball rolls through.
+				var pk := Pickup.make(oi, o.type)
+				pk.position = Vector3(xz.x, base_y, xz.y)
+				root.add_child(pk)
+				pickups[oi] = pk
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
 				if lit:
@@ -356,11 +376,13 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			_:
 				push_warning("Unknown object type '%s' skipped" % o.type)
 
-	return {"root": root, "cup_sensor": sensor, "cups": cups, "layout": layout, "enemies": enemies}
+	return {"root": root, "cup_sensor": sensor, "cups": cups, "layout": layout, "enemies": enemies, "pickups": pickups}
 
 
 ## Enemy object types (cardboard cutouts, CombatRules kinds).
-const ENEMY_TYPES := ["slime", "caster"]
+const ENEMY_TYPES := ["slime", "caster", "patroller", "shield_wall", "troll_bowler"]
+## Recovery items and heal spots (Pickup): no collision.
+const PICKUP_TYPES := ["mead_horn", "brazier", "heal_spot"]
 
 
 ## Where an object stands: its floor point in hole space.

@@ -23,9 +23,13 @@ signal hit(cutout: Cutout, ball: GolfBall)
 const HEIGHT := 0.3
 const THICKNESS := 0.04
 ## Board width per kind (the picture's silhouette near the floor).
-const BODY_WIDTH := {CombatRules.SLIME: 0.44, CombatRules.CASTER: 0.42}
-## Picture width in metres; height follows the picture's aspect.
+const BODY_WIDTH := {CombatRules.SLIME: 0.44, CombatRules.CASTER: 0.42, CombatRules.PATROLLER: 0.4,
+		CombatRules.SHIELD: 0.9, CombatRules.BOWLER: 0.5}
+## Picture width in metres (0.5 unless listed); height follows the picture's aspect.
 const WIDTH := 0.5
+const WIDTHS := {CombatRules.SHIELD: 0.95, CombatRules.BOWLER: 0.6}
+## Picture height on the 128-wide paint grid (128 unless listed).
+const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, CombatRules.SHIELD: 80, CombatRules.BOWLER: 160}
 ## How long after the touch the collision goes, so the ball still bounces off.
 const SOLID_AFTER_HIT := 0.08
 const TIP_TIME := 0.35
@@ -94,7 +98,8 @@ func _ready() -> void:
 func _build_visual() -> void:
 	var tex: Array = textures(kind)
 	var front: ImageTexture = tex[0]
-	var size := Vector2(WIDTH, WIDTH * front.get_height() / float(front.get_width()))
+	var wide := float(WIDTHS.get(kind, WIDTH))
+	var size := Vector2(wide, wide * front.get_height() / float(front.get_width()))
 	var lift := 0.035
 	for side in 2:
 		var q := MeshInstance3D.new()
@@ -191,6 +196,16 @@ func stand_up() -> void:
 	_tipper.visible = true
 
 
+## Enemy phase: the patroller slides to its next stop on its track (it
+## never turns, Casey: holes are built around fixed facings).
+func move_to(pos: Vector3, time := 0.45) -> void:
+	if knocked:
+		global_position = pos
+		return
+	var tw := create_tween()
+	tw.tween_property(self, "global_position", pos, time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
 ## Enemy phase: a little hop as its attack lands.
 func attack() -> void:
 	if knocked:
@@ -246,7 +261,7 @@ static func textures(enemy_kind: String) -> Array:
 		return _textures[enemy_kind]
 	var shapes := _shapes(enemy_kind)
 	var w := 128 * PAINT_SCALE
-	var h := (176 if enemy_kind == CombatRules.CASTER else 128) * PAINT_SCALE
+	var h := int(GRID_HEIGHT.get(enemy_kind, 128)) * PAINT_SCALE
 	var front := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	front.fill(Color(0, 0, 0, 0))
 	# The cut-out margin, the dark outline, then the paint.
@@ -275,6 +290,69 @@ static func textures(enemy_kind: String) -> Array:
 
 
 static func _shapes(enemy_kind: String) -> Array:
+	var bone := Color(0.92, 0.88, 0.76)
+	var dark := Color(0.07, 0.05, 0.08)
+	if enemy_kind == CombatRules.PATROLLER:
+		# A skeleton guard with a spear and a round shield.
+		return [
+			{"t": "rect", "a": Vector2(96, 10), "b": Vector2(102, 176), "col": Color(0.45, 0.3, 0.17), "body": true},
+			{"t": "trap", "y0": 0.0, "y1": 22.0, "cx": 99.0, "w0": 1.0, "w1": 8.0, "col": Color(0.7, 0.72, 0.75), "body": true},
+			{"t": "rect", "a": Vector2(50, 120), "b": Vector2(60, 176), "col": bone, "body": true},
+			{"t": "rect", "a": Vector2(68, 120), "b": Vector2(78, 176), "col": bone, "body": true},
+			{"t": "rect", "a": Vector2(44, 62), "b": Vector2(84, 124), "col": bone, "body": true},
+			{"t": "rect", "a": Vector2(48, 72), "b": Vector2(80, 76), "col": dark},
+			{"t": "rect", "a": Vector2(48, 84), "b": Vector2(80, 88), "col": dark},
+			{"t": "rect", "a": Vector2(48, 96), "b": Vector2(80, 100), "col": dark},
+			{"t": "rect", "a": Vector2(62, 62), "b": Vector2(66, 124), "col": bone.darkened(0.15)},
+			{"t": "rect", "a": Vector2(84, 70), "b": Vector2(98, 78), "col": bone, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 40), "r": Vector2(20, 22), "col": bone, "body": true},
+			{"t": "ellipse", "c": Vector2(56, 38), "r": Vector2(6, 7), "col": dark},
+			{"t": "ellipse", "c": Vector2(72, 38), "r": Vector2(6, 7), "col": dark},
+			{"t": "ellipse", "c": Vector2(56, 39), "r": Vector2(2, 2), "col": Color(1, 0.45, 0.2)},
+			{"t": "ellipse", "c": Vector2(72, 39), "r": Vector2(2, 2), "col": Color(1, 0.45, 0.2)},
+			{"t": "rect", "a": Vector2(56, 52), "b": Vector2(72, 56), "col": dark},
+			{"t": "ellipse", "c": Vector2(36, 104), "r": Vector2(26, 28), "col": Color(0.55, 0.36, 0.2), "body": true},
+			{"t": "ellipse", "c": Vector2(36, 104), "r": Vector2(19, 21), "col": Color(0.62, 0.62, 0.66)},
+			{"t": "ellipse", "c": Vector2(36, 104), "r": Vector2(6, 6), "col": Color(0.9, 0.72, 0.3)},
+		]
+	if enemy_kind == CombatRules.SHIELD:
+		# Three round shields locked together on a plank, helmets peeking over.
+		var out := [{"t": "rect", "a": Vector2(4, 40), "b": Vector2(124, 80), "col": Color(0.45, 0.3, 0.17), "body": true}]
+		var cols := [Color(0.72, 0.22, 0.18), Color(0.25, 0.38, 0.62), Color(0.78, 0.6, 0.25)]
+		for i in 3:
+			var x := 24.0 + i * 40.0
+			out.append({"t": "ellipse", "c": Vector2(x, 16), "r": Vector2(13, 12), "col": Color(0.55, 0.56, 0.6), "body": true})
+			out.append({"t": "rect", "a": Vector2(x - 10, 16), "b": Vector2(x + 10, 20), "col": dark})
+		for i in 3:
+			var x := 24.0 + i * 40.0
+			out.append({"t": "ellipse", "c": Vector2(x, 50), "r": Vector2(23, 28), "col": cols[i], "body": true})
+			out.append({"t": "ellipse", "c": Vector2(x, 50), "r": Vector2(17, 22), "col": (cols[i] as Color).lightened(0.12)})
+			out.append({"t": "rect", "a": Vector2(x - 2, 26), "b": Vector2(x + 2, 74), "col": (cols[i] as Color).darkened(0.3)})
+			out.append({"t": "ellipse", "c": Vector2(x, 50), "r": Vector2(6, 6), "col": Color(0.8, 0.8, 0.82)})
+		return out
+	if enemy_kind == CombatRules.BOWLER:
+		# A big grey-green troll holding a boulder up to roll.
+		var skin := Color(0.5, 0.6, 0.42)
+		return [
+			{"t": "rect", "a": Vector2(30, 120), "b": Vector2(52, 160), "col": skin.darkened(0.2), "body": true},
+			{"t": "rect", "a": Vector2(76, 120), "b": Vector2(98, 160), "col": skin.darkened(0.2), "body": true},
+			{"t": "ellipse", "c": Vector2(64, 96), "r": Vector2(48, 42), "col": skin, "body": true},
+			{"t": "rect", "a": Vector2(30, 112), "b": Vector2(98, 128), "col": Color(0.45, 0.32, 0.2), "body": true},
+			{"t": "ellipse", "c": Vector2(64, 40), "r": Vector2(28, 26), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(54, 36), "r": Vector2(5, 4), "col": Color(1, 0.9, 0.4)},
+			{"t": "ellipse", "c": Vector2(74, 36), "r": Vector2(5, 4), "col": Color(1, 0.9, 0.4)},
+			{"t": "ellipse", "c": Vector2(64, 46), "r": Vector2(7, 5), "col": skin.darkened(0.15)},
+			{"t": "rect", "a": Vector2(52, 54), "b": Vector2(76, 58), "col": dark},
+			{"t": "rect", "a": Vector2(55, 50), "b": Vector2(58, 55), "col": bone},
+			{"t": "rect", "a": Vector2(70, 50), "b": Vector2(73, 55), "col": bone},
+			{"t": "ellipse", "c": Vector2(34, 18), "r": Vector2(6, 10), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(94, 18), "r": Vector2(6, 10), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 98), "r": Vector2(30, 28), "col": Color(0.52, 0.5, 0.48), "body": true},
+			{"t": "ellipse", "c": Vector2(56, 90), "r": Vector2(10, 8), "col": Color(0.62, 0.6, 0.58)},
+			{"t": "ellipse", "c": Vector2(74, 108), "r": Vector2(6, 4), "col": Color(0.42, 0.4, 0.38)},
+			{"t": "ellipse", "c": Vector2(30, 98), "r": Vector2(10, 9), "col": skin.lightened(0.05), "body": true},
+			{"t": "ellipse", "c": Vector2(98, 98), "r": Vector2(10, 9), "col": skin.lightened(0.05), "body": true},
+		]
 	if enemy_kind == CombatRules.CASTER:
 		var robe := Color(0.42, 0.28, 0.62)
 		return [

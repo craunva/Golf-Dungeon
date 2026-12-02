@@ -94,6 +94,7 @@ func _ready() -> void:
 		combat.name = "Combat"
 		combat.game = self
 		combat.cutouts = built.enemies
+		combat.pickups = built.get("pickups", {})
 		add_child(combat)
 
 	_build_hud()

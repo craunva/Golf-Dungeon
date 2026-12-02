@@ -45,6 +45,8 @@ var solo_enemies: Variant = null
 
 ## enemy id -> Cutout. main.gd passes the ones HoleBuilder built.
 var cutouts := {}
+## object index -> Pickup (recovery items, heal spots), from HoleBuilder.
+var pickups := {}
 var samples_received := 0
 var timer_left := -1.0
 var timer_id := 0
@@ -98,7 +100,7 @@ func _ready() -> void:
 			_on_cutout_hit(body, game.ball))
 	if session:
 		if session.referee:
-			session.referee.rules.reach_fn = zone_reach   # the host marks zones in our world
+			_hook(session.referee.rules)   # the host marks zones in our world
 		if not session.state.is_empty():
 			_on_session_state(session.state)
 		await _physics_ready()
@@ -116,7 +118,8 @@ func _ready() -> void:
 ## is only built a frame after the hole, so a hole with enemies waits two
 ## physics frames before its first marks. A hole without enemies starts at once.
 func _physics_ready() -> void:
-	var has_enemies := not cutouts.is_empty() or (solo_enemies is Array and not (solo_enemies as Array).is_empty())
+	var has_enemies := not cutouts.is_empty() or not pickups.is_empty() \
+			or (solo_enemies is Array and not (solo_enemies as Array).is_empty())
 	if has_enemies:
 		for i in 2:
 			await get_tree().physics_frame
@@ -128,8 +131,14 @@ func _start_solo() -> void:
 	if run:
 		me = run.entry(my_id(), "You")   # hearts carried from the last hole
 	referee.setup([me], game.hole, solo_hearts, solo_enemies, game.start_point())
-	referee.rules.reach_fn = zone_reach
+	_hook(referee.rules)
 	referee.start()
+
+
+## The rules shape zones and slides with this hole's physics.
+func _hook(r: CombatRules) -> void:
+	r.reach_fn = zone_reach
+	r.slide_fn = slide
 
 
 ## Solo: the hole starts over (R): hearts full, enemies back on their stands.
@@ -145,6 +154,11 @@ func restart() -> void:
 	game.ball.visible = true
 	for c in cutouts.values():
 		(c as Cutout).stand_up()
+	for e in CombatRules.enemies_from_hole(game.hole):
+		if cutouts.has(e.id):
+			(cutouts[e.id] as Cutout).global_position = e.pos   # a patroller back to its start
+	for pk in pickups.values():
+		(pk as Pickup).restore()
 	_start_solo()
 
 
@@ -379,6 +393,7 @@ func apply_state(d: Dictionary) -> void:
 	_sync_me(round_start)
 	_sync_remote()
 	_sync_cairns()
+	_sync_pickups(prev)
 	var me := rules.player(my_id())
 	if not me.is_empty() and game.player and game.player.has_method("set_hearts_text"):
 		game.player.set_hearts_text(hearts_text(me.hearts, me.max_hearts))   # VR: on the club shaft
@@ -396,12 +411,15 @@ func _sync_enemies() -> void:
 			c = Cutout.make(e.id, e.kind)
 			game.add_child(c)
 			c.global_position = e.pos
+			c.rotation.y = deg_to_rad(int(e.get("r", 0)))
 			c.hit.connect(_on_cutout_hit)
 			cutouts[e.id] = c
 			if not e.alive:
 				c.remove_now()
 		elif not e.alive and not c.knocked:
 			c.knock_down()
+		elif e.alive and CombatRules._flat(c.global_position, e.pos) > 0.02:
+			c.move_to(e.pos)   # a patroller's step
 
 
 ## `round_start`: a new player phase, the moment to line our ball up with
@@ -477,8 +495,16 @@ func _show_marks() -> void:
 		c.queue_free()
 	var space := _space()
 	for m in rules.marks:
-		_marks_root.add_child(make_zone(m.center, m.radius, Color(0.95, 0.2, 0.15), m.target != 0,
-				m.get("reach", []), space))
+		var col := zone_color(String(m.get("color", "red")))
+		if String(m.get("kind", "circle")) == "strip":
+			var arrow := Vector3.ZERO
+			if m.has("push_dir"):
+				arrow = m.push_dir
+			elif m.has("to"):
+				arrow = (m.b as Vector3) - (m.a as Vector3)   # the way the patroller slides
+			_marks_root.add_child(make_strip(m.a, m.b, float(m.width), col, arrow, space))
+		else:
+			_marks_root.add_child(make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space))
 	if not rules.marks.is_empty() and rules.round != _marked_round:
 		_marked_round = rules.round
 		CombatSound.play(game, rules.marks[0].center, "mark", -8.0)
@@ -494,6 +520,56 @@ func mark_count() -> int:
 
 func _space() -> PhysicsDirectSpaceState3D:
 	return game.get_world_3d().direct_space_state if game and game.is_inside_tree() else null
+
+
+## Casey's zone colours: red damages, yellow pushes, purple pushes and
+## damages, green heals.
+static func zone_color(name: String) -> Color:
+	match name:
+		"yellow":
+			return Color(1.0, 0.82, 0.2)
+		"purple":
+			return Color(0.72, 0.32, 0.95)
+		"green":
+			return Color(0.3, 0.95, 0.42)
+	return Color(0.95, 0.2, 0.15)
+
+
+## Where something sliding `dist` along the floor from `from` towards `dir`
+## ends up (CombatRules.slide_fn): {pos (floor point), dist, fell}. Walks in
+## 5 cm steps; it stops a ball's width short of a rail, wall or other solid
+## (cutouts and the ball left out), stops at a step up or down of more than
+## 6 cm (a ledge), and `fell` when the floor runs out under it.
+func slide(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
+	var space := _space()
+	dir.y = 0
+	dir = dir.normalized()
+	if space == null or dir == Vector3.ZERO:
+		return {"pos": from + dir * dist, "dist": dist, "fell": false}
+	var exclude: Array[RID] = []
+	for c in cutouts.values():
+		exclude.append((c as Cutout).get_rid())
+	exclude.append(game.ball.get_rid())
+	const STEP := 0.05
+	var keep := GolfBall.RADIUS + 0.01
+	var prev := from
+	var d := 0.0
+	while d < dist - 0.0001:
+		var step := minf(STEP, dist - d)
+		var p := prev + dir * step
+		var y := floor_at(space, p.x, p.z, prev.y)
+		if is_nan(y):
+			return {"pos": prev, "dist": d, "fell": true}
+		if absf(y - prev.y) > 0.06:
+			break
+		p.y = y
+		var q := PhysicsRayQueryParameters3D.create(prev + Vector3(0, 0.03, 0), p + Vector3(0, 0.03, 0) + dir * keep, 1)
+		q.exclude = exclude
+		if not space.intersect_ray(q).is_empty():
+			break
+		prev = p
+		d += step
+	return {"pos": prev, "dist": d, "fell": false}
 
 
 ## How far a zone at `center` reaches along each of CombatRules.ZONE_SPOKES
@@ -642,6 +718,118 @@ static func make_zone(center: Vector3, radius: float, color: Color, rune := fals
 	return root
 
 
+## A strip zone (patroller path, shield push, bowler lane) from floor point
+## `a` to `b`, `width` across, lying on the floor with a bright rim, and
+## chevrons pointing along `arrow` when it pushes or slides.
+static func make_strip(a: Vector3, b: Vector3, width: float, color: Color, arrow := Vector3.ZERO,
+		space: PhysicsDirectSpaceState3D = null) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Zone"
+	root.position = a
+	var u := Vector3(b.x - a.x, 0, b.z - a.z)
+	var length := u.length()
+	u = u.normalized() if length > 1e-4 else Vector3.FORWARD
+	var n := Vector3(-u.z, 0, u.x)
+	var lift := 0.012
+	var at := func(along: float, across: float) -> Vector3:
+		var p := u * along + n * across
+		var y := a.y
+		if space:
+			var f := floor_at(space, a.x + p.x, a.z + p.z, a.y)
+			if not is_nan(f):
+				y = f
+		return Vector3(p.x, y - a.y + lift, p.z)
+	var segs := maxi(1, ceili(length / 0.1))
+	var cols := 4
+	var grid := []
+	for i in segs + 1:
+		var row := []
+		for k in cols + 1:
+			row.append(at.call(length * i / segs, -width / 2 + width * k / cols))
+		grid.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in segs:
+		for k in cols:
+			st.add_vertex(grid[i][k])
+			st.add_vertex(grid[i + 1][k])
+			st.add_vertex(grid[i + 1][k + 1])
+			st.add_vertex(grid[i][k])
+			st.add_vertex(grid[i + 1][k + 1])
+			st.add_vertex(grid[i][k + 1])
+	var fill := MeshInstance3D.new()
+	fill.name = "Fill"
+	fill.mesh = st.commit()
+	fill.material_override = _zone_mat(Color(color, 0.15))
+	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fill)
+	# Rim: a 3.5 cm ribbon round the edge, plus chevrons along `arrow`.
+	var rs := SurfaceTool.new()
+	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var quad := func(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
+		for v in [p0, p1, p2, p0, p2, p3]:
+			rs.add_vertex(v + Vector3(0, 0.002, 0))
+	var r := 0.035
+	for i in segs:
+		var a0 := length * i / segs
+		var a1 := length * (i + 1) / segs
+		for side in [-1.0, 1.0]:
+			quad.call(at.call(a0, side * width / 2), at.call(a1, side * width / 2),
+					at.call(a1, side * (width / 2 - r)), at.call(a0, side * (width / 2 - r)))
+	for end in [0.0, length]:
+		var inward := r if end == 0.0 else -r
+		quad.call(at.call(end, -width / 2), at.call(end, width / 2), at.call(end + inward, width / 2), at.call(end + inward, -width / 2))
+	arrow.y = 0
+	if arrow.length() > 1e-4:
+		var ad := arrow.normalized()
+		var along_u := ad.dot(u)
+		var along_n := ad.dot(n)
+		var count := maxi(1, floori(length / 0.4))
+		for c in count:
+			var mid := length * (c + 0.5) / count
+			var tip := Vector2(along_u, along_n) * 0.09
+			var back := Vector2(-tip.y, tip.x) * 0.9
+			var base := Vector2(mid, 0) - Vector2(along_u, along_n) * 0.05
+			for sgn: float in [-1.0, 1.0]:
+				var p0: Vector2 = base + back * sgn
+				var p1 := Vector2(mid, 0) + tip
+				var off := Vector2(along_u, along_n) * -0.035
+				quad.call(at.call(p0.x, p0.y), at.call(p1.x, p1.y), at.call(p1.x + off.x, p1.y + off.y), at.call(p0.x + off.x, p0.y + off.y))
+	var rim := MeshInstance3D.new()
+	rim.name = "Rim"
+	rim.mesh = rs.commit()
+	rim.material_override = _zone_mat(color.lightened(0.2))
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(rim)
+	return root
+
+
+static func _zone_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = c
+	return m
+
+
+## Recovery items taken and heal spots used up since the last state.
+func _sync_pickups(prev: CombatRules) -> void:
+	for it in rules.items:
+		var pk: Pickup = pickups.get(int(it.id))
+		if pk and it.taken and not pk.used:
+			pk.collect()
+			_float_text(pk.global_position + Vector3(0, 0.3, 0), "+" + HEART, Color(1, 0.75, 0.3))
+			if prev != null:
+				CombatSound.play(game, pk.global_position, "heal")
+		elif pk and not it.taken and pk.used:
+			pk.restore()
+	for sp in rules.spots:
+		var pk: Pickup = pickups.get(int(sp.id))
+		if pk and int(sp.charges) <= 0 and not pk.used:
+			pk.spend()
+
+
 ## The zones that were marked flash, the cutouts hop, hit balls show -1.
 func _play_enemy_phase(prev: CombatRules) -> void:
 	for c in cutouts.values():
@@ -668,14 +856,50 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 			continue
 		if h.get("safe", false):
 			_float_text(where + Vector3(0, 0.15, 0), "Safe", Color(0.85, 0.95, 1.0))
-		else:
+		elif int(h.get("heal", 0)) > 0:
+			_float_text(where + Vector3(0, 0.15, 0), "+1 " + HEART, Color(0.45, 1.0, 0.5))
+		elif int(h.damage) > 0:
 			_float_text(where + Vector3(0, 0.15, 0), "-1 " + HEART, Color(1, 0.3, 0.25))
+		if h.has("to") and h.player == my_id():
+			game.ball.place(h.to)   # shoved by a shield wall or a patroller
+	if prev != null:
+		for m in prev.marks:
+			if m.get("boulder", false):
+				_roll_boulder(m.a, m.b)
+	if rules.hits.any(func(h): return int(h.get("heal", 0)) > 0):
+		CombatSound.play(game, game.ball.global_position, "heal", -6.0)
 	for h in rules.hits:
 		if int(h.damage) > 0:
 			var at: Vector3 = game.ball.global_position if h.player == my_id() or not _remote.has(h.player) \
 					else (_remote[h.player].node as Node3D).global_position
 			CombatSound.play(game, at, "hit")
 			break
+
+
+## The troll bowler's boulder rolls down its lane and crumbles at the end.
+func _roll_boulder(a: Vector3, b: Vector3) -> void:
+	var rock := MeshInstance3D.new()
+	rock.name = "Boulder"
+	var sm := SphereMesh.new()
+	sm.radius = 0.16
+	sm.height = 0.3
+	rock.mesh = sm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.5, 0.48, 0.46)
+	mat.roughness = 1.0
+	rock.material_override = mat
+	game.add_child(rock)
+	var lift := Vector3(0, 0.15, 0)
+	rock.global_position = a + lift
+	var dist := CombatRules._flat(a, b)
+	var axis := Vector3.UP.cross((b - a).normalized()).normalized()
+	var t := clampf(dist / 8.0, 0.25, 0.75)
+	var tw := rock.create_tween()
+	tw.tween_property(rock, "global_position", b + lift, t)
+	if axis != Vector3.ZERO:
+		tw.parallel().tween_method(func(ang: float): rock.global_basis = Basis(axis, ang), 0.0, dist / 0.16, t)
+	tw.tween_property(rock, "scale", Vector3.ONE * 0.01, 0.2)
+	tw.tween_callback(rock.queue_free)
 
 
 func _float_text(at: Vector3, text: String, color: Color) -> void:

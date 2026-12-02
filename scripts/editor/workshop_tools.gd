@@ -67,7 +67,7 @@ func tool_at(p: Vector3, first: bool) -> bool:
 						_set_status(why)
 						return false
 				var placed := edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap, p.y, free_y_at(p, brush))
-				if placed >= 0 and brush in MovingPart.TYPES:
+				if placed >= 0 and (brush in MovingPart.TYPES or brush == "patroller"):
 					part_index = placed
 				return placed >= 0
 			if is_fine_brush():
@@ -231,7 +231,7 @@ func drop_at(world: Vector3) -> bool:
 			ok = false
 		else:
 			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap, p.y, free_y_at(p, _carried.type))
-			if _carried.type in MovingPart.TYPES:
+			if _carried.type in MovingPart.TYPES or _carried.type == "patroller":
 				part_index = _carried.index
 	_carried = {}
 	_ghost_key = ""
@@ -342,7 +342,7 @@ func current_part() -> Dictionary:
 	if part_index < 0 or part_index >= edit.hole.objects.size():
 		return {}
 	var o: Dictionary = edit.hole.objects[part_index]
-	return o if o.type in MovingPart.TYPES else {}
+	return o if o.type in MovingPart.TYPES or o.type == "patroller" else {}
 
 
 ## One line on the current moving part's settings ("" = none).
@@ -350,6 +350,8 @@ func part_summary() -> String:
 	var o := current_part()
 	if o.is_empty():
 		return ""
+	if o.type == "patroller":
+		return "Patroller: track %d cm (Shorter / Longer)" % roundi(float(o.get("params", {}).get("travel", CombatRules.PATROL_TRAVEL)) * 100)
 	var p: Dictionary = MovingPart.DEFAULTS[o.type].duplicate(true)
 	p.merge(o.get("params", {}), true)
 	var reach := "lifts %d cm" % roundi(float(p.lift) * 100) if o.type == "gate" else "moves %d cm" % roundi(float(p.travel) * 100)
@@ -362,8 +364,14 @@ func part_summary() -> String:
 func adjust_part(key: String, step: float) -> bool:
 	var o := current_part()
 	if o.is_empty():
-		_set_status("Place or move a gate, sliding wall or piston first.")
+		_set_status("Place or move a gate, sliding wall, piston or patroller first.")
 		return false
+	if o.type == "patroller":
+		# Only its track length: Shorter / Longer in half-metre steps.
+		if key != "travel":
+			return false
+		var cur := float(o.get("params", {}).get("travel", CombatRules.PATROL_TRAVEL))
+		return edit.set_object_param(part_index, "travel", clampf(cur + step * CombatRules.PATROL_STEP, 0.5, 4.0))
 	var p: Dictionary = MovingPart.DEFAULTS[o.type].duplicate(true)
 	p.merge(o.get("params", {}), true)
 	var ok := false

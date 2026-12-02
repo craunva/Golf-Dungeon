@@ -5,10 +5,11 @@ extends RefCounted
 ##   mark:  a low hum swelling up when enemies mark their zones
 ##   hit:   a dull thud with a falling tone when a zone takes a heart
 ##   knock: a cardboard flap and slap when a cutout tips over
+##   heal:  two soft tones stepping up, when a heal spot or item heals
 ## Each is made once and shared.
 
 const MIX_RATE := 44100
-const NAMES := ["mark", "hit", "knock"]
+const NAMES := ["mark", "hit", "knock", "heal"]
 
 static var _streams := {}
 ## The last cue played, and every cue so far (tests).
@@ -28,6 +29,9 @@ static func stream(which: String) -> AudioStreamWAV:
 			"knock":
 				# Cardboard: two short muffled noise slaps over a low thump.
 				_streams[which] = _make(0.3, [[140.0, 120.0, 0.6, 0.05, 0.002]], 0.8, 950.0, 0.025, [0.0, 0.11])
+			"heal":
+				# A soft fourth stepping up, like a warm breath.
+				_streams[which] = _make(0.42, [[330.0, 330.0, 0.5, 0.16, 0.02], [440.0, 446.0, 0.45, 0.2, 0.12]], 0.05, 600.0, 0.03, [0.0])
 	return _streams[which]
 
 

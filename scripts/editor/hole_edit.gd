@@ -34,6 +34,13 @@ const OBJECTS := {
 	# Cardboard cutout enemies (combat): fixed, facing the way they are turned.
 	"slime": {},
 	"caster": {},
+	"patroller": {"travel": 1.5},   # slides along its track (across its facing), never turns
+	"shield_wall": {},
+	"troll_bowler": {},
+	# Healing only (Casey: no upgrades). The brazier heals everyone: handcrafted holes only.
+	"heal_spot": {"charges": 2},
+	"mead_horn": {},
+	"brazier": {},
 }
 ## Where a cup object may go (design doc suggestions, not yet confirmed by
 ## Casey; set CUP_RULES false to allow anywhere with floor): flat floor only,

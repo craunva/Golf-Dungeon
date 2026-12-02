@@ -22,7 +22,10 @@ extends Resource
 ##               have no rails unless placed by hand, Casey 2026-11-29)
 ##   clear:      how the hole is cleared (version 4): "hole_out" (default) or
 ##               "either" (hole out, or knock over every enemy). Enemies are
-##               objects ("slime", "caster": cardboard cutouts, see Cutout).
+##               objects ("slime", "caster", "patroller" (params.travel: its
+##               track length), "shield_wall", "troll_bowler": cardboard
+##               cutouts, see Cutout). Recovery items and heal spots are
+##               objects too ("mead_horn", "brazier", "heal_spot", see Pickup).
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
 ## `sculpt_rails`; 4 = adds `clear`. Older files load unchanged.
 

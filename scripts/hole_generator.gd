@@ -148,15 +148,30 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 		if with < 1 or with > MAX_PLANNED_SHOTS:
 			h.objects = h.objects.filter(func(o): return not o.type in HoleBuilder.ENEMY_TYPES)
 			placed.clear()
+			plan.heal = false
 		else:
 			shots = with
 			h.par = par_for(shots)
 			if plan.focus:
 				h.clear = "either"   # a combat hole: knocking every enemy over clears it too
+	# Healing: a green heal spot on some holes with enemies, a rare Mead Horn
+	# off the ideal line (never the Brazier: handcrafted holes only, Casey).
+	var extras: Array[String] = []
+	if plan.heal and not placed.is_empty():
+		extras.append("heal_spot")
+	if plan.mead:
+		extras.append(CombatRules.MEAD)
+	var put := CombatRules.place_extras(h, crng.randi(), extras, placed, planner)
+	for e in put:
+		var o := CombatRules.enemy_object(e)
+		if e.kind == "heal_spot":
+			o.params["charges"] = CombatRules.HEAL_CHARGES
+		h.objects.append(o)
 	h.set_meta("generator", {"seed": seed, "attempt": attempt, "difficulty": difficulty,
 			"planned_shots": shots, "ramps": g.ramps, "rooms": g.rooms, "features": g.features,
 			"branches": g.branches, "length": g.length, "progress": progress,
-			"enemies": placed.size(), "combat_focus": plan.focus and not placed.is_empty()})
+			"enemies": placed.size(), "combat_focus": plan.focus and not placed.is_empty(),
+			"extras": put.map(func(e): return e.kind)})
 	return h
 
 
@@ -166,24 +181,44 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 ## holes have none and the rest a single slime; later most have one or two,
 ## rune casters join from about a third of the way in, and some holes are
 ## combat holes with 3-5 enemies that can also be cleared by knocking every
-## enemy over. All the chances are GUESSes to tune with Casey.
-## Returns {kinds: [enemy kinds], focus: bool}.
+## enemy over. Phase 2 variety (Casey, 2026-12-01): shield walls from about
+## 15% in, patrollers from 30%, troll bowlers from half way; some holes with
+## enemies get a green heal spot, and a few holes a Mead Horn. All the
+## chances are GUESSes to tune with Casey.
+## Returns {kinds: [enemy kinds], focus: bool, heal: bool, mead: bool}.
 static func combat_plan(progress: float, rng: RandomNumberGenerator) -> Dictionary:
 	progress = clampf(progress, 0.0, 1.0)
-	var caster_chance := clampf((progress - 0.3) * 0.8, 0.0, 0.45)
 	var focus_chance := 0.0 if progress < 0.2 else 0.08 + 0.25 * progress
 	var kinds: Array[String] = []
+	var focus := false
 	if rng.randf() < focus_chance:
+		focus = true
 		var n := 3 + (1 if progress > 0.6 else 0) + rng.randi_range(0, 1)
 		for i in n:
-			kinds.append(CombatRules.CASTER if rng.randf() < maxf(caster_chance, 0.25) else CombatRules.SLIME)
-		return {"kinds": kinds, "focus": true}
-	if rng.randf() < 0.65 - 0.55 * progress:
-		return {"kinds": kinds, "focus": false}   # no enemies on this one
-	var count := 1 + (1 if rng.randf() < progress * 0.7 else 0)
-	for i in count:
-		kinds.append(CombatRules.CASTER if rng.randf() < caster_chance else CombatRules.SLIME)
-	return {"kinds": kinds, "focus": false}
+			kinds.append(_enemy_kind(progress, rng, true))
+	elif rng.randf() >= 0.65 - 0.55 * progress:
+		var count := 1 + (1 if rng.randf() < progress * 0.7 else 0)
+		for i in count:
+			kinds.append(_enemy_kind(progress, rng, false))
+	var heal := not kinds.is_empty() and rng.randf() < (0.35 if focus else 0.08 + 0.12 * progress)
+	var mead := rng.randf() < 0.04 + 0.08 * progress
+	return {"kinds": kinds, "focus": focus, "heal": heal, "mead": mead}
+
+
+## One enemy kind for a hole at campaign `progress`: each later kind has a
+## chance that grows from the point it joins; the slime is the default.
+static func _enemy_kind(progress: float, rng: RandomNumberGenerator, focus: bool) -> String:
+	var caster := clampf((progress - 0.3) * 0.8, 0.0, 0.45)
+	if focus:
+		caster = maxf(caster, 0.25)
+	var later := [[CombatRules.BOWLER, clampf((progress - 0.5) * 0.4, 0.0, 0.15)],
+			[CombatRules.PATROLLER, clampf((progress - 0.3) * 0.4, 0.0, 0.2)],
+			[CombatRules.SHIELD, clampf((progress - 0.15) * 0.3, 0.0, 0.22)],
+			[CombatRules.CASTER, caster]]
+	for k in later:
+		if rng.randf() < float(k[1]):
+			return k[0]
+	return CombatRules.SLIME
 
 
 ## The random walk and decoration for one attempt.

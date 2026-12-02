@@ -42,18 +42,62 @@ const ZONE_SPOKES := 48
 ## Enemy kinds.
 const SLIME := "slime"
 const CASTER := "caster"
+## Combat phase 2 variety (Casey, 2026-12-01, from the design doc):
+## the patroller slides along a set track (never turning), the shield wall
+## blocks a lane and shoves balls in front of it, the troll bowler rolls a
+## boulder down a straight lane every other round.
+const PATROLLER := "patroller"
+const SHIELD := "shield_wall"
+const BOWLER := "troll_bowler"
+const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER]
+## Patroller: how far it slides each enemy phase, its default track length
+## (centred on where it was placed, across its facing) and how wide the
+## purple strip it marks is. A ball resting on that strip loses a heart and is
+## nudged aside, out of its way. GUESSes.
+const PATROL_STEP := 0.5
+const PATROL_TRAVEL := 1.5
+const PATROL_WIDTH := 0.55
+## Shield wall: the yellow strip in front of it (no damage) and how far it
+## shoves a resting ball, along its facing. GUESSes.
+const SHIELD_WIDTH := 0.9
+const SHIELD_DEPTH := 0.7
+const PUSH_DIST := 1.0
+## Troll bowler: the red lane it rolls its boulder down (it stops at the
+## first rail, wall or drop). GUESSes.
+const LANE_WIDTH := 0.5
+const LANE_MAX := 6.0
+## Green heal spot (Casey: heals everyone whose ball ends the round inside,
+## limited): +1 heart, for this many enemy phases that heal someone.
+const HEAL_RADIUS := 0.6
+const HEAL_CHARGES := 2
+## Recovery items (design doc): collected by a ball coming to rest this
+## close. They only ever heal (Casey's hard rule: no upgrades).
+const ITEM_RADIUS := 0.5
+const MEAD := "mead_horn"     # refills the collector's hearts
+const BRAZIER := "brazier"    # refills every living golfer (handcrafted holes only)
+## Zone effects, with Casey's colours: red damages, yellow pushes, purple
+## pushes and damages, green heals.
+const COLORS := {"damage": "red", "push": "yellow", "push_damage": "purple", "heal": "green"}
 
 ## One entry per golfer, join order:
 ## {id, name, strokes, pos (floor point under the ball), hearts, max_hearts,
 ##  start_hearts, lost (hearts lost this hole), holed, cleared, picked_up,
 ##  fallen, cairn, gone, shot (took this round's stroke)}
 var players: Array[Dictionary] = []
-## {id, kind, pos (floor point), alive}
+## {id, kind, pos (floor point), alive, r (facing, degrees), home, travel,
+##  t (patroller: where on its track), dir}
 var enemies: Array[Dictionary] = []
+## Recovery items on the hole: {id, kind (MEAD / BRAZIER), pos, taken}
+var items: Array[Dictionary] = []
+## Green heal spots: {id, pos, charges, reach}
+var spots: Array[Dictionary] = []
 ## The attacks marked for the next enemy phase:
-## {enemy, kind ("circle"), color ("red"), center, radius, target (player id or 0)}
+## {enemy, kind ("circle" | "strip"), effect, color, center, radius, target
+##  (player id or 0), reach; strips: a, b, width, push_dir; patroller: to,
+##  to_t, to_dir; heal: spot; bowler: boulder}
 var marks: Array[Dictionary] = []
-## What the last enemy phase did: {player, enemy, damage, fell}
+## What the last enemy phase did: {player, enemy, damage, fell, safe, heal,
+## to (where a push left the ball)}
 var hits: Array[Dictionary] = []
 ## Short news lines for the HUD (newest last), e.g. "Bob revived Casey".
 var news: Array[String] = []
@@ -62,6 +106,8 @@ var round := 1
 ## Goes up on every change, so copies can tell a new state from a repeat.
 var version := 0
 var cup := Vector3.ZERO
+## Where every ball starts: no lane reaches it (design doc: no zone covers the tee).
+var tee := Vector3.INF
 var par := 3
 var clear := Clear.HOLE_OUT
 ## Every golfer fell (the party is wiped: the hole restarts, doc).
@@ -72,22 +118,36 @@ var wiped := false
 ## Marks and cairns store it, so damage and revives cover exactly the floor
 ## the zone is drawn on. Not set (tests, plain data): zones are full circles.
 var reach_fn: Callable
+## Set the same way: func(from: Vector3, dir: Vector3, dist: float) ->
+## {pos, dist, fell}: where something sliding along the floor that way stops
+## (short of a rail, at a ledge) or whether it goes off an edge. Pushes,
+## the bowler's lane and the patroller's track use it. Not set: a straight
+## free slide.
+var slide_fn: Callable
 
 
-func setup(entries: Array, tee: Vector3, cup_pos: Vector3, hole_par: int, enemy_list: Array,
-		hearts := DEFAULT_HEARTS, clear_mode := Clear.HOLE_OUT) -> void:
+func setup(entries: Array, tee_pos: Vector3, cup_pos: Vector3, hole_par: int, enemy_list: Array,
+		hearts := DEFAULT_HEARTS, clear_mode := Clear.HOLE_OUT, item_list: Array = [], spot_list: Array = []) -> void:
 	players.clear()
 	for e in entries:
 		var h := int(e.get("hearts", hearts))
-		players.append({"id": int(e.id), "name": String(e.name), "strokes": 0, "pos": tee,
+		players.append({"id": int(e.id), "name": String(e.name), "strokes": 0, "pos": tee_pos,
 				"hearts": h, "max_hearts": int(e.get("max_hearts", hearts)), "start_hearts": h, "lost": 0,
 				"holed": false, "cleared": false, "picked_up": false, "fallen": false,
 				"cairn": Vector3.ZERO, "cairn_reach": [], "gone": false, "shot": false, "safe": false})
 	enemies.clear()
 	for i in enemy_list.size():
 		var en: Dictionary = enemy_list[i]
-		enemies.append({"id": int(en.get("id", i + 1)), "kind": String(en.kind), "pos": en.pos, "alive": true})
+		enemies.append({"id": int(en.get("id", i + 1)), "kind": String(en.kind), "pos": en.pos, "alive": true,
+				"r": int(en.get("r", 0)), "home": en.pos, "travel": float(en.get("travel", PATROL_TRAVEL)), "t": 0.0, "dir": 1})
+	items.clear()
+	for it in item_list:
+		items.append({"id": int(it.id), "kind": String(it.kind), "pos": it.pos, "taken": false})
+	spots.clear()
+	for sp in spot_list:
+		spots.append({"id": int(sp.id), "pos": sp.pos, "charges": int(sp.get("charges", HEAL_CHARGES)), "reach": []})
 	cup = cup_pos
+	tee = tee_pos
 	par = hole_par
 	clear = clear_mode
 	phase = PHASE_WAITING
@@ -185,6 +245,7 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 			_hurt(p, 1)
 		else:
 			_revive_near(p)
+			_collect(p)
 	version += 1
 	_check_finish()
 	return true
@@ -218,22 +279,57 @@ func all_shot() -> bool:
 	return phase == PHASE_PLAYER and waiting_on().is_empty()
 
 
-## Enemy phase: every marked zone fires on the balls resting inside it.
+## Enemy phase: every marked zone fires on the balls resting inside it (where
+## they rested when the phase began): red takes a heart, yellow pushes,
+## purple does both, green heals. Then patrollers step along their tracks.
 func enemy_phase() -> void:
 	if phase != PHASE_PLAYER:
 		return
 	phase = PHASE_ENEMY
 	hits.clear()
+	var start := {}
+	for p in players:
+		start[p.id] = p.pos
+	var healed := {}
 	for m in marks:
+		var eff := String(m.get("effect", "damage"))
 		for p in players:
 			if not is_playing(p):
 				continue   # holed balls are safe, fallen golfers are out
-			if inside(m.center, m.radius, m.get("reach", []), p.pos):
-				if p.get("safe", false):
-					hits.append({"player": p.id, "enemy": m.enemy, "damage": 0, "fell": false, "safe": true})
-					continue
-				var fell := _hurt(p, 1)
-				hits.append({"player": p.id, "enemy": m.enemy, "damage": 1, "fell": fell})
+			if not in_mark(m, start[p.id]):
+				continue
+			if eff == "heal":
+				if p.hearts < p.max_hearts:
+					p.hearts += 1
+					healed[int(m.get("spot", -1))] = true
+					hits.append({"player": p.id, "enemy": -1, "damage": 0, "fell": false, "heal": 1})
+				continue
+			if p.get("safe", false):
+				hits.append({"player": p.id, "enemy": m.enemy, "damage": 0, "fell": false, "safe": true})
+				continue
+			var hit := {"player": p.id, "enemy": m.enemy, "damage": 0, "fell": false}
+			var dmg := 1 if eff == "damage" or eff == "push_damage" else 0
+			if eff == "push" or eff == "push_damage":
+				var sl := _push(m, p.pos)
+				if sl.fell:
+					dmg = 1   # shoved off an edge: a heart, and the ball is put back where it was
+				elif float(sl.dist) > 0.02:
+					p.pos = sl.pos
+					hit["to"] = sl.pos
+			if dmg > 0:
+				hit.damage = dmg
+				hit.fell = _hurt(p, dmg)
+			hits.append(hit)
+	for sp in spots:
+		if healed.has(int(sp.id)):
+			sp.charges = maxi(0, int(sp.charges) - 1)
+	for m in marks:
+		if m.has("to"):
+			var e := enemy(int(m.enemy))
+			if not e.is_empty() and e.alive:
+				e.pos = m.to
+				e.t = float(m.to_t)
+				e.dir = int(m.to_dir)
 	marks.clear()
 	version += 1
 	_check_finish()
@@ -301,15 +397,159 @@ func _mark() -> void:
 	for e in enemies:
 		if not e.alive:
 			continue
+		var f := facing(int(e.get("r", 0)))
 		match e.kind:
 			SLIME:
-				marks.append({"enemy": e.id, "kind": "circle", "color": "red", "center": e.pos,
+				marks.append({"enemy": e.id, "kind": "circle", "effect": "damage", "color": "red", "center": e.pos,
 						"radius": SLIME_RADIUS, "target": 0, "reach": _reach(e.pos, SLIME_RADIUS)})
 			CASTER:
 				var t := _caster_target(e.pos)
 				if not t.is_empty():
-					marks.append({"enemy": e.id, "kind": "circle", "color": "red", "center": t.pos,
+					marks.append({"enemy": e.id, "kind": "circle", "effect": "damage", "color": "red", "center": t.pos,
 							"radius": CASTER_RADIUS, "target": t.id, "reach": _reach(t.pos, CASTER_RADIUS)})
+			PATROLLER:
+				var nx := _patrol_next(e)
+				if not nx.is_empty():
+					var d: Vector3 = ((nx.pos as Vector3) - (e.pos as Vector3)).normalized()
+					var m := _strip(e.id, "push_damage", e.pos, (nx.pos as Vector3) + d * Cutout.body_width(PATROLLER) / 2, PATROL_WIDTH)
+					m.merge({"to": nx.pos, "to_t": nx.t, "to_dir": nx.dir})
+					marks.append(m)
+			SHIELD:
+				var a: Vector3 = (e.pos as Vector3) + f * 0.05
+				var m := _strip(e.id, "push", a, a + f * _clip(a, f, SHIELD_DEPTH), SHIELD_WIDTH)
+				m["push_dir"] = f
+				marks.append(m)
+			BOWLER:
+				# Every other round: a round to mark the lane, a round to fetch a new boulder.
+				if round % 2 == 1:
+					var a: Vector3 = (e.pos as Vector3) + f * 0.15
+					var length := _clip(a, f, LANE_MAX)
+					if tee != Vector3.INF and in_strip(a, a + f * length, LANE_WIDTH + 0.3, tee):
+						length = maxf(0.3, Vector2(tee.x - a.x, tee.z - a.z).dot(Vector2(f.x, f.z)) - 0.4)
+					var m := _strip(e.id, "damage", a, a + f * length, LANE_WIDTH)
+					m["boulder"] = true
+					marks.append(m)
+	# A heal spot only lights up while someone playing could use it.
+	var hurt := players.any(func(p): return is_playing(p) and p.hearts < p.max_hearts)
+	for sp in spots:
+		if int(sp.charges) > 0 and hurt:
+			if (sp.reach as Array).is_empty():
+				sp.reach = _reach(sp.pos, HEAL_RADIUS)
+			marks.append({"enemy": -1, "spot": sp.id, "kind": "circle", "effect": "heal", "color": "green",
+					"center": sp.pos, "radius": HEAL_RADIUS, "target": 0, "reach": sp.reach})
+
+
+## A strip zone from `a` to `b` (floor points), `width` across.
+func _strip(enemy_id: int, effect: String, a: Vector3, b: Vector3, width: float) -> Dictionary:
+	return {"enemy": enemy_id, "kind": "strip", "effect": effect, "color": COLORS[effect], "a": a, "b": b,
+			"width": width, "center": (a + b) / 2, "radius": 0.0, "target": 0, "reach": []}
+
+
+## Is `pos` inside mark `m` (circle or strip)?
+static func in_mark(m: Dictionary, pos: Vector3) -> bool:
+	if String(m.get("kind", "circle")) == "strip":
+		return in_strip(m.a, m.b, float(m.width), pos)
+	return inside(m.center, m.radius, m.get("reach", []), pos)
+
+
+static func in_strip(a: Vector3, b: Vector3, width: float, pos: Vector3) -> bool:
+	var ab := Vector2(b.x - a.x, b.z - a.z)
+	var ap := Vector2(pos.x - a.x, pos.z - a.z)
+	var length := ab.length()
+	if length < 1e-4:
+		return ap.length() <= width / 2
+	var u := ab / length
+	var along := ap.dot(u)
+	return along >= 0.0 and along <= length and absf(ap.cross(u)) <= width / 2
+
+
+## Which way a picture turned by `r` degrees faces (flat, world).
+static func facing(r: int) -> Vector3:
+	return Vector3(sin(deg_to_rad(r)), 0, cos(deg_to_rad(r)))
+
+
+## Its right-hand side (local +X): the patroller's track runs this way.
+static func side_of(r: int) -> Vector3:
+	return Vector3(cos(deg_to_rad(r)), 0, -sin(deg_to_rad(r)))
+
+
+## The patroller's next stop: one step along its track, turning back at the
+## track's ends or where a rail, wall or drop is in the way; {} when it
+## cannot move at all. {pos, t, dir}
+func _patrol_next(e: Dictionary) -> Dictionary:
+	var side := side_of(int(e.get("r", 0)))
+	var half := float(e.get("travel", PATROL_TRAVEL)) / 2
+	for k in 2:
+		var dir := int(e.get("dir", 1)) * (1 if k == 0 else -1)
+		var t := float(e.get("t", 0.0)) + dir * PATROL_STEP
+		if absf(t) > half + 0.001:
+			continue
+		if slide_fn.is_valid():
+			var room := PATROL_STEP + Cutout.body_width(PATROLLER) / 2
+			var sl: Dictionary = slide_fn.call(e.pos, side * dir, room)
+			if sl.fell or float(sl.dist) < room - 0.02:
+				continue
+		return {"pos": (e.home as Vector3) + side * t, "t": t, "dir": dir}
+	return {}
+
+
+## How far along `dir` from `a` a zone may reach before a rail, wall or drop.
+func _clip(a: Vector3, dir: Vector3, most: float) -> float:
+	if not slide_fn.is_valid():
+		return most
+	return float(slide_fn.call(a, dir, most).dist)
+
+
+func _slide(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
+	if slide_fn.is_valid():
+		return slide_fn.call(from, dir, dist)
+	return {"pos": from + dir * dist, "dist": dist, "fell": false}
+
+
+## Where push mark `m` sends a ball resting at `pos`: the shield shoves it
+## straight on; the patroller nudges it sideways off its path (the nearer
+## side, else the other one if a rail is in the way).
+func _push(m: Dictionary, pos: Vector3) -> Dictionary:
+	if m.has("push_dir"):
+		return _slide(pos, m.push_dir, PUSH_DIST)
+	var u: Vector3 = (m.b as Vector3) - (m.a as Vector3)
+	u.y = 0
+	u = u.normalized()
+	var nrm := Vector3(u.z, 0, -u.x)
+	var lateral := (pos - (m.a as Vector3)).dot(nrm)
+	if lateral < 0.0:
+		nrm = -nrm
+		lateral = -lateral
+	var near := float(m.width) / 2 - lateral + 0.12
+	var s1 := _slide(pos, nrm, near)
+	if not s1.fell and float(s1.dist) >= near - 0.03:
+		return s1
+	var far := float(m.width) / 2 + lateral + 0.12
+	var s2 := _slide(pos, -nrm, far)
+	if not s2.fell and float(s2.dist) >= far - 0.03:
+		return s2
+	return s1
+
+
+## `p`'s ball came to rest: a recovery item close by heals (and is used up)
+## if it would heal someone. The first ball to stop gets it.
+func _collect(p: Dictionary) -> void:
+	for it in items:
+		if it.taken or _flat(it.pos, p.pos) > ITEM_RADIUS or absf(float(it.pos.y) - float(p.pos.y)) > 0.3:
+			continue
+		if it.kind == BRAZIER:
+			var any := false
+			for q in players:
+				if not (q.fallen or q.gone) and q.hearts < q.max_hearts:
+					q.hearts = q.max_hearts
+					any = true
+			if any:
+				it.taken = true
+				news.append("%s lit the brazier: everyone healed" % p.name)
+		elif p.hearts < p.max_hearts:
+			p.hearts = p.max_hearts
+			it.taken = true
+			news.append("%s drank from the mead horn" % p.name)
 
 
 ## The rune caster aims at the healthiest golfer still playing, the nearest
@@ -381,7 +621,7 @@ func scoreboard() -> Array[Dictionary]:
 
 func to_dict() -> Dictionary:
 	return {"mode": "combat", "players": players.duplicate(true), "enemies": enemies.duplicate(true),
-			"marks": marks.duplicate(true), "hits": hits.duplicate(true), "news": news.slice(-6),
+			"items": items.duplicate(true), "spots": spots.duplicate(true), "marks": marks.duplicate(true), "hits": hits.duplicate(true), "news": news.slice(-6),
 			"phase": phase, "round": round, "version": version, "cup": cup, "par": par,
 			"clear": clear, "wiped": wiped}
 
@@ -392,6 +632,10 @@ static func from_dict(d: Dictionary) -> CombatRules:
 		r.players.append((p as Dictionary).duplicate(true))
 	for e in d.get("enemies", []):
 		r.enemies.append((e as Dictionary).duplicate(true))
+	for it in d.get("items", []):
+		r.items.append((it as Dictionary).duplicate(true))
+	for sp in d.get("spots", []):
+		r.spots.append((sp as Dictionary).duplicate(true))
 	for m in d.get("marks", []):
 		r.marks.append((m as Dictionary).duplicate(true))
 	for h in d.get("hits", []):
@@ -437,7 +681,8 @@ static func _flat(a: Vector3, b: Vector3) -> float:
 
 
 static func _kind_name(kind: String) -> String:
-	return {SLIME: "slime", CASTER: "rune caster"}.get(kind, kind)
+	return {SLIME: "slime", CASTER: "rune caster", PATROLLER: "patroller", SHIELD: "shield wall",
+			BOWLER: "troll bowler"}.get(kind, kind)
 
 
 # ---------------------------------------------------------------- enemies in holes
@@ -451,7 +696,29 @@ static func enemies_from_hole(h: HoleData) -> Array[Dictionary]:
 	for i in h.objects.size():
 		var o: Dictionary = h.objects[i]
 		if o.type in HoleBuilder.ENEMY_TYPES:
-			out.append({"id": i, "kind": String(o.type), "pos": HoleBuilder.object_point(o), "r": int(o.r)})
+			out.append({"id": i, "kind": String(o.type), "pos": HoleBuilder.object_point(o), "r": int(o.r),
+					"travel": float((o.get("params", {}) as Dictionary).get("travel", PATROL_TRAVEL))})
+	return out
+
+
+## The hole's recovery items: [{id (object index), kind, pos}]
+static func items_from_hole(h: HoleData) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in h.objects.size():
+		var o: Dictionary = h.objects[i]
+		if o.type == MEAD or o.type == BRAZIER:
+			out.append({"id": i, "kind": String(o.type), "pos": HoleBuilder.object_point(o)})
+	return out
+
+
+## The hole's green heal spots: [{id (object index), pos, charges}]
+static func spots_from_hole(h: HoleData) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in h.objects.size():
+		var o: Dictionary = h.objects[i]
+		if o.type == "heal_spot":
+			out.append({"id": i, "pos": HoleBuilder.object_point(o),
+					"charges": int((o.get("params", {}) as Dictionary).get("charges", HEAL_CHARGES))})
 	return out
 
 
@@ -502,9 +769,91 @@ static func place_enemies(h: HoleData, seed: int, kinds: Array, planner: HolePla
 		var share := (k + 1.0) / (kinds.size() + 1.0)
 		var want := clampi(roundi(share * (free.size() - 1)) + rng.randi_range(-1, 1), 0, free.size() - 1)
 		var p := free[want]
+		var kind := String(kinds[k])
 		var to_tee := Vector2(h.tee.x - p.x, h.tee.z - p.z)
-		var r := snappedi(int(rad_to_deg(atan2(to_tee.x, to_tee.y))), 15) + rng.randi_range(-2, 2) * 15
-		out.append({"kind": String(kinds[k]), "pos": p, "r": posmod(r, 360)})
+		var r := snappedi(int(rad_to_deg(atan2(to_tee.x, to_tee.y))), 15)
+		var e := {"kind": kind, "pos": p, "r": 0}
+		var centre := Vector3(roundf(p.x / TileCatalog.CELL) * TileCatalog.CELL, p.y, roundf(p.z / TileCatalog.CELL) * TileCatalog.CELL)
+		match kind:
+			SHIELD:
+				# Square on down the lane, a little in from the rail so its
+				# wide board does not poke into it.
+				p = centre + (p - centre) * 0.9
+			BOWLER:
+				pass   # square on: its lane runs straight back towards the tee
+			PATROLLER:
+				# It slides across the lane: from the middle when there is room.
+				if planner.clearance(Vector2(centre.x, centre.z)) >= 0.75 and absf(planner.floor_y(Vector2(centre.x, centre.z)) - p.y) < 0.01:
+					p = centre
+					e["travel"] = 1.0
+				else:
+					e["travel"] = 0.5
+			_:
+				r += rng.randi_range(-2, 2) * 15
+		e.pos = p
+		e.r = posmod(r, 360)
+		out.append(e)
+	return out
+
+
+## Where the generator puts healing on a hole: [{kind, pos}] for each of
+## `kinds` ("heal_spot", MEAD) that finds a spot. Spots are the planner's
+## cell-centre stopping points away from tee, cup and `enemies`. The Mead
+## Horn goes off the ideal line (design doc: grabbing it costs position):
+## as far as it can from the planned putts from the tee. A heal spot goes
+## near that line, so it is worth a short detour.
+static func place_extras(h: HoleData, seed: int, kinds: Array, enemies: Array, planner: HolePlanner = null) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if kinds.is_empty():
+		return out
+	if planner == null:
+		planner = HolePlanner.new(h)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	# The ideal line: the planned putts from the tee to the cup.
+	var route: Array[Vector3] = [h.tee]
+	for i in 10:
+		var shot := planner.next_shot(route[-1])
+		if shot.is_empty():
+			break
+		route.append(shot.target)
+		if CombatRules._flat(shot.target, h.cup) < 0.05:
+			break
+	var off_line := func(w: Vector3) -> float:
+		var best := INF
+		for i in route.size() - 1:
+			var a := Vector2(route[i].x, route[i].z)
+			var b := Vector2(route[i + 1].x, route[i + 1].z)
+			var q := Vector2(w.x, w.z)
+			var t := clampf((q - a).dot(b - a) / maxf((b - a).length_squared(), 1e-6), 0.0, 1.0)
+			best = minf(best, q.distance_to(a + (b - a) * t))
+		return best
+	var taken: Array[Vector3] = []
+	for e in enemies:
+		taken.append(e.pos)
+	for kind in kinds:
+		var cands := []
+		for i in planner.waypoints.size():
+			var w: Vector3 = planner.waypoints[i]
+			if not planner.is_centre[i] or planner.shots_to_cup[i] < 0:
+				continue
+			if _flat(w, h.tee) < 1.8 or _flat(w, h.cup) < 1.8 or planner.is_ramp_at(Vector2(w.x, w.z)):
+				continue
+			var ok := true
+			for t in taken:
+				ok = ok and _flat(w, t) >= 1.5
+			if not ok:
+				continue
+			var off: float = off_line.call(w)
+			if kind == MEAD and off < 0.8:
+				continue
+			cands.append([off if kind == MEAD else -absf(off - 0.6), rng.randf(), w])
+		if cands.is_empty():
+			continue
+		cands.sort()
+		var pick: Vector3 = cands[-1][2]
+		taken.append(pick)
+		out.append({"kind": String(kind), "pos": pick, "r": 0})
 	return out
 
 
@@ -514,8 +863,10 @@ static func enemy_object(e: Dictionary) -> Dictionary:
 	var cell := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.z / TileCatalog.CELL))
 	var r := int(e.get("r", 0))
 	var local := TileCatalog.unrotate_point(Vector2(p.x, p.z) - Vector2(cell) * TileCatalog.CELL, r)
-	return {"type": String(e.kind), "x": cell.x, "y": roundi(p.y / TileCatalog.STEP), "z": cell.y, "r": r,
-			"params": {"offset": [snappedf(local.x, 0.001), snappedf(local.y, 0.001)]}}
+	var params := {"offset": [snappedf(local.x, 0.001), snappedf(local.y, 0.001)]}
+	if e.has("travel"):
+		params["travel"] = float(e.travel)
+	return {"type": String(e.kind), "x": cell.x, "y": roundi(p.y / TileCatalog.STEP), "z": cell.y, "r": r, "params": params}
 
 
 ## Where in the cell round centre point `c` an enemy may stand, or INF. In a
