@@ -106,21 +106,23 @@ func _run() -> void:
 var _combat_planner: HolePlanner = null
 var _host_tee := Vector3.INF
 var _combat_game: Node = null
+var _combat_hole: HoleData = null
 
 
 ## One frame of a combat match: putt whenever the rules let us (everyone
 ## putts at once), record what we saw.
 func _combat_step(game: Node) -> bool:
 	var cp: CombatPlay = game.combat
-	if game != _combat_game:
-		# A new hole (a run reloads main.tscn for each one).
+	if game != _combat_game or game.hole != _combat_hole:
+		# A new hole (a connected run switches holes in the same scene).
+		if game != _combat_game and "--vr" in OS.get_cmdline_user_args():
+			_swap_to_vr(game)
 		_combat_game = game
+		_combat_hole = game.hole
 		_combat_planner = null
 		_host_tee = Vector3.INF
 		result.finished = false
 		result.holes = int(result.get("holes", 0)) + 1
-		if "--vr" in OS.get_cmdline_user_args():
-			_swap_to_vr(game)
 	if game.player and game.player.has_method("set_hearts_text"):
 		# Hold the putter hand at the waist, shaft pointing steeply down, as a
 		# standing player would: the shaft stretches to reach the floor.

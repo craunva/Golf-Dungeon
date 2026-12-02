@@ -44,8 +44,11 @@ func _run() -> void:
 			await _shot(out + "between.png")
 		if i < 2:
 			d.next_hole()
-			while current_scene == game or current_scene == null:
+			# A connected run switches holes in the same scene; otherwise a new scene comes.
+			while current_scene == null or (current_scene == game and game.hole_index == i):
 				await process_frame
+			if current_scene == game and game.player.has_method("end_walk"):
+				game.player.end_walk()
 	await _wait(0.5)
 	await _shot(out + "scoreboard.png")
 	RunDirector.stop(self)

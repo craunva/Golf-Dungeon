@@ -22,7 +22,7 @@ extends Node
 ##
 ## The connection itself comes from a NetTransport (ENet now, Steam later).
 
-const PROTOCOL := 3   # 3: club poses carry the club length (VR stretches its shaft)
+const PROTOCOL := 4   # 4: connected runs (a chapter in one space, holes switched in place)
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -49,6 +49,9 @@ signal club_pose(from_id: int, xf: Transform3D, shown: bool, length: float)
 ## Combat: someone's ball tipped a cutout over (for the live animation; the
 ## referee only counts it from their stroke report).
 signal knock_seen(from_id: int, enemy_id: int)
+## Connected run: the match moved on to the chapter's hole `index` without a
+## scene change (main.gd moves everyone's ball there and builds around it).
+signal hole_moved(index: int)
 
 ## Why the last session ended, for the lobby to show.
 static var last_message := ""
@@ -74,6 +77,11 @@ var turns: TurnManager
 ## A 9-hole run (RunState): the host's RunDirector keeps it, clients get a
 ## copy with every state ("run" in the state dict). Null outside a run.
 var run: RunState
+## A connected run's chapter (ChapterLayout): the host's director keeps it,
+## clients rebuild a copy from what each match start carries. Null otherwise.
+var chapter: ChapterLayout
+## Which of the chapter's holes the match is on (-1: not a chapter).
+var chapter_index := -1
 ## Latest state dictionary (what state_changed carried).
 var state := {}
 ## Scene changes on begin / back to lobby / session end (tests may switch off).
@@ -186,6 +194,8 @@ func _close() -> void:
 ## A run ends with the match (back to the lobby, or the session closed).
 func _end_run() -> void:
 	run = null
+	chapter = null
+	chapter_index = -1
 	if is_inside_tree():
 		RunDirector.stop(get_tree())
 
@@ -315,7 +325,7 @@ func _players(list: Dictionary, order: Array) -> void:
 ## enemies and hearts, the host running the referee. `entries` (combat):
 ## [{id, name, hearts, max_hearts}] when hearts carry over (a run); default
 ## everyone in join order with full hearts.
-func start_match(h: HoleData, with_combat: Variant = null, entries: Array = []) -> void:
+func start_match(h: HoleData, with_combat: Variant = null, entries: Array = [], chapter_at := -1) -> void:
 	if not is_host():
 		return
 	hole = h
@@ -340,14 +350,38 @@ func start_match(h: HoleData, with_combat: Variant = null, entries: Array = []) 
 		turns = TurnManager.new()
 		turns.setup(entries, h.tee, h.cup, h.par, order_mode)
 		state = turns.to_dict()
-	_begin.rpc(h.to_json(), combat_mode)
-	if switch_scenes:
+	# A connected run sends the chapter's plan and the holes it needs (this one
+	# and the next, as their own JSON) instead of the world-space hole; after
+	# its first hole nobody changes scene.
+	var payload := {}
+	if chapter_at >= 0 and chapter:
+		chapter_index = chapter_at
+		var holes := {}
+		for k in [chapter_at, chapter_at + 1]:
+			if chapter.sources.has(k):
+				holes[str(k)] = chapter.sources[k]
+		payload = {"layout": chapter.to_dict(), "index": chapter_at, "holes": holes}
+	_begin.rpc("" if not payload.is_empty() else h.to_json(), combat_mode, payload)
+	if chapter_at > 0 and chapter:
+		hole_moved.emit(chapter_at)
+	elif switch_scenes:
 		_go(GAME_SCENE, true)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _begin(hole_json: String, with_combat := false) -> void:
-	hole = HoleData.from_json(hole_json)
+func _begin(hole_json: String, with_combat := false, payload := {}) -> void:
+	var index := -1
+	if not payload.is_empty():
+		index = int(payload.index)
+		if chapter == null or index == 0:
+			chapter = ChapterLayout.new()
+		chapter.merge_dict(payload.layout)
+		for k in payload.holes:
+			chapter.add_source(int(k), String(payload.holes[k]))
+		chapter_index = index
+		hole = chapter.hole(index)
+	else:
+		hole = HoleData.from_json(hole_json)
 	if hole == null:
 		_end("The host's hole could not be read.")
 		return
@@ -356,7 +390,9 @@ func _begin(hole_json: String, with_combat := false) -> void:
 	turns = null
 	combat = null
 	state = {}
-	if switch_scenes:
+	if index > 0:
+		hole_moved.emit(index)
+	elif switch_scenes:
 		_go(GAME_SCENE, true)
 
 

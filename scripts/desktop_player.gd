@@ -103,6 +103,12 @@ const KICK_FROM := 3.0
 const KICK_MAX_DEG := 1.2
 const KICK_DECAY := 9.0          # 1/s
 const KICK_FREQ := 38.0          # rad/s of the nod
+# Connected run: the camera walks the path from the last cup to the new tee
+# (no avatar yet, so it is a guided walk; a click or Enter skips it).
+const WALK_SPEED := 5.0          # m/s (GUESS)
+const WALK_EYE := 1.5            # eye height over the path (m)
+const WALK_LOOK_AHEAD := 3.0     # looks this far along the path (m)
+const WALK_MAX_TIME := 6.0       # long walks go faster
 
 var yaw := 0.0                   # aim; 0 = looking down -Z
 var pitch := deg_to_rad(-28.0)
@@ -158,6 +164,10 @@ var _min_cup_dist := INF
 var _slowmo_used := false
 var _slowmo_left := 0.0
 var _slowmo_restore := {}
+var _walk: Array[Vector3] = []    # path being walked (floor points), empty when not
+var _walk_s := 0.0                # metres along it
+var _walk_len := 0.0
+var _walk_speed := WALK_SPEED
 
 var _aim: MeshInstance3D
 var _aim_mat: StandardMaterial3D
@@ -266,13 +276,19 @@ func help_text() -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_walking():
+		var skip: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) 				or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])
+		if skip:
+			end_walk()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		match mb.button_index:
 			MOUSE_BUTTON_LEFT:
 				if options.visible:
 					return
-				if mb.pressed and game.can_putt() and not _swinging and not swing_active:
+				if mb.pressed and game.can_putt() and not _swinging and not swing_active and not is_walking():
 					if stroke_mode == Stroke.SWING:
 						start_swing()
 					else:
@@ -547,7 +563,64 @@ func _clear_of_walls(ball_pos: Vector3, want: Vector3) -> Vector3:
 	return from + (want - from).normalized() * maxf(back, 0.05)
 
 
+## Connected run: hole `points[-1]` is on; walk the camera along `points`
+## (last cup, walkway cells, new tee), then settle behind the ball as usual.
+func walk_to_hole(points: Array) -> void:
+	_following = false
+	_freeze_cam = false
+	var d: Vector3 = game.hole.tee_direction()
+	yaw = atan2(-d.x, -d.z)
+	_walk.clear()
+	_walk_len = 0.0
+	for i in points.size():
+		_walk.append(points[i])
+		if i > 0:
+			_walk_len += (points[i] as Vector3).distance_to(points[i - 1])
+	if _walk.size() < 2 or _walk_len < 0.5:
+		end_walk()
+		return
+	_walk_s = 0.0
+	_walk_speed = maxf(WALK_SPEED, _walk_len / WALK_MAX_TIME)
+
+
+func is_walking() -> bool:
+	return not _walk.is_empty()
+
+
+func end_walk() -> void:
+	_walk.clear()
+	_settle_t = 0.0   # ease from wherever the walk got to into the aim view
+
+
+## A point `s` metres along the walk.
+func _walk_point(s: float) -> Vector3:
+	var left := s
+	for i in range(1, _walk.size()):
+		var seg := _walk[i].distance_to(_walk[i - 1])
+		if left <= seg:
+			return _walk[i - 1].lerp(_walk[i], left / maxf(seg, 1e-4))
+		left -= seg
+	return _walk[-1]
+
+
+func _place_walk(delta: float) -> void:
+	_walk_s += _walk_speed * delta
+	var end := _walk_len - 1.0   # stop a metre short of the tee: the aim view takes over
+	if _walk_s >= end:
+		end_walk()
+		return
+	var eye := _walk_point(_walk_s) + Vector3.UP * WALK_EYE
+	var ahead := _walk_point(minf(_walk_s + WALK_LOOK_AHEAD, _walk_len)) + Vector3.UP * (WALK_EYE * 0.6)
+	if camera.global_position.distance_to(eye) > 0.01 and delta > 0.0:
+		eye = camera.global_position.lerp(eye, 1.0 - exp(-8.0 * delta))
+	if eye.distance_to(ahead) > 1e-3:
+		camera.global_transform = Transform3D(Basis.looking_at(ahead - eye, Vector3.UP), eye)
+
+
 func _place_camera(delta: float) -> void:
+	if is_walking():
+		_place_walk(delta)
+		return
 	var ball_pos: Vector3 = game.ball.global_position
 	var view := _standing_view()
 	var offset := Basis.from_euler(Vector3(view[1], view[0], 0)) * Vector3(0, 0, view[2])

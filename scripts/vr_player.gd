@@ -330,6 +330,13 @@ func move_to_ball() -> void:
 	_last_head_local = to_local(head.global_position)
 
 
+## Connected run: the next hole is on and its ball waits on the tee. The
+## player walks there (stick, or for real) or jumps with A as on any hole.
+func walk_to_hole(_points: Array) -> void:
+	_show_toast("%s: walk to the tee  (A: jump there)" % game.hole.hole_name)
+	_toast_time = 4.0
+
+
 func _on_button(button: String, hand: XRController3D) -> void:
 	if button == "menu_button" or (button == "primary_click" and hand == putter_hand):
 		toggle_menu()
@@ -506,7 +513,8 @@ func _follow_floor(delta: float) -> void:
 	if space == null:
 		return
 	var c := camera.global_position
-	var y := HoleBuilder.floor_below(space, c.x, c.z, global_position.y + MAX_STEP_UP, global_position.y)
+	var y := HoleBuilder.floor_below(space, c.x, c.z, global_position.y + MAX_STEP_UP, global_position.y,
+			HoleBuilder.FLOOR_LAYER | ChapterStage.WALK_LAYER)   # walkways between a run's holes too
 	if is_nan(y):
 		return
 	global_position.y = lerpf(global_position.y, y, clampf(FLOOR_FOLLOW_RATE * delta, 0.0, 1.0))

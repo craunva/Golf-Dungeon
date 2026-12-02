@@ -5,8 +5,9 @@ extends SceneTree
 ## glory, a fallen teammate back with 1 heart, a wipe or the last hole ends
 ## the run, round trip), the director making holes on a thread, then real
 ## solo runs in main.tscn on Test Hole (hearts carry into the next hole, no
-## restarts, scoreboard, back to the menu; a wipe ends the run). The co-op
-## run is in test_net (its combat match is a 2-hole run).
+## restarts, scoreboard, back to the menu; a wipe ends the run), played with
+## RunDirector.walkable off (one scene per hole; connected runs are in
+## test_chapter). The co-op run is in test_net (a 2-hole connected run).
 
 var failures := 0
 const TEE := Vector3.ZERO
@@ -20,8 +21,11 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_state()
 	await _test_director_thread()
+	# The scene-per-hole path (RunDirector.walkable off); connected runs are test_chapter.
+	RunDirector.walkable = false
 	await _test_solo_run()
 	await _test_solo_wipe()
+	RunDirector.walkable = true
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 

@@ -317,6 +317,7 @@ func _run_scenario() -> void:
 		var hr := {"hole": i + 1, "difficulty": d.state.difficulty_for(i), "enemies": game.hole.objects.filter(
 				func(o): return HoleBuilder.ENEMY_TYPES.has(o.type)).size(),
 				"ready_ms": ready_ms, "worst_frame_ms": load_s.frame_max,
+				"built": game.stage.built_indices().size() if game.get("stage") else 1,   # connected run: holes in the tree
 				"nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
 				"objects": Performance.get_monitor(Performance.OBJECT_COUNT),
 				"orphans": Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT),
@@ -327,7 +328,7 @@ func _run_scenario() -> void:
 		hr["draws"] = s.draws_mean
 		hr["prims"] = s.prims_mean
 		holes.append(hr)
-		print("  hole %d ready in %.0f ms, worst frame %.1f ms, %d draws" % [i + 1, hr.ready_ms, hr.worst_frame_ms, hr.draws])
+		print("  hole %d ready in %.0f ms, worst frame %.1f ms, %d draws, %d holes built" % [i + 1, hr.ready_ms, hr.worst_frame_ms, hr.draws, hr.built])
 		# Finish the hole by reports (par each), then go on at once.
 		var cp: CombatPlay = game.combat
 		var n := 0

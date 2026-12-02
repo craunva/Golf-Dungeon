@@ -26,15 +26,16 @@ const FLOOR_LAYER := 4         # layer 3
 ## is above `near_y` (a bridge deck overhead), it looks again from under that
 ## deck and takes the floor below when there is one, so walking or putting
 ## under a bridge does not jump up onto it. NAN when there is no floor.
-static func floor_below(space: PhysicsDirectSpaceState3D, x: float, z: float, from_y: float, near_y: float) -> float:
-	var q := PhysicsRayQueryParameters3D.create(Vector3(x, from_y, z), Vector3(x, from_y - 4.0, z), HoleBuilder.FLOOR_LAYER)
+## `mask` adds other floors (the VR player also walks on ChapterStage walkways).
+static func floor_below(space: PhysicsDirectSpaceState3D, x: float, z: float, from_y: float, near_y: float, mask := FLOOR_LAYER) -> float:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, from_y, z), Vector3(x, from_y - 4.0, z), mask)
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
 		return NAN
 	var y: float = hit.position.y
 	if y > near_y + 0.05:
 		var under: float = y - Sculpt.DECK_THICKNESS - 0.02
-		var q2 := PhysicsRayQueryParameters3D.create(Vector3(x, under, z), Vector3(x, under - 4.0, z), HoleBuilder.FLOOR_LAYER)
+		var q2 := PhysicsRayQueryParameters3D.create(Vector3(x, under, z), Vector3(x, under - 4.0, z), mask)
 		var hit2 := space.intersect_ray(q2)
 		if not hit2.is_empty() and hit2.position.y >= near_y - 0.6:
 			return hit2.position.y

@@ -39,6 +39,14 @@ var net: NetPlay = null
 var combat: CombatPlay = null
 ## Solo setup passed to CombatPlay (tests): {enemies (overrides the hole's), hearts}.
 var combat_options := {}
+## A connected run (a chapter: every hole in one space, walked between) when
+## this is one, else null. The scene then stays up for the whole run and
+## move_to_hole() switches holes in place.
+var chapter: ChapterLayout = null
+## The chapter's built part (the hole being played, the next, walkways).
+var stage: ChapterStage = null
+## Which of the chapter's holes is being played.
+var hole_index := 0
 
 var _hud_label: Label
 var _hud_3d: Label3D
@@ -51,12 +59,22 @@ var run_panel: Control
 
 
 func _ready() -> void:
+	_find_chapter()
 	hole = _load_hole()
-	theme = HoleTheme.get_theme(hole.theme)
+	theme = HoleTheme.get_theme(chapter.theme if chapter else hole.theme)
 	theme.build_environment(self, hole)
 	MovingPart.restart_clock()   # moving parts start their cycles with the hole
-	var built := HoleBuilder.build(hole, self, theme)
-	(built.cup_sensor as Area3D).body_entered.connect(_on_cup_body_entered)
+	var built: Dictionary
+	if chapter:
+		stage = ChapterStage.new()
+		stage.name = "Chapter"
+		stage.layout = chapter
+		stage.theme = theme
+		add_child(stage)
+		built = stage.show_hole(hole_index)
+	else:
+		built = HoleBuilder.build(hole, self, theme)
+	_hook_cup(built, hole_index)
 
 	ball = GolfBall.new()
 	ball.name = "Ball"
@@ -90,6 +108,15 @@ func _ready() -> void:
 		combat = CombatPlay.new()
 		combat.solo_enemies = combat_options.get("enemies", null)
 		combat.solo_hearts = int(combat_options.get("hearts", CombatRules.DEFAULT_HEARTS))
+	_add_combat(built)
+	if session and chapter:
+		session.hole_moved.connect(move_to_hole)
+
+	_build_hud()
+	_refresh_hud()
+
+
+func _add_combat(built: Dictionary) -> void:
 	if combat:
 		combat.name = "Combat"
 		combat.game = self
@@ -97,13 +124,72 @@ func _ready() -> void:
 		combat.pickups = built.get("pickups", {})
 		add_child(combat)
 
-	_build_hud()
+
+func _hook_cup(built: Dictionary, index: int) -> void:
+	var sensor := built.cup_sensor as Area3D
+	if not sensor.has_meta("hooked"):
+		sensor.set_meta("hooked", true)
+		sensor.body_entered.connect(_on_cup_body_entered.bind(index))
+
+
+## A connected run: the chapter and which of its holes is on (solo: the
+## director; co-op: the copy the host sent).
+func _find_chapter() -> void:
+	if hole_data:
+		return
+	var session := NetSession.current(get_tree())
+	if session and session.in_play():
+		if session.chapter and session.chapter.hole(session.chapter_index):
+			chapter = session.chapter
+			hole_index = session.chapter_index
+		return
+	var director := RunDirector.current(get_tree())
+	if director and director.session == null and director.chapter and director.chapter.hole(director.state.index):
+		chapter = director.chapter
+		hole_index = director.state.index
+
+
+## Connected run: hole `i` is on now. Its ball waits on its tee, the hole
+## and the next are built, and the player walks there (VR: on foot or A to
+## jump; desktop: the camera walks the path). Nothing reloads.
+func move_to_hole(i: int) -> void:
+	if chapter == null or chapter.hole(i) == null or i == stage.active:
+		return
+	hole_index = i
+	hole = chapter.hole(i)
+	var built := stage.show_hole(i)
+	_hook_cup(built, i)
+	strokes = 0
+	is_holed = false
+	ball.set_puppet(false)
+	ball.visible = true
+	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
+	ball.cups = built.cups
+	ball.place(hole.tee)
+	MovingPart.restart_clock()
+	var env := get_node_or_null("Environment") as WorldEnvironment
+	if env and env.environment.fog_enabled:
+		env.environment.fog_height = hole.min_floor_y() - 0.6
+	if combat:
+		var old := combat
+		var session := old.session
+		remove_child(old)
+		old.queue_free()
+		combat = CombatPlay.new()
+		combat.session = session
+		_add_combat(built)
+	if _hud_3d:
+		_hud_3d.position = hole.cup + Vector3(0, 1.35, 0)
+	if player and player.has_method("walk_to_hole"):
+		player.walk_to_hole(chapter.walk_points(i))
 	_refresh_hud()
 
 
 func _load_hole() -> HoleData:
 	if hole_data:
 		return hole_data
+	if chapter:
+		return chapter.hole(hole_index)
 	var session := NetSession.current(get_tree())
 	if session and session.in_play() and session.hole:
 		return session.hole   # the host's hole, sent over the network
@@ -142,6 +228,8 @@ func take_putt(direction: Vector3, speed: float, max_speed := BallPhysics.MAX_PU
 	if not can_putt():
 		return false
 	strokes += 1
+	if stage:
+		stage.drop_behind()   # the party is on the new hole: the one behind goes
 	ball.putt(direction, speed, max_speed)
 	last_putt_sound = PuttSound.play(self, ball.global_position, minf(speed, max_speed))
 	if net:
@@ -202,8 +290,8 @@ func back_to_menu() -> void:
 	VRFade.change(tree, func(): tree.change_scene_to_file(to))
 
 
-func _on_cup_body_entered(body: Node) -> void:
-	if body != ball or is_holed or ball.puppet:
+func _on_cup_body_entered(body: Node, index := 0) -> void:
+	if body != ball or is_holed or ball.puppet or index != hole_index:
 		return
 	# In a match only our own putt can hole the ball. Without this, taking the
 	# ball back from another player's stream while it sat in the cup (they

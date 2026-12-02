@@ -315,7 +315,7 @@ func _test_combat_match() -> void:
 	var last_phase := ""
 	var t0 := Time.get_ticks_msec()
 	var game: Node = null
-	var played: Node = null
+	var played: HoleData = null
 	var first := {}    # hole 1 as it ended: {rules, game, samples, cutouts}
 	var hole2_rules: CombatRules = null
 	var club_lengths := []   # the guest's club lengths the host saw, in cm
@@ -329,8 +329,8 @@ func _test_combat_match() -> void:
 		var rules := session.combat
 		if rules == null or rules.phase == CombatRules.PHASE_WAITING:
 			continue
-		if game != played:
-			played = game
+		if game.hole != played:
+			played = game.hole   # a connected run switches holes in the same scene
 			planner = null
 			if not first.is_empty():
 				hole2_rules = rules

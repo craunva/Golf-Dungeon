@@ -90,9 +90,7 @@ func _ready() -> void:
 	_marks_root.name = "Marks"
 	game.add_child(_marks_root)
 	game.ball.came_to_rest.connect(_on_rest)
-	game.ball.fell_out.connect(func():
-		if _shooting:
-			_falls += 1)
+	game.ball.fell_out.connect(_on_fell)
 	if "slowmo_allowed" in game.player and session:
 		game.player.slowmo_allowed = false
 	if session:
@@ -108,9 +106,7 @@ func _ready() -> void:
 	# sees the ball overlap it.
 	game.ball.contact_monitor = true
 	game.ball.max_contacts_reported = 4
-	game.ball.body_entered.connect(func(body):
-		if body is Cutout and not (body as Cutout).knocked:
-			_on_cutout_hit(body, game.ball))
+	game.ball.body_entered.connect(_on_ball_body)
 	if session:
 		if session.referee:
 			_hook(session.referee.rules)   # the host marks zones in our world
@@ -234,6 +230,16 @@ func on_local_putt(speed: float) -> void:
 func on_holed() -> void:
 	if _shooting and _holed_t < 0.0:
 		_holed_t = 0.0
+
+
+func _on_fell() -> void:
+	if _shooting:
+		_falls += 1
+
+
+func _on_ball_body(body: Node) -> void:
+	if body is Cutout and not (body as Cutout).knocked:
+		_on_cutout_hit(body, game.ball)
 
 
 func _on_rest() -> void:
@@ -476,9 +482,11 @@ func _sync_remote() -> void:
 			if r.streaming:
 				r.streaming = false
 				if p.holed:
+					var nid := node.get_instance_id()   # the node may be gone by then (next hole, scene change)
 					get_tree().create_timer(0.5).timeout.connect(func():
-						if is_instance_valid(node):
-							node.visible = false)
+						var n := instance_from_id(nid) as Node3D
+						if n:
+							n.visible = false)
 			if not p.holed:
 				node.global_position = p.pos + Vector3(0, GolfBall.RADIUS, 0)
 		elif not r.streaming:
@@ -562,6 +570,27 @@ func _exit_tree() -> void:
 	for k in _mark_protos:
 		(_mark_protos[k] as Node).free()
 	_mark_protos.clear()
+	# A connected run swaps this node for a new one at every hole while the
+	# scene stays: take our signals and the nodes we added to the game along.
+	var ball: GolfBall = game.ball if game else null
+	if is_instance_valid(ball):
+		for pair in [[ball.came_to_rest, _on_rest], [ball.fell_out, _on_fell], [ball.body_entered, _on_ball_body]]:
+			if (pair[0] as Signal).is_connected(pair[1]):
+				(pair[0] as Signal).disconnect(pair[1])
+	if session:
+		for pair in [[session.state_changed, _on_session_state], [session.ball_sample, _on_sample],
+				[session.shot_started, _on_shot_started], [session.club_pose, _on_club], [session.knock_seen, _on_knock_seen]]:
+			if (pair[0] as Signal).is_connected(pair[1]):
+				(pair[0] as Signal).disconnect(pair[1])
+	var mine: Array = [_marks_root]
+	for r in _remote.values():
+		mine.append(r.node)
+	for c in _clubs.values():
+		mine.append(c.node)
+	mine.append_array(_cairns.values())
+	for n in mine:
+		if is_instance_valid(n) and not (n as Node).is_queued_for_deletion():
+			(n as Node).queue_free()
 
 
 ## Everything a mark patch is drawn from: same key, same patch.

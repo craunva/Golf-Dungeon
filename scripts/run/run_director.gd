@@ -7,16 +7,19 @@ extends Node
 ## the co-op host have one; co-op clients only get RunState copies (in
 ## NetSession.run).
 ##
-## Moving to the next hole is one swappable step, `advance`. Today it loads
-## the hole as a fresh main.tscn (solo) or starts the next match (co-op,
-## which reloads main.tscn on every machine). When a chapter's holes become
-## one walkable dungeon space, `advance` becomes "walk to the next tee" and
-## nothing else here changes.
+## Moving to the next hole is one swappable step, `advance`. In a connected
+## run (`walkable`, the default since 2026-12-02) the holes sit in one space
+## (`chapter`, a ChapterLayout) and `advance` is walk_on: the first hole loads
+## main.tscn, every later one is switched in place and the party walks from
+## the cup to the next tee. With `walkable` off it is load_hole_scene: every
+## hole is a fresh main.tscn (solo) or match (co-op reloads it everywhere).
 
 const NODE_NAME := "Run"
 const GAME_SCENE := "res://main.tscn"
 ## Seconds between finishing a hole and the next one starting (Enter skips).
 static var next_delay := 5.0
+## Connected runs: the run's holes in one walkable space (see above).
+static var walkable := true
 
 signal changed
 
@@ -32,6 +35,10 @@ var hole_source: Callable
 var next_in := -1.0
 ## True while a hole is being made and the party waits for it.
 var busy := false
+## The connected run's layout (null when not walkable). Holes are placed in
+## it as they are made, in order, so the next one is always known (built and
+## seen across the gap while the current one is played).
+var chapter: ChapterLayout
 var _thread: Thread
 var _thread_index := -1
 
@@ -46,8 +53,11 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 	d.state = RunState.new()
 	d.state.setup(mode, entries, run_seed if run_seed >= 0 else randi(), length)
 	d.session = net
+	if walkable:
+		d.chapter = ChapterLayout.new()
 	if net:
 		net.run = d.state
+		net.chapter = d.chapter
 	tree.root.add_child(d)
 	return d
 
@@ -64,13 +74,14 @@ static func stop(tree: SceneTree) -> void:
 		d._wait_thread()
 		if d.session and d.session.run == d.state:
 			d.session.run = null
+			d.session.chapter = null
 		d.name = "RunEnded"
 		d.queue_free()
 
 
 func _ready() -> void:
 	if not advance.is_valid():
-		advance = load_hole_scene
+		advance = walk_on if chapter else load_hole_scene
 
 
 ## Make the first hole and go there.
@@ -99,14 +110,36 @@ func next_hole() -> void:
 func _go_to(i: int) -> void:
 	busy = true
 	changed.emit()
-	if state.holes[i] == null:
-		state.holes[i] = await _make(i)
+	# A connected run also needs the next hole: it is built beside this one.
+	for k in ([i, i + 1] if chapter else [i]):
+		if k < state.length and state.holes[k] == null:
+			state.holes[k] = await _make(k)
 	busy = false
 	if state.holes[i] == null:
 		push_error("Run: could not make hole %d" % (i + 1))
 		return
 	advance.call(state.holes[i])
-	_prefetch(i + 1)
+	_prefetch(i + (2 if chapter else 1))
+
+
+## Connected run's `advance`: the first hole loads main.tscn (in co-op the
+## first match start), later holes are switched in place (main.move_to_hole;
+## co-op: start_match with the chapter, which tells every machine) and the
+## party walks over.
+func walk_on(_h: HoleData) -> void:
+	var i := state.index
+	if session:
+		var entries: Array = []
+		for id in session.join_order:
+			entries.append(state.entry(id, session.player_name(id)))
+		session.start_match(state.current_hole(), true, entries, i)
+		return
+	var tree := get_tree()
+	var game := tree.current_scene
+	if i > 0 and game and game.has_method("move_to_hole") and game.get("chapter") == chapter:
+		game.move_to_hole(i)
+	else:
+		VRFade.change(tree, func(): tree.change_scene_to_file.call_deferred(GAME_SCENE))
 
 
 ## Today's `advance`: load main.tscn with the hole (it asks us for it in
@@ -125,7 +158,8 @@ func load_hole_scene(_h: HoleData) -> void:
 
 func _make(i: int) -> HoleData:
 	if hole_source.is_valid():
-		return hole_source.call(i)
+		var h: HoleData = hole_source.call(i)
+		return chapter.place_next(h) if chapter and h else h
 	if _thread_index != i:
 		_start_thread(i)
 	# _process may collect the finished thread into state.holes meanwhile.
@@ -139,6 +173,8 @@ func _make(i: int) -> HoleData:
 func _prefetch(i: int) -> void:
 	if i >= state.length or state.holes[i] != null or hole_source.is_valid():
 		return
+	if chapter and chapter.size() != i:
+		return   # holes are placed in order
 	_start_thread(i)
 
 
@@ -148,19 +184,33 @@ func _start_thread(i: int) -> void:
 	var d := state.difficulty_for(i)
 	var p := state.progress_for(i)
 	var n := state.length
+	var plan := chapter.copy() if chapter else null   # the thread places it on a copy
 	_thread = Thread.new()
 	_thread_index = i
-	_thread.start(func():
+	_thread.start(func() -> Variant:
 		var h := RunState.make_hole(s, i, d, p, n)
-		if h:
-			HoleBuilder.bake_floor(h)   # its floor too, off the main thread (load hitch)
-		return h)
+		if h == null:
+			return null
+		var placed: Variant = null
+		if plan:
+			placed = plan.plan_next(h)
+			if placed == null:
+				return null
+			h = placed.hole
+		HoleBuilder.bake_floor(h)   # its floor too, off the main thread (load hitch)
+		return placed if placed != null else h)
 
 
 func _take_thread() -> HoleData:
-	var h: HoleData = _thread.wait_to_finish()
+	var got: Variant = _thread.wait_to_finish()
 	_thread = null
 	_thread_index = -1
+	var h: HoleData = null
+	if got is Dictionary:
+		chapter.add(got)   # a connected run: keep where it was placed
+		h = got.hole
+	else:
+		h = got
 	if h:
 		HoleBuilder.release_bake(h)
 	return h

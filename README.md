@@ -77,7 +77,7 @@ Everything works with the putter hand alone:
 
 - Main menu: "9-hole run" with Easy (5 hearts), Normal (3) or Hard (1). In the multiplayer lobby the host picks "9-hole run: ..." as the hole.
 - Nine random holes in a row, getting harder (difficulty 1 up to 5, more enemies later in the run). Your hearts carry from hole to hole; finishing a hole under par gives one back. There are no restarts: if everyone falls, the run is over.
-- After each hole the next one starts by itself after 5 seconds (Enter: go now; in co-op the host's Enter). A golfer who fell while the others finished comes back for the next hole with 1 heart.
+- The nine holes sit side by side in one space, joined by stone walkways with a gold line. After each hole the next one opens by itself after 5 seconds (Enter: go now; in co-op the host's Enter): your ball waits on its tee. In VR walk there along the walkway (or press A to jump to the ball); on desktop the camera walks you over (click or Enter skips). A golfer who fell while the others finished comes back for the next hole with 1 heart.
 - At the end (or after a wipe) a scoreboard shows every hole, the totals against par and the hearts left. Enter or M goes back to the menu (co-op: the host's Enter goes back to the lobby). M during a run leaves it.
 
 ## How it works
