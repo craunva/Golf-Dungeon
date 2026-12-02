@@ -602,8 +602,9 @@ func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> M
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.name = "SculptFeltShape"
-	mi.mesh = st.commit()
+	mi.mesh = HoleBuilder.kept_mesh(st)
 	mi.material_override = HoleBuilder.grain_material(felt)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # the slab under it casts
 	return mi
 
 
@@ -770,7 +771,7 @@ func trim_mesh(mat: Material, only_cells := {}) -> MeshInstance3D:
 		return null
 	var mi := MeshInstance3D.new()
 	mi.name = "SculptTrim"
-	mi.mesh = st.commit()
+	mi.mesh = HoleBuilder.kept_mesh(st)
 	mi.material_override = mat
 	return mi
 
@@ -827,6 +828,6 @@ func support_mesh(layout: HoleLayout, bottom_y: float, mat: Material, only_cells
 		return null
 	var mi := MeshInstance3D.new()
 	mi.name = "DeckSupports"
-	mi.mesh = st.commit()
+	mi.mesh = HoleBuilder.kept_mesh(st)
 	mi.material_override = mat
 	return mi

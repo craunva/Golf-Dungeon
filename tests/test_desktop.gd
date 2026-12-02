@@ -535,7 +535,8 @@ func _test_milestone2() -> void:
 		var h := HoleData.load_json(path)
 		var holder := Node3D.new()
 		root.add_child(holder)
-		HoleBuilder.build(h, holder, HoleTheme.get_theme(h.theme))
+		# Unmerged, so the overlays are still their own nodes (test_perf checks the merge keeps them).
+		HoleBuilder.build(h, holder, HoleTheme.get_theme(h.theme), {"merge": false})
 		var overlays := holder.find_children("Felt*", "MeshInstance3D", true, false)
 		overlays.append_array(holder.find_children("SculptFelt*", "MeshInstance3D", true, false))
 		var all_grain := overlays.size() > 0

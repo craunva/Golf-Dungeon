@@ -359,6 +359,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 					groove.material_override = theme.material("stone_dark", 1)
 					groove.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y + 0.0015, xz.y))
 					groove.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					groove.set_meta("no_merge", true)   # tests look it up by name
 					root.add_child(groove)
 			"mead_horn", "brazier", "heal_spot":
 				# Recovery items and heal spots: no collision, the ball rolls through.
@@ -376,7 +377,229 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			_:
 				push_warning("Unknown object type '%s' skipped" % o.type)
 
+	if not preview and opts.get("merge", true):
+		merge_static(root)
 	return {"root": root, "cup_sensor": sensor, "cups": cups, "layout": layout, "enemies": enemies, "pickups": pickups}
+
+
+## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
+## mesh of a built hole (rails, posts, bank blocks, felt and slope overlays,
+## pit dressing, torch stone, tee plate, cup and flag) is merged into one mesh
+## per material and shadow setting, so a busy hole draws in a few dozen calls
+## instead of about 150. Looks are unchanged: same materials, vertices moved
+## into the hole's space (the felt overlays are already built there, which
+## the slope-line shader relies on). Collision shapes stay where they are.
+## A moving part's pieces are merged in its own space (they move as one).
+## Left alone: anything that animates or is looked up later (cutouts,
+## pickups, areas, the CSG floor, nodes with meta "no_merge"),
+## hidden nodes, and transparent materials (they need sorting).
+## Returns how many mesh nodes were merged away.
+static func merge_static(root: Node3D) -> int:
+	var groups := {}   # "material id:shadow" -> {mat, shadow, parts: [[mesh, surface, xf]]}
+	var taken: Array[MeshInstance3D] = []
+	_collect_static(root, Transform3D.IDENTITY, groups, taken)
+	if taken.size() < 2:
+		return 0
+	var keys := groups.keys()
+	keys.sort()
+	for k in keys.size():
+		var g: Dictionary = groups[keys[k]]
+		var mi := MeshInstance3D.new()
+		mi.name = "Merged%d" % k
+		mi.mesh = _merge_parts(g.parts)
+		mi.material_override = g.mat
+		mi.cast_shadow = g.shadow
+		root.add_child(mi)
+	for m in taken:
+		m.get_parent().remove_child(m)
+		m.free()
+	return taken.size()
+
+
+static func _collect_static(n: Node, xf: Transform3D, groups: Dictionary, taken: Array[MeshInstance3D]) -> void:
+	for c in n.get_children():
+		if c is AnimatableBody3D:
+			merge_static(c)   # a moving part's own pieces move together: merge them in its space
+			continue
+		if not (c is Node3D) or c is Cutout or c is Pickup or c is Area3D 				or c is CSGShape3D or c.has_meta("no_merge") or not (c as Node3D).visible or (c as Node3D).top_level:
+			continue
+		var cxf: Transform3D = xf * (c as Node3D).transform
+		if c is MeshInstance3D and _mergeable(c) and _rigid(cxf):
+			var mi := c as MeshInstance3D
+			for i in mi.mesh.get_surface_count():
+				var mat := mi.get_active_material(i)
+				var key := "%d:%d" % [mat.get_instance_id() if mat else 0, mi.cast_shadow]
+				if not groups.has(key):
+					groups[key] = {"mat": mat, "shadow": mi.cast_shadow, "parts": []}
+				(groups[key].parts as Array).append([mi.mesh, i, cxf])
+			taken.append(mi)
+		_collect_static(c, cxf, groups, taken)
+
+
+## Rotation and translation only (normals are moved by the plain basis,
+## which is only right without scaling or mirroring). The cup rim is
+## squashed, so it stays its own node.
+static func _rigid(xf: Transform3D) -> bool:
+	var b := xf.basis
+	return absf(b.x.length() - 1.0) < 1e-4 and absf(b.y.length() - 1.0) < 1e-4 and absf(b.z.length() - 1.0) < 1e-4 and b.determinant() > 0.0
+
+
+static func _mergeable(mi: MeshInstance3D) -> bool:
+	if mi.mesh == null or mi.get_child_count() > 0 or mi.material_overlay != null or mi.transparency > 0.0 or mi.skin != null:
+		return false
+	for i in mi.mesh.get_surface_count():
+		if mi.mesh is ArrayMesh and (mi.mesh as ArrayMesh).surface_get_primitive_type(i) != Mesh.PRIMITIVE_TRIANGLES:
+			return false
+		var mat := mi.get_active_material(i)
+		if mat is BaseMaterial3D and (mat as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			return false
+	return true
+
+
+## Meta on meshes the builder makes: their surface arrays, kept on the CPU.
+const ARRAYS_META := &"surface_arrays"
+
+
+## st.commit(), keeping a CPU copy of the arrays for merge_static: reading
+## a mesh back with surface_get_arrays waits on the GPU (about 100 ms a hole
+## with a window open; free in headless tests, which hid it).
+static func kept_mesh(st: SurfaceTool) -> ArrayMesh:
+	var arrays := st.commit_to_arrays()
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	m.set_meta(ARRAYS_META, [arrays])
+	return m
+
+
+## A surface's arrays without touching the GPU where possible.
+static func _surface_arrays(mesh: Mesh, surface: int) -> Array:
+	if mesh.has_meta(ARRAYS_META):
+		return mesh.get_meta(ARRAYS_META)[surface]
+	if mesh is BoxMesh and (mesh as BoxMesh).subdivide_width == 0 and (mesh as BoxMesh).subdivide_height == 0 			and (mesh as BoxMesh).subdivide_depth == 0:
+		return _box_arrays((mesh as BoxMesh).size)
+	if mesh is PrimitiveMesh:
+		# get_mesh_arrays reads back from the GPU too, so read each distinct
+		# shape (box size, post radius...) once; a hole has a few dozen.
+		var key := _primitive_key(mesh as PrimitiveMesh)
+		if not _primitive_arrays.has(key):
+			if _primitive_arrays.size() > 512:
+				_primitive_arrays.clear()
+			_primitive_arrays[key] = (mesh as PrimitiveMesh).get_mesh_arrays()
+		return _primitive_arrays[key]
+	return mesh.surface_get_arrays(surface)   # slow: reads back from the GPU
+
+
+static var _primitive_arrays := {}
+
+
+## A plain box's arrays made here (rails and blocks come in many sizes, so
+## caching read-backs did not help): 6 flat faces, outward normals, wound
+## like Godot's own meshes (clockwise seen from the front).
+static func _box_arrays(size: Vector3) -> Array:
+	var h := size / 2.0
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for n: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]:
+		# Two axes across the face, chosen so (u x v) points along n.
+		var u := Vector3(n.y, n.z, n.x) if n.x == 0.0 else Vector3(0, 0, -n.x)
+		var v := n.cross(u)
+		var base := verts.size()
+		for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			verts.append((n + u * c.x + v * c.y) * h)
+			normals.append(n)
+			uvs.append((c + Vector2.ONE) / 2.0)
+		# (u x v) = n, so corners go counter-clockwise seen from outside:
+		# reverse them for Godot's clockwise front faces.
+		indices.append_array([base, base + 2, base + 1, base, base + 3, base + 2])
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = verts
+	a[Mesh.ARRAY_NORMAL] = normals
+	a[Mesh.ARRAY_TEX_UV] = uvs
+	a[Mesh.ARRAY_INDEX] = indices
+	return a
+
+
+## Everything that shapes a primitive mesh (its stored properties).
+static func _primitive_key(m: PrimitiveMesh) -> String:
+	var parts: PackedStringArray = [m.get_class()]
+	for prop in m.get_property_list():
+		if prop.usage & PROPERTY_USAGE_STORAGE and prop.name != "material" and prop.name != "resource_name" 				and prop.name != "resource_local_to_scene" and prop.name != "resource_path":
+			parts.append(var_to_str(m.get(prop.name)))
+	return "|".join(parts)
+
+
+## One surface from many (mesh, surface, transform) parts: positions and
+## normals moved by each (rigid) transform with packed-array maths, UVs and
+## colours kept, indices offset.
+static func _merge_parts(parts: Array) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var all_arrays := []
+	var any_color := false
+	for p in parts:
+		var a := _surface_arrays(p[0], p[1])
+		all_arrays.append(a)
+		any_color = any_color or (a[Mesh.ARRAY_COLOR] != null and (a[Mesh.ARRAY_COLOR] as PackedColorArray).size() > 0)
+	for i in parts.size():
+		var a: Array = all_arrays[i]
+		var xf: Transform3D = parts[i][2]
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var n := v.size()
+		var base := verts.size()
+		verts.append_array(xf * v)
+		var nr = a[Mesh.ARRAY_NORMAL]
+		if nr != null and (nr as PackedVector3Array).size() == n:
+			normals.append_array(Transform3D(xf.basis, Vector3.ZERO) * (nr as PackedVector3Array))
+		else:
+			var up := PackedVector3Array()
+			up.resize(n)
+			up.fill(Vector3.UP)
+			normals.append_array(up)
+		var uv = a[Mesh.ARRAY_TEX_UV]
+		if uv != null and (uv as PackedVector2Array).size() == n:
+			uvs.append_array(uv)
+		else:
+			uvs.resize(base + n)   # zeros
+		if any_color:
+			var col = a[Mesh.ARRAY_COLOR]
+			if col != null and (col as PackedColorArray).size() == n:
+				colors.append_array(col)
+			else:
+				var white := PackedColorArray()
+				white.resize(n)
+				white.fill(Color.WHITE)
+				colors.append_array(white)
+		var idx = a[Mesh.ARRAY_INDEX]
+		if idx != null and (idx as PackedInt32Array).size() > 0:
+			if base == 0:
+				indices.append_array(idx)
+			else:
+				var from := indices.size()
+				indices.append_array(idx)
+				for k in range(from, indices.size()):
+					indices[k] += base
+		else:
+			var from := indices.size()
+			indices.resize(from + n)
+			for k in n:
+				indices[from + k] = base + k
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	if any_color:
+		arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
 
 
 ## Enemy object types (cardboard cutouts, CombatRules kinds).
@@ -529,8 +752,10 @@ static func _felt_overlay(tile: Dictionary, wc: Vector3i, n: int, theme: HoleThe
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.name = "FeltShape"
-	mi.mesh = st.commit()
+	mi.mesh = kept_mesh(st)
 	mi.material_override = grain_material(theme.palette.felt)
+	# 2 mm over the slab, which casts the same shadow: no extra shadow pass.
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
 
@@ -559,8 +784,9 @@ static func _slope_overlay(corners: Array, heights: Array[float], theme: HoleThe
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.name = "FeltSlope"
-	mi.mesh = st.commit()
+	mi.mesh = kept_mesh(st)
 	mi.material_override = grain_material(theme.palette.felt)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
 
@@ -658,7 +884,7 @@ static func _add_thin_rail(body: StaticBody3D, a: Vector3, b: Vector3, inward: V
 	for f in [[0, 1, 5, 4], [2, 3, 7, 6], [1, 3, 7, 5], [0, 2, 6, 4], [0, 1, 3, 2], [4, 5, 7, 6]]:
 		_quad(st, pts[f[0]], pts[f[1]], pts[f[2]], pts[f[3]], centre)
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = kept_mesh(st)
 	mi.material_override = theme.material("stone_light", 2)
 	body.add_child(mi)
 
@@ -811,7 +1037,7 @@ static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: Strin
 	body.add_child(cs)
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = kept_mesh(st)
 	# Triangle winding flips with the tile's rotation, so draw both sides.
 	var mat: BaseMaterial3D = theme.material("stone_light", 1).duplicate()
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -853,7 +1079,7 @@ static func _add_kicker(body: StaticBody3D, pos: Vector3, r: int, width: float, 
 			st.add_vertex(pts[i])
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = kept_mesh(st)
 	mi.transform = xf
 	var kmat: BaseMaterial3D = theme.material("stone_dark").duplicate()
 	kmat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -982,7 +1208,7 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 	st.create_from_arrays(arrays)
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = kept_mesh(st)
 	mi.position = pos + Vector3.UP * radius * 0.35
 	mi.rotation.y = deg_to_rad(r)
 	mi.material_override = theme.material("stone_light", 2)
