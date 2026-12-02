@@ -22,7 +22,7 @@ extends Node
 ##
 ## The connection itself comes from a NetTransport (ENet now, Steam later).
 
-const PROTOCOL := 2
+const PROTOCOL := 3   # 3: club poses carry the club length (VR stretches its shaft)
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -45,7 +45,7 @@ signal state_changed(state: Dictionary)
 signal ball_sample(from_id: int, t: float, pos: Vector3, rot: Quaternion)
 signal shot_started(from_id: int, shot: int, speed: float)
 ## A player's club (their only avatar), about 15 times a second.
-signal club_pose(from_id: int, xf: Transform3D, shown: bool)
+signal club_pose(from_id: int, xf: Transform3D, shown: bool, length: float)
 ## Combat: someone's ball tipped a cutout over (for the live animation; the
 ## referee only counts it from their stroke report).
 signal knock_seen(from_id: int, enemy_id: int)
@@ -487,13 +487,18 @@ func _ball(t: float, pos: Vector3, rot: Quaternion) -> void:
 		ball_sample.emit(id, t, pos, rot)
 
 
-func send_club(xf: Transform3D, shown: bool) -> void:
-	_club.rpc(xf, shown)
+## Our club (avatar) pose for the others. `club` is a PutterModel; its length
+## goes too, because the VR player's shaft stretches to keep the head on the
+## floor (without it a VR club looks to float or sink on other screens).
+func send_club(club: Node3D) -> void:
+	var head := club.get_node_or_null("Head") as Node3D
+	var length := -head.position.z if head else PutterModel.LENGTH
+	_club.rpc(club.global_transform, club.visible, length)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _club(xf: Transform3D, shown: bool) -> void:
-	club_pose.emit(multiplayer.get_remote_sender_id(), xf, shown)
+func _club(xf: Transform3D, shown: bool, length: float) -> void:
+	club_pose.emit(multiplayer.get_remote_sender_id(), xf, shown, length)
 
 
 ## Shooter: the stroke is over. `pos` is the floor point under the ball.

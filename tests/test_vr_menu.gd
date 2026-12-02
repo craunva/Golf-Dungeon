@@ -17,6 +17,7 @@ func _run() -> void:
 	await _test_scroll()
 	await _test_vr_hole_menu()
 	await _test_in_hole_menu()
+	await _test_vr_lobby()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -181,6 +182,109 @@ func _test_vr_hole_menu() -> void:
 		await process_frame
 
 
+## VR start menu -> Multiplayer -> VR lobby: keypad, hole stepper, host, start a
+## match, finish it, and A takes the host back to the lobby (Casey wanted to
+## test VR + desktop over LAN and the VR menu had no multiplayer).
+func _test_vr_lobby() -> void:
+	var menu_script: GDScript = load("res://scripts/hole_menu.gd")
+	var lobby_script: GDScript = load("res://scripts/net/lobby.gd")
+	menu_script.force_vr = true
+	lobby_script.force_vr = true
+	var menu: Node = load("res://menu.tscn").instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await _frames(5)
+	var mp: Button = menu.vr_panel.find_child("MultiplayerButton", true, false)
+	_check(mp != null, "the VR start menu has a Multiplayer button")
+	if mp == null:
+		menu_script.force_vr = false
+		lobby_script.force_vr = false
+		return
+	var right: VRPointer = menu.pointers[0]
+	right.set_physics_process(false)
+	var cam: Vector3 = menu.vr_camera.global_position
+	right.global_position = Vector3(cam.x + 0.15, 1.3, cam.z)
+	await _click(right, _over(menu.vr_panel, mp))
+	await _frames(5)
+	var lobby: Node = current_scene
+	_check(lobby != null and lobby.name == "Lobby" and lobby.is_vr and lobby.room != null,
+			"Multiplayer opens the lobby on a floating panel in VR")
+	if lobby == null or lobby.room == null:
+		menu_script.force_vr = false
+		lobby_script.force_vr = false
+		return
+	var panel: VRPanel = lobby.room.panel
+	var p: VRPointer = lobby.room.pointers[0]
+	p.set_physics_process(false)
+	cam = lobby.room.camera.global_position
+	p.global_position = Vector3(cam.x + 0.15, 1.3, cam.z)
+	_check(not lobby._name_edit.editable, "the name is not typed in VR (it comes from the settings)")
+
+	lobby._address_edit.text = "9"
+	var keypad: Node = panel.find_child("Keypad", true, false)
+	await _click(p, _over(panel, keypad.get_node("Key_Del")))
+	for k in ["1", "9", "2", "dot", "1", "6", "8", "dot", "0", "dot", "4", "2"]:
+		await _click(p, _over(panel, keypad.get_node("Key_" + k)))
+	_check(lobby._address_edit.text == "192.168.0.42", "the VR keypad types the host's IP (\"%s\")" % lobby._address_edit.text)
+
+	var session := NetSession.instance(self)
+	var port := 40000 + randi() % 4000
+	_check(lobby.host_game(port) == "" and session.is_host(), "hosting from the VR lobby")
+	await _frames(3)
+	var next: Button = panel.find_child("HoleNext", true, false)
+	_check(next != null and next.is_visible_in_tree() and not lobby._hole_pick.visible, "the host picks the hole with a < > stepper, not a drop-down")
+	var was: int = lobby._hole_pick.selected
+	await _click(p, _over(panel, next))
+	_check(lobby._hole_pick.selected == was + 1 and lobby._hole_label.text == lobby._hole_pick.get_item_text(was + 1),
+			"> moves to the next choice and shows it (%s)" % lobby._hole_label.text)
+	var want := -1
+	for i in lobby._holes.size():
+		if lobby._holes[i].get("path", "") == "res://holes/test_hole.json":
+			want = i
+	lobby._hole_pick.select(want)
+	await _click(p, _over(panel, panel.find_child("StartButton", true, false)))
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000 and (current_scene == null or current_scene.get("combat") == null or current_scene.combat.rules == null):
+		await process_frame
+	var game: Node = current_scene
+	_check(game != null and game.get("combat") != null and game.combat.session == session, "Start in the VR lobby starts a co-op match")
+	if game == null or game.get("combat") == null:
+		session.leave()
+		menu_script.force_vr = false
+		lobby_script.force_vr = false
+		return
+	await _frames(10)
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.game = game
+	game.add_child(vr)
+	await _frames(3)
+	vr.open_menu()
+	_check(vr._menu_leave.text == "Leave the game" and not vr._menu_reset.visible, "in a match the VR menu offers Leave the game and no Reset")
+	vr.close_menu()
+	game.take_putt(game.hole.cup - game.ball.global_position, 4.0)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and not game.combat.rules.is_finished():
+		await process_frame
+	game.is_vr = true
+	_check(game.combat.continue_label() == "Back to the lobby" and game.score_text().contains("A: back to the lobby"),
+			"after the hole the VR host is told A goes back to the lobby")
+	vr.open_menu()
+	_check(vr._menu_continue.visible and vr._menu_continue.text == "Back to the lobby", "and the VR menu has the same as a button")
+	vr.close_menu()
+	vr._on_button("ax_button", vr.right)
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000 and (current_scene == null or current_scene.name != "Lobby"):
+		await process_frame
+	_check(current_scene != null and current_scene.name == "Lobby" and current_scene.is_vr and session.active,
+			"A takes everyone back to the VR lobby, still connected")
+	session.leave()
+	menu_script.force_vr = false
+	lobby_script.force_vr = false
+	if current_scene:
+		current_scene.queue_free()
+	await process_frame
+
+
 func _test_in_hole_menu() -> void:
 	var main: Node = load("res://main.tscn").instantiate()
 	main.hole_path = "res://holes/test_hole.json"
@@ -214,6 +318,8 @@ func _test_in_hole_menu() -> void:
 	var by_text := {}
 	for b in buttons:
 		by_text[(b as Button).text.get_slice(":", 0)] = b
+	_check(by_text.has("Choose another hole") and by_text["Reset hole"].visible and not vr._menu_continue.visible,
+			"solo menu: Reset hole and Choose another hole, no Continue while the hole is on")
 	p.global_position = cam + Vector3(0.1, -0.3, 0)
 	var was: bool = vr.vignette_enabled
 	await _click(p, _over(vr.menu_panel, by_text["Comfort vignette"]))

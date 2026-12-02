@@ -288,7 +288,8 @@ func _test_combat_match() -> void:
 	var result_path := "user://net_peer_combat.json"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(result_path))
 	_check(session.host(port, "Host") == "", "hosting a combat match")
-	var pid := _spawn_peer(port, ["--name=Host", "--result=" + result_path])
+	# The guest plays as the VR player (cross-play: VR guest, desktop host).
+	var pid := _spawn_peer(port, ["--name=Host", "--result=" + result_path, "--vr"])
 	if not await _wait_players(session, 2):
 		_check(false, "combat guest joined")
 		OS.kill(pid)
@@ -317,6 +318,8 @@ func _test_combat_match() -> void:
 	var played: Node = null
 	var first := {}    # hole 1 as it ended: {rules, game, samples, cutouts}
 	var hole2_rules: CombatRules = null
+	var club_lengths := []   # the guest's club lengths the host saw, in cm
+	var club_frames := 0
 	while Time.get_ticks_msec() - t0 < 90000 and not director.state.over:
 		await process_frame
 		game = current_scene
@@ -340,6 +343,12 @@ func _test_combat_match() -> void:
 				first = {"rules": rules, "glue": game.net == null, "samples": cp.samples_received, "cutouts": cp.cutouts.size(),
 						"text": game.score_text()}
 			continue
+		if cp._clubs.has(guest):
+			club_frames += 1
+			var cm := roundi(float(cp._clubs[guest].get("length", 0.0)) * 100.0)
+			var head_cm := roundi(-((cp._clubs[guest].node as Node3D).get_node("Head") as Node3D).position.z * 100.0)
+			if cm == head_cm and not club_lengths.has(cm):
+				club_lengths.append(cm)
 		var gb := cp.remote_ball(guest)
 		if gb and first.is_empty():
 			if guest_start == Vector3.INF:
@@ -400,6 +409,12 @@ func _test_combat_match() -> void:
 				var mine: Dictionary = run.results[i].scores[id]
 				same = same and int(g.get("strokes", -1)) == mine.strokes and int(g.get("hearts", -1)) == mine.hearts
 		_check(same and r.lobby, "guest's strokes and hearts on both holes match the host's, and it followed to the lobby")
+		var vr_lengths: Array = r.get("vr_lengths", []).map(func(v): return int(v))
+		var common := vr_lengths.filter(func(v): return club_lengths.has(v))
+		_check(club_frames > 30 and common.any(func(v): return v != roundi(PutterModel.LENGTH * 100.0)),
+				"the host sees the VR guest's club at its stretched length (guest %s cm, host saw %s cm)" % [vr_lengths, club_lengths])
+		_check(String(r.get("vr_hearts", "")).contains(CombatPlay.HEART),
+				"the VR guest's hearts show on its club shaft (\"%s\")" % r.get("vr_hearts", ""))
 		_check(String(r.get("run_text", "")).contains("Run complete") and String(r.get("run_text", "")).contains("Waiting for the host"),
 				"the guest sees the run's scoreboard and waits for the host")
 	session.leave()

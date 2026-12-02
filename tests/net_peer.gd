@@ -5,7 +5,11 @@ extends SceneTree
 ## JSON file for the host test to check. Not a suite on its own (the runner
 ## only picks up test_*.gd).
 ##
-##   godot --headless --fixed-fps 90 --path . -s res://tests/net_peer.gd -- --port=24680 --name=Bot --result=user://net_peer_result.json [--leave-after=1]
+##   godot --headless --fixed-fps 90 --path . -s res://tests/net_peer.gd -- --port=24680 --name=Bot --result=user://net_peer_result.json [--leave-after=1] [--vr]
+##
+## --vr (cross-play): each combat hole swaps the desktop player for the VR
+## player (no headset, so its hands stay still), so the host sees a VR club
+## and the VR shaft shows the hearts. The bot still putts through take_putt.
 
 const TIMEOUT_MS := 60000
 
@@ -115,6 +119,19 @@ func _combat_step(game: Node) -> bool:
 		_host_tee = Vector3.INF
 		result.finished = false
 		result.holes = int(result.get("holes", 0)) + 1
+		if "--vr" in OS.get_cmdline_user_args():
+			_swap_to_vr(game)
+	if game.player and game.player.has_method("set_hearts_text"):
+		# Hold the putter hand at the waist, shaft pointing steeply down, as a
+		# standing player would: the shaft stretches to reach the floor.
+		var hand: Node3D = game.player.putter_hand
+		hand.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(-60), 0, 0)), Vector3(0.25, 1.05, -0.3))
+		var shaft: Label3D = game.player.shaft_hearts
+		if shaft.text != "":
+			result.vr_hearts = shaft.text
+		var len_cm := roundi(-(game.player.head as Node3D).position.z * 100.0)
+		if not (result.get("vr_lengths", []) as Array).has(len_cm):
+			result.vr_lengths = result.get("vr_lengths", []) + [len_cm]
 	result.hole_name = game.hole.hole_name
 	result.combat = true
 	result.samples = maxi(result.samples, cp.samples_received)
@@ -155,6 +172,19 @@ func _combat_step(game: Node) -> bool:
 			result.my_turns += 1
 			_log("combat putt %d in round %d" % [result.my_turns, cp.rules.round])
 	return true
+
+
+## Cross-play: play this hole as the VR player (as a headset guest would).
+func _swap_to_vr(game: Node) -> void:
+	var old: Node = game.player
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.name = "VRPlayer"
+	vr.game = game
+	game.player = vr
+	game.add_child(vr)
+	if old:
+		old.queue_free()
+	_log("playing as the VR player")
 
 
 func _write(path: String) -> void:

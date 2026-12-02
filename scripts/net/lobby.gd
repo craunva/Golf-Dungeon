@@ -1,6 +1,13 @@
 extends Control
-## Multiplayer lobby (desktop). Host a game or join one by IP, see who is in,
-## and (host) pick the hole, then start.
+## Multiplayer lobby. Host a game or join one by IP, see who is in, and (host)
+## pick the hole, then start.
+##
+## VR (2026-12-02, so a headset player can play with a desktop player): the
+## same panel floats in a VRMenuRoom and is used with the laser pointer. A
+## keypad under the IP field types the address (no keyboard in the headset),
+## and the hole choice is a < > stepper instead of a drop-down. The name comes
+## from the settings file (type it once on the desktop lobby; "VR player" if
+## none was saved).
 ##
 ## Same-PC testing: run the game twice, host in one, join 127.0.0.1 in the
 ## other. Command line shortcuts for that: `-- --name=Casey --host` or
@@ -24,6 +31,12 @@ var _hole_pick: OptionButton
 var _start_button: Button
 var _holes: Array[Dictionary] = []   # {label, path} or {label, difficulty}
 var _starting := false
+## Tests set this to build the VR lobby without a headset.
+static var force_vr := false
+var is_vr := false
+## VR only: the room, pointers and floating panel the lobby lives on.
+var room: VRMenuRoom
+var _hole_label: Label   # VR stepper's readout
 
 
 func _ready() -> void:
@@ -33,6 +46,7 @@ func _ready() -> void:
 	session.joined.connect(func(): _set_status("Joined. Waiting for the host to start."); _refresh())
 	session.failed.connect(func(reason): _set_status(reason); _refresh())
 	session.ended.connect(func(reason): _set_status(reason); _refresh())
+	is_vr = force_vr or _xr_available()
 	_build()
 	if NetSession.last_message != "":
 		_set_status(NetSession.last_message)
@@ -41,17 +55,31 @@ func _ready() -> void:
 	_cmdline_shortcuts.call_deferred()
 
 
+func _xr_available() -> bool:
+	if "--desktop" in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
+		return false
+	var xr := XRServer.find_interface("OpenXR")
+	return xr != null and xr.is_initialized()
+
+
 func _build() -> void:
-	var bg := ColorRect.new()
-	bg.color = UIStyle.BG.darkened(0.4)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
 	var panel := UIStyle.frame(0.95)
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(560, 0)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	add_child(panel)
+	if is_vr:
+		# The 2D canvas is not drawn in the headset: the panel goes on a quad.
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		room = VRMenuRoom.create(Vector2(520, 600), 0.85)
+		add_child(room)
+		room.panel.set_ui(panel)
+	else:
+		var bg := ColorRect.new()
+		bg.color = UIStyle.BG.darkened(0.4)
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(bg)
+		panel.set_anchors_preset(Control.PRESET_CENTER)
+		panel.custom_minimum_size = Vector2(560, 0)
+		panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+		add_child(panel)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
@@ -60,7 +88,8 @@ func _build() -> void:
 
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
-	_name_edit = _line(cfg.get_value("net", "name", "Player"), "Your name")
+	_name_edit = _line(cfg.get_value("net", "name", "VR player" if is_vr else "Player"), "Your name")
+	_name_edit.editable = not is_vr   # no keyboard in the headset
 	col.add_child(_row("Name", _name_edit))
 
 	# Not connected: host or join.
@@ -80,6 +109,8 @@ func _build() -> void:
 	var jrow := _row("Host IP", _address_edit)
 	jrow.add_child(join_b)
 	cbox.add_child(jrow)
+	if is_vr:
+		cbox.add_child(_build_keypad())
 	cbox.add_child(UIStyle.label("Same PC: join 127.0.0.1. Another PC: the host's local IP (ipconfig, IPv4 address).", 13, UIStyle.MUTED, true))
 
 	# Connected: who is here.
@@ -100,7 +131,13 @@ func _build() -> void:
 	for e in hole_choices():
 		_holes.append(e)
 		_hole_pick.add_item(e.label)
-	hbox.add_child(_row("Hole", _hole_pick))
+	if is_vr:
+		# A drop-down's popup is awkward with a laser: step through instead.
+		_hole_pick.visible = false
+		hbox.add_child(_hole_pick)
+		hbox.add_child(_build_hole_stepper())
+	else:
+		hbox.add_child(_row("Hole", _hole_pick))
 
 	_start_button = UIStyle.button("Start")
 	_start_button.name = "StartButton"
@@ -116,6 +153,68 @@ func _build() -> void:
 	var back := UIStyle.button("Back to the main menu")
 	back.pressed.connect(back_to_menu)
 	col.add_child(back)
+	if is_vr:
+		col.add_child(UIStyle.label("Point and pull the trigger.  A brings this panel in front of you.", 13, UIStyle.MUTED, true))
+
+
+## VR: digits, dot and delete for the host's IP address.
+func _build_keypad() -> Control:
+	var grid := GridContainer.new()
+	grid.name = "Keypad"
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	for k in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "Del"]:
+		var b := UIStyle.button(k, 18, 38)
+		b.name = "Key_" + ("dot" if k == "." else k)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(type_key.bind(k))
+		grid.add_child(b)
+	return grid
+
+
+## VR keypad press: add a digit or dot to the IP field, or delete the last one.
+func type_key(k: String) -> void:
+	if k == "Del":
+		_address_edit.text = _address_edit.text.left(-1)
+	elif _address_edit.text.length() < 15:
+		_address_edit.text += k
+
+
+## VR: "<  hole name  >" in place of the drop-down.
+func _build_hole_stepper() -> Control:
+	var r := HBoxContainer.new()
+	r.name = "HoleStepper"
+	r.add_theme_constant_override("separation", 6)
+	var prev := UIStyle.button("<", 20, 44)
+	prev.name = "HolePrev"
+	prev.custom_minimum_size.x = 44
+	prev.pressed.connect(step_hole.bind(-1))
+	r.add_child(prev)
+	_hole_label = UIStyle.label("", 16, UIStyle.TEXT, true)
+	_hole_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hole_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hole_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	r.add_child(_hole_label)
+	var next := UIStyle.button(">", 20, 44)
+	next.name = "HoleNext"
+	next.custom_minimum_size.x = 44
+	next.pressed.connect(step_hole.bind(1))
+	r.add_child(next)
+	step_hole(0)
+	return r
+
+
+## VR stepper: move the hole choice by `d` (wraps round).
+func step_hole(d: int) -> void:
+	var n := _hole_pick.item_count
+	if n == 0:
+		return
+	_hole_pick.select(posmod(maxi(_hole_pick.selected, 0) + d, n))
+	if _hole_label:
+		_hole_label.text = _hole_pick.get_item_text(_hole_pick.selected)
 
 
 ## What the host can pick: a 9-hole run on each heart setting, random holes
@@ -159,7 +258,7 @@ func _set_status(t: String) -> void:
 func _refresh() -> void:
 	var connected := session.active
 	_connect_box.visible = not connected
-	_name_edit.editable = not connected
+	_name_edit.editable = not connected and not is_vr
 	_room_box.visible = connected
 	_host_box.visible = session.is_host()
 	var lines: Array[String] = []

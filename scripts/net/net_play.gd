@@ -14,7 +14,7 @@ extends Node
 ## Ball samples per second from the shooter.
 const SEND_RATE := 30.0
 ## Club poses per second (the club is each player's avatar).
-const CLUB_RATE := 15.0
+const CLUB_RATE := 30.0   # 30 since VR cross-play: a VR swing is over in a few tenths of a second
 ## Watchers show the ball this far behind the newest sample.
 const INTERP_DELAY := 0.1
 ## A holed ball keeps streaming this long so others see it drop.
@@ -132,7 +132,7 @@ func _physics_process(delta: float) -> void:
 		_club_acc = 0.0
 		var club: Node3D = game.player.club_node() if game.player and game.player.has_method("club_node") else null
 		if club and club.is_inside_tree():
-			session.send_club(club.global_transform, club.visible)
+			session.send_club(club)
 
 
 func _process(delta: float) -> void:
@@ -280,7 +280,7 @@ static func make_ghost(player_name: String, color: Color, alpha := 0.45) -> Node
 	return root
 
 
-func _on_club(id: int, xf: Transform3D, shown: bool) -> void:
+func _on_club(id: int, xf: Transform3D, shown: bool, length: float = PutterModel.LENGTH) -> void:
 	if id == my_id() or turns == null or turns.player(id).is_empty():
 		return
 	if not _clubs.has(id):
@@ -291,6 +291,7 @@ func _on_club(id: int, xf: Transform3D, shown: bool) -> void:
 		_clubs[id] = {"node": n, "target": xf}
 	_clubs[id].target = xf
 	(_clubs[id].node as Node3D).visible = shown
+	PutterModel.set_length(_clubs[id].node, clampf(length, 0.3, 2.0))
 
 
 func _update_clubs() -> void:

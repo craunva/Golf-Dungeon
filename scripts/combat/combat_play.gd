@@ -22,7 +22,7 @@ extends Node
 ##     the enemy phase, so nothing about the hit itself needs syncing.
 
 const SEND_RATE := 30.0
-const CLUB_RATE := 15.0
+const CLUB_RATE := 30.0   # 30 since VR cross-play: a VR swing is over in a few tenths of a second
 const INTERP_DELAY := 0.1
 const HOLED_LINGER := 0.8
 const SHOT_TIMEOUT := 40.0
@@ -282,7 +282,7 @@ func _physics_process(delta: float) -> void:
 			_club_acc = 0.0
 			var club: Node3D = game.player.club_node() if game.player and game.player.has_method("club_node") else null
 			if club and club.is_inside_tree():
-				session.send_club(club.global_transform, club.visible)
+				session.send_club(club)
 
 
 func _process(delta: float) -> void:
@@ -346,7 +346,7 @@ func _on_shot_started(id: int, _round: int, speed: float) -> void:
 	PuttSound.play(game, (r.node as Node3D).global_position, speed)
 
 
-func _on_club(id: int, xf: Transform3D, shown: bool) -> void:
+func _on_club(id: int, xf: Transform3D, shown: bool, length: float = PutterModel.LENGTH) -> void:
 	if id == my_id() or rules == null or rules.player(id).is_empty():
 		return
 	if not _clubs.has(id):
@@ -356,7 +356,9 @@ func _on_club(id: int, xf: Transform3D, shown: bool) -> void:
 		n.global_transform = xf
 		_clubs[id] = {"node": n, "target": xf}
 	_clubs[id].target = xf
+	_clubs[id].length = length
 	(_clubs[id].node as Node3D).visible = shown
+	PutterModel.set_length(_clubs[id].node, clampf(length, 0.3, 2.0))
 
 
 # ---------------------------------------------------------------- state
@@ -1075,7 +1077,7 @@ func status_text(full := true) -> String:
 		if run:
 			lines.append(run_next_line())
 		elif session:
-			lines.append(("Enter: play it again" if rules.wiped else "Enter: back to the lobby") if session.is_host() else "Waiting for the host.")
+			lines.append(("%s: play it again" if rules.wiped else "%s: back to the lobby") % go_key() if session.is_host() else "Waiting for the host.")
 		else:
 			lines.append("R: play again   M: hole menu")
 	return "\n".join(lines)
@@ -1090,13 +1092,13 @@ func run_next_line() -> String:
 	if run.over and run_hole_done():
 		var head := "The run is over." if run.wiped else "Run complete!"
 		if session == null:
-			return head + "  Enter or M: back to the hole menu"
-		return head + ("  Enter: back to the lobby" if host else "  Waiting for the host.")
+			return head + ("  A: back to the hole menu" if _vr() else "  Enter or M: back to the hole menu")
+		return head + ("  %s: back to the lobby" % go_key() if host else "  Waiting for the host.")
 	var d := director()
 	if d and d.busy:
 		return "Making the next hole..."
 	if d and d.next_in >= 0.0:
-		return "Next hole in %d s  (Enter: go now)" % ceili(d.next_in)
+		return "Next hole in %d s  (%s: go now)" % [ceili(d.next_in), go_key()]
 	return "Next hole coming up..."
 
 
@@ -1138,16 +1140,51 @@ func _unhandled_input(event: InputEvent) -> void:
 	# the tree at once, and get_viewport() is null after that (the script
 	# error froze the game on a grey screen when run from the editor, Casey
 	# 2026-12-01, Enter on the scoreboard after falling on hole 9).
-	if run_state() and (k == KEY_ENTER or k == KEY_KP_ENTER):
-		get_viewport().set_input_as_handled()
+	if k == KEY_ENTER or k == KEY_KP_ENTER:
+		if run_state() or (session and session.is_host()):
+			get_viewport().set_input_as_handled()
+		continue_action()
+
+
+## The key that moves on after a hole: Enter on desktop, A in VR (the VR
+## player's A/X does this instead of jumping to the ball once the hole is over).
+func go_key() -> String:
+	return "A" if _vr() else "Enter"
+
+
+func _vr() -> bool:
+	return game != null and game.get("is_vr") == true
+
+
+## What Enter (desktop) or A / the pause menu's button (VR) would do now, as a
+## button label; "" when there is nothing to do (hole still on, or a client
+## waiting for the host).
+func continue_label() -> String:
+	if rules == null or not rules.is_finished():
+		return ""
+	var run := run_state()
+	if run:
+		if session and not session.is_host():
+			return ""
+		if run.over:
+			return "Back to the lobby" if session else "Back to the hole menu"
+		return "Next hole now" if director() else ""
+	if session and session.is_host():
+		return "Play it again" if rules.wiped else "Back to the lobby"
+	return ""
+
+
+## Do what continue_label() says. Returns false when there was nothing to do.
+func continue_action() -> bool:
+	if continue_label() == "":
+		return false
+	if run_state():
 		run_continue()
-		return
-	if session and session.is_host() and (k == KEY_ENTER or k == KEY_KP_ENTER):
-		get_viewport().set_input_as_handled()
-		if rules.wiped:
-			session.start_match(session.hole, true)
-		else:
-			session.back_to_lobby()
+	elif rules.wiped:
+		session.start_match(session.hole, true)
+	else:
+		session.back_to_lobby()
+	return true
 
 
 ## Run, after a hole (Enter): the next hole now, or once the run is over,

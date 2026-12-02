@@ -179,11 +179,12 @@ func _build_list_panel() -> PanelContainer:
 	ws.name = "WorkshopButton"
 	ws.pressed.connect(open_workshop, CONNECT_DEFERRED)
 	col.add_child(ws)
-	if not is_vr:   # the lobby is desktop only for now
-		var mp := UIStyle.button("Multiplayer (local network)")
-		mp.name = "MultiplayerButton"
-		mp.pressed.connect(open_lobby, CONNECT_DEFERRED)
-		col.add_child(mp)
+	# VR too (2026-12-02): the lobby builds its own floating panel in VR, so a
+	# headset player can host or join a desktop player.
+	var mp := UIStyle.button("Multiplayer (local network)")
+	mp.name = "MultiplayerButton"
+	mp.pressed.connect(open_lobby, CONNECT_DEFERRED)
+	col.add_child(mp)
 	_status = UIStyle.label("", 14, UIStyle.MUTED, true)
 	col.add_child(_status)
 
@@ -452,36 +453,7 @@ func _build_vr() -> void:
 ## Floor, light and backdrop for the VR menu, so the player is standing
 ## somewhere rather than floating in a void.
 func _build_vr_room() -> void:
-	var theme := HoleTheme.get_theme("dungeon")
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = theme.palette.shadow
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("#6A6390")
-	e.ambient_light_energy = 0.9
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.fog_enabled = true
-	e.fog_light_color = theme.palette.shadow
-	e.fog_density = 0.08
-	env.environment = e
-	add_child(env)
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-55, 30, 0)
-	key.light_color = Color("#F2D7A8")
-	key.light_energy = 0.9
-	key.shadow_enabled = true
-	key.directional_shadow_max_distance = 10.0
-	add_child(key)
-	var ground := MeshInstance3D.new()
-	var gm := CylinderMesh.new()
-	gm.top_radius = 6.0
-	gm.bottom_radius = 6.0
-	gm.height = 0.1
-	ground.mesh = gm
-	ground.position.y = -0.05
-	ground.material_override = theme.material("stone_light", 1)
-	add_child(ground)
+	VRMenuRoom.build_room(self)
 
 
 ## Stand the panel and the hole model in front of where the headset looks now.

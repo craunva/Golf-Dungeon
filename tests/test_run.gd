@@ -169,6 +169,11 @@ func _test_solo_run() -> void:
 	await _wait(func(): return cp.rules.is_finished())
 	_check(d.state.results.size() == 1 and game.glance_text().contains("Next hole in"),
 			"after the hole the run counts down to the next one (%s)" % game.glance_text().replace("\n", " | "))
+	game.is_vr = true   # VR has no Enter: A (or the pause menu's button) moves on
+	_check(game.glance_text().contains("A: go now") and cp.continue_label() == "Next hole now",
+			"in VR the countdown says A goes now (%s)" % game.glance_text().replace("
+", " | "))
+	game.is_vr = false
 	game.reset_hole()
 	_check(game.is_holed and game.strokes == 1, "R does not restart a hole in a run")
 	var game2: Node = await _wait_game(game)
