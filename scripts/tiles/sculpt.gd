@@ -689,10 +689,8 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 			var b: Vector3 = p[ec[1]]
 			HoleBuilder._quad(sides, a, b, down.call(b), down.call(a), inside)
 	var mesh := ArrayMesh.new()
-	top.set_material(top_mat)
-	top.commit(mesh)
-	sides.set_material(side_mat)
-	sides.commit(mesh)
+	HoleBuilder.add_kept_surface(mesh, top, top_mat)
+	HoleBuilder.add_kept_surface(mesh, sides, side_mat)
 	return mesh
 
 

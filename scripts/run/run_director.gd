@@ -149,13 +149,19 @@ func _start_thread(i: int) -> void:
 	var n := state.length
 	_thread = Thread.new()
 	_thread_index = i
-	_thread.start(func(): return RunState.make_hole(s, i, d, p, n))
+	_thread.start(func():
+		var h := RunState.make_hole(s, i, d, p, n)
+		if h:
+			HoleBuilder.bake_floor(h)   # its floor too, off the main thread (load hitch)
+		return h)
 
 
 func _take_thread() -> HoleData:
 	var h: HoleData = _thread.wait_to_finish()
 	_thread = null
 	_thread_index = -1
+	if h:
+		HoleBuilder.release_bake(h)
 	return h
 
 

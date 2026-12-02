@@ -95,6 +95,34 @@ func _ready() -> void:
 	_build_visual()
 
 
+## Shared per kind and side (and one wood), so cutouts on a hole do not
+## each bring new materials to set up on their first frame (2026-12-02
+## load-time pass). Nothing changes a cutout's material later.
+static var _materials := {}
+
+
+static func _picture_material(enemy_kind: String, side: int, tex: Texture2D) -> StandardMaterial3D:
+	var key := "%s:%d" % [enemy_kind, side]
+	if not _materials.has(key):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = tex
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		mat.alpha_scissor_threshold = 0.5
+		mat.roughness = 0.9
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_materials[key] = mat
+	return _materials[key]
+
+
+static func _wood_material() -> StandardMaterial3D:
+	if not _materials.has("wood"):
+		var wood := StandardMaterial3D.new()
+		wood.albedo_color = Color(0.45, 0.3, 0.18)
+		wood.roughness = 0.85
+		_materials["wood"] = wood
+	return _materials["wood"]
+
+
 func _build_visual() -> void:
 	var tex: Array = textures(kind)
 	var front: ImageTexture = tex[0]
@@ -107,21 +135,13 @@ func _build_visual() -> void:
 		var mesh := QuadMesh.new()
 		mesh.size = size
 		q.mesh = mesh
-		var mat := StandardMaterial3D.new()
-		mat.albedo_texture = tex[side]
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		mat.alpha_scissor_threshold = 0.5
-		mat.roughness = 0.9
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		q.material_override = mat
+		q.material_override = _picture_material(kind, side, tex[side])
 		q.position = Vector3(0, lift + size.y / 2, -0.004 if side == 1 else 0.004)
 		if side == 1:
 			q.rotation.y = PI
 		_tipper.add_child(q)
 	# The stand: a small wooden foot and a strut behind the picture.
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.45, 0.3, 0.18)
-	wood.roughness = 0.85
+	var wood := _wood_material()
 	var foot := MeshInstance3D.new()
 	var fm := BoxMesh.new()
 	fm.size = Vector3(body_width(kind), 0.04, THICKNESS)

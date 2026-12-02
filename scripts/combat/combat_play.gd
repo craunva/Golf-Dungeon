@@ -69,6 +69,19 @@ var _clubs := {}       # id -> {node, target}
 var _marks_root: Node3D
 var _cairns := {}      # player id -> Node3D
 var _marked_round := -1
+## Zone patches on show, by what they draw (_mark_key): unchanged marks keep
+## their node instead of being traced again on every state change.
+var _mark_nodes := {}
+## zone_reach results by centre and radius, kept while nothing on the hole
+## moves (no moving parts): rails and floor are fixed, cutouts and balls are
+## left out of the trace anyway. -1 = not decided yet.
+var _reach_cache := {}
+var _static_world := -1
+## Off-tree copies of patches already traced, by _mark_key: a slime marks
+## the same circle every round, and its new patch is copied from here (fresh
+## materials, since the enemy phase fades them) instead of traced again.
+## Patches only follow the floor, which never moves.
+var _mark_protos := {}
 var _countdown_shown := -1
 
 
@@ -493,10 +506,22 @@ func _color(id: int) -> Color:
 ## Marked attacks: a see-through red patch with a bright rim, lying on the
 ## floor and stopping where the zone does (rails, walls, drops).
 func _show_marks() -> void:
-	for c in _marks_root.get_children():
-		c.queue_free()
+	# Each patch traces the floor with a few hundred raycasts, and this runs
+	# on every state change (each shot report): keep patches whose mark is
+	# unchanged (2026-12-02 optimisation pass: 10-17 ms spikes mid-round).
 	var space := _space()
+	var keep := {}
 	for m in rules.marks:
+		var key := _mark_key(m)
+		if _mark_nodes.has(key) and is_instance_valid(_mark_nodes[key]) and not keep.has(key):
+			keep[key] = _mark_nodes[key]
+			continue
+		var node: Node3D
+		if _mark_protos.has(key):
+			node = _copy_patch(_mark_protos[key])
+			_marks_root.add_child(node)
+			keep[key] = node
+			continue
 		var col := zone_color(String(m.get("color", "red")))
 		if String(m.get("kind", "circle")) == "strip":
 			var arrow := Vector3.ZERO
@@ -504,12 +529,48 @@ func _show_marks() -> void:
 				arrow = m.push_dir
 			elif m.has("to"):
 				arrow = (m.b as Vector3) - (m.a as Vector3)   # the way the patroller slides
-			_marks_root.add_child(make_strip(m.a, m.b, float(m.width), col, arrow, space))
+			node = make_strip(m.a, m.b, float(m.width), col, arrow, space)
 		else:
-			_marks_root.add_child(make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space))
+			node = make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space)
+		if _mark_protos.size() >= 32:
+			for k in _mark_protos:
+				(_mark_protos[k] as Node).free()
+			_mark_protos.clear()
+		_mark_protos[key] = _copy_patch(node)
+		_marks_root.add_child(node)
+		keep[key] = node
+	for key in _mark_nodes:
+		if not keep.has(key) or keep[key] != _mark_nodes[key]:
+			if is_instance_valid(_mark_nodes[key]):
+				(_mark_nodes[key] as Node).queue_free()
+	_mark_nodes = keep
 	if not rules.marks.is_empty() and rules.round != _marked_round:
 		_marked_round = rules.round
 		CombatSound.play(game, rules.marks[0].center, "mark", -8.0)
+
+
+## A patch with the same meshes and its own materials.
+static func _copy_patch(src: Node3D) -> Node3D:
+	var n := src.duplicate() as Node3D
+	for part in n.get_children():
+		if part is MeshInstance3D and (part as MeshInstance3D).material_override:
+			(part as MeshInstance3D).material_override = (part as MeshInstance3D).material_override.duplicate()
+	return n
+
+
+func _exit_tree() -> void:
+	for k in _mark_protos:
+		(_mark_protos[k] as Node).free()
+	_mark_protos.clear()
+
+
+## Everything a mark patch is drawn from: same key, same patch.
+static func _mark_key(m: Dictionary) -> String:
+	var arrow: Variant = m.get("push_dir", null)
+	if arrow == null and m.has("to"):
+		arrow = (m.b as Vector3) - (m.a as Vector3)
+	return var_to_str([m.get("kind", "circle"), m.get("color", "red"), m.get("center"), m.get("radius"),
+			int(m.get("target", 0)) != 0, m.get("reach", []), m.get("a"), m.get("b"), m.get("width"), arrow])
 
 
 func mark_count() -> int:
@@ -581,6 +642,18 @@ func slide(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
 ## floor runs out, or where it steps up or down more than a slope would
 ## (a ledge). The rules keep the result with the mark (CombatRules.reach_fn).
 func zone_reach(center: Vector3, radius: float) -> Array:
+	if _static_world < 0 and game:
+		_static_world = 1 if game.find_children("*", "MovingPart", true, false).is_empty() else 0
+	var cache_key := [center, radius]
+	if _static_world == 1 and _reach_cache.has(cache_key):
+		return (_reach_cache[cache_key] as Array).duplicate()
+	var out := _trace_reach(center, radius)
+	if _static_world == 1 and _space() != null:
+		_reach_cache[cache_key] = out.duplicate()
+	return out
+
+
+func _trace_reach(center: Vector3, radius: float) -> Array:
 	var space := _space()
 	var out := []
 	if space == null:
@@ -617,10 +690,18 @@ func zone_reach(center: Vector3, radius: float) -> Array:
 	return out
 
 
+static var _floor_q: PhysicsRayQueryParameters3D
+
+
 ## The floor height under (x, z) near height `near_y` (NAN: no floor).
 static func floor_at(space: PhysicsDirectSpaceState3D, x: float, z: float, near_y: float) -> float:
-	var q := PhysicsRayQueryParameters3D.create(Vector3(x, near_y + 0.3, z), Vector3(x, near_y - 0.6, z), HoleBuilder.FLOOR_LAYER)
-	var hit := space.intersect_ray(q)
+	# One query object reused (a zone patch asks a few hundred times; making
+	# a new one each time was a good part of the cost). Main thread only.
+	if _floor_q == null:
+		_floor_q = PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.DOWN, HoleBuilder.FLOOR_LAYER)
+	_floor_q.from = Vector3(x, near_y + 0.3, z)
+	_floor_q.to = Vector3(x, near_y - 0.6, z)
+	var hit := space.intersect_ray(_floor_q)
 	return NAN if hit.is_empty() else float(hit.position.y)
 
 
@@ -686,7 +767,7 @@ static func make_zone(center: Vector3, radius: float, color: Color, rune := fals
 	var inner := []
 	for i in n:
 		var r: float = spoke.call(i)
-		outer.append((at.call(i, r) as Vector3) + Vector3(0, 0.002, 0))
+		outer.append((grid[i][rings - 1] as Vector3) + Vector3(0, 0.002, 0))   # the fill's outer ring: at(i, r)
 		inner.append((at.call(i, maxf(0.0, r - 0.035)) as Vector3) + Vector3(0, 0.002, 0))
 	for i in n:
 		var j := (i + 1) % n
@@ -836,6 +917,7 @@ func _sync_pickups(prev: CombatRules) -> void:
 func _play_enemy_phase(prev: CombatRules) -> void:
 	for c in cutouts.values():
 		(c as Cutout).attack()
+	_mark_nodes = {}   # these patches flash and go; the next marks get new ones
 	for z in _marks_root.get_children():
 		var tw := z.create_tween()
 		tw.tween_property(z, "scale", Vector3(1.08, 1, 1.08), 0.12)

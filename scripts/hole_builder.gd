@@ -75,28 +75,45 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var floor_phys := BallPhysics.floor_material()
 
 	# --- Floors ----------------------------------------------------------
-	var csg: Node3D
+	# Visible floor: one slab mesh per cell (felt on top, stone on the sides
+	# and below) and one per sculpted region, merged with the other static
+	# meshes. Collision: the CSG union of the same pieces and the cup cuts,
+	# baked to one trimesh (_bake_faces), so seams and the cup edge are what
+	# the live CSG floor had. (2026-12-02: the live union cost 20-45 ms on the
+	# first frame of every hole; see HANDOVER Performance.)
+	var floor_node: Node3D
 	if preview:
-		csg = Node3D.new()
+		floor_node = Node3D.new()
 	else:
-		var comb := CSGCombiner3D.new()
-		comb.use_collision = true
-		comb.collision_layer = 1 | FLOOR_LAYER
-		csg = comb
-	csg.name = "Floor"
-	root.add_child(csg)
-	var add_floor := func(m: Mesh, piece_name: String) -> void:
-		if preview:
-			var mi := MeshInstance3D.new()
-			mi.name = piece_name
-			mi.mesh = m
-			csg.add_child(mi)
-		else:
-			var piece := CSGMesh3D.new()
-			piece.name = piece_name
-			piece.mesh = m
-			csg.add_child(piece)
+		var body := StaticBody3D.new()
+		body.collision_layer = 1 | FLOOR_LAYER
+		floor_node = body
+	floor_node.name = "Floor"
+	root.add_child(floor_node)
 	var bottom: float = opts.get("bottom", data.min_floor_y() - BASE_THICKNESS)
+	var sculpt_layers: Array[Sculpt] = []
+	if not data.sculpt.is_empty():
+		sculpt_layers.assign(opts.get("sculpt", Sculpt.all(data)))
+	# A run bakes the next hole's floor on its thread (bake_floor): use that.
+	var baked: Dictionary = {} if preview or not only.is_empty() or opts.has("bottom") else data.get_meta(FLOOR_META, {})
+	if not baked.is_empty() and (baked.get("key", 0) != floor_key(data) or baked.has("csg")):
+		baked = {}   # changed since (an edit), or not released yet
+	var pieces: Array[Mesh] = []
+	if baked.is_empty():
+		pieces = _floor_meshes(data, bottom, sculpt_layers, theme.material("felt"), theme.material("stone_light", 1), only)
+	else:
+		# Made without materials: felt on top, stone on the sides and below.
+		pieces.assign(baked.meshes)
+		for m in pieces:
+			m.surface_set_material(0, theme.material("felt"))
+			m.surface_set_material(1, theme.material("stone_light", 1))
+	var piece_nodes: Array[MeshInstance3D] = []
+	for m in pieces:
+		var mi := MeshInstance3D.new()
+		mi.name = m.resource_name
+		mi.mesh = m
+		floor_node.add_child(mi)
+		piece_nodes.append(mi)
 	for tile in data.tiles:
 		var def := TileCatalog.get_def(tile.t)
 		if def.is_empty():
@@ -105,49 +122,35 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			var wc := HoleLayout.world_cell(tile, c)
 			if not inc.call(Vector2i(wc.x, wc.z)):
 				continue
-			# One slab per cell: felt on top, stone on the sides and below.
 			if def.get("mesh", 1) > 1:
-				add_floor.call(_shaped_slab_mesh(tile, wc, def.mesh, bottom, theme.material("felt"), theme.material("stone_light", 1)), "Slab")
 				root.add_child(_felt_overlay(tile, wc, def.mesh, theme))
 			else:
 				var corners := _cell_corners(wc)
 				var heights: Array[float] = []
 				for p in corners:
 					heights.append(HoleLayout.floor_height(tile, p))
-				add_floor.call(_slab_mesh(corners, heights, bottom, theme.material("felt"), theme.material("stone_light", 1)), "Slab")
 				var slope := _slope_overlay(corners, heights, theme)
 				if slope:
 					root.add_child(slope)
 
-	# Small sculpted floor squares (workshop): one closed mesh per region, in
-	# the same CSG union so tiles and squares make one seamless floor.
-	var sculpt_layers: Array[Sculpt] = []
-	if not data.sculpt.is_empty():
-		sculpt_layers.assign(opts.get("sculpt", Sculpt.all(data)))
-		for sculpt in sculpt_layers:
-			for m in sculpt.floor_meshes(bottom, theme.material("felt"), theme.material("stone_light", 1), only):
-				add_floor.call(m, "Sculpt" if sculpt.layer == 0 else "Deck")
-			var shape := sculpt.felt_overlay(theme.palette.felt, layout.cup_objects(), only)
-			if shape:
-				root.add_child(shape)
-			# Visual dressing: stone trim on open edges, posts under bridges.
-			var trim := sculpt.trim_mesh(theme.material("stone_light", 2), only)
-			if trim:
-				root.add_child(trim)
-			var posts_under := sculpt.support_mesh(layout, bottom, theme.material("stone_dark"), only)
-			if posts_under:
-				root.add_child(posts_under)
+	# Small sculpted floor squares (workshop): their meshes are floor pieces
+	# above, so tiles and squares make one seamless floor; here the dressing.
+	for sculpt in sculpt_layers:
+		var shape := sculpt.felt_overlay(theme.palette.felt, layout.cup_objects(), only)
+		if shape:
+			root.add_child(shape)
+		# Visual dressing: stone trim on open edges, posts under bridges.
+		var trim := sculpt.trim_mesh(theme.material("stone_light", 2), only)
+		if trim:
+			root.add_child(trim)
+		var posts_under := sculpt.support_mesh(layout, bottom, theme.material("stone_dark"), only)
+		if posts_under:
+			root.add_child(posts_under)
 
 	# --- Cups --------------------------------------------------------------
 	var sensor: Area3D = null
 	var cups: Array[Vector3] = []
-	var cup_spots: Array[Vector3] = []
-	for tile in data.tiles:
-		if TileCatalog.get_def(tile.t).get("feature", "") == "cup":
-			cup_spots.append(HoleData.cell_center(tile.x, tile.y, tile.z))
-	# Cups placed freely as objects (workshop), on tiles or small floor.
-	cup_spots.append_array(layout.cup_objects())
-	for cup_pos in cup_spots:
+	for cup_pos in _cup_spots(data, layout):
 		if not inc.call(cell_of.call(Vector2(cup_pos.x, cup_pos.z))):
 			continue
 		cups.append(cup_pos)
@@ -164,17 +167,32 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			root.add_child(disc)
 			_build_cup(root, cup_pos, theme, floor_phys)
 			continue
-		var cut := CSGCylinder3D.new()
-		cut.operation = CSGShape3D.OPERATION_SUBTRACTION
-		cut.radius = CUP_RADIUS
-		cut.height = 2.0
-		cut.sides = 32
-		cut.position = cup_pos
-		cut.material = theme.material("stone_dark", 1)
-		csg.add_child(cut)
 		var s := _build_cup(root, cup_pos, theme, floor_phys)
 		if sensor == null:
 			sensor = s
+	if not preview:
+		# The holes in the visible floor: only the pieces round a cup go
+		# through a small CSG cut (visual only, no collision).
+		if not cups.is_empty():
+			var cut_comb := CSGCombiner3D.new()
+			cut_comb.name = "CupCut"
+			floor_node.add_child(cut_comb)
+			for mi in piece_nodes:
+				if _near_cup(mi.mesh, cups):
+					var piece := CSGMesh3D.new()
+					piece.name = "Slab"
+					piece.mesh = CpuMesh.from_mesh(mi.mesh)
+					cut_comb.add_child(piece)
+					floor_node.remove_child(mi)
+					mi.free()
+			for cup_pos in cups:
+				cut_comb.add_child(_cup_cutter(cup_pos, theme.material("stone_dark", 1)))
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(baked.faces if not baked.is_empty() else _bake_faces(pieces, cups))
+		var cs := CollisionShape3D.new()
+		cs.name = "FloorShape"
+		cs.shape = shape
+		floor_node.add_child(cs)
 
 	# --- Rails, banks, posts ---------------------------------------------------
 	var walls := StaticBody3D.new()
@@ -471,6 +489,17 @@ static func kept_mesh(st: SurfaceTool) -> ArrayMesh:
 	return m
 
 
+## st.commit(mesh) with a material, keeping a CPU copy of the arrays like
+## kept_mesh (surfaces in order).
+static func add_kept_surface(mesh: ArrayMesh, st: SurfaceTool, mat: Material) -> void:
+	var arrays := st.commit_to_arrays()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
+	var kept: Array = mesh.get_meta(ARRAYS_META, [])
+	kept.append(arrays)
+	mesh.set_meta(ARRAYS_META, kept)
+
+
 ## A surface's arrays without touching the GPU where possible.
 static func _surface_arrays(mesh: Mesh, surface: int) -> Array:
 	if mesh.has_meta(ARRAYS_META):
@@ -617,6 +646,123 @@ static func object_point(o: Dictionary) -> Vector3:
 	return Vector3(xz.x, object_base(o), xz.y)
 
 
+## Meta on a HoleData set by bake_floor: {key, meshes, faces, csg}.
+const FLOOR_META := &"floor_baked"
+
+
+## What the floor depends on: the whole hole (tiles, small floor, cups
+## placed as objects), so any edit invalidates a baked floor.
+static func floor_key(data: HoleData) -> int:
+	return hash(data.to_json())
+
+
+## Bake the floor ahead into the hole's meta (FLOOR_META): its slab meshes
+## (no materials yet) and its collision faces (the same CSG union build makes:
+## every slab and sculpted region minus the cup cuts). RunDirector runs this
+## on its thread with the next hole, so build skips about 20-35 ms of
+## floor work on the main thread. Call release_bake(data) on the main
+## thread afterwards: the CSG nodes it made must be freed there (freeing
+## them on the thread crashed the renderer).
+static func bake_floor(data: HoleData) -> void:
+	var layout := HoleLayout.new(data)
+	var sculpt_layers: Array[Sculpt] = []
+	if not data.sculpt.is_empty():
+		sculpt_layers.assign(Sculpt.all(data))
+	var meshes := _floor_meshes(data, data.min_floor_y() - BASE_THICKNESS, sculpt_layers, null, null, {})
+	var comb := _union(meshes, _cup_spots(data, layout))
+	var shape := comb.bake_collision_shape()
+	data.set_meta(FLOOR_META, {"key": floor_key(data), "meshes": meshes, "csg": comb,
+			"faces": shape.get_faces() if shape else PackedVector3Array()})
+
+
+## Main thread, after bake_floor: free its CSG nodes.
+static func release_bake(data: HoleData) -> void:
+	var baked: Dictionary = data.get_meta(FLOOR_META, {})
+	if baked.has("csg"):
+		(baked.csg as Node).free()
+		baked.erase("csg")
+
+
+## Every floor piece: one slab per tile cell, one closed mesh per sculpted region.
+static func _floor_meshes(data: HoleData, bottom: float, sculpt_layers: Array[Sculpt], top_mat: Material, side_mat: Material, only: Dictionary) -> Array[Mesh]:
+	var out: Array[Mesh] = []
+	for tile in data.tiles:
+		var def := TileCatalog.get_def(tile.t)
+		if def.is_empty():
+			continue
+		for c in def.cells:
+			var wc := HoleLayout.world_cell(tile, c)
+			if not only.is_empty() and not only.has(Vector2i(wc.x, wc.z)):
+				continue
+			if def.get("mesh", 1) > 1:
+				out.append(_shaped_slab_mesh(tile, wc, def.mesh, bottom, top_mat, side_mat))
+				out[-1].resource_name = "Slab"
+			else:
+				var corners := _cell_corners(wc)
+				var heights: Array[float] = []
+				for p in corners:
+					heights.append(HoleLayout.floor_height(tile, p))
+				out.append(_slab_mesh(corners, heights, bottom, top_mat, side_mat))
+				out[-1].resource_name = "Slab"
+	for sculpt in sculpt_layers:
+		for m in sculpt.floor_meshes(bottom, top_mat, side_mat, only):
+			m.resource_name = "Sculpt" if sculpt.layer == 0 else "Deck"
+			out.append(m)
+	return out
+
+
+## Cup centres: cup tiles and cups placed freely as objects (workshop).
+static func _cup_spots(data: HoleData, layout: HoleLayout) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for tile in data.tiles:
+		if TileCatalog.get_def(tile.t).get("feature", "") == "cup":
+			out.append(HoleData.cell_center(tile.x, tile.y, tile.z))
+	out.append_array(layout.cup_objects())
+	return out
+
+
+static func _cup_cutter(cup_pos: Vector3, mat: Material) -> CSGCylinder3D:
+	var cut := CSGCylinder3D.new()
+	cut.operation = CSGShape3D.OPERATION_SUBTRACTION
+	cut.radius = CUP_RADIUS
+	cut.height = 2.0
+	cut.sides = 32
+	cut.position = cup_pos
+	cut.material = mat
+	return cut
+
+
+## The CSG union of the floor pieces minus the cups, baked off the tree
+## (exactly what the live CSG floor's collision was), fed from memory.
+static func _bake_faces(meshes: Array[Mesh], cup_spots: Array[Vector3]) -> PackedVector3Array:
+	var comb := _union(meshes, cup_spots)
+	var shape := comb.bake_collision_shape()
+	comb.free()
+	return shape.get_faces() if shape else PackedVector3Array()
+
+
+## The floor union as CSG nodes off the tree (bake its collision, then free).
+static func _union(meshes: Array[Mesh], cup_spots: Array[Vector3]) -> CSGCombiner3D:
+	var comb := CSGCombiner3D.new()
+	for m in meshes:
+		var piece := CSGMesh3D.new()
+		piece.mesh = CpuMesh.from_mesh(m)   # from memory: no GPU read-back
+		comb.add_child(piece)
+	for c in cup_spots:
+		comb.add_child(_cup_cutter(c, null))
+	return comb
+
+
+## Whether a floor piece reaches into a cup's cut (by its bounds).
+static func _near_cup(m: Mesh, cup_spots: Array[Vector3]) -> bool:
+	var box := m.get_aabb().grow(0.01)
+	for c in cup_spots:
+		if c.x + CUP_RADIUS >= box.position.x and c.x - CUP_RADIUS <= box.end.x \
+				and c.z + CUP_RADIUS >= box.position.z and c.z - CUP_RADIUS <= box.end.z:
+			return true
+	return false
+
+
 static func _cell_corners(wc: Vector3i) -> Array[Vector2]:
 	var c := Vector2(wc.x, wc.z) * TileCatalog.CELL
 	var h := TileCatalog.CELL / 2
@@ -639,16 +785,14 @@ static func _slab_mesh(corners: Array[Vector2], top_h: Array[float], bottom_y: f
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_quad(st, top[0], top[1], top[2], top[3], centre)
-	st.set_material(top_mat)
-	st.commit(mesh)
+	add_kept_surface(mesh, st, top_mat)
 	st = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_quad(st, bot[3], bot[2], bot[1], bot[0], centre)
 	for i in 4:
 		var j := (i + 1) % 4
 		_quad(st, top[i], bot[i], bot[j], top[j], centre)
-	st.set_material(side_mat)
-	st.commit(mesh)
+	add_kept_surface(mesh, st, side_mat)
 	return mesh
 
 
@@ -700,10 +844,8 @@ static func _shaped_slab_mesh(tile: Dictionary, wc: Vector3i, n: int, bottom_y: 
 				_quad(sides, a, d, down.call(d), down.call(a), inside)
 			if not solid.call(ix + 1, iz):
 				_quad(sides, b, e, down.call(e), down.call(b), inside)
-	top.set_material(top_mat)
-	top.commit(mesh)
-	sides.set_material(side_mat)
-	sides.commit(mesh)
+	add_kept_surface(mesh, top, top_mat)
+	add_kept_surface(mesh, sides, side_mat)
 	return mesh
 
 

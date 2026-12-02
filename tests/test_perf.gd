@@ -2,7 +2,10 @@ extends SceneTree
 ## Performance guards (Quest 2 pass, 2026-12-02): godot --headless --fixed-fps 90 --path . -s res://tests/test_perf.gd
 ## The static mesh merge in HoleBuilder keeps every triangle, material,
 ## shadow setting and collision shape, leaves moving and animated things
-## alone, and keeps a busy hole's mesh count (draw calls) down. The numbers
+## alone, and keeps a busy hole's mesh count (draw calls) down. Load time:
+## the baked floor collision is the live CSG floor's, triangle for triangle,
+## also when a run bakes it ahead on a thread; unchanged enemy zones are
+## reused instead of traced again. The numbers
 ## themselves come from tools/perf_probe.gd (see HANDOVER.md "Performance").
 
 var failures := 0
@@ -22,6 +25,11 @@ func _run() -> void:
 		_test_merge_keeps_everything(HoleData.load_json(path))
 	await _test_moving_parts_still_move()
 	_test_busy_hole_budget()
+	for path in ["res://holes/crypt_sampler.json", "res://holes/tile_showroom.json", "res://holes/sculpt_sampler.json",
+			"res://holes/bridge_sampler.json", "res://holes/v_room.json"]:
+		await _test_floor_matches_live_csg(HoleData.load_json(path))
+	_test_floor_baked_ahead()
+	await _test_zone_reuse()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -145,3 +153,115 @@ func _test_busy_hole_budget() -> void:
 	_check(cutouts >= 3, "it has enemies (%d cutouts)" % cutouts)
 	_check(c.surfaces <= MAX_SURFACES, "a busy combat hole draws at most %d mesh surfaces (%d)" % [MAX_SURFACES, c.surfaces])
 	holder.free()
+
+
+## Load time (2026-12-02): the floor collision is the CSG union baked off the
+## tree. It must be exactly what the live CSG floor gave (same triangles), so
+## the ball rolls the same.
+func _test_floor_matches_live_csg(h: HoleData) -> void:
+	var holder := _build(h, true)
+	var floor_body: StaticBody3D = holder.find_child("Floor", true, false)
+	var shape: ConcavePolygonShape3D = (floor_body.get_node("FloorShape") as CollisionShape3D).shape
+	_check(floor_body.collision_layer == 1 | HoleBuilder.FLOOR_LAYER, "%s: the floor body is on the floor layers" % h.hole_name)
+	# The old way: a live CSG combiner in the tree with the slab meshes and cup cuts.
+	var layout := HoleLayout.new(h)
+	var sl: Array[Sculpt] = []
+	if not h.sculpt.is_empty():
+		sl.assign(Sculpt.all(h))
+	var comb := CSGCombiner3D.new()
+	comb.use_collision = true
+	for m in HoleBuilder._floor_meshes(h, h.min_floor_y() - HoleBuilder.BASE_THICKNESS, sl, null, null, {}):
+		var piece := CSGMesh3D.new()
+		piece.mesh = m
+		comb.add_child(piece)
+	for c in HoleBuilder._cup_spots(h, layout):
+		comb.add_child(HoleBuilder._cup_cutter(c, null))
+	root.add_child(comb)
+	await process_frame   # a live CSG works out its shape on the next frames
+	await process_frame
+	var live := comb.bake_collision_shape()
+	_check(live != null and _tri_set(live.get_faces()) == _tri_set(shape.get_faces()),
+			"%s: floor collision is the same %d triangles the live CSG floor had" % [h.hole_name, shape.get_faces().size() / 3])
+	var cut := holder.find_child("CupCut", true, false) as CSGCombiner3D
+	_check(cut != null and not cut.use_collision, "%s: the cup holes are cut in a small visual-only CSG" % h.hole_name)
+	comb.free()
+	holder.free()
+
+
+## Triangles as sorted, rounded vertex triples (winding and order ignored).
+func _tri_set(f: PackedVector3Array) -> Array:
+	var out := []
+	for i in range(0, f.size(), 3):
+		var t := [f[i].snapped(Vector3.ONE * 1e-4), f[i + 1].snapped(Vector3.ONE * 1e-4), f[i + 2].snapped(Vector3.ONE * 1e-4)]
+		t.sort()
+		out.append(var_to_str(t))
+	out.sort()
+	return out
+
+
+## A run bakes the next hole's floor on its thread; build then uses it, and
+## an edit afterwards makes build bake again.
+func _test_floor_baked_ahead() -> void:
+	var h := HoleData.load_json("res://holes/crypt_sampler.json")
+	var th := Thread.new()
+	th.start(func(): HoleBuilder.bake_floor(h))
+	th.wait_to_finish()
+	HoleBuilder.release_bake(h)
+	var baked: Dictionary = h.get_meta(HoleBuilder.FLOOR_META, {})
+	_check(not baked.is_empty() and not baked.has("csg") and (baked.faces as PackedVector3Array).size() > 0,
+			"the floor bakes on a thread, and its CSG nodes are freed on the main thread")
+	var fresh := _build(HoleData.load_json("res://holes/crypt_sampler.json"), true)
+	var used := _build(h, true)
+	var faces_of := func(n: Node) -> PackedVector3Array:
+		return ((n.find_child("FloorShape", true, false) as CollisionShape3D).shape as ConcavePolygonShape3D).get_faces()
+	_check(faces_of.call(used) == baked.faces and _tri_set(faces_of.call(used)) == _tri_set(faces_of.call(fresh)),
+			"build uses the baked floor, and it matches one built on the spot")
+	var a := _census(fresh)
+	var b := _census(used)
+	_check(a.tris == b.tris, "the baked slab meshes look the same (same triangles per material)")
+	h.tiles[0].y += 1   # an edit after baking
+	var edited := _build(h, true)
+	_check(faces_of.call(edited) != baked.faces, "an edit after baking builds the floor again")
+	for n in [fresh, used, edited]:
+		n.free()
+
+
+## Enemy zones: a mark that has not changed keeps its patch (each one is a
+## few hundred floor raycasts), and with nothing moving on the hole a zone's
+## reach is traced once.
+func _test_zone_reuse() -> void:
+	var h := HoleData.load_json("res://holes/crypt_sampler.json")
+	for e in CombatRules.place_enemies(h, 5, [CombatRules.SLIME, CombatRules.CASTER]):
+		h.objects.append(CombatRules.enemy_object(e))
+	var game: Node = load("res://main.tscn").instantiate()
+	game.hole_data = h
+	root.add_child(game)
+	var cp: CombatPlay = game.combat
+	var cuts: Array = cp.cutouts.values()
+	var woods := cuts.map(func(c): return (c.find_child("Tipper", true, false).get_child(2) as MeshInstance3D).material_override)
+	_check(cuts.size() == 2 and woods[0] == woods[1], "cutouts share their materials (nothing new to set up per cutout)")
+	var t0 := Time.get_ticks_msec()
+	while (cp.rules == null or cp.rules.marks.is_empty()) and Time.get_ticks_msec() - t0 < 5000:
+		await process_frame
+	var before := cp._marks_root.get_children().filter(func(n): return not n.is_queued_for_deletion())
+	var d := cp.rules.to_dict()
+	d.version = cp.rules.version + 1
+	cp.apply_state(d)   # a new state with the same marks (as after a shot report)
+	await process_frame
+	var after := cp._marks_root.get_children().filter(func(n): return not n.is_queued_for_deletion())
+	_check(before.size() == 2 and after == before, "unchanged marks keep their patches (%d)" % after.size())
+	var m: Dictionary = cp.rules.marks[0]
+	var traced := cp._trace_reach(m.center, m.radius)
+	_check(cp.zone_reach(m.center, m.radius) == traced and cp._reach_cache.size() >= 1,
+			"a zone's reach is cached and the same as tracing it again")
+	game.free()
+	await process_frame
+	var mh := HoleData.load_json("res://holes/moving_sampler.json")
+	var g2: Node = load("res://main.tscn").instantiate()
+	g2.hole_data = mh
+	root.add_child(g2)
+	await process_frame
+	(g2.combat as CombatPlay).zone_reach(mh.tee, 0.5)
+	_check((g2.combat as CombatPlay)._reach_cache.is_empty(), "with moving parts on the hole, reach is traced every time")
+	g2.free()
+	await process_frame
