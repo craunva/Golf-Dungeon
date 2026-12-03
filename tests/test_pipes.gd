@@ -126,6 +126,37 @@ func _test_play(h: HoleData) -> void:
 		if ball.global_position.z < -2.4:
 			break
 	_check(not dropped, "a firm putt skims over the mouth")
+	# The desktop follow camera holds while the ball is in the pipe, then
+	# cuts to the exit (no glide across that gives the trick away).
+	var cam: Camera3D = main.player.camera if "camera" in main.player else null
+	if cam:
+		var shot2 := HolePlanner.new(h).next_shot(h.tee)
+		ball.place(h.tee)
+		for i in 10:
+			await physics_frame
+		main.take_putt(shot2.dir, shot2.speed)
+		var held := true
+		var held_at := Vector3.INF
+		var jump := 0.0
+		var last := cam.global_position
+		var was_in := false
+		for i in 600:
+			await process_frame
+			var now := cam.global_position
+			if ball.in_pipe():
+				if held_at == Vector3.INF:
+					held_at = now
+				held = held and now.distance_to(held_at) < 0.01
+				was_in = true
+			elif was_in:
+				# process_frame fires before the camera's own _process, so
+				# look at the next couple of frames' moves.
+				jump = maxf(jump, now.distance_to(last))
+				if jump > 1.0 or i > 590:
+					break
+			last = now
+		_check(was_in and held, "the camera holds still while the ball is in the pipe")
+		_check(jump > 1.0, "and cuts to the exit when it comes out (%.2f m in one frame)" % jump)
 	main.queue_free()
 	await process_frame
 

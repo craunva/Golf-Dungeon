@@ -257,7 +257,7 @@ func _finish(holed: bool) -> void:
 	var ball: GolfBall = game.ball
 	var pos: Vector3 = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
 	if session:
-		session.send_ball(_clock, ball.global_position, ball.quaternion)
+		session.send_ball(_clock, ball.global_position, ball.quaternion, ball.in_pipe())
 		session.report_combat_shot(_round_no, pos, holed, _falls, _knocked.duplicate())
 	else:
 		referee.shot_done(my_id(), _round_no, pos, holed, _falls, _knocked.duplicate())
@@ -292,7 +292,7 @@ func _physics_process(delta: float) -> void:
 			_send_acc += delta
 			if _send_acc >= 1.0 / SEND_RATE:
 				_send_acc = 0.0
-				session.send_ball(_clock, ball.global_position, ball.quaternion)
+				session.send_ball(_clock, ball.global_position, ball.quaternion, ball.in_pipe())
 		if _holed_t >= 0.0:
 			_holed_t += delta
 			if _holed_t >= HOLED_LINGER:
@@ -339,6 +339,7 @@ func _replay(r: Dictionary) -> void:
 	var last: Array = s[-1]
 	if t >= last[0] or s.size() == 1:
 		node.global_position = last[1]
+		node.visible = not last[3]
 		return
 	var i := s.size() - 2
 	while i > 0 and s[i][0] > t:
@@ -346,10 +347,16 @@ func _replay(r: Dictionary) -> void:
 	var a: Array = s[i]
 	var b: Array = s[i + 1]
 	var k := clampf((t - a[0]) / maxf(b[0] - a[0], 1e-4), 0.0, 1.0)
+	if a[3] or b[3]:
+		var at: Array = b if k >= 1.0 else a   # a hidden pipe: no sliding, hidden inside
+		node.global_position = at[1]
+		node.visible = not at[3]
+		return
+	node.visible = true
 	node.global_position = (a[1] as Vector3).lerp(b[1], k)
 
 
-func _on_sample(id: int, t: float, pos: Vector3, _rot: Quaternion) -> void:
+func _on_sample(id: int, t: float, pos: Vector3, _rot: Quaternion, hidden := false) -> void:
 	if id == my_id() or not _remote.has(id):
 		return
 	var r: Dictionary = _remote[id]
@@ -360,7 +367,7 @@ func _on_sample(id: int, t: float, pos: Vector3, _rot: Quaternion) -> void:
 		r.offset = _clock - t
 	elif t <= s[-1][0]:
 		return
-	s.append([t, pos, Quaternion.IDENTITY])
+	s.append([t, pos, Quaternion.IDENTITY, hidden])
 	samples_received += 1
 	if s.size() > 90:
 		s.remove_at(0)

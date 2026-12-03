@@ -105,7 +105,7 @@ func _finish(holed: bool) -> void:
 	_shooting = false
 	_awaiting = true
 	var ball: GolfBall = game.ball
-	session.send_ball(_clock, ball.global_position, ball.quaternion)
+	session.send_ball(_clock, ball.global_position, ball.quaternion, ball.in_pipe())
 	var pos: Vector3 = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
 	session.report_shot(_shot_no, pos, holed, _penalties)
 
@@ -120,7 +120,7 @@ func _physics_process(delta: float) -> void:
 		_send_acc += delta
 		if _send_acc >= 1.0 / SEND_RATE:
 			_send_acc = 0.0
-			session.send_ball(_clock, ball.global_position, ball.quaternion)
+			session.send_ball(_clock, ball.global_position, ball.quaternion, ball.in_pipe())
 		if _holed_t >= 0.0:
 			_holed_t += delta
 			if _holed_t >= HOLED_LINGER:
@@ -151,6 +151,7 @@ func _replay(ball: GolfBall) -> void:
 	var last: Array = _samples[-1]
 	if t >= last[0] or _samples.size() == 1:
 		ball.show_at(last[1], last[2], Vector3.ZERO)
+		ball.visible = not last[3]
 		return
 	var i := _samples.size() - 2
 	while i > 0 and _samples[i][0] > t:
@@ -163,17 +164,25 @@ func _replay(ball: GolfBall) -> void:
 	var pb: Vector3 = b[1]
 	var ra: Quaternion = a[2]
 	var rb: Quaternion = b[2]
+	if a[3] or b[3]:
+		# In or out of a hidden pipe: no sliding between the mouth and the
+		# exit; hidden until the ball is out.
+		var at: Array = b if k >= 1.0 else a
+		ball.show_at(at[1], at[2], Vector3.ZERO)
+		ball.visible = not at[3]
+		return
+	ball.visible = true
 	ball.show_at(pa.lerp(pb, k), ra.slerp(rb, k), (pb - pa) / span)
 
 
-func _on_sample(id: int, t: float, pos: Vector3, rot: Quaternion) -> void:
+func _on_sample(id: int, t: float, pos: Vector3, rot: Quaternion, hidden := false) -> void:
 	if id == my_id() or turns == null or turns.current != id:
 		return
 	if _samples.is_empty():
 		_sample_offset = _clock - t
 	elif t <= _samples[-1][0]:
 		return
-	_samples.append([t, pos, rot])
+	_samples.append([t, pos, rot, hidden])
 	samples_received += 1
 	if _samples.size() > 90:
 		_samples.remove_at(0)

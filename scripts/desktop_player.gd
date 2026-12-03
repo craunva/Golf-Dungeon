@@ -169,6 +169,10 @@ var _yaw_at_putt := 0.0
 var _fell := false
 var _ground_y := 0.0
 var _freeze_cam := false
+## The followed ball went into a hidden pipe: hold the camera, then cut to
+## the exit when it comes out (no glide that gives the trick away).
+var _piped := false
+var _snap_cam := false
 var _settle_t := INF
 var _min_cup_dist := INF
 var _slowmo_used := false
@@ -760,7 +764,9 @@ func _place_camera(delta: float) -> void:
 	var offset := Basis.from_euler(Vector3(view[1], view[0], 0)) * Vector3(0, 0, view[2])
 	var stand_pos := _clear_of_walls(ball_pos, ball_pos + offset)
 	var pos := stand_pos
-	if _freeze_cam:
+	if _snap_cam:
+		_snap_cam = false   # out of a pipe: cut straight to the exit
+	elif _freeze_cam:
 		pos = camera.global_position   # watch the fall from the edge
 	elif _following or _settle_t < SETTLE_TIME:
 		var rate := 6.0 if _following else 10.0
@@ -820,6 +826,18 @@ func _on_rest() -> void:
 
 
 func _update_follow(delta: float, ball: GolfBall) -> void:
+	var in_pipe := ball.in_pipe() or (ball.puppet and not ball.visible)
+	if in_pipe:
+		_piped = true
+		_freeze_cam = true
+		return
+	if _piped:
+		_piped = false
+		_freeze_cam = false
+		_snap_cam = true
+		var fv := ball.travel_velocity()
+		if Vector2(fv.x, fv.z).length() > 0.05:
+			_follow_yaw = atan2(-fv.x, -fv.z)
 	var p := ball.global_position
 	var v := ball.travel_velocity()
 	var flat := Vector3(v.x, 0, v.z)

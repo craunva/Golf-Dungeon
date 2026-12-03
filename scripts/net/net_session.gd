@@ -22,7 +22,7 @@ extends Node
 ##
 ## The connection itself comes from a NetTransport (ENet now, Steam later).
 
-const PROTOCOL := 5   # 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports
+const PROTOCOL := 6   # 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -42,7 +42,7 @@ signal ended(reason: String)
 ## New match state from the host (TurnManager.to_dict() plus "clock").
 signal state_changed(state: Dictionary)
 ## A ball position streamed by the shooter (t = shooter's clock, seconds).
-signal ball_sample(from_id: int, t: float, pos: Vector3, rot: Quaternion)
+signal ball_sample(from_id: int, t: float, pos: Vector3, rot: Quaternion, hidden: bool)
 signal shot_started(from_id: int, shot: int, speed: float)
 ## A player's club (their only avatar), about 15 times a second.
 signal club_pose(from_id: int, xf: Transform3D, shown: bool, length: float)
@@ -513,15 +513,16 @@ func _may_stream(id: int) -> bool:
 
 
 ## Shooter: one ball sample (unreliable: a lost one is just skipped).
-func send_ball(t: float, pos: Vector3, rot: Quaternion) -> void:
-	_ball.rpc(t, pos, rot)
+## `hidden`: the ball is inside a hidden pipe (watchers hide it too).
+func send_ball(t: float, pos: Vector3, rot: Quaternion, hidden := false) -> void:
+	_ball.rpc(t, pos, rot, hidden)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _ball(t: float, pos: Vector3, rot: Quaternion) -> void:
+func _ball(t: float, pos: Vector3, rot: Quaternion, hidden: bool) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if _may_stream(id):
-		ball_sample.emit(id, t, pos, rot)
+		ball_sample.emit(id, t, pos, rot, hidden)
 
 
 ## Our club (avatar) pose for the others. `club` is a PutterModel; its length

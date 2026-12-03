@@ -478,7 +478,7 @@ func _enter_pipe() -> void:
 	var run: float = Vector2(to.x - _cup.x, to.z - _cup.z).length() + absf(drop)
 	_pipe = {"pp": pp, "t": 0.0, "time": maxf(0.4, run * 1.3 / BallPhysics.PIPE_TRAVEL_SPEED),
 			"speed": BallPhysics.pipe_exit_speed(speed_in, drop),
-			"from": _cup + Vector3(0, RADIUS, 0), "to": to}
+			"from": _cup - Vector3(0, RADIUS * 3, 0), "to": to}
 	_cup_mode = CupMode.NONE
 	collision_mask = 0
 	freeze = true
@@ -487,14 +487,15 @@ func _enter_pipe() -> void:
 	visible = false
 
 
-## Out of sight it glides along the floor from mouth to exit (so cameras
-## following it pan across), then rolls out of the exit.
+## Out of sight it waits just under the mouth for the trip's time (cameras
+## hold there: Casey found a camera gliding across to the exit gave away
+## that there is no real pipe), then rolls out of the exit.
 func _carry_through_pipe(delta: float) -> void:
 	_pipe.t += delta
-	var k := clampf(_pipe.t / _pipe.time, 0.0, 1.0)
-	global_position = (_pipe.from as Vector3).lerp(_pipe.to, k)
-	if k < 1.0:
+	global_position = _pipe.from
+	if _pipe.t < _pipe.time:
 		return
+	global_position = _pipe.to
 	var dir: Vector3 = _pipe.pp.dir
 	var speed: float = _pipe.speed
 	_pipe = {}

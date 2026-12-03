@@ -251,12 +251,18 @@ func _test_guest_holes_first() -> void:
 	var shot: int = session.turns.shot
 	session.shot_started.emit(7, shot, 2.0)
 	var top := h.cup + Vector3(0, GolfBall.RADIUS, 0)
+	var hid_seen := false
 	for i in 30:
 		var k := i / 29.0
-		session.ball_sample.emit(7, i / 90.0, (h.tee + Vector3(0, GolfBall.RADIUS, 0)).lerp(top, k), Quaternion.IDENTITY)
+		# Samples 8-13 say the ball is inside a hidden pipe: the watcher hides it.
+		session.ball_sample.emit(7, i / 90.0, (h.tee + Vector3(0, GolfBall.RADIUS, 0)).lerp(top, k), Quaternion.IDENTITY, i >= 8 and i <= 13)
 		await physics_frame
+		hid_seen = hid_seen or not game.ball.visible
+	for i in 10:
+		await physics_frame
+	_check(hid_seen and game.ball.visible, "a guest's ball in a hidden pipe vanishes on the host's screen and comes back out")
 	for i in 15:   # drop into the cup
-		session.ball_sample.emit(7, (30 + i) / 90.0, h.cup + Vector3(0, GolfBall.RADIUS - 0.004 * i, 0), Quaternion.IDENTITY)
+		session.ball_sample.emit(7, (30 + i) / 90.0, h.cup + Vector3(0, GolfBall.RADIUS - 0.004 * i, 0), Quaternion.IDENTITY, false)
 		await physics_frame
 	for i in 20:
 		await physics_frame
