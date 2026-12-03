@@ -1,0 +1,53 @@
+{
+  "format": "golfdungeon.setpiece",
+  "hole": {
+    "author": "",
+    "catalog_version": 1,
+    "clear": "hole_out",
+    "enclosure": "indoor",
+    "format": "golfdungeon.hole",
+    "id": "sample3",
+    "name": "Bowl Cup",
+    "objects": [],
+    "open_edges": [],
+    "par": 2,
+    "rails": [],
+    "sculpt": [],
+    "sculpt_rails": [],
+    "theme": "dungeon",
+    "tiles": [
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "room_cup",
+        "x": 0,
+        "y": 0,
+        "z": -1
+      },
+      {
+        "r": 0,
+        "t": "bowl",
+        "x": 1,
+        "y": 0,
+        "z": -1
+      }
+    ],
+    "version": 4
+  },
+  "name": "Bowl Cup",
+  "random_ok": true,
+  "version": 1
+}

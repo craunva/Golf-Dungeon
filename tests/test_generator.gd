@@ -22,6 +22,9 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	# The built-in generator on its own: Casey's set pieces (the library's
+	# "Random: yes" ones) are tested in test_set_pieces.
+	HoleGenerator.set_pool([])
 	_test_planner_on_handmade_holes()
 	_test_rules()
 	_test_determinism()

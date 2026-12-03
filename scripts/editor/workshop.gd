@@ -257,7 +257,7 @@ func _build_desktop() -> void:
 	_ui.offset_left = 16
 	_ui.offset_top = 16
 	_ui.offset_bottom = -16
-	_ui.custom_minimum_size = Vector2(420, 0)
+	_ui.custom_minimum_size = Vector2(PALETTE_SIZE.x, 0)
 	layer_ui.add_child(_ui)
 
 

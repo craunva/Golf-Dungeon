@@ -14,18 +14,20 @@ func _build_ui() -> void:
 	tabs.add_theme_constant_override("separation", 4)
 	col.add_child(tabs)
 	for page in ["Tiles", "Objects", "Pieces", "Hole", "Open"]:
-		var b := _button(page, func(): _show_page(page), 16)
+		var b := _button(page, func(): _show_page(page), 16, 38)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.toggle_mode = true
+		_tab_buttons[page] = b
 		tabs.add_child(b)
 	# Tools in a grid: seven in one row made the panel wider than its quad,
 	# so the right-hand buttons were off the edge in VR (Casey, 2026-11-29).
 	var tools := GridContainer.new()
-	tools.columns = 4
+	tools.columns = 5
 	tools.add_theme_constant_override("h_separation", 4)
 	tools.add_theme_constant_override("v_separation", 4)
 	col.add_child(tools)
 	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten"]:
-		var b := _button(t.capitalize(), func(): set_tool(t), 16)
+		var b := _button(t.capitalize(), func(): set_tool(t), 15, 34)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		_tool_buttons[t] = b
@@ -67,59 +69,79 @@ func _build_ui() -> void:
 	stack.custom_minimum_size = Vector2(0, 300)
 	col.add_child(stack)
 
-	# Tiles: every catalog tile, so new tiles show up without editor changes.
+	# Tiles and Objects: a row of category tabs, the name of what the
+	# pointer is over (or the brush), and a grid of picture buttons
+	# (PaletteIcons; text until the pictures are ready, and in tests).
+	# Every catalog tile is listed, so new tiles show up without editor
+	# changes (in the category TILE_GROUPS names, else the first).
 	var tiles := _page(stack, "Tiles")
-	var tscroll := ScrollContainer.new()
-	tscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tiles.add_child(tscroll)
-	var tgrid := GridContainer.new()
-	tgrid.columns = 2
-	tgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tgrid.add_theme_constant_override("h_separation", 4)
-	tgrid.add_theme_constant_override("v_separation", 4)
-	tscroll.add_child(tgrid)
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 4)
+	tiles.add_child(trow)
+	for cat in TILE_GROUPS:
+		var cb := _button(cat, func(): _tile_cat = cat; _refresh_ui(), 13, 32)
+		cb.toggle_mode = true
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cat_buttons["t:" + cat] = cb
+		trow.add_child(cb)
+	_small_button = _button("Small", func(): set_small_tiles(not small_tiles), 13, 32)
+	_small_button.toggle_mode = true
+	_small_button.tooltip_text = "Half-size tiles made of small floor"
+	trow.add_child(_small_button)
+	_tile_name = UIStyle.label("", 15, UIStyle.GOLD)
+	_tile_name.clip_text = true
+	tiles.add_child(_tile_name)
+	var tgrid := _icon_grid(tiles)
 	for id in palette_tiles():
-		var b := _button(PALETTE_LABELS.get(id, TileCatalog.get_def(id).get("name", id)), func(): set_brush(id), 14, 34)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.x = 150
-		b.toggle_mode = true
-		b.clip_text = true
-		_brush_buttons[id] = b
-		tgrid.add_child(b)
+		tgrid.add_child(_brush_button(id, brush_label(id)))
 
-	var objs := _scroll_page(stack, "Objects")
-	var ogrid := GridContainer.new()
-	ogrid.columns = 2
-	ogrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	objs.add_child(ogrid)
+	var objs := _page(stack, "Objects")
+	var orow := HBoxContainer.new()
+	orow.add_theme_constant_override("separation", 4)
+	objs.add_child(orow)
+	for cat in OBJECT_GROUPS:
+		var cb := _button(cat, func(): _obj_cat = cat; _refresh_ui(), 13, 32)
+		cb.toggle_mode = true
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_cat_buttons["o:" + cat] = cb
+		orow.add_child(cb)
+	_obj_name = UIStyle.label("", 15, UIStyle.GOLD)
+	_obj_name.clip_text = true
+	objs.add_child(_obj_name)
+	var ogrid := _icon_grid(objs, 220)
 	for type in HoleEdit.OBJECTS:
-		var b := _button(String(type).capitalize(), func(): set_brush(type), 14, 34)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.x = 150
-		b.toggle_mode = true
-		_brush_buttons[type] = b
-		ogrid.add_child(b)
-	_snap_button = _button("", toggle_snap, 14, 34)
-	objs.add_child(_snap_button)
-	_free_button = _button("", toggle_free_height, 14, 34)
-	objs.add_child(_free_button)
+		ogrid.add_child(_brush_button(type, brush_label(type)))
+	var opt_row := HBoxContainer.new()
+	opt_row.add_theme_constant_override("separation", 4)
+	objs.add_child(opt_row)
+	_snap_button = _button("Snap", toggle_snap, 14, 32)
+	_snap_button.toggle_mode = true
+	_snap_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt_row.add_child(_snap_button)
+	_free_button = _button("Free height", toggle_free_height, 14, 32)
+	_free_button.toggle_mode = true
+	_free_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt_row.add_child(_free_button)
 	# Settings of the moving part last placed or moved.
 	var pbox := VBoxContainer.new()
+	pbox.add_theme_constant_override("separation", 2)
 	objs.add_child(pbox)
 	_part_box = pbox
-	_part_label = UIStyle.label("", 14, UIStyle.MUTED, true)
+	_part_label = UIStyle.label("", 13, UIStyle.MUTED, true)
 	pbox.add_child(_part_label)
-	for pair in [[["Slower", adjust_part.bind("period", 0.5)], ["Faster", adjust_part.bind("period", -0.5)]],
-			[["Shorter", adjust_part.bind("travel", -1.0)], ["Longer", adjust_part.bind("travel", 1.0)]],
-			[["Narrower", adjust_part.bind("width", -1.0)], ["Wider", adjust_part.bind("width", 1.0)]],
-			[["Timing -1/8", adjust_part.bind("phase", -0.125)], ["Timing +1/8", adjust_part.bind("phase", 0.125)]]]:
-		var prow := HBoxContainer.new()
-		pbox.add_child(prow)
-		for item in pair:
-			var pb := _button(item[0], item[1], 14, 32)
-			pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			prow.add_child(pb)
+	var pgrid := GridContainer.new()
+	pgrid.columns = 4
+	pgrid.add_theme_constant_override("h_separation", 3)
+	pgrid.add_theme_constant_override("v_separation", 3)
+	pbox.add_child(pgrid)
+	for item in [["Slower", adjust_part.bind("period", 0.5)], ["Faster", adjust_part.bind("period", -0.5)],
+			["Shorter", adjust_part.bind("travel", -1.0)], ["Longer", adjust_part.bind("travel", 1.0)],
+			["Narrower", adjust_part.bind("width", -1.0)], ["Wider", adjust_part.bind("width", 1.0)],
+			["Timing -", adjust_part.bind("phase", -0.125)], ["Timing +", adjust_part.bind("phase", 0.125)]]:
+		var pb := _button(item[0], item[1], 13, 30)
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pgrid.add_child(pb)
+	PaletteIcons.request(self, palette_tiles() + HoleEdit.OBJECTS.keys(), _set_icon)
 
 	var hole_page := _scroll_page(stack, "Hole")
 	var row := HBoxContainer.new()
@@ -353,6 +375,105 @@ static func palette_tiles() -> Array:
 	return out
 
 
+## Palette categories (Casey, 2026-12-03: easier to browse). A tile or
+## object in no list goes in the first category.
+const TILE_GROUPS := {
+	"Floor": ["plaza", "fine", "deck", "tee", "room_cup"],
+	"Walls": ["corner", "curve", "diagonal", "doorway", "split", "chicane", "funnel"],
+	"Slopes": ["ramp", "ledge", "hill_e", "hill_w", "hill_both", "camber", "crown", "hump", "rollers", "mound", "dip", "room_mound", "room_dip", "bowl"],
+	"Hazards": ["gap", "half_gap", "pit", "side_pit", "crumble"],
+}
+const OBJECT_GROUPS := {
+	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "torch", "cup"],
+	"Moving": ["gate", "sliding_wall", "piston"],
+	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler"],
+	"Items": ["heal_spot", "mead_horn", "brazier"],
+}
+const ICON_BUTTON := Vector2(98, 80)
+
+
+## Which category a tile or object is listed under.
+static func group_of(key: String) -> String:
+	var groups: Dictionary = OBJECT_GROUPS if HoleEdit.OBJECTS.has(key) else TILE_GROUPS
+	for g in groups:
+		if key in groups[g]:
+			return g
+	return groups.keys()[0]
+
+
+## The palette's name for a tile or object.
+static func brush_label(key: String) -> String:
+	if PALETTE_LABELS.has(key):
+		return PALETTE_LABELS[key]
+	if TileCatalog.has(key):
+		return TileCatalog.get_def(key).get("name", key)
+	return String(key).capitalize()
+
+
+## A scrolling grid of picture buttons, four across.
+func _icon_grid(page: VBoxContainer, min_h := 300) -> GridContainer:
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.custom_minimum_size = Vector2(0, min_h)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(sc)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	sc.add_child(grid)
+	return grid
+
+
+func _brush_button(key: String, label: String) -> Button:
+	var b := _button(label, func(): set_brush(key), 12, int(ICON_BUTTON.y))
+	b.custom_minimum_size.x = ICON_BUTTON.x
+	b.toggle_mode = true
+	b.clip_text = true
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.mouse_entered.connect(func(): _hover_brush = key; _show_pick_name())
+	b.mouse_exited.connect(func():
+		if _hover_brush == key:
+			_hover_brush = ""
+			_show_pick_name())
+	_brush_buttons[key] = b
+	return b
+
+
+## Picking a brush (from code too) shows its category.
+func set_brush(b: String) -> void:
+	if HoleEdit.OBJECTS.has(b):
+		_obj_cat = group_of(b)
+	else:
+		_tile_cat = group_of(b)
+	super(b)
+
+
+## A rendered picture arrived: the button shows it instead of its name.
+func _set_icon(key: String, tex: Texture2D) -> void:
+	var b: Button = _brush_buttons.get(key)
+	if b == null or not is_instance_valid(b):
+		return
+	b.icon = tex
+	b.text = ""
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.add_theme_constant_override("icon_max_width", int(ICON_BUTTON.y) - 8)
+
+
+## The name line over the grid: what the pointer is over, else the brush.
+func _show_pick_name() -> void:
+	var key := _hover_brush if _hover_brush != "" else brush
+	var txt := brush_label(key)
+	if small_tiles and TileCatalog.has(key) and SmallTiles.has_small(key):
+		txt += "  (small)"
+	if _tile_name:
+		_tile_name.text = txt if not HoleEdit.OBJECTS.has(key) else brush_label(brush)
+	if _obj_name:
+		_obj_name.text = txt if HoleEdit.OBJECTS.has(key) else (brush_label(brush) if HoleEdit.OBJECTS.has(brush) else "")
+
+
 func _button(text: String, cb: Callable, size := 16, height := 40) -> Button:
 	var b := UIStyle.button(text, size, height)
 	# Deferred: the press arrives while the pointer is still feeding the panel.
@@ -388,32 +509,63 @@ func _page(stack: Control, name: String) -> VBoxContainer:
 func _show_page(name: String) -> void:
 	for k in _pages:
 		(_pages[k] as Control).visible = k == name
+	_refresh_tabs()
 	if name == "Open":
 		_fill_open_list()
 	elif name == "Pieces":
 		_fill_piece_list()
 
 
+func _refresh_tabs() -> void:
+	for k in _tab_buttons:
+		var on: bool = (_pages[k] as Control).visible
+		if _pages.has("Name") and (_pages["Name"] as Control).visible:
+			on = k == ("Pieces" if _name_target == "piece" else "Hole")
+		(_tab_buttons[k] as Button).button_pressed = on
+
+
 func _fill_piece_list() -> void:
 	for c in _piece_list.get_children():
 		c.queue_free()
+	_piece_buttons.clear()
 	var all := SetPiece.list_all()
 	if all.is_empty():
 		_piece_list.add_child(UIStyle.label("No set pieces yet. Select part of a hole and press Save piece.", 14, UIStyle.MUTED, true))
+	var keys := []
 	for sp in all:
+		# One row: the piece's picture (press to place it), its name, whether
+		# the random generator may use it, delete.
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var pic := _button(sp.name.substr(0, 10), place_piece.bind(sp), 12, 64)
+		pic.custom_minimum_size.x = 80
+		pic.clip_text = true
+		pic.tooltip_text = "Place"
+		row.add_child(pic)
+		var key := "piece:" + sp.path
+		_piece_buttons[key] = pic
+		keys.append(key)
 		var label := UIStyle.label(sp.name, 14)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.clip_text = true
 		row.add_child(label)
-		row.add_child(_button("Place", place_piece.bind(sp), 14, 32))
-		var rnd := _button("Random: %s" % ("yes" if sp.random_ok else "no"), Callable(), 14, 32)
+		var rnd := _button("Random", Callable(), 13, 34)
+		rnd.toggle_mode = true
+		rnd.button_pressed = sp.random_ok
+		rnd.tooltip_text = "Let the random generator use this piece"
 		rnd.pressed.connect(toggle_piece_random.bind(sp, rnd), CONNECT_DEFERRED)
 		row.add_child(rnd)
-		var del := _button("Delete", Callable(), 14, 32)
+		var del := _button("Delete", Callable(), 13, 34)
 		del.pressed.connect(delete_piece.bind(sp, del), CONNECT_DEFERRED)
 		row.add_child(del)
 		_piece_list.add_child(row)
+	PaletteIcons.request(self, keys, func(k: String, tex: Texture2D):
+		var b: Button = _piece_buttons.get(k)
+		if b and is_instance_valid(b):
+			b.icon = tex
+			b.text = ""
+			b.expand_icon = true
+			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _fill_open_list() -> void:
@@ -443,12 +595,22 @@ func _refresh_ui() -> void:
 	if _ui == null:
 		return
 	for k in _brush_buttons:
-		(_brush_buttons[k] as Button).button_pressed = k == brush
+		var bb := _brush_buttons[k] as Button
+		bb.button_pressed = k == brush
+		bb.visible = group_of(k) == (_obj_cat if HoleEdit.OBJECTS.has(k) else _tile_cat)
+		# Small mode: tiles with no small version are dimmed (they place as normal).
+		bb.modulate = Color(1, 1, 1, 0.45) if small_tiles and TileCatalog.has(k) and not SmallTiles.has_small(k) else Color.WHITE
+	for k in _cat_buttons:
+		(_cat_buttons[k] as Button).button_pressed = k == "t:" + _tile_cat or k == "o:" + _obj_cat
+	_refresh_tabs()
+	if _small_button:
+		_small_button.button_pressed = small_tiles
+	_show_pick_name()
 	for k in _tool_buttons:
 		(_tool_buttons[k] as Button).button_pressed = k == tool
-	_snap_button.text = "Snap: %s" % ("on (objects 0.25 m / 15°, slopes 5 cm)" if snap else "off")
+	_snap_button.button_pressed = snap
 	if _free_button:
-		_free_button.text = "Height: %s" % ("free (follows your hand)" if free_height else "on the floor")
+		_free_button.button_pressed = free_height
 	_par_label.text = "  Par %d  " % edit.hole.par
 	if _clear_button:
 		_clear_button.text = "Clear: hole out or knock every enemy over" if edit.hole.clear == "either" else "Clear: hole out"
@@ -469,7 +631,7 @@ func _refresh_ui() -> void:
 		_dome_button.text = "Top: dome" if shape_dome else "Top: flat"
 	_gen_label.text = "  Difficulty %d  " % _gen_difficulty
 	if status_label:
-		var what: String = PALETTE_LABELS.get(brush, TileCatalog.get_def(brush).get("name", brush.capitalize())) if not is_object_brush() else brush.capitalize()
+		var what: String = brush_label(brush) + (" (small)" if is_small_brush() else "")
 		# The hole check is the slow part of this (tens of ms on a big sculpted
 		# hole), so it runs at most a few times a second, not every change.
 		var now := Time.get_ticks_msec()
@@ -486,6 +648,8 @@ func _refresh_ui() -> void:
 					_refresh_ui())
 		var how := "size %d · height %s m" % [fine_size, snappedf(fine_height(), 0.001)] if is_fine_brush() \
 				else "turn %d° · height %d" % [rotation_deg, layer]
+		if is_small_brush():
+			how = "turn %d° · height %s m" % [rotation_deg, snappedf(fine_height(), 0.001)]
 		if tool in ["slope", "smooth", "flatten"]:
 			how = "radius %s m%s" % [slope_radius, " · snap 5 cm" if snap else ""]
 		elif tool == "shape":

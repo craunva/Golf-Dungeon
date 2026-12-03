@@ -62,6 +62,12 @@ static func params(difficulty: int) -> Dictionary:
 			{"hill": 1.0, "bump": 1.0, "rock": 0.5, "chicane": 1.5, "gap": 2.5, "wall": 2.0, "drop": 2.0},
 		][i],
 		"jumps_min": [0, 0, 0, 1, 1][i],
+		# Casey's own set pieces (the library's "Random: yes" ones): weight
+		# among the features above, at most this many per hole, and the chance
+		# a hole ends in one that holds a cup. GUESSes to tune with Casey.
+		"piece_weight": [2.0, 2.5, 3.0, 3.0, 3.0][i],
+		"pieces_max": [1, 1, 2, 2, 2][i],
+		"cup_piece": [0.3, 0.3, 0.35, 0.35, 0.35][i],
 		"branch_chance": [0.0, 0.05, 0.12, 0.2, 0.3][i],
 		# Share of side rails on plain fairway that are left off (ball can fall).
 		"open_share": [0.0, 0.0, 0.0, 0.3, 0.7][i],
@@ -165,14 +171,145 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	for e in put:
 		var o := CombatRules.enemy_object(e)
 		if e.kind == "heal_spot":
-			o.params["charges"] = CombatRules.HEAL_CHARGES
+			o.params["charges"] = float(CombatRules.HEAL_CHARGES)   # JSON reads numbers back as floats
 		h.objects.append(o)
 	h.set_meta("generator", {"seed": seed, "attempt": attempt, "difficulty": difficulty,
 			"planned_shots": shots, "ramps": g.ramps, "rooms": g.rooms, "features": g.features,
 			"branches": g.branches, "length": g.length, "progress": progress,
+			"pieces": g.placed_pieces.map(func(pp): return pp.name),
 			"enemies": placed.size(), "combat_focus": plan.focus and not placed.is_empty(),
 			"extras": put.map(func(e): return e.kind)})
 	return h
+
+
+# --- Casey's set pieces in the random pool -----------------------------------
+
+## Set pieces from the library (SetPiece.list_all) marked "Random: yes" are
+## laid into random holes like the built-in features (Casey, 2026-12-03: build
+## set pieces in the workshop and feed them to the generator). A piece joins
+## the walk through the open sides of its tiles that face out of it (its
+## "ports"): the walk comes in through one and carries on out of another, at
+## the right height, turned to fit. Pieces with a cup (a cup tile, room cup
+## or cup object) and at least one port can end a hole instead. Pieces with
+## the tee, or with no way in and out, are left out (piece_check says why).
+## Every hole is still checked by the validator, the planner and in the menu
+## the physics bot, so a piece the planner cannot get through never shows up.
+##
+## The pool is read once and kept; the workshop calls reload_pieces() when a
+## piece is saved, deleted or switched. Tests set `pool_override`.
+static var pool_override: Variant = null
+## Pieces of a kind (with or without a cup) before they get their full
+## weight; fewer show up proportionally less often.
+const POOL_FULL := 4
+static var _pool: Array = []
+static var _pool_loaded := false
+static var _pool_mutex := Mutex.new()
+
+
+static func piece_pool() -> Array:
+	_pool_mutex.lock()
+	if not _pool_loaded:
+		var src: Array = pool_override if pool_override != null else SetPiece.list_all().filter(func(sp): return sp.random_ok)
+		_pool = []
+		for sp in src:
+			var prep := prepare_piece(sp)
+			if not prep.is_empty():
+				_pool.append(prep)
+		_pool_loaded = true
+	var out := _pool
+	_pool_mutex.unlock()
+	return out
+
+
+static func reload_pieces() -> void:
+	_pool_mutex.lock()
+	_pool_loaded = false
+	_pool_mutex.unlock()
+
+
+## Pin the pool to these pieces (null = the library again).
+static func set_pool(pieces: Variant) -> void:
+	pool_override = pieces
+	reload_pieces()
+
+
+## A set piece ready for the walk: per turn (0-3) its clip, the cells it
+## covers, its tiles' cells and its ports. {} if the walk cannot use it.
+static func prepare_piece(sp: SetPiece) -> Dictionary:
+	if sp == null or sp.is_empty():
+		return {}
+	var base := sp.to_clip()
+	if base.tiles.is_empty():
+		return {}
+	var has_cup := false
+	for t in base.tiles:
+		var feat: String = TileCatalog.get_def(t.t).get("feature", "")
+		if feat == "tee":
+			return {}
+		has_cup = has_cup or feat == "cup"
+	for item in base.objects:
+		has_cup = has_cup or item.o.type == "cup"
+	var rots := []
+	for k in 4:
+		var clip := HoleEdit.rotate_clip(base, k)
+		var tile_cells := {}
+		var cells := {}
+		for t in clip.tiles:
+			for c in HoleEdit.footprint(t.t, t.x, t.z, t.r):
+				tile_cells[c] = true
+				cells[c] = true
+		for q in clip.squares:
+			cells[Sculpt.cell_of_fine(Vector2i(q.x, q.z))] = true
+		var closed := {}
+		for e in clip.edges:
+			closed["%d,%d,%s" % [e.x, e.z, e.d]] = true   # rails and open drops: not a way in
+		var ports := []
+		for t in clip.tiles:
+			var def := TileCatalog.get_def(t.t)
+			for so in def.sockets:
+				if so.type != "open":
+					continue
+				var c := Vector2i(t.x, t.z) + TileCatalog.rotate_cell(so.cell, t.r)
+				var d := TileCatalog.rotate_dir(so.d, t.r)
+				if cells.has(c + TileCatalog.DIR_VEC[d]) or closed.has("%d,%d,%s" % [c.x, c.y, d]):
+					continue
+				ports.append({"cell": c, "d": d, "level": int(t.y) + int(so.h)})
+		var lo := 1 << 20
+		var hi := -(1 << 20)
+		for t in clip.tiles:
+			lo = mini(lo, int(t.y))
+			hi = maxi(hi, int(t.y) + int(TileCatalog.get_def(t.t).get("rise", 0)))
+		var rest: Dictionary = clip.duplicate(true)
+		rest.tiles = []
+		rots.append({"clip": clip, "rest": rest, "cells": cells.keys(), "tile_cells": tile_cells, "ports": ports, "lo": lo, "hi": hi})
+	var need := 1 if has_cup else 2
+	if (rots[0].ports as Array).size() < need:
+		return {}
+	return {"name": sp.name, "cup": has_cup, "rots": rots}
+
+
+## Why the generator cannot use a piece ("" = it can): checked by laying it
+## between a tee lane and a cup lane and asking the planner to get through.
+static func piece_check(sp: SetPiece) -> String:
+	if sp == null or sp.is_empty():
+		return "Empty piece."
+	for t in sp.hole.tiles:
+		if TileCatalog.get_def(t.t).get("feature", "") == "tee":
+			return "A piece can't hold the tee."
+	var prep := prepare_piece(sp)
+	if prep.is_empty():
+		return "Needs two open tile sides facing out (a way in and out)." if not sp.hole.tiles.is_empty() else "Needs at least one tile."
+	# Try every turn and pair of ports on a fresh walk until one plans.
+	for seed in 8:
+		var g := _Walk.new(3, hash(["piece_check", sp.name, seed]))
+		g.pool = [prep]
+		var h := g.piece_test_hole()
+		if h == null:
+			continue
+		var report := HoleValidator.check(h)
+		if report.ok and HolePlanner.new(h).tee_shots() > 0:
+			return ""
+	return "The planner can't find a way through it (too tight or blocked?)."
 
 
 ## How many enemies a random hole gets and which (Casey, 2026-12-01: the
@@ -246,11 +383,16 @@ class _Walk:
 	var lo := Vector2i.ZERO
 	var hi := Vector2i.ZERO
 	var difficulty := 1
+	## Casey's set pieces this walk may use (HoleGenerator.piece_pool) and
+	## the ones laid: {rest (the clip without its tiles), at, dy, name}.
+	var pool: Array = []
+	var placed_pieces: Array[Dictionary] = []
 
 	func _init(d: int, s: int) -> void:
 		difficulty = clampi(d, MIN_DIFFICULTY, MAX_DIFFICULTY)
 		p = HoleGenerator.params(difficulty)
 		rng.seed = s
+		pool = HoleGenerator.piece_pool()
 
 	func _roll(range_: Array) -> int:
 		return rng.randi_range(range_[0], range_[1])
@@ -341,6 +483,12 @@ class _Walk:
 		if _jump_count() < p.jumps_min:
 			return false
 		reserved[Vector2i.ZERO] = true
+		if _has_cup_pieces() and rng.randf() < p.cup_piece * _pool_share(true) and not _piece(cell, from, heading, level, true).is_empty():
+			_branches()
+			_room_decor()
+			_open_edges()
+			_torches()
+			return true
 		if rng.randf() < p.cup_room and _cup_room(cell, from, heading, level):
 			_branches()
 			_room_decor()
@@ -349,7 +497,7 @@ class _Walk:
 			return true
 		# The last fairway tile before the cup is a plain straight so the final
 		# putt has a clean run in.
-		if tiles[used[from]].t != "straight":
+		if used.get(from, -1) < 0 or tiles[used[from]].t != "straight":
 			var res := _straight(cell, from, heading, level)
 			if res.is_empty():
 				return false
@@ -592,6 +740,8 @@ class _Walk:
 			w.erase("drop")
 		elif w.has("drop"):
 			w["drop"] *= 2.0   # up a ramp: a ledge is a good way back down
+		if not jump and placed_pieces.size() < p.pieces_max and pool.any(func(pc): return not pc.cup):
+			w["piece"] = p.piece_weight * _pool_share(false)
 		while not w.is_empty():
 			var kind := _pick(w)
 			w.erase(kind)
@@ -604,10 +754,88 @@ class _Walk:
 				"gap": res = _gap_jump(cell, from, h, level)
 				"wall": res = _wall_jump(cell, from, h, level)
 				"drop": res = _drop(cell, from, h, level)
+				"piece": res = _piece(cell, from, h, level, false)
 			if not res.is_empty():
 				features.append(kind)
 				return res
 		return {}
+
+	func _has_cup_pieces() -> bool:
+		return pool.any(func(pc): return pc.cup)
+
+	## A small pool shows up less often (one cup piece should not end a third
+	## of all holes): full weight from POOL_FULL pieces of that kind.
+	func _pool_share(cup: bool) -> float:
+		return minf(1.0, pool.filter(func(pc): return pc.cup == cup).size() / float(HoleGenerator.POOL_FULL))
+
+	## Lay one of Casey's set pieces with a port at `cell` facing back the way
+	## the walk came. With `cup`, only pieces holding a cup (they end the
+	## hole); otherwise only pieces without one, leaving by another port.
+	func _piece(cell: Vector2i, from: Vector2i, h: String, level: int, cup: bool) -> Dictionary:
+		var picks := pool.filter(func(pc): return pc.cup == cup)
+		_shuffle(picks)
+		for pc in picks:
+			var turns := [0, 1, 2, 3]
+			_shuffle(turns)
+			for k in turns:
+				var rot: Dictionary = pc.rots[k]
+				var ports: Array = (rot.ports as Array).duplicate()
+				_shuffle(ports)
+				for port in ports:
+					if port.d != TileCatalog.OPPOSITE[h]:
+						continue
+					var at: Vector2i = cell - port.cell
+					var dy: int = level - int(port.level)
+					if int(rot.lo) + dy < 0 or int(rot.hi) + dy > p.max_level + 1:
+						continue
+					var cells := []
+					for c in rot.cells:
+						cells.append(c + at)
+					if not _free(cells, from):
+						continue
+					var out := {}
+					if not cup:
+						var exits := (rot.ports as Array).filter(func(q): return q != port)
+						_shuffle(exits)
+						for q in exits:
+							var ql: int = int(q.level) + dy
+							var nxt: Vector2i = q.cell + at + TileCatalog.DIR_VEC[q.d]
+							if ql < 0 or ql > p.max_level or used.has(nxt):
+								continue
+							out = {"cell": nxt, "from": q.cell + at, "heading": q.d, "level": ql, "cells": cells.size()}
+							break
+						if out.is_empty():
+							continue
+					for t in rot.clip.tiles:
+						var tx: int = int(t.x) + at.x
+						var tz: int = int(t.z) + at.y
+						_add(t.t, Vector2i(tx, tz), int(t.y) + dy, int(t.r), HoleEdit.footprint(t.t, tx, tz, int(t.r)))
+					for c in cells:
+						if not used.has(c):
+							used[c] = -1   # small floor only: taken, no tile
+						no_decor[c] = true
+						reserved[c] = true
+					placed_pieces.append({"rest": rot.rest, "at": at, "dy": dy, "name": pc.name})
+					features.append("piece:" + pc.name)
+					return out if not cup else {"cell": cell, "from": from, "heading": h, "level": level, "cells": cells.size()}
+		return {}
+
+	## For piece_check: tee, a straight, the pool's piece, a straight and a
+	## cup (or the piece's own cup). Null if it does not fit.
+	func piece_test_hole() -> HoleData:
+		var cell := Vector2i.ZERO
+		_add("tee", cell, 0, 0, [cell])
+		var res := _straight(cell + Vector2i(0, -1), cell, "n", 0)
+		var pc: Dictionary = pool[0]
+		var got := _piece(res.cell, res.from, "n", 0, pc.cup)
+		if got.is_empty():
+			return null
+		if not pc.cup:
+			var s2 := _straight(got.cell, got.from, got.heading, got.level)
+			if s2.is_empty() or not _free([s2.cell], s2.from):
+				return null
+			_add("cup", s2.cell, s2.level, HoleGenerator.r_for(s2.heading), [s2.cell])
+		return to_hole()
 
 	func _axis_r(h: String) -> int:
 		return 0 if h in ["n", "s"] else 90
@@ -801,5 +1029,10 @@ class _Walk:
 			h.add_object(o.type, o.x, o.y, o.z, o.r, o.params)
 		for e in open_edges:
 			h.add_open_edge(e.x, e.y, e.z, e.d)
+		if not placed_pieces.is_empty():
+			# The pieces' small floor, rails, edge toggles and objects.
+			var ed := HoleEdit.new(h)
+			for pp in placed_pieces:
+				ed._put_clip(pp.rest, pp.at, pp.dy)
 		h.refresh()
 		return h

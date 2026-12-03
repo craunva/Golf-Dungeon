@@ -1,0 +1,39 @@
+{
+  "format": "golfdungeon.setpiece",
+  "hole": {
+    "author": "",
+    "catalog_version": 1,
+    "clear": "hole_out",
+    "enclosure": "indoor",
+    "format": "golfdungeon.hole",
+    "id": "sample1",
+    "name": "Funnel Gate",
+    "objects": [],
+    "open_edges": [],
+    "par": 2,
+    "rails": [],
+    "sculpt": [],
+    "sculpt_rails": [],
+    "theme": "dungeon",
+    "tiles": [
+      {
+        "r": 0,
+        "t": "funnel",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "doorway",
+        "x": 0,
+        "y": 0,
+        "z": -1
+      }
+    ],
+    "version": 4
+  },
+  "name": "Funnel Gate",
+  "random_ok": true,
+  "version": 1
+}

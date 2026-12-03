@@ -85,11 +85,36 @@ const DIP_RADIUS := 0.7
 const GAP_WIDTH := 0.4
 ## Spike pit: a square hole this wide (m) in the middle of a room cell.
 const PIT_SIZE := 1.0
+## Camber: a whole lane tilted across, this much higher on its east side (m),
+## level again at both open ends (like the hill taper).
+const CAMBER_RISE := 0.1
+## Crown: the middle of the lane this much higher than its sides (m).
+const CROWN_HEIGHT := 0.06
+## Speed hump: a ridge straight across the lane, height and half depth (m).
+const HUMP_HEIGHT := 0.06
+const HUMP_HALF := 0.45
+## Rollers: two smaller ridges across the lane, height and half depth (m).
+const ROLLER_HEIGHT := 0.045
+const ROLLER_HALF := 0.3
+## Bowl: a wide shallow hollow filling a room cell.
+const BOWL_DEPTH := 0.1
+const BOWL_RADIUS := 0.95
+
+## Holes in a tile's floor (def key `holes`): rectangles in local metres
+## (x, z, width, depth) where there is no floor. Their edges must fall on the
+## def's `mesh` grid (CELL / mesh). Falling in costs a stroke, like an open
+## edge. With `spikes` the builder dresses them as spike pits.
+##
+## Rails inside a tile (def key `walls`): segments [a, b] in local metres
+## (unrotated), built like the outside rails and seen by the planner.
 
 
 ## Floor height (metres, relative to the tile's base level) at a local XZ
 ## point, or NAN where there is no floor (the trench of a gap tile).
 static func local_floor_height(def: Dictionary, local: Vector2) -> float:
+	for r in def.get("holes", []):
+		if (r as Rect2).has_point(local):
+			return NAN
 	match def.get("floor", "flat"):
 		"ramp":
 			# The ramp climbs northward from its south edge (local z = +1) over
@@ -111,9 +136,31 @@ static func local_floor_height(def: Dictionary, local: Vector2) -> float:
 			return _bump(local, -DIP_DEPTH, DIP_RADIUS)
 		"gap":
 			return NAN if absf(local.y) < GAP_WIDTH / 2 else 0.0
-		"pit":
-			return NAN if absf(local.x) < PIT_SIZE / 2 and absf(local.y) < PIT_SIZE / 2 else 0.0
+		"camber":
+			return CAMBER_RISE * (local.x / CELL + 0.5) * _end_taper(local)
+		"crown":
+			return CROWN_HEIGHT * (1.0 - smoothstep(0.0, CELL / 2 - 0.15, absf(local.x))) * _end_taper(local)
+		"hump":
+			return _ridge(local.y, HUMP_HEIGHT, HUMP_HALF)
+		"rollers":
+			return maxf(_ridge(local.y - 0.45, ROLLER_HEIGHT, ROLLER_HALF), _ridge(local.y + 0.45, ROLLER_HEIGHT, ROLLER_HALF))
+		"bowl":
+			return _bump(local, -BOWL_DEPTH, BOWL_RADIUS)
 	return 0.0
+
+
+## 1 in the middle of a lane, easing to 0 at its open north and south ends
+## (so a shaped lane meets the next tile's flat floor without a step).
+static func _end_taper(local: Vector2) -> float:
+	return smoothstep(0.0, HILL_TAPER, CELL / 2 - absf(local.y))
+
+
+## A ridge straight across the lane: cos² profile along z.
+static func _ridge(z: float, height: float, half: float) -> float:
+	if absf(z) >= half:
+		return 0.0
+	var c := cos(PI * 0.5 * z / half)
+	return height * c * c
 
 
 static func _bump(local: Vector2, height: float, radius: float) -> float:
@@ -158,9 +205,30 @@ static func _build_defs() -> Dictionary:
 		_flat("gap", "Gap", ["n", "s"], {"floor": "gap", "mesh": 10}),
 		_flat("room_mound", "Room floor with mound", ["n", "e", "s", "w"], {"floor": "mound", "mesh": 12}),
 		# Room cell with a spike pit in the middle: fall in and it costs a stroke.
-		_flat("pit", "Spike pit", ["n", "e", "s", "w"], {"floor": "pit", "mesh": 4, "pit": true}),
+		_flat("pit", "Spike pit", ["n", "e", "s", "w"], {"mesh": 4, "spikes": true,
+				"holes": [Rect2(-PIT_SIZE / 2, -PIT_SIZE / 2, PIT_SIZE, PIT_SIZE)]}),
 		# The cup out on open room floor (reach it from any side).
 		_flat("room_cup", "Room floor with cup", ["n", "e", "s", "w"], {"feature": "cup"}),
+		# --- Added 2026-12-03 (builder polish, Casey: a bunch of new tiles) ---
+		# Shaped lanes and rooms.
+		_flat("camber", "Camber", ["n", "s"], {"floor": "camber", "mesh": 10}),
+		_flat("crown", "Crown", ["n", "s"], {"floor": "crown", "mesh": 10}),
+		_flat("hump", "Speed hump", ["n", "s"], {"floor": "hump", "mesh": 12}),
+		_flat("rollers", "Rollers", ["n", "s"], {"floor": "rollers", "mesh": 16}),
+		_flat("bowl", "Bowl", ["n", "e", "s", "w"], {"floor": "bowl", "mesh": 12}),
+		_flat("room_dip", "Room floor with dip", ["n", "e", "s", "w"], {"floor": "dip", "mesh": 12}),
+		# Holes to go round (or fall in).
+		_flat("crumble", "Crumbled floor", ["n", "e", "s", "w"], {"mesh": 10,
+				"holes": [Rect2(-0.6, -0.6, 0.2, 0.2), Rect2(0.4, -0.2, 0.2, 0.2), Rect2(-0.2, 0.4, 0.2, 0.2)]}),
+		_flat("half_gap", "Half gap", ["n", "s"], {"mesh": 10, "holes": [Rect2(0.0, -0.2, 1.0, 0.4)]}),
+		_flat("side_pit", "Side pit", ["n", "s"], {"mesh": 10, "spikes": true, "holes": [Rect2(0.0, -0.4, 0.8, 0.8)]}),
+		# Rails inside the tile.
+		_flat("doorway", "Doorway", ["n", "s"], {"walls": [[Vector2(-0.9, 0.0), Vector2(-0.4, 0.0)], [Vector2(0.4, 0.0), Vector2(0.9, 0.0)]]}),
+		_flat("split", "Split lane", ["n", "s"], {"walls": [[Vector2(0.0, -0.5), Vector2(0.0, 0.5)]]}),
+		_flat("chicane", "Chicane", ["n", "s"], {"walls": [[Vector2(0.9, -0.45), Vector2(-0.1, -0.45)], [Vector2(-0.9, 0.45), Vector2(0.1, 0.45)]]}),
+		_flat("funnel", "Funnel", ["n", "s"], {"walls": [[Vector2(-0.9, 0.6), Vector2(-0.35, 0.05)], [Vector2(0.9, 0.6), Vector2(0.35, 0.05)]]}),
+		# Enters from the south and turns east off one long 45 degree bank.
+		_flat("diagonal", "Diagonal bank", ["s", "e"], {"walls": [[Vector2(-0.8, 0.8), Vector2(0.8, -0.8)]]}),
 	]
 	# Ledge: the lane drops one height step at its south edge. Enter from the
 	# higher tile to the south and fall onto this tile's floor; one way only.

@@ -126,7 +126,7 @@ func _init(h: HoleData) -> void:
 		var cc := Vector2i(c.x, c.z)
 		if _sculpt_cells.has(cc):
 			continue   # small floor in this cell: no fast path, ask floor_y()
-		if kind == "flat":
+		if kind == "flat" and not TileCatalog.get_def(tile.t).has("holes"):
 			_flat_height[cc] = tile.y * TileCatalog.STEP
 		elif kind == "ramp":
 			# Each ramp cell is one plane (the slope or the flat landing).
@@ -373,10 +373,14 @@ func clearance(p: Vector2) -> float:
 		if n.dot(origin - la) < 0.0:
 			n = -n
 		room = minf(room, n.dot(p - la) - wt / 2)
-	if def.get("pit", false):
-		# Keep well clear of a spike pit's edge, like an open drop.
-		var lq := p - origin
-		room = minf(room, maxf(absf(lq.x), absf(lq.y)) - TileCatalog.PIT_SIZE / 2 - (OPEN_MARGIN - MARGIN))
+	if def.has("holes"):
+		# Keep well clear of a hole's edge (spike pits too), like an open drop.
+		var lq := TileCatalog.unrotate_point(p - origin, tile.r)
+		for r in def.holes:
+			var rc: Rect2 = r
+			var q := (lq - rc.get_center()).abs() - rc.size / 2
+			var out := Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0)
+			room = minf(room, out - (OPEN_MARGIN - MARGIN))
 	return minf(room, _object_room(p, c))
 
 
@@ -392,7 +396,7 @@ func _object_room(p: Vector2, c: Vector2i) -> float:
 		room = minf(room, maxf(absf(p.x - q.x), absf(p.y - q.y)) - POST_HALF)
 	for o in obstacles:
 		if o.kind == "segment":
-			room = minf(room, Geometry2D.get_closest_point_to_segment(p, o.a, o.b).distance_to(p) - HoleBuilder.WALL_THICKNESS / 2)
+			room = minf(room, Geometry2D.get_closest_point_to_segment(p, o.a, o.b).distance_to(p) - float(o.get("half", HoleBuilder.WALL_THICKNESS / 2)))
 		elif o.kind == "circle":
 			room = minf(room, p.distance_to(o.c) - o.r)
 		else:
@@ -689,6 +693,15 @@ static func _object_height(o: Dictionary) -> float:
 
 
 func _collect_obstacles() -> void:
+	# Rails inside tiles (doorway, split lane, chicane, funnel, diagonal bank).
+	for tile in hole.tiles:
+		for w in TileCatalog.get_def(tile.t).get("walls", []):
+			var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
+			var wa: Vector2 = origin + TileCatalog.rotate_point(w[0], tile.r)
+			var wb: Vector2 = origin + TileCatalog.rotate_point(w[1], tile.r)
+			obstacles.append({"kind": "segment", "a": wa, "b": wb})
+			for e in HoleBuilder.wall_posts(w):
+				obstacles.append({"kind": "rect", "c": origin + TileCatalog.rotate_point(e, tile.r), "half": Vector2.ONE * POST_HALF, "rot": 0.0})
 	for o in hole.objects:
 		var params: Dictionary = o.get("params", {})
 		if params.has("base"):
@@ -708,13 +721,15 @@ func _collect_obstacles() -> void:
 			"pillar":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.15))})
 			"rail":
-				var cc := Vector2(o.x, o.z) * TileCatalog.CELL
+				var cc := c   # cell centre plus any offset
 				var pa: Array = params.get("a", [-0.5, 0.0])
 				var pb: Array = params.get("b", [0.5, 0.0])
-				obstacles.append({"kind": "segment", "a": cc + Vector2(float(pa[0]), float(pa[1])), "b": cc + Vector2(float(pb[0]), float(pb[1]))})
-				# Its end posts are a little wider than the rail.
-				for e in [pa, pb]:
-					obstacles.append({"kind": "rect", "c": cc + Vector2(float(e[0]), float(e[1])), "half": Vector2.ONE * POST_HALF, "rot": 0.0})
+				var thick := float(params.get("thickness", HoleBuilder.WALL_THICKNESS))
+				obstacles.append({"kind": "segment", "a": cc + Vector2(float(pa[0]), float(pa[1])), "b": cc + Vector2(float(pb[0]), float(pb[1])), "half": thick / 2})
+				# Its end posts are a little wider than the rail (thin rails have none).
+				if thick >= HoleBuilder.WALL_THICKNESS:
+					for e in [pa, pb]:
+						obstacles.append({"kind": "rect", "c": cc + Vector2(float(e[0]), float(e[1])), "half": Vector2.ONE * POST_HALF, "rot": 0.0})
 			"rock":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.18)) * 1.15})
 			"block":

@@ -1,0 +1,53 @@
+{
+  "format": "golfdungeon.setpiece",
+  "hole": {
+    "author": "",
+    "catalog_version": 1,
+    "clear": "hole_out",
+    "enclosure": "indoor",
+    "format": "golfdungeon.hole",
+    "id": "sample2",
+    "name": "Bowl Hall",
+    "objects": [],
+    "open_edges": [],
+    "par": 2,
+    "rails": [],
+    "sculpt": [],
+    "sculpt_rails": [],
+    "theme": "dungeon",
+    "tiles": [
+      {
+        "r": 0,
+        "t": "bowl",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "crumble",
+        "x": 0,
+        "y": 0,
+        "z": -1
+      },
+      {
+        "r": 0,
+        "t": "room_dip",
+        "x": 1,
+        "y": 0,
+        "z": -1
+      }
+    ],
+    "version": 4
+  },
+  "name": "Bowl Hall",
+  "random_ok": true,
+  "version": 1
+}

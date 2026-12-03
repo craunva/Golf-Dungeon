@@ -33,6 +33,7 @@ func _run() -> void:
 	await _test_object_heights()
 	await _test_polish_tools()
 	await _test_free_height()
+	await _test_palette_browse()
 	await _test_fast_model()
 	await _test_set_pieces()
 	await _test_moving_parts()
@@ -982,7 +983,7 @@ func _test_free_height() -> void:
 	var edit: HoleEdit = ws.edit
 	ws.set_brush("pillar")
 	ws.toggle_free_height()
-	_check(ws.free_height and ws._free_button.text.contains("free"), "free height is a toggle on the Objects page")
+	_check(ws.free_height and ws._free_button.button_pressed, "free height is a toggle on the Objects page")
 	ws.tool_at(Vector3(0.6, 0.62, 0.0), true)
 	var o: Dictionary = edit.hole.objects[edit.hole.objects.size() - 1]
 	_check(is_equal_approx(HoleBuilder.object_base(o), 0.6), "a pillar goes at the tip's height, snapped to 5 cm (%.3f)" % HoleBuilder.object_base(o))
@@ -1141,5 +1142,46 @@ func _test_moving_parts() -> void:
 		await _frames(30)
 		_check(mp.collision_layer == 0 and not mp.position.is_equal_approx(at), "and they move on the model, with no collision")
 	ws.queue_free()
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
+
+
+## Palette polish (2026-12-03): category tabs show one group of picture
+## buttons at a time, picking a brush shows its group, and the Small toggle
+## makes tile brushes put down half-size small floor copies with a ghost.
+func _test_palette_browse() -> void:
+	var ws: Node = await _ws_start()
+	var edit: HoleEdit = ws.edit
+	ws.set_brush("hump")
+	_check(ws._tile_cat == "Slopes" and ws._brush_buttons["hump"].visible and not ws._brush_buttons["plaza"].visible, "picking a slope shows the Slopes group only")
+	var shown := 0
+	for k in ws._brush_buttons:
+		if TileCatalog.has(k) and not HoleEdit.OBJECTS.has(k) and ws._brush_buttons[k].visible:
+			shown += 1
+	_check(shown == Workshop.TILE_GROUPS["Slopes"].size(), "every Slopes tile has a button (%d)" % shown)
+	for id in Workshop.palette_tiles():
+		if not (id in Workshop.TILE_GROUPS.Floor or id in Workshop.TILE_GROUPS.Walls or id in Workshop.TILE_GROUPS.Slopes or id in Workshop.TILE_GROUPS.Hazards):
+			_check(false, "palette tile %s is in a group" % id)
+	ws.set_brush("slime")
+	_check(ws._obj_cat == "Enemies" and ws._obj_name.text == "Slime", "an enemy shows the Enemies group and its name")
+	ws.set_brush("hump")
+	ws.set_small_tiles(true)
+	_check(ws.is_small_brush() and ws._small_button.button_pressed and ws._tile_name.text.contains("small"), "Small is a toggle and the name line says so")
+	var before := edit.hole.sculpt.size()
+	ws.begin_stroke()
+	_check(ws.tool_at(Vector3(5.0, 0, 0.0), true), "a small hump goes down")
+	ws.tool_at(Vector3(5.5, 0, 0.0), false)
+	_check(edit.hole.sculpt.size() == before + 16, "a short drag doesn't stamp another on top")
+	ws.tool_at(Vector3(6.0, 0, 0.0), false)
+	ws.end_stroke()
+	_check(edit.hole.sculpt.size() == before + 32, "dragging a whole small tile on lays the next")
+	edit.undo()
+	_check(edit.hole.sculpt.size() == before, "one drag is one undo step")
+	ws.show_cursor(ws.content.to_global(Vector3(5.0, 0, 0.0)))
+	_check(ws.ghost.visible and ws._ghost_key.begins_with("small"), "the ghost shows the small tile")
+	ws.set_small_tiles(false)
+	ws.set_brush("plaza")
+	ws.queue_free()
+	await _frames(2)
 	WorkshopBase.force_vr = false
 	WorkshopBase.session = null

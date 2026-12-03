@@ -464,6 +464,12 @@ static func _rotate_clip_once(clip: Dictionary) -> Dictionary:
 	for item in clip.objects:
 		var o: Dictionary = (item.o as Dictionary).duplicate(true)
 		o.r = posmod(int(o.r) + 90, 360)
+		if o.type == "rail" and o.get("params") is Dictionary:
+			# A freestanding rail's ends are unrotated metres from its centre.
+			for k in ["a", "b"]:
+				var e: Array = o.params.get(k, [0.5 if k == "b" else -0.5, 0.0])
+				var v := TileCatalog.rotate_point(Vector2(float(e[0]), float(e[1])), 90)
+				o.params[k] = [snappedf(v.x, 0.001), snappedf(v.y, 0.001)]
 		out.objects.append({"o": o, "xz": TileCatalog.rotate_point(item.xz, 90)})
 	return out
 
@@ -770,6 +776,59 @@ func paint_squares(cells: Array[Vector2i], h: float, layer := 0) -> bool:
 			hole.sculpt[i].erase("cut")   # painting makes it whole again
 		else:
 			hole.add_square(c.x, c.y, [h, h, h, h], "", layer)
+	_done()
+	return true
+
+
+## Put down the small version of tile `id` (SmallTiles) turned by r, its
+## centre on fine grid point `at` (metres = at * Sculpt.Q), its floor at
+## height h (metres) on `layer`. Small floor already under it on that layer is
+## replaced (holes in it cut through). One undo step; false if it has no
+## small version, would break a bridge's headroom or the square cap.
+func place_small(id: String, at: Vector2i, r: int, h: float, layer := 0) -> bool:
+	var clip := SmallTiles.clip(id, r)
+	if clip.is_empty():
+		return false
+	for q in clip.squares:
+		var hh: Array = q.h
+		if not headroom_ok(Vector2i(q.x, q.z) + at, float(hh.min()) + h, float(hh.max()) + h, layer):
+			return false
+	if hole.sculpt.size() + clip.squares.size() > HoleData.MAX_SCULPT:
+		return false
+	_begin()
+	# Clear the footprint on this layer, with its rails.
+	var clear := {}
+	for f in SmallTiles.footprint(id, r):
+		clear[Vector3i(f.x + at.x, f.y + at.y, layer)] = true
+	for k in range(hole.sculpt.size() - 1, -1, -1):
+		var q: Dictionary = hole.sculpt[k]
+		if clear.has(Vector3i(q.x, q.z, int(q.get("layer", 0)))):
+			hole.sculpt.remove_at(k)
+	for k in range(hole.sculpt_rails.size() - 1, -1, -1):
+		var e: Dictionary = hole.sculpt_rails[k]
+		if clear.has(Vector3i(e.x, e.z, int(e.get("layer", 0)))):
+			hole.sculpt_rails.remove_at(k)
+	for q in clip.squares:
+		var hh: Array = []
+		for v in q.h:
+			hh.append(snappedf(float(v) + h, 0.001))
+		hole.add_square(int(q.x) + at.x, int(q.z) + at.y, hh, str(q.get("cut", "")), layer)
+	for e in clip.square_rails:
+		var ne := {"x": int(e.x) + at.x, "z": int(e.z) + at.y, "d": e.d}
+		if layer > 0:
+			ne.layer = layer
+		hole.sculpt_rails.append(ne)
+	var origin := Vector2(at) * Sculpt.Q
+	for item in clip.objects:
+		var o: Dictionary = (item.o as Dictionary).duplicate(true)
+		var xz: Vector2 = item.xz + origin
+		o.params.base = snappedf(float(o.params.get("base", 0.0)) + h, 0.001)
+		o.y = floori(h / TileCatalog.STEP + 1e-4)
+		if o.type == "cup":
+			o.params.erase("base")   # a cup sits on whatever floor is there
+			o.y = level_at(xz)
+		_set_object_xz(o, xz, o.r)
+		hole.objects.append(o)
 	_done()
 	return true
 

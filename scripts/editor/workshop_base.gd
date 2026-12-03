@@ -84,6 +84,10 @@ const FINE_SIZES := [1, 2, 4, 8]
 const FINE_STEP := 0.125            # quarter of a tile height step (m)
 var fine_size := 2
 var fine_level := 0
+## Small tiles (SmallTiles): tile brushes put down a half-size copy made of
+## small floor, on the 0.25 m grid at the small floor height (fine_level).
+var small_tiles := false
+var _small_last := Vector2i(1 << 30, 0)   # where the current drag last put one
 var _rail_mode := true              # this Edges drag places (true) or removes rails
 
 ## Drop-ball test (Ball tool): a real GolfBall rolls in a hidden life-size copy
@@ -159,6 +163,17 @@ var _shape_row: Control
 var _dome_button: Button
 var _name_label: Label
 var _free_button: Button
+## Palette browsing (2026-12-03): category tabs, page tabs, the Small toggle,
+## the name line over each picture grid, and which categories are showing.
+var _cat_buttons := {}
+var _piece_buttons := {}
+var _tab_buttons := {}
+var _small_button: Button
+var _tile_name: Label
+var _obj_name: Label
+var _hover_brush := ""
+var _tile_cat := "Floor"
+var _obj_cat := "Props"
 ## The moving part the Objects page's settings change: the last one placed
 ## or moved (-1 = none).
 var part_index := -1

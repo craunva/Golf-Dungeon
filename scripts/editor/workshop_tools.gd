@@ -14,6 +14,24 @@ func is_fine_brush() -> bool:
 	return brush == FINE_BRUSH or brush == DECK_BRUSH
 
 
+## A tile brush that puts down small tiles right now.
+func is_small_brush() -> bool:
+	return small_tiles and SmallTiles.has_small(brush)
+
+
+## Fine grid point a small tile's centre goes on, nearest a hole point.
+static func small_at(p: Vector3) -> Vector2i:
+	return Vector2i(roundi(p.x / Sculpt.Q), roundi(p.z / Sculpt.Q))
+
+
+func set_small_tiles(on: bool) -> void:
+	if on and not small_tiles:
+		fine_level = layer * 4   # start level with the tiles, like Small floor
+	small_tiles = on
+	_ghost_key = ""
+	_refresh_ui()
+
+
 ## The layer the brush paints: 0 small floor, 1 bridge decks.
 func brush_layer() -> int:
 	return 1 if brush == DECK_BRUSH else 0
@@ -70,6 +88,18 @@ func tool_at(p: Vector3, first: bool) -> bool:
 				if placed >= 0 and (brush in MovingPart.TYPES or brush == "patroller"):
 					part_index = placed
 				return placed >= 0
+			if is_small_brush():
+				# One on the press, then one each time the drag has moved a
+				# whole small tile on, so a drag lays a lane.
+				var at := small_at(p)
+				if not first and maxi(absi(at.x - _small_last.x), absi(at.y - _small_last.y)) < 4:
+					return false
+				if edit.place_small(brush, at, snappedi(rotation_deg, 90), fine_height(), 0):
+					_small_last = at
+					return true
+				if first:
+					_set_status("No room for a small tile there.")
+				return false
 			if is_fine_brush():
 				var block := fine_block(p)
 				var done := edit.paint_squares(block, fine_height(), brush_layer())
@@ -161,6 +191,7 @@ func tool_at(p: Vector3, first: bool) -> bool:
 
 ## One trigger drag = one undo step.
 func begin_stroke() -> void:
+	_small_last = Vector2i(1 << 30, 0)
 	edit.begin_stroke()
 
 
@@ -285,7 +316,7 @@ func raise(steps: int) -> void:
 		_carried.layer = clampi(int(_carried.layer) + steps, -HoleData.MAX_SIZE.y, HoleData.MAX_SIZE.y)
 	elif not _carried.is_empty() and _carried.kind in ["group", "stamp"]:
 		_carried.dy = clampi(int(_carried.dy) + steps, -HoleData.MAX_SIZE.y, HoleData.MAX_SIZE.y)
-	elif is_fine_brush():
+	elif is_fine_brush() or is_small_brush():
 		fine_level = clampi(fine_level + steps, -HoleData.MAX_SIZE.y * 4, HoleData.MAX_SIZE.y * 4)
 	else:
 		layer = clampi(layer + steps, -HoleData.MAX_SIZE.y, HoleData.MAX_SIZE.y)
@@ -412,6 +443,7 @@ func save_selection_as_piece(piece_name: String) -> SetPiece:
 		_set_status("Could not save the set piece (error %d)." % err)
 		return null
 	_set_status("Saved set piece \"%s\". Place it from the Pieces page." % sp.name)
+	HoleGenerator.reload_pieces()
 	return sp
 
 
@@ -427,11 +459,22 @@ func place_piece(sp: SetPiece) -> bool:
 	return true
 
 
-func toggle_piece_random(sp: SetPiece, button: Button = null) -> void:
+## Switch a piece in or out of the random generator's pool. Switching it in
+## checks the generator can use it and says why not if it can't (it stays
+## switched in: the walk just never picks a piece it cannot fit).
+func toggle_piece_random(sp: SetPiece, button: Button = null) -> String:
 	sp.random_ok = not sp.random_ok
 	sp.save()
+	HoleGenerator.reload_pieces()
+	var why := HoleGenerator.piece_check(sp) if sp.random_ok else ""
 	if button:
-		button.text = "Random: %s" % ("yes" if sp.random_ok else "no")
+		button.button_pressed = sp.random_ok
+		button.text = "Random" if why == "" else "Random !"
+	if sp.random_ok:
+		_set_status("\"%s\" is in the random pool." % sp.name if why == "" else "\"%s\" is in the pool, but the generator can't use it yet: %s" % [sp.name, why])
+	else:
+		_set_status("\"%s\" is out of the random pool." % sp.name)
+	return why
 
 
 ## Delete a set piece file: the first press asks, the second deletes.
@@ -444,6 +487,7 @@ func delete_piece(sp: SetPiece, button: Button = null) -> bool:
 		return false
 	_delete_armed = ""
 	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(sp.path))
+	HoleGenerator.reload_pieces()
 	_set_status("Deleted set piece \"%s\"." % sp.name if err == OK else "Could not delete it (error %d)." % err)
 	_show_page("Pieces")
 	return err == OK
@@ -722,6 +766,10 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 				var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
 				_show_ghost("object", brush, rotation_deg, brush != "cup" or edit.cup_spot_problem(xz) == "")
 				_place_object_ghost(xz, p, brush)
+			elif is_small_brush():
+				var at := small_at(p)
+				_show_ghost("small", brush, snappedi(rotation_deg, 90), true)
+				ghost.position = Vector3(at.x * Sculpt.Q, fine_height(), at.y * Sculpt.Q)
 			else:
 				_show_ghost("tile", brush, snappedi(rotation_deg, 90), edit.fits(brush, cell.x, cell.y, snappedi(rotation_deg, 90)))
 				ghost.position = HoleData.cell_center(cell.x, layer, cell.y)
@@ -855,6 +903,8 @@ func _show_ghost(kind: String, id: String, r: int, fits: bool, clip := {}) -> vo
 	var h := HoleData.new()
 	if kind == "clip":
 		h = HoleEdit.clip_hole(clip)
+	elif kind == "small":
+		h = HoleEdit.clip_hole(SmallTiles.clip(id, r))
 	elif kind == "tile":
 		h.add_tile(id, 0, 0, 0, r)
 	else:

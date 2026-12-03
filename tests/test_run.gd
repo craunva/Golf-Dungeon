@@ -19,6 +19,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	HoleGenerator.set_pool([])   # built-in features only: set pieces are test_set_pieces
 	_test_state()
 	await _test_director_thread()
 	# The scene-per-hole path (RunDirector.walkable off); connected runs are test_chapter.

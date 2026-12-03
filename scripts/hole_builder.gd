@@ -238,6 +238,19 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
 		_add_wall(walls, tile, origin + TileCatalog.rotate_point(la, tile.r), origin + TileCatalog.rotate_point(lb, tile.r), theme, 1)
 
+	# Rails inside tiles (def `walls`), with a post on each end that stands
+	# clear of the tile's edge.
+	for tile in data.tiles:
+		var tw: Array = TileCatalog.get_def(tile.t).get("walls", [])
+		if tw.is_empty() or not inc.call(Vector2i(tile.x, tile.z)):
+			continue
+		var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
+		for w in tw:
+			_add_wall(walls, tile, origin + TileCatalog.rotate_point(w[0], tile.r), origin + TileCatalog.rotate_point(w[1], tile.r), theme, 1)
+			for e in wall_posts(w):
+				var pp := origin + TileCatalog.rotate_point(e, tile.r)
+				_add_post(root, pp, HoleLayout.floor_height(tile, pp), theme)
+
 	for sculpt in sculpt_layers:
 		for r in (sculpt.rails(layout) if only.is_empty() else sculpt.rails_in(layout, only)):
 			_add_thin_rail(walls, r.a, r.b, r.inward, theme)
@@ -249,8 +262,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	# --- Spike pits (visual: spikes down in the hole, a red warning rim) -----
 	for tile in data.tiles:
-		if TileCatalog.get_def(tile.t).get("pit", false) and inc.call(Vector2i(tile.x, tile.z)):
-			_add_pit_dressing(root, tile, theme)
+		var pdef := TileCatalog.get_def(tile.t)
+		if pdef.get("spikes", false) and inc.call(Vector2i(tile.x, tile.z)):
+			for hr in pdef.get("holes", []):
+				_add_pit_dressing(root, tile, hr, theme)
 
 	# --- Tee -------------------------------------------------------------
 	for tile in data.tiles:
@@ -325,13 +340,16 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				# (metres from the cell centre, not rotated).
 				var pa: Array = params.get("a", [-0.5, 0.0])
 				var pb: Array = params.get("b", [0.5, 0.0])
-				var cc := Vector2(o.x, o.z) * TileCatalog.CELL
+				var cc := xz   # cell centre plus any offset (small tiles put rails between cells)
 				var ra := cc + Vector2(float(pa[0]), float(pa[1]))
 				var rb := cc + Vector2(float(pb[0]), float(pb[1]))
 				var flat_tile := {"t": "plaza", "x": o.x, "y": o.y, "z": o.z, "r": 0}
-				_add_wall(walls, flat_tile, ra, rb, theme)
-				for end in [ra, rb]:
-					_add_post(root, end, base_y, theme)
+				# Thin rails (small tiles) go at their `base` height with no posts.
+				var thick := float(params.get("thickness", WALL_THICKNESS))
+				_add_wall(walls, flat_tile, ra, rb, theme, 0, thick, base_y - o.y * TileCatalog.STEP)
+				if thick >= WALL_THICKNESS:
+					for end in [ra, rb]:
+						_add_post(root, end, base_y, theme)
 			"gate", "sliding_wall", "piston":
 				# Moving parts: their own animated bodies (MovingPart).
 				var mxf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
@@ -948,9 +966,9 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 
 
 ## A rail from a to b (world XZ on its centre line), sitting on the tile's floor.
-static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vector2, theme: HoleTheme, shade := 0) -> void:
-	var p0 := Vector3(a.x, HoleLayout.floor_height(tile, a), a.y)
-	var p1 := Vector3(b.x, HoleLayout.floor_height(tile, b), b.y)
+static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vector2, theme: HoleTheme, shade := 0, thickness := WALL_THICKNESS, y_off := 0.0) -> void:
+	var p0 := Vector3(a.x, HoleLayout.floor_height(tile, a) + y_off, a.y)
+	var p1 := Vector3(b.x, HoleLayout.floor_height(tile, b) + y_off, b.y)
 	var sink := 0.05   # reaches a little below the floor so no gap shows on slopes
 	var h := WALL_HEIGHT + sink
 	var lift := 0.0
@@ -967,8 +985,8 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 		if lo == INF:
 			lo = 0.0
 			hi = 0.0
-		p0.y = lo
-		p1.y = lo
+		p0.y = lo + y_off
+		p1.y = lo + y_off
 		h = hi - lo + WALL_HEIGHT + sink
 		lift = hi - lo
 	var x := (p1 - p0).normalized()
@@ -979,7 +997,7 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 	var mid := (p0 + p1) / 2 + y * (WALL_HEIGHT + lift - sink) / 2
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(length, h, WALL_THICKNESS)
+	shape.size = Vector3(length, h, thickness)
 	cs.shape = shape
 	cs.transform = Transform3D(basis, mid)
 	body.add_child(cs)
@@ -993,7 +1011,7 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 		var wobble := (seed_v % 7) * 0.004
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(seg - gap, h + wobble, WALL_THICKNESS)
+		bm.size = Vector3(seg - gap, h + wobble, thickness)
 		mi.mesh = bm
 		var along := -length / 2 + seg * (i + 0.5)
 		mi.transform = Transform3D(basis, mid + x * along + y * wobble / 2)
@@ -1285,40 +1303,60 @@ static func _add_kicker_skins(body: StaticBody3D, pos: Vector3, r: int, width: f
 		body.add_child(side, true)
 
 
-static func _add_pit_dressing(root: Node3D, tile: Dictionary, theme: HoleTheme) -> void:
+## Ends of a tile wall [a, b] (local) that stand clear of the tile's edge,
+## where they get a post; ends against the outside rails need none.
+static func wall_posts(w: Array) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var lim := TileCatalog.CELL / 2 - WALL_THICKNESS
+	for e in w:
+		var v: Vector2 = e
+		if absf(v.x) < lim - 0.05 and absf(v.y) < lim - 0.05:
+			out.append(v)
+	return out
+
+
+## Spike pit dressing for one hole rect (local metres) of a tile: a red rim
+## flush with the felt so it reads from the tee, and spikes 40 cm down.
+static func _add_pit_dressing(root: Node3D, tile: Dictionary, rect: Rect2, theme: HoleTheme) -> void:
 	var c := HoleData.cell_center(tile.x, tile.y, tile.z)
-	var half := TileCatalog.PIT_SIZE / 2
-	# Red rim strips, flush with the felt, so the pit reads from the tee.
+	var turn := deg_to_rad(tile.r)
+	var at := func(local: Vector3) -> Vector3: return c + local.rotated(Vector3.UP, turn)
+	var mid := rect.get_center()
+	var hx := rect.size.x / 2
+	var hz := rect.size.y / 2
 	for i in 4:
 		var rim := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(TileCatalog.PIT_SIZE + 0.08, 0.006, 0.04)
+		var along_x := i % 2 == 0
+		bm.size = Vector3((rect.size.x if along_x else rect.size.y) + 0.08, 0.006, 0.04)
 		rim.mesh = bm
-		var side := Vector3(0, 0, half + 0.02).rotated(Vector3.UP, i * PI / 2)
-		rim.position = c + side + Vector3(0, 0.001, 0)
-		rim.rotation.y = i * PI / 2
+		var side := Vector3(0, 0, hz + 0.02) if i == 0 else Vector3(hx + 0.02, 0, 0) if i == 1 else Vector3(0, 0, -hz - 0.02) if i == 2 else Vector3(-hx - 0.02, 0, 0)
+		rim.position = at.call(Vector3(mid.x, 0.001, mid.y) + side)
+		rim.rotation.y = turn + (0.0 if along_x else PI / 2)
 		rim.material_override = theme.material("danger")
 		root.add_child(rim)
-	# A bed of spikes 40 cm down.
+	# A bed of spikes 40 cm down, about one every 20 cm.
 	var spike := CylinderMesh.new()
 	spike.top_radius = 0.0
 	spike.bottom_radius = 0.05
 	spike.height = 0.22
 	spike.radial_segments = 5
-	var n := 5
-	for ix in n:
-		for iz in n:
+	var nx := maxi(1, roundi(rect.size.x / 0.2))
+	var nz := maxi(1, roundi(rect.size.y / 0.2))
+	for ix in nx:
+		for iz in nz:
 			var mi := MeshInstance3D.new()
 			mi.mesh = spike
 			var jitter := Vector3(((ix * 7 + iz * 3) % 5 - 2) * 0.01, 0, ((ix * 3 + iz * 5) % 5 - 2) * 0.01)
-			mi.position = c + Vector3(-half + (ix + 0.5) * TileCatalog.PIT_SIZE / n, -0.4, -half + (iz + 0.5) * TileCatalog.PIT_SIZE / n) + jitter
+			mi.position = at.call(Vector3(rect.position.x + (ix + 0.5) * rect.size.x / nx, -0.4, rect.position.y + (iz + 0.5) * rect.size.y / nz) + jitter)
 			mi.material_override = theme.material("stone_dark")
 			root.add_child(mi)
 	var bed := MeshInstance3D.new()
 	var bb := BoxMesh.new()
-	bb.size = Vector3(TileCatalog.PIT_SIZE, 0.02, TileCatalog.PIT_SIZE)
+	bb.size = Vector3(rect.size.x, 0.02, rect.size.y)
 	bed.mesh = bb
-	bed.position = c + Vector3(0, -0.52, 0)
+	bed.position = at.call(Vector3(mid.x, -0.52, mid.y))
+	bed.rotation.y = turn
 	bed.material_override = theme.material("danger", 1)
 	root.add_child(bed)
 
