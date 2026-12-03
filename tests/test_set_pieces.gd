@@ -130,6 +130,7 @@ func _test_generate() -> void:
 ## The library: a piece saved with Random: yes joins the pool, switched off
 ## it leaves (the workshop calls reload_pieces after each change).
 func _test_library() -> void:
+	OS.set_environment("GOLF_TEST_NO_LIBRARY", "")   # this test is about the library
 	SetPiece.user_dir = TMP_DIR
 	DirAccess.make_dir_recursive_absolute(TMP_DIR)
 	for f in DirAccess.get_files_at(TMP_DIR):

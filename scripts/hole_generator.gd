@@ -209,7 +209,11 @@ static var _pool_mutex := Mutex.new()
 static func piece_pool() -> Array:
 	_pool_mutex.lock()
 	if not _pool_loaded:
-		var src: Array = pool_override if pool_override != null else SetPiece.list_all().filter(func(sp): return sp.random_ok)
+		var src: Array = []
+		if pool_override != null:
+			src = pool_override
+		elif OS.get_environment("GOLF_TEST_NO_LIBRARY") != "1":   # test runs leave the library out
+			src = SetPiece.list_all().filter(func(sp): return sp.random_ok)
 		_pool = []
 		for sp in src:
 			var prep := prepare_piece(sp)

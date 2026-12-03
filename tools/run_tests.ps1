@@ -4,13 +4,16 @@
 #   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Import    # re-import first (after adding class_name scripts)
 #   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 physics    # only suites whose name contains "physics"
 #   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Quick     # everything except the slow generator suite
+#   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Content   # also the content suites (tiles, set pieces)
+#   powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 new_tiles  # naming a content suite runs it too
 #
 # Godot path: $env:GODOT, else the console build in C:\Games\Godot.
 # Exit code 0 when every suite passes, 1 otherwise. Full logs go to .godot/test_logs/.
 param(
 	[string]$Filter = "",
 	[switch]$Import,
-	[switch]$Quick
+	[switch]$Quick,
+	[switch]$Content
 )
 
 # Not "Stop": Windows PowerShell turns Godot's stderr warnings into errors.
@@ -32,6 +35,13 @@ $suites = Get-ChildItem (Join-Path $root "tests") -Filter "test_*.gd" | Where-Ob
 # the full run before each push).
 $slow = @("test_generator", "test_sculpt_bot", "test_set_pieces")
 if ($Quick) { $suites = $suites | Where-Object { $slow -notcontains $_.BaseName } }
+# Content suites (Casey, 2026-12-03: many more tiles and set pieces are coming
+# and must not keep growing every test run) only run with -Content or when
+# the filter names them.
+$contentSuites = @("test_new_tiles", "test_set_pieces")
+if (-not $Content -and $Filter -eq "") { $suites = $suites | Where-Object { $contentSuites -notcontains $_.BaseName } }
+# The other suites ignore the set piece library, so it can grow freely.
+$env:GOLF_TEST_NO_LIBRARY = "1"
 if (-not $suites) { Write-Host "No test suites match '$Filter'"; exit 1 }
 
 $failed = @()
