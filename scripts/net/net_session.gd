@@ -22,7 +22,7 @@ extends Node
 ##
 ## The connection itself comes from a NetTransport (ENet now, Steam later).
 
-const PROTOCOL := 4   # 4: connected runs (a chapter in one space, holes switched in place)
+const PROTOCOL := 5   # 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -342,7 +342,8 @@ func start_match(h: HoleData, with_combat: Variant = null, entries: Array = [], 
 		referee = CombatReferee.new()
 		referee.name = "Referee"
 		add_child(referee)
-		referee.setup(entries, h)
+		# Later holes of a connected run start while everyone walks over.
+		referee.setup(entries, h, CombatRules.DEFAULT_HEARTS, null, Vector3.INF, chapter_at > 0 and chapter != null)
 		referee.changed.connect(func(_d): _broadcast_state())
 		combat = referee.rules
 		state = referee.state()
@@ -554,6 +555,22 @@ func _shot_rpc(shot_no: int, pos: Vector3, holed: bool, penalties: int) -> void:
 func _on_shot(id: int, shot_no: int, pos: Vector3, holed: bool, penalties: int) -> void:
 	if turns and turns.shot_done(id, shot_no, pos, holed, penalties):
 		_broadcast_state()
+
+
+## We reached our ball on this hole (connected runs: the last-golfer timer
+## waits for walkers; see CombatReferee.walk_grace).
+func report_arrived() -> void:
+	if is_host():
+		if referee:
+			referee.arrived(1)
+	else:
+		_arrived_rpc.rpc_id(1)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _arrived_rpc() -> void:
+	if is_host() and referee:
+		referee.arrived(multiplayer.get_remote_sender_id())
 
 
 ## Combat shooter: the stroke is over (see CombatRules.shot_done).

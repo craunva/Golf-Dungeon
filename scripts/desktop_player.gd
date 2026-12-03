@@ -12,6 +12,7 @@ extends Node3D
 ##   C or middle mouse (hold): crouch to read the green from ball height
 ##   Mouse wheel: zoom.  R: reset.  Esc: cancel a stroke.  O: options.
 ##   L: toggle the aim line (off by default; read the aim from the putter face).
+##   Tab: walk around (see start_walk), Tab again: back to the ball.
 ## After a putt the follow cam trails the ball (or stays, or goes overhead:
 ## an option for players who get motion sick).
 
@@ -103,12 +104,16 @@ const KICK_FROM := 3.0
 const KICK_MAX_DEG := 1.2
 const KICK_DECAY := 9.0          # 1/s
 const KICK_FREQ := 38.0          # rad/s of the nod
-# Connected run: the camera walks the path from the last cup to the new tee
-# (no avatar yet, so it is a guided walk; a click or Enter skips it).
-const WALK_SPEED := 5.0          # m/s (GUESS)
-const WALK_EYE := 1.5            # eye height over the path (m)
-const WALK_LOOK_AHEAD := 3.0     # looks this far along the path (m)
-const WALK_MAX_TIME := 6.0       # long walks go faster
+# Free walking (Tab; a connected run's next hole starts with it).
+const WALK_SPEED := 3.5          # m/s (GUESS)
+const WALK_FAST := 7.0           # with Shift (GUESS)
+const WALK_EYE := 1.5            # eye height over the floor (m)
+const WALK_PITCH := deg_to_rad(-12.0)   # looking a little down when a walk starts
+const WALK_STEP_UP := 0.6        # steps up to this (ramps, ledges, rails are ignored)
+const WALK_MAX_DROP := 2.5       # never walks off a drop deeper than this
+const WALK_BRIDGE := 0.25        # steps over holes in the floor up to this wide (cups)
+const WALK_LOOK_SPEED := 0.005   # rad per pixel of right-drag
+const WALK_HINT_TIME := 4.0      # seconds the one-line hint shows when a walk starts
 
 var yaw := 0.0                   # aim; 0 = looking down -Z
 var pitch := deg_to_rad(-28.0)
@@ -164,10 +169,15 @@ var _min_cup_dist := INF
 var _slowmo_used := false
 var _slowmo_left := 0.0
 var _slowmo_restore := {}
-var _walk: Array[Vector3] = []    # path being walked (floor points), empty when not
-var _walk_s := 0.0                # metres along it
-var _walk_len := 0.0
-var _walk_speed := WALK_SPEED
+## Walking around (not at the ball): see start_walk.
+var walking := false
+var _walker := Vector3.ZERO       # floor point under the walker
+var _walk_eye_y := 0.0
+var _walk_yaw := 0.0
+var _walk_pitch := 0.0
+var _walk_look := false           # right button held: looking around
+var _walk_hint: Label
+var _walk_hint_t := 0.0
 
 var _aim: MeshInstance3D
 var _aim_mat: StandardMaterial3D
@@ -235,6 +245,20 @@ func _ready() -> void:
 	_meter.add_theme_stylebox_override("fill", fill)
 	_meter.visible = false
 	layer.add_child(_meter)
+	# One quiet line when a walk starts (Casey likes minimal text; the full
+	# controls are in the H help).
+	_walk_hint = UIStyle.label("Tab: back to your ball", 18, UIStyle.MUTED)
+	_walk_hint.anchor_left = 0.5
+	_walk_hint.anchor_right = 0.5
+	_walk_hint.anchor_top = 1.0
+	_walk_hint.anchor_bottom = 1.0
+	_walk_hint.offset_left = -200
+	_walk_hint.offset_right = 200
+	_walk_hint.offset_top = -48
+	_walk_hint.offset_bottom = -20
+	_walk_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_walk_hint.visible = false
+	layer.add_child(_walk_hint)
 	_build_options(layer)
 
 	game.stroke_taken.connect(_on_putt)
@@ -269,19 +293,32 @@ func help_text() -> String:
 			"C or middle mouse  hold to crouch and read the green",
 			"Wheel  zoom",
 			"L  aim line on/off",
+			"Tab  walk around (WASD or arrows, Shift to hurry, right-drag to look); Tab again: back to the ball",
 			"O  putting options",
 			"R  reset the ball",
 			"M  hole menu",
 			"H  show/hide this help"])
 
 
+## Tab is taken here, before the GUI could use it to move focus.
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+		toggle_walk()
+		get_viewport().set_input_as_handled()
+
+
+## Tab: walk around, or back to the ball.
+func toggle_walk() -> void:
+	if walking:
+		end_walk()
+	elif not swing_active and not _swinging and not charging and not options.visible:
+		start_walk()
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if is_walking():
-		var skip: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) 				or (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])
-		if skip:
-			end_walk()
-			get_viewport().set_input_as_handled()
-			return
+	if walking:
+		_walk_input(event)
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		match mb.button_index:
@@ -342,6 +379,32 @@ func _unhandled_input(event: InputEvent) -> void:
 				show_options(not options.visible)
 			KEY_L:
 				set_aim_line(not show_aim_line)
+
+
+## Input while walking: right-drag looks, Enter / Space / a left click go
+## back to the ball, R and Esc too (R also resets as usual).
+func _walk_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			_walk_look = mb.pressed
+		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not options.visible:
+			end_walk()
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and _walk_look:
+		var mm := event as InputEventMouseMotion
+		_walk_yaw -= mm.relative.x * WALK_LOOK_SPEED
+		_walk_pitch = clampf(_walk_pitch - mm.relative.y * WALK_LOOK_SPEED, deg_to_rad(-85), deg_to_rad(85))
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match (event as InputEventKey).keycode:
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE:
+				end_walk()
+				get_viewport().set_input_as_handled()
+			KEY_R:
+				end_walk()
+				game.reset_hole()
+			KEY_O:
+				show_options(not options.visible)
 
 
 func cancel_stroke() -> void:
@@ -494,13 +557,27 @@ func _process(delta: float) -> void:
 	var ball: GolfBall = game.ball
 	if swing_active:
 		_step_swing(delta)
-	if not swing_active and not options.visible:
+	if walking:
+		var move := Vector2.ZERO
+		if not options.visible:
+			if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+				move.y += 1.0
+			if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+				move.y -= 1.0
+			if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+				move.x += 1.0
+			if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+				move.x -= 1.0
+		step_walk(move, Input.is_key_pressed(KEY_SHIFT), delta)
+		_walk_hint_t -= delta
+	_walk_hint.visible = walking and _walk_hint_t > 0.0
+	if not swing_active and not options.visible and not walking:
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 			yaw += AIM_KEY_SPEED * delta
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 			yaw -= AIM_KEY_SPEED * delta
 
-	var want_crouch: bool = (_crouch_key or _crouch_mouse) and game.can_putt()
+	var want_crouch: bool = (_crouch_key or _crouch_mouse) and game.can_putt() and not walking
 	var want := 1.0 if want_crouch else 0.0
 	crouch = lerpf(crouch, want, 1.0 - exp(-CROUCH_RATE * delta))
 	if absf(crouch - want) < 0.01:
@@ -525,7 +602,7 @@ func _process(delta: float) -> void:
 	var target := ball.global_position
 	_update_putter(target)
 
-	_aim.visible = show_aim_line and game.can_putt()
+	_aim.visible = show_aim_line and game.can_putt() and not walking
 	if _aim.visible:
 		var length := 0.25 + power * 1.25
 		var dir := aim_direction()
@@ -563,58 +640,110 @@ func _clear_of_walls(ball_pos: Vector3, want: Vector3) -> Vector3:
 	return from + (want - from).normalized() * maxf(back, 0.05)
 
 
-## Connected run: hole `points[-1]` is on; walk the camera along `points`
-## (last cup, walkway cells, new tee), then settle behind the ball as usual.
+## Free walking (2026-12-03, coordinator for Casey: walk between holes and
+## around a hole to look at it before playing). Tab leaves the ball and walks
+## from where the camera is: WASD or arrows move along the view, Shift
+## hurries, right-drag looks around. The walker keeps to floors (hole floors
+## and walkways; it steps over rails and ramps, never walks off an edge) and
+## cannot putt. Tab (or Enter, Space, a left click) goes back to the ball.
+## In a connected run the next hole starts this way, from the cup just
+## played, facing the next tee. No avatar yet (Casey still choosing), so
+## the walker is just the eye.
 func walk_to_hole(points: Array) -> void:
 	_following = false
 	_freeze_cam = false
 	var d: Vector3 = game.hole.tee_direction()
 	yaw = atan2(-d.x, -d.z)
-	_walk.clear()
-	_walk_len = 0.0
-	for i in points.size():
-		_walk.append(points[i])
-		if i > 0:
-			_walk_len += (points[i] as Vector3).distance_to(points[i - 1])
-	if _walk.size() < 2 or _walk_len < 0.5:
-		end_walk()
-		return
-	_walk_s = 0.0
-	_walk_speed = maxf(WALK_SPEED, _walk_len / WALK_MAX_TIME)
+	start_walk()
+	if points.size() >= 2:
+		var to_tee: Vector3 = points[-1] - camera.global_position
+		if Vector2(to_tee.x, to_tee.z).length() > 0.01:
+			_walk_yaw = atan2(-to_tee.x, -to_tee.z)
+		_walk_pitch = WALK_PITCH
+
+
+## Leave the ball and walk from where the camera is.
+func start_walk() -> void:
+	cancel_stroke()
+	_crouch_key = false
+	_crouch_mouse = false
+	var from := camera.global_position
+	var fwd := -camera.global_basis.z
+	_walk_yaw = atan2(-fwd.x, -fwd.z)
+	_walk_pitch = WALK_PITCH
+	var y := _floor_at(from, from.y)
+	if is_nan(y):
+		y = game.ball.global_position.y - GolfBall.RADIUS
+	_walker = Vector3(from.x, y, from.z)
+	_walk_eye_y = from.y
+	walking = true
+	_walk_hint_t = WALK_HINT_TIME
 
 
 func is_walking() -> bool:
-	return not _walk.is_empty()
+	return walking
 
 
+## Back to the ball: the camera eases into the aim view from where the walk got to.
 func end_walk() -> void:
-	_walk.clear()
-	_settle_t = 0.0   # ease from wherever the walk got to into the aim view
+	if not walking:
+		return
+	walking = false
+	_walk_look = false
+	_settle_t = 0.0
+	_walk_hint_t = 0.0
 
 
-## A point `s` metres along the walk.
-func _walk_point(s: float) -> Vector3:
-	var left := s
-	for i in range(1, _walk.size()):
-		var seg := _walk[i].distance_to(_walk[i - 1])
-		if left <= seg:
-			return _walk[i - 1].lerp(_walk[i], left / maxf(seg, 1e-4))
-		left -= seg
-	return _walk[-1]
+## Floor height under `p` (hole floors and walkways), NAN where there is none.
+func _floor_at(p: Vector3, near_y: float) -> float:
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	if space == null:
+		return NAN
+	return HoleBuilder.floor_below(space, p.x, p.z, near_y + WALK_STEP_UP, near_y,
+			HoleBuilder.FLOOR_LAYER | ChapterStage.WALK_LAYER)
+
+
+## One step of walking: `move` is (right, forward) in -1..1, `fast` hurries.
+## Keeps to floors: a step with no floor under it (an open edge, the gap
+## between holes) or a drop deeper than WALK_MAX_DROP is tried along each
+## axis alone (sliding along the edge), else not taken.
+func step_walk(move: Vector2, fast: bool, delta: float) -> void:
+	if move.length() > 1.0:
+		move = move.normalized()
+	if move.length() > 0.0:
+		var fwd := Vector3(-sin(_walk_yaw), 0, -cos(_walk_yaw))
+		var right := Vector3(cos(_walk_yaw), 0, -sin(_walk_yaw))
+		var step := (fwd * move.y + right * move.x) * (WALK_FAST if fast else WALK_SPEED) * delta
+		for s in [step, Vector3(step.x, 0, 0), Vector3(0, 0, step.z)]:
+			if s.length() < 1e-5:
+				continue
+			var to: Vector3 = _walker + s
+			var y := _floor_at(to, _walker.y)
+			if is_nan(y):
+				# A cup is a hole in the floor: step over anything this small.
+				var past := _floor_at(to + s.normalized() * WALK_BRIDGE, _walker.y)
+				if not is_nan(past) and absf(past - _walker.y) < 0.1:
+					y = _walker.y
+			if not is_nan(y) and y > _walker.y - WALK_MAX_DROP:
+				_walker = Vector3(to.x, y, to.z)
+				break
+	else:
+		var y := _floor_at(_walker, _walker.y)
+		if not is_nan(y):
+			_walker.y = y
+
+
+## Where the walker's eye is now.
+func walker_position() -> Vector3:
+	return _walker
 
 
 func _place_walk(delta: float) -> void:
-	_walk_s += _walk_speed * delta
-	var end := _walk_len - 1.0   # stop a metre short of the tee: the aim view takes over
-	if _walk_s >= end:
-		end_walk()
-		return
-	var eye := _walk_point(_walk_s) + Vector3.UP * WALK_EYE
-	var ahead := _walk_point(minf(_walk_s + WALK_LOOK_AHEAD, _walk_len)) + Vector3.UP * (WALK_EYE * 0.6)
-	if camera.global_position.distance_to(eye) > 0.01 and delta > 0.0:
-		eye = camera.global_position.lerp(eye, 1.0 - exp(-8.0 * delta))
-	if eye.distance_to(ahead) > 1e-3:
-		camera.global_transform = Transform3D(Basis.looking_at(ahead - eye, Vector3.UP), eye)
+	# Steps and ramps lift the eye smoothly instead of in jumps.
+	var want := _walker.y + WALK_EYE
+	_walk_eye_y = lerpf(_walk_eye_y, want, 1.0 - exp(-10.0 * delta)) if delta > 0.0 else want
+	var eye := Vector3(_walker.x, _walk_eye_y, _walker.z)
+	camera.global_transform = Transform3D(Basis.from_euler(Vector3(_walk_pitch, _walk_yaw, 0)), eye)
 
 
 func _place_camera(delta: float) -> void:
@@ -775,7 +904,7 @@ func is_slowmo() -> bool:
 ## Stand the putter behind the ball, held by an unseen right-handed golfer.
 func _update_putter(ball_pos: Vector3) -> void:
 	var hit_follow := _swing_hit and swing_active
-	_putter.visible = (game.can_putt() or _swinging or hit_follow) and crouch < 0.5
+	_putter.visible = (game.can_putt() or _swinging or hit_follow) and crouch < 0.5 and not walking
 	if not _putter.visible:
 		return
 	if hit_follow:

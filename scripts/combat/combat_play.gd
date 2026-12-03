@@ -50,6 +50,10 @@ var pickups := {}
 var samples_received := 0
 var timer_left := -1.0
 var timer_id := 0
+## The timer running is the walk-over allowance (the golfer is still walking).
+var timer_walk := false
+## We told the referee we reached our ball on this hole.
+var arrived_sent := false
 
 var _shooting := false
 var _awaiting := false
@@ -312,6 +316,12 @@ func _process(delta: float) -> void:
 		game._refresh_hud()   # the next-hole countdown
 	if timer_left > 0.0:
 		timer_left = maxf(0.0, timer_left - delta)
+	if not arrived_sent and rules != null and game.player_near_ball():
+		arrived_sent = true
+		if session:
+			session.report_arrived()
+		elif referee:
+			referee.arrived(my_id())
 	for id in _remote:
 		var r: Dictionary = _remote[id]
 		if r.streaming and (r.samples as Array).size() > 0:
@@ -388,6 +398,7 @@ func apply_state(d: Dictionary) -> void:
 	var prev := rules
 	rules = r
 	timer_id = int(d.get("timer_id", 0))
+	timer_walk = bool(d.get("timer_walk", false))
 	var t := float(d.get("timer", -1.0))
 	if timer_id != 0 and t >= 0.0:
 		timer_left = t
@@ -1145,6 +1156,8 @@ func status_text(full := true) -> String:
 				lines.append("Round %d" % rules.round)
 			if timer_left >= 0.0 and timer_id != 0:
 				var who := "Hurry" if timer_id == my_id() else String(rules.player(timer_id).get("name", "?"))
+				if timer_walk:
+					who = "Walk to your ball" if timer_id == my_id() else "Waiting for %s to walk over" % rules.player(timer_id).get("name", "?")
 				lines.append("%s: %d s left" % [who, ceili(timer_left)])
 	var board := rules.scoreboard()
 	for i in rules.players.size():

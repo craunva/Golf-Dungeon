@@ -23,6 +23,7 @@ func _run() -> void:
 	await _test_wobble_swing()
 	await _test_swing()
 	await _test_crouch()
+	await _test_free_walk()
 	await _test_follow()
 	await _test_slowmo()
 	await _test_options()
@@ -307,6 +308,70 @@ func _test_crouch() -> void:
 	_check(dp.crouch > 0.99, "holding middle mouse crouches")
 	mb.pressed = false
 	dp._unhandled_input(mb)
+	await _free(main)
+
+
+## Free walking (2026-12-03): Tab leaves the ball and walks from the camera,
+## WASD moves along the view and keeps to floors, right-drag looks, no
+## putting while walking, Tab or a click goes back to the ball.
+func _test_free_walk() -> void:
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	var cam: Camera3D = dp.camera
+	var ball: Vector3 = main.ball.global_position
+	var key := InputEventKey.new()
+	key.keycode = KEY_TAB
+	key.pressed = true
+	dp._input(key)
+	await _frames(3)
+	_check(dp.is_walking() and not dp._putter.visible, "Tab walks: the putter is put away")
+	await _frames(60)
+	var floor_y: float = ball.y - GolfBall.RADIUS
+	_check(absf(dp.walker_position().y - floor_y) < 0.05 and absf(cam.global_position.y - (floor_y + DP.WALK_EYE)) < 0.3,
+			"the walker stands on the floor with the eye %.2f m up" % (cam.global_position.y - floor_y))
+	# Looking around with a right-drag.
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_RIGHT
+	mb.pressed = true
+	dp._unhandled_input(mb)
+	var yaw0: float = dp._walk_yaw
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(-100, 0)
+	dp._unhandled_input(mm)
+	mb.pressed = false
+	dp._unhandled_input(mb)
+	_check(absf(dp._walk_yaw - yaw0 - 100 * DP.WALK_LOOK_SPEED) < 1e-4, "right-drag turns the view")
+	dp._walk_yaw = yaw0
+	# Walk forward for a second (down the fairway, the tee faces -Z).
+	var from: Vector3 = dp.walker_position()
+	for i in 90:
+		dp.step_walk(Vector2(0, 1), false, 1.0 / 90.0)
+		await physics_frame
+	var moved: float = from.distance_to(dp.walker_position())
+	_check(absf(moved - DP.WALK_SPEED) < 0.3, "W walks at %.1f m/s (%.2f m in a second)" % [DP.WALK_SPEED, moved])
+	_check(Vector3(-sin(yaw0), 0, -cos(yaw0)).dot((dp.walker_position() - from).normalized()) > 0.99, "along the view")
+	# Keep walking sideways for a long time: the walker never leaves the floor.
+	var on_floor := true
+	for i in 360:
+		dp.step_walk(Vector2(1, 0), true, 1.0 / 90.0)
+		await physics_frame
+		var p: Vector3 = dp.walker_position()
+		var y := HoleBuilder.floor_below(main.get_world_3d().direct_space_state, p.x, p.z, p.y + 0.3, p.y)
+		on_floor = on_floor and not is_nan(y)
+	_check(on_floor, "walking off the side stops at the edge (never off the floor)")
+	# No putting while walking: a left click goes back to the ball instead.
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	dp._unhandled_input(click)
+	_check(not dp.is_walking() and not dp.swing_active, "a left click goes back to the ball, no swing starts")
+	await _frames(60)
+	_check(cam.global_position.distance_to(ball) < 3.0 and dp._putter.visible and main.can_putt(),
+			"the camera is back behind the ball, putter out (%.2f m away)" % cam.global_position.distance_to(ball))
+	dp.toggle_walk()
+	dp.toggle_walk()
+	_check(not dp.is_walking(), "Tab twice: walk and back")
+	_check(dp.help_text().contains("Tab"), "the help lists the walk controls")
 	await _free(main)
 
 

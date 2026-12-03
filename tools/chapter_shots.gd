@@ -35,8 +35,12 @@ func _run() -> void:
 	while game.hole_index == 0:
 		await process_frame
 	var pts: Array = game.chapter.walk_points(1)
-	game.player._walk_speed = 2.0
-	await _wait(1.6)
+	# The desktop player starts the hole walking from the cup: walk a little.
+	await _wait(0.6)
+	for i in 70:
+		game.player.step_walk(Vector2(0, 0.6), false, 1.0 / 60.0)
+		await process_frame
+	await _wait(0.3)
 	await _shot(out + "walk.png")
 	game.player.end_walk()
 	await _wait(1.0)

@@ -19,6 +19,7 @@
 - Drag meter (option): hold the left button, drag toward you to fill the power meter, release to putt (a full meter is 12 m/s, like the hardest VR swing).
 - Right-drag or A/D (arrow keys): aim. The camera orbits the ball.
 - Hold C or the middle mouse button: crouch to ball height and read the line.
+- Tab: walk around (WASD or arrows, Shift to hurry, right-drag to look) to look at the hole from anywhere; Tab, Enter, Space or a click: back to your ball.
 - After a putt the camera follows the ball (pulls back for jumps, closes in near the cup, briefly slows down for a near miss or lip-out, watches a fall from the edge).
 - Every putt clicks: a soft tick for gentle putts up to a solid clack for hard ones. Hard hits give the camera a small nod.
 - Slopes carry light stripes across them; the steeper the slope, the closer the stripes. Same on desktop and in VR.
@@ -77,7 +78,7 @@ Everything works with the putter hand alone:
 
 - Main menu: "9-hole run" with Easy (5 hearts), Normal (3) or Hard (1). In the multiplayer lobby the host picks "9-hole run: ..." as the hole.
 - Nine random holes in a row, getting harder (difficulty 1 up to 5, more enemies later in the run). Your hearts carry from hole to hole; finishing a hole under par gives one back. There are no restarts: if everyone falls, the run is over.
-- The nine holes sit side by side in one space, joined by stone walkways with a gold line. After each hole the next one opens by itself after 5 seconds (Enter: go now; in co-op the host's Enter): your ball waits on its tee. In VR walk there along the walkway (or press A to jump to the ball); on desktop the camera walks you over (click or Enter skips). A golfer who fell while the others finished comes back for the next hole with 1 heart.
+- The nine holes sit side by side in one space, joined by stone walkways with a gold line. After each hole the next one opens by itself after 5 seconds (Enter: go now; in co-op the host's Enter): your ball waits on its tee. In VR walk there along the walkway (or press A to jump to the ball); on desktop you start walking from the cup (Tab or a click takes you straight to your ball). In co-op the 30 s last-golfer timer waits until you have reached your ball (you get 90 s to walk over). A golfer who fell while the others finished comes back for the next hole with 1 heart.
 - At the end (or after a wipe) a scoreboard shows every hole, the totals against par and the hearts left. Enter or M goes back to the menu (co-op: the host's Enter goes back to the lobby). M during a run leaves it.
 
 ## How it works
@@ -160,7 +161,7 @@ Or one suite directly: `godot --headless --fixed-fps 90 --path . -s res://tests/
 
 ## Planned later
 
-- Desktop putting: gamepad swing and rumble, the walk-the-hole camera, replays (milestones 2-4), see the "Desktop putting feel" doc.
+- Desktop putting: gamepad swing and rumble, replays (milestones 2-4), see the "Desktop putting feel" doc.
 - Cosmetic putter customisation.
 
 ## Not tuned yet (needs a headset)

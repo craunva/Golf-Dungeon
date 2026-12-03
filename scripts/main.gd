@@ -241,6 +241,19 @@ func take_putt(direction: Vector3, speed: float, max_speed := BallPhysics.MAX_PU
 	return true
 
 
+## The player (desktop camera or walker, VR headset) is within this of the
+## ball: they have reached it (connected runs' walk-over timer).
+const ARRIVE_RADIUS := 3.0
+
+
+func player_near_ball() -> bool:
+	var cam := player.get("camera") as Node3D if player else null
+	if cam == null or not cam.is_inside_tree():
+		return false
+	var d := cam.global_position - ball.global_position
+	return Vector2(d.x, d.z).length() < ARRIVE_RADIUS and absf(d.y) < 2.5
+
+
 func can_putt() -> bool:
 	return not is_holed and ball.at_rest and not ball.puppet and (net == null or net.is_my_turn()) \
 			and (combat == null or combat.can_putt())

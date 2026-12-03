@@ -20,6 +20,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var layout := _test_layout()
+	_test_routes()
+	_test_walk_timer()
 	await _test_stage(layout)
 	await _test_solo_run()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -73,6 +75,17 @@ func _test_layout() -> ChapterLayout:
 		walks_ok = walks_ok and layout.placements[con.from].cells.has(con.enter) and layout.placements[con.to].tee_cell == con.exit
 		level_ok = level_ok and is_equal_approx(ChapterLayout.level_y(con.level), prev.cup.y) and is_equal_approx(nxt.tee.y, prev.cup.y)
 	_check(walks_ok, "each walkway runs cell to cell from the last hole to the next tee, through no hole")
+	# Sensible routes: never far longer than the straight line from cup to tee.
+	var short := true
+	var worst := ""
+	for con in layout.connectors:
+		var a: Vector3 = layout.hole(con.from).cup
+		var b: Vector3 = layout.hole(con.to).tee
+		var straight := Vector2(a.x - b.x, a.z - b.z).length() / TileCatalog.CELL
+		if con.cells.size() > straight + 3.0:
+			short = false
+			worst = "%d cells for %.1f" % [con.cells.size(), straight]
+	_check(short, "every walkway is at most 3 cells longer than the straight cup-to-tee line %s" % worst)
 	_check(level_ok, "each walkway is at the last cup's height, and so is the next tee")
 	var pts := layout.walk_points(1)
 	_check(pts.size() >= 4 and pts[0] == layout.hole(0).cup and pts[-1] == layout.hole(1).tee, "the walk goes from cup 1 to tee 2")
@@ -96,6 +109,64 @@ func _test_layout() -> ChapterLayout:
 		same = same and copy.add_source(i, layout.sources[i]) and copy.hole(i).to_json() == layout.hole(i).to_json()
 	_check(same and copy.walk_points(2) == layout.walk_points(2), "a client's copy (plan + holes' own JSON) matches the host's world holes")
 	return layout
+
+
+## Route finding (2026-12-03: walkways sometimes looped round the far side
+## of a hole): the walk may start from any free cell near the cup and reach
+## the tee from behind or a side, and the cheapest whole walk wins.
+func _test_routes() -> void:
+	var blocked := {}
+	for z in range(-3, 4):
+		blocked[Vector2i(0, z)] = true   # a wall from z -3 to 3 at x 0
+	var one := ChapterLayout.find_path(Vector2i(-1, 0), Vector2i(1, 0), blocked)
+	_check(one.size() == 11 and one[0] == Vector2i(-1, 0) and one[-1] == Vector2i(1, 0),
+			"one start, one target: round the end of the wall (%d cells)" % one.size())
+	var two := ChapterLayout.find_path_to({Vector2i(-1, 0): 0.0, Vector2i(1, 2): 1.0}, {Vector2i(1, 0): 0.0}, blocked)
+	_check(two.path.size() == 3 and two.path[0] == Vector2i(1, 2) and is_equal_approx(two.cost, 3.0),
+			"two starts: the one already on the right side wins, its extra cost counted (cost %.1f)" % two.cost)
+	var side := ChapterLayout.find_path_to({Vector2i(-1, 0): 0.0}, {Vector2i(1, 0): 0.0, Vector2i(-1, 2): 1.5}, blocked)
+	_check(side.path[-1] == Vector2i(-1, 2) and is_equal_approx(side.cost, 3.5),
+			"a near target with a side cost beats a far one behind a wall")
+	# Exits: a cup at the end of a lane can be left on either side.
+	var lane := {"cells": [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2)], "cup_cell": Vector2i(0, 0)}
+	var exits: Array = ChapterLayout._exit_cells(lane, {Vector2i(0, 0): true, Vector2i(0, 1): true, Vector2i(0, 2): true})
+	var cells := exits.map(func(e): return e.cell)
+	_check(cells.has(Vector2i(-1, 0)) and cells.has(Vector2i(1, 0)) and cells.has(Vector2i(0, -1)) and is_zero_approx(exits[0].cost),
+			"the walk may leave a lane's cup on either side or off its end")
+	_check(not cells.has(Vector2i(0, 3)) and not cells.has(Vector2i(1, 3)), "but not from the far end of the hole")
+
+
+## The last-golfer timer is fair to walkers (2026-12-03): on a connected
+## run's later holes a golfer who has not reached their ball gets the walk
+## allowance instead of 30 s, and the 30 s start fresh once they arrive.
+func _test_walk_timer() -> void:
+	var h := HoleData.load_json("res://holes/test_hole.json")
+	var ref := CombatReferee.new()
+	root.add_child(ref)
+	ref.setup([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}], h, 3, [], Vector3.INF, true)
+	ref.start()
+	ref.arrived(1)
+	ref.shot_started(1)
+	ref.shot_done(1, ref.rules.round, h.tee + Vector3(0, 0, -1), false)
+	var st := ref.state()
+	_check(st.timer_id == 2 and st.timer_walk and is_equal_approx(st.timer, CombatReferee.walk_grace),
+			"B still walking: B gets the %d s walk allowance, not the 30 s timer" % CombatReferee.walk_grace)
+	ref._process(5.0)
+	ref.arrived(2)
+	st = ref.state()
+	_check(st.timer_id == 2 and not st.timer_walk and is_equal_approx(st.timer, CombatReferee.last_golfer_time),
+			"B arrives: the 30 s stroke timer starts fresh")
+	ref.queue_free()
+	var plain := CombatReferee.new()
+	root.add_child(plain)
+	plain.setup([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}], h, 3, [])
+	plain.start()
+	plain.shot_started(1)
+	plain.shot_done(1, plain.rules.round, h.tee + Vector3(0, 0, -1), false)
+	st = plain.state()
+	_check(st.timer_id == 2 and not st.timer_walk and is_equal_approx(st.timer, CombatReferee.last_golfer_time),
+			"a hole nobody walks to (the first, single holes) keeps the plain 30 s timer")
+	plain.queue_free()
 
 
 func _test_stage(layout: ChapterLayout) -> void:
@@ -165,15 +236,28 @@ func _test_solo_run() -> void:
 		await physics_frame
 	_check(game.ball.global_position.distance_to(game.hole.tee + Vector3(0, GolfBall.RADIUS, 0)) < 0.01,
 			"the ball waits on the next tee (%s, tee %s)" % [game.ball.global_position, game.hole.tee])
-	_check(game.player.is_walking(), "the desktop camera walks over")
+	_check(game.player.is_walking() and game.player.camera.global_position.distance_to(d.chapter.hole(0).cup) < 4.0,
+			"the desktop player starts the new hole walking, from the cup just played")
 	_check(game.stage.built_indices() == [0, 1, 2] and game.stage.walks.size() == 2, "the hole left, this one and the next are built")
 	await _wait(func(): return game.combat.get_instance_id() != old_id and game.combat.rules != null and game.combat.rules.phase == CombatRules.PHASE_PLAYER)
 	_check(instance_from_id(old_id) == null, "the last hole's rules went")
 	_check(game.combat.rules.player(1).hearts == 3, "hearts carried (2 + 1 for the hole in one)")
 	_check(instance_from_id(old_marks) == null and is_instance_valid(game.combat._marks_root),
 			"the last hole's zone marks went with it")
-	await _wait(func(): return not game.player.is_walking(), 8.0)
-	_check(not game.player.is_walking() and game.can_putt(), "the walk ends at the tee and the ball can be putted")
+	# Walk the walkway a little: the walker keeps to its floor.
+	var dp: Node = game.player
+	var from: Vector3 = dp.walker_position()
+	for i in 135:
+		dp.step_walk(Vector2(0, 1), false, 1.0 / 90.0)
+		await physics_frame
+	var at: Vector3 = dp.walker_position()
+	_check(Vector2(at.x - from.x, at.z - from.z).length() > 2.5 and absf(at.y - from.y) < 0.6,
+			"the desktop player walks along the walkway (%.2f m from %s to %s)" % [Vector2(at.x - from.x, at.z - from.z).length(), from, at])
+	_check(not game.player_near_ball() or game.combat.arrived_sent, "arrival is only reported near the ball")
+	dp.toggle_walk()
+	await _wait(func(): return game.can_putt() and game.player_near_ball() and game.combat.arrived_sent, 8.0)
+	_check(not dp.is_walking() and game.can_putt() and game.combat.arrived_sent,
+			"Tab goes back to the ball, the player counts as arrived and the ball can be putted")
 	game.take_putt(game.hole.cup - game.ball.global_position, 4.0)
 	await process_frame
 	_check(game.stage.built_indices() == [1, 2], "putting on the new hole frees the one behind")

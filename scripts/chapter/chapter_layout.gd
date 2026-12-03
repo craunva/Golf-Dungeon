@@ -28,8 +28,15 @@ const HOLE_GAP := 2
 const SEARCH_RADII := [9, 16, 30]
 ## A walkway is at least this many cells long.
 const MIN_WALK := 2
-## Candidate spots tried with a full path search before widening.
+## Most path searches spent on one hole's spot.
 const MAX_TRIES := 40
+## Extra cost (in cells of walking) of reaching the tee from its side rather
+## than from behind it, and of each turn in a walkway.
+const SIDE_COST := 1.5
+const TURN_COST := 0.4
+## Walkways may leave from any free cell beside the last hole up to this many
+## cells further from its cup than the nearest one.
+const EXIT_SLACK := 1.5
 
 ## Theme id for walkways and later dungeon dressing (HoleTheme.get_theme).
 var theme := "dungeon"
@@ -144,11 +151,17 @@ static func _level_of(p: Vector3) -> int:
 ## {hole: the world copy, placement, connector (empty for the first hole),
 ##  source: h's JSON}. Pure, so the director runs it on its thread on a
 ## copy(). Null if no spot was found (never seen: the search widens to 30 cells).
+##
+## Spots are judged by the real walk (2026-12-03: picking the spot nearest
+## as the crow flies sometimes sent the walkway all the way round the new
+## hole when its tee faced the last cup). The walkway may reach the tee cell
+## from behind (preferred) or from either side, never across the fairway.
 func plan_next(h: HoleData) -> Variant:
 	var local_cells := footprint(h)
 	var tee_dir := h.tee_direction()
 	var t_cell := _cell_of(h.tee)
-	var t_back := t_cell - Vector2i(roundi(tee_dir.x), roundi(tee_dir.z))
+	var fwd := Vector2i(roundi(tee_dir.x), roundi(tee_dir.z))
+	var t_back := t_cell - fwd
 	if placements.is_empty():
 		return _result(h, Vector3i.ZERO, local_cells, t_cell, t_back, {})
 	var prev: Dictionary = placements[-1]
@@ -164,34 +177,65 @@ func plan_next(h: HoleData) -> Variant:
 		for c in k.cells:
 			walls[c] = true
 			near[c] = true
-	var start := _exit_cell(prev, walls)
-	if start.is_empty():
+	# Where the walk may start: free cells beside the last hole near its cup.
+	var exits := _exit_cells(prev, walls)
+	if exits.is_empty():
 		return null
-	var s: Vector2i = start.cell
+	var starts := {}
+	var enters := {}
+	for e in exits:
+		starts[e.cell] = e.cost
+		enters[e.cell] = e.enter
+	var s: Vector2i = exits[0].cell
 	var dy: int = int(prev.cup_level) - _level_of(h.tee)
+	# Ways onto the tee cell (in the hole's own cells) and what each costs on
+	# top of the walk: from behind is free, from a side a little.
+	var side := Vector2i(-fwd.y, fwd.x)
+	var own := {}
+	for c in local_cells:
+		own[c] = true
+	var ways := {}
+	for w in [[t_back, 0.0], [t_cell + side, SIDE_COST], [t_cell - side, SIDE_COST]]:
+		if not own.has(w[0]):
+			ways[w[0]] = w[1]
+	if ways.is_empty():
+		return null
 	for radius in SEARCH_RADII:
+		var tried := 0
 		var spots: Array = []
-		for bx in range(s.x - radius, s.x + radius + 1):
-			for bz in range(s.y - radius, s.y + radius + 1):
-				var b := Vector2i(bx, bz)
-				if walls.has(b):
-					continue
-				var o := b - t_back
+		for tx in range(s.x - radius, s.x + radius + 1):
+			for tz in range(s.y - radius, s.y + radius + 1):
+				var o := Vector2i(tx, tz) - t_cell
 				if _fits(local_cells, o, near):
-					var d := absi(b.x - s.x) + absi(b.y - s.y)
-					spots.append([d if d >= MIN_WALK else 100 + MIN_WALK - d, bx, bz])
+					# No walk can be shorter than this (the tee is one step past it).
+					var lb := INF
+					for e in exits:
+						lb = minf(lb, maxi(absi(tx - e.cell.x) + absi(tz - e.cell.y) - 1, 0) + e.cost)
+					spots.append([lb, tx, tz])
 		spots.sort()
-		for i in mini(spots.size(), MAX_TRIES):
-			var b := Vector2i(spots[i][1], spots[i][2])
-			var o := b - t_back
+		var best: Variant = null
+		var best_cost := INF
+		for sp in spots:
+			if float(sp[0]) >= best_cost or tried >= MAX_TRIES:
+				break
+			var o := Vector2i(sp[1], sp[2]) - t_cell
 			var blocked := walls.duplicate()
 			for c in local_cells:
 				blocked[c + o] = true
-			var path := find_path(s, b, blocked)
-			if path.size() < MIN_WALK:
+			var targets := {}
+			for w in ways:
+				targets[w + o] = ways[w]
+			tried += 1
+			var found := find_path_to(starts, targets, blocked)
+			var path: Array[Vector2i] = found.path
+			if path.size() < MIN_WALK or found.cost >= best_cost:
 				continue
+			best_cost = found.cost
+			best = [o, path]
+		if best != null:
+			var o: Vector2i = best[0]
 			var con := {"from": placements.size() - 1, "to": placements.size(), "level": int(prev.cup_level),
-					"cells": path, "enter": start.enter, "exit": t_cell + o}
+					"cells": best[1], "enter": enters[(best[1] as Array)[0]], "exit": t_cell + o}
 			return _result(h, Vector3i(o.x, dy, o.y), local_cells, t_cell, t_back, con)
 	return null
 
@@ -234,40 +278,69 @@ func _fits(local_cells: Array[Vector2i], o: Vector2i, near: Dictionary) -> bool:
 	return true
 
 
-## Where a walkway leaves hole `p`: the free cell beside its footprint
-## nearest the cup. {cell, enter (the hole cell beside it)} or empty.
-static func _exit_cell(p: Dictionary, walls: Dictionary) -> Dictionary:
+## Where a walkway may leave hole `p`: free cells beside its footprint near
+## the cup, nearest first: [{cell, enter (the hole cell beside it), cost
+## (cells further from the cup than the nearest)}]. Several, so the walk can
+## leave on whichever side of the cup the next hole is (the nearest alone
+## sometimes sent it round the cup's far side).
+static func _exit_cells(p: Dictionary, walls: Dictionary) -> Array:
 	var cup: Vector2i = p.cup_cell
-	var best := {}
-	var best_d := INF
+	var found := {}
 	for c in p.cells:
 		for d in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
 			var n: Vector2i = c + d
 			if walls.has(n):
 				continue
-			# Nearest the cup; leaving straight out of the cup's own cell wins ties.
+			# Leaving straight out of the cup's own cell wins ties.
 			var dist := Vector2(n - cup).length() + (0.0 if c == cup else 0.01)
-			if dist < best_d or (is_equal_approx(dist, best_d) and [n.x, n.y] < [best.cell.x, best.cell.y]):
-				best_d = dist
-				best = {"cell": n, "enter": c}
-	return best
+			if not found.has(n) or dist < found[n].dist:
+				found[n] = {"cell": n, "enter": c, "dist": dist}
+	var out: Array = found.values()
+	if out.is_empty():
+		return out
+	out.sort_custom(func(a, b): return a.dist < b.dist or (a.dist == b.dist and [a.cell.x, a.cell.y] < [b.cell.x, b.cell.y]))
+	var nearest: float = out[0].dist
+	var keep: Array = []
+	for e in out:
+		if e.dist - nearest <= EXIT_SLACK:
+			keep.append({"cell": e.cell, "enter": e.enter, "cost": e.dist - nearest})
+	return keep
 
 
 ## Shortest 4-way walk from `a` to `b` round `blocked` (both ends included),
 ## preferring fewer turns. Empty if there is none near.
 static func find_path(a: Vector2i, b: Vector2i, blocked: Dictionary) -> Array[Vector2i]:
+	return find_path_to({a: 0.0}, {b: 0.0}, blocked).path
+
+
+## The cheapest walk from any of `starts` to any of `targets` (both {cell:
+## extra cost}) round `blocked`: {path: cells from start to target (empty if
+## none), cost: steps plus turns plus both extras}. Turns cost a little so
+## walkways run straight. Searches a box round the ends with an 8 cell margin.
+static func find_path_to(starts: Dictionary, targets: Dictionary, blocked: Dictionary) -> Dictionary:
 	var out: Array[Vector2i] = []
-	if blocked.has(a) or blocked.has(b):
-		return out
-	var lo := Vector2i(mini(a.x, b.x), mini(a.y, b.y)) - Vector2i(8, 8)
-	var hi := Vector2i(maxi(a.x, b.x), maxi(a.y, b.y)) + Vector2i(8, 8)
+	var none := {"path": out, "cost": INF}
+	if starts.is_empty() or targets.is_empty():
+		return none
+	var a: Vector2i = starts.keys()[0]
+	var lo := a
+	var hi := a
+	for t in starts.keys() + targets.keys():
+		lo = Vector2i(mini(lo.x, t.x), mini(lo.y, t.y))
+		hi = Vector2i(maxi(hi.x, t.x), maxi(hi.y, t.y))
+	lo -= Vector2i(8, 8)
+	hi += Vector2i(8, 8)
 	var dirs := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
-	# Dijkstra over (cell, heading); turns cost a little so walkways run straight.
+	# Dijkstra over (cell, heading).
 	var dist := {}
 	var came := {}
-	var open: Array = [[0.0, a, -1]]
-	dist[[a, -1]] = 0.0
+	var open: Array = []
+	for st in starts:
+		if not blocked.has(st):
+			open.append([float(starts[st]), st, -1])
+			dist[[st, -1]] = float(starts[st])
 	var end_key: Variant = null
+	var end_cost := INF
 	while not open.is_empty():
 		var bi := 0
 		for i in open.size():
@@ -275,31 +348,36 @@ static func find_path(a: Vector2i, b: Vector2i, blocked: Dictionary) -> Array[Ve
 				bi = i
 		var cur: Array = open[bi]
 		open.remove_at(bi)
+		if cur[0] >= end_cost:
+			break
 		var cell: Vector2i = cur[1]
 		var head: int = cur[2]
 		var key := [cell, head]
 		if cur[0] > dist.get(key, INF):
 			continue
-		if cell == b:
-			end_key = key
-			break
+		if targets.has(cell) and not blocked.has(cell):
+			var total: float = cur[0] + float(targets[cell])
+			if total < end_cost:
+				end_cost = total
+				end_key = key
+			continue
 		for di in 4:
 			var n: Vector2i = cell + dirs[di]
 			if n.x < lo.x or n.y < lo.y or n.x > hi.x or n.y > hi.y or blocked.has(n):
 				continue
-			var cost: float = cur[0] + 1.0 + (0.4 if head >= 0 and head != di else 0.0)
+			var cost: float = cur[0] + 1.0 + (TURN_COST if head >= 0 and head != di else 0.0)
 			var nk := [n, di]
 			if cost < dist.get(nk, INF):
 				dist[nk] = cost
 				came[nk] = key
 				open.append([cost, n, di])
 	if end_key == null:
-		return out
+		return none
 	var k: Variant = end_key
 	while k != null:
 		out.push_front(k[0])
 		k = came.get(k, null)
-	return out
+	return {"path": out, "cost": end_cost}
 
 
 # ---------------------------------------------------------------- copies

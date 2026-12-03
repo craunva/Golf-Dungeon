@@ -17,6 +17,11 @@ static var enemy_phase_time := 1.1
 static var last_golfer_time := 30.0
 ## Short pause after the last ball stops before the enemy phase.
 static var settle_time := 0.4
+## A connected run's later holes start while the party is still walking over
+## (2026-12-03: a slow walker got the 30 s last-golfer timer the moment the
+## others had putted). A golfer who has not reached their ball yet gets this
+## long to walk over instead; once they arrive the normal timer starts fresh.
+static var walk_grace := 90.0
 
 var rules: CombatRules
 var _enemy_t := -1.0
@@ -25,13 +30,18 @@ var _timer_id := 0
 var _timer_left := -1.0
 ## Golfers whose stroke is under way this phase (shot started, not reported).
 var _rolling := {}
+## Golfers still walking to this hole (id -> true); see walk_grace.
+var away := {}
+## The running timer is the walk-over allowance, not the stroke timer.
+var _timer_walk := false
 
 
 ## Enemies and the clear condition come from the hole (`enemies` overrides
 ## them, for tests). Balls start at the tee, or `start` (the workshop's
-## "play from here").
+## "play from here"). `walk_in`: the golfers are walking over from the last
+## hole (a connected run) and each reports `arrived` at their ball.
 func setup(entries: Array, h: HoleData, hearts := CombatRules.DEFAULT_HEARTS, enemies: Variant = null,
-		start := Vector3.INF) -> void:
+		start := Vector3.INF, walk_in := false) -> void:
 	rules = CombatRules.new()
 	var list: Array = CombatRules.enemies_from_hole(h) if enemies == null else enemies
 	rules.setup(entries, h.tee if start == Vector3.INF else start, h.cup, h.par, list, hearts, CombatRules.clear_from_hole(h),
@@ -39,7 +49,12 @@ func setup(entries: Array, h: HoleData, hearts := CombatRules.DEFAULT_HEARTS, en
 	_enemy_t = -1.0
 	_settle_t = -1.0
 	_timer_left = -1.0
+	_timer_walk = false
 	_rolling.clear()
+	away.clear()
+	if walk_in:
+		for e in entries:
+			away[int(e.id)] = true
 
 
 func start() -> void:
@@ -51,13 +66,27 @@ func state() -> Dictionary:
 	var d := rules.to_dict()
 	d["timer_id"] = _timer_id if _timer_left >= 0.0 else 0
 	d["timer"] = _timer_left
+	d["timer_walk"] = _timer_walk and _timer_left >= 0.0
 	return d
+
+
+## Golfer `id` has reached their ball on this hole (or putted). If the walk
+## allowance was running for them, the normal stroke timer starts fresh.
+func arrived(id: int) -> void:
+	if not away.has(id):
+		return
+	away.erase(id)
+	if _timer_left >= 0.0 and _timer_id == id and _timer_walk:
+		_timer_left = -1.0
+		_update_timer()
+		_emit()
 
 
 ## A golfer hit their ball (stops the last-golfer timer if it was theirs).
 func shot_started(id: int) -> void:
 	if not rules.can_shoot(id):
 		return
+	away.erase(id)
 	_rolling[id] = true
 	if _timer_id == id and _timer_left >= 0.0:
 		_timer_left = -1.0
@@ -102,9 +131,11 @@ func _update_timer() -> void:
 		if rules.is_playing(p):
 			playing += 1
 	if left.size() == 1 and playing > 1 and _rolling.is_empty():
-		if _timer_left < 0.0 or _timer_id != left[0]:
+		var walking := away.has(left[0])
+		if _timer_left < 0.0 or _timer_id != left[0] or _timer_walk != walking:
 			_timer_id = left[0]
-			_timer_left = last_golfer_time
+			_timer_walk = walking
+			_timer_left = walk_grace if walking else last_golfer_time
 	else:
 		_timer_left = -1.0
 
