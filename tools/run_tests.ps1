@@ -38,7 +38,7 @@ if ($Quick) { $suites = $suites | Where-Object { $slow -notcontains $_.BaseName 
 # Content suites (Casey, 2026-12-03: many more tiles and set pieces are coming
 # and must not keep growing every test run) only run with -Content or when
 # the filter names them.
-$contentSuites = @("test_new_tiles", "test_set_pieces")
+$contentSuites = @("test_new_tiles", "test_set_pieces", "test_pipes")
 if (-not $Content -and $Filter -eq "") { $suites = $suites | Where-Object { $contentSuites -notcontains $_.BaseName } }
 # The other suites ignore the set piece library, so it can grow freely.
 $env:GOLF_TEST_NO_LIBRARY = "1"

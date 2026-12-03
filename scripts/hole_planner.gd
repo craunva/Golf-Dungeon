@@ -95,6 +95,12 @@ var _posts := {}
 const POST_HALF := (HoleBuilder.WALL_THICKNESS + 0.03) / 2
 var _touched_jumper := false
 var _cup2 := Vector2.ZERO
+## Hidden pipes (HoleLayout.pipes, usable ones): their mouths are holes like
+## the cup (putts keep clear unless aiming in); a mouth is a graph node whose
+## shots left are those from where the pipe lets the ball out.
+var pipes: Array[Dictionary] = []
+var _mouths2: Array[Vector2] = []
+var _pipe_landing := {}   # mouth waypoint index -> landing waypoint index
 var _EMPTY := PackedFloat32Array()
 ## Vector2i cell -> floor height for plain flat cells (absent for shaped ones).
 var _flat_height := {}
@@ -116,6 +122,10 @@ func _init(h: HoleData) -> void:
 	layout = HoleLayout.new(h)
 	cup = h.cup
 	_cup2 = Vector2(cup.x, cup.z)
+	for pp in layout.pipes():
+		if pp.ok:
+			pipes.append(pp)
+			_mouths2.append(Vector2(pp.mouth.x, pp.mouth.z))
 	if not h.sculpt.is_empty():
 		_sculpt = Sculpt.all(h)
 		_collect_sculpt()
@@ -291,14 +301,24 @@ func clear_fast(p: Vector2, margin := MARGIN, allow_cup := false) -> bool:
 		room = clearance(p)
 	if room < margin:
 		return false
-	return allow_cup or p.distance_squared_to(Vector2(cup.x, cup.z)) >= CUP_KEEP_OUT * CUP_KEEP_OUT
+	return allow_cup or not _near_hole(p, CUP_KEEP_OUT)
+
+
+## Is p within r of the cup or a pipe mouth?
+func _near_hole(p: Vector2, r: float) -> bool:
+	if p.distance_squared_to(_cup2) < r * r:
+		return true
+	for m in _mouths2:
+		if p.distance_squared_to(m) < r * r:
+			return true
+	return false
 
 
 ## Can the ball's centre line pass through p with `margin` to spare?
 func clear(p: Vector2, margin := MARGIN, allow_cup := false) -> bool:
 	if clearance(p) < margin:
 		return false
-	return allow_cup or p.distance_to(Vector2(cup.x, cup.z)) >= CUP_KEEP_OUT
+	return allow_cup or not _near_hole(p, CUP_KEEP_OUT)
 
 
 ## How much room the ball's centre line has at p: the largest margin that
@@ -472,6 +492,9 @@ func _segment_clear(a: Vector2, b: Vector2, to_cup: bool, relax: int) -> Diction
 				return {"ok": false, "slope": slope}
 			if not near_cup and p.distance_squared_to(_cup2) < CUP_KEEP_OUT * CUP_KEEP_OUT:
 				return {"ok": false, "slope": slope}
+			for mo in _mouths2:
+				if p.distance_squared_to(mo) < CUP_KEEP_OUT * CUP_KEEP_OUT and not (near_cup and mo.distance_squared_to(b) < 1e-4):
+					return {"ok": false, "slope": slope}
 			var fh0: float = (_height_grid[c] as PackedFloat32Array)[gi]
 			slope = slope or is_nan(fh0) or absf(fh0 - h0) > 0.002
 			if jumpers.is_empty():
@@ -792,7 +815,7 @@ func _square_waypoints() -> void:
 				if not _stop_spot(p):
 					continue
 				var room := clearance(p)
-				if room < PLAN_MARGIN or p.distance_to(_cup2) < 0.3:
+				if room < PLAN_MARGIN or _near_hole(p, 0.3):
 					continue
 				cand.append([-room, p.x, p.y])
 	# Just inside a tile where small floor meets its side, in line with each
@@ -818,7 +841,7 @@ func _square_waypoints() -> void:
 				var along := -TileCatalog.CELL / 2 + (start + i) * 0.5 * Sculpt.Q
 				for inset in [0.3, 0.6]:
 					var p: Vector2 = centre + n * (TileCatalog.CELL / 2 - float(inset)) + axis * along
-					if _stop_spot(p) and clearance(p) >= PLAN_MARGIN and p.distance_to(_cup2) >= 0.3:
+					if _stop_spot(p) and clearance(p) >= PLAN_MARGIN and not _near_hole(p, 0.3):
 						cand.append([-clearance(p) - 10.0, p.x, p.y])   # entrance points: kept first, closer spacing
 				start = -1
 	cand.sort()
@@ -853,12 +876,48 @@ func _build_waypoints() -> void:
 			var p: Vector2 = Vector2(c) * TileCatalog.CELL + off
 			if not _stop_spot(p):
 				continue
-			if p.distance_to(Vector2(cup.x, cup.z)) < 0.3 or not clear(p, PLAN_MARGIN):
+			if _near_hole(p, 0.3) or not clear(p, PLAN_MARGIN):
 				continue
 			waypoints.append(Vector3(p.x, floor_y(p), p.y))
 			is_centre.append(off == Vector2.ZERO)
 	if not _sculpt.is_empty():
 		_square_waypoints()
+	_pipe_waypoints()
+
+
+## Each usable pipe: its mouth as a target node and where a ball let out of
+## it comes to rest (rolled out at a typical exit speed, stopped short of
+## anything in the way) as an ordinary stopping point.
+func _pipe_waypoints() -> void:
+	for pp in pipes:
+		var out3 := HoleBuilder.pipe_exit_point(pp)
+		var start := Vector2(out3.x, out3.z)
+		var dir := Vector2(pp.dir.x, pp.dir.z)
+		var v := BallPhysics.pipe_exit_speed(1.0, float(pp.mouth.y) - float(pp.exit.y))
+		var d := _stop_distance(start, dir, v)
+		if d < 0.0:
+			continue   # it would fall or stall: no use to the plan
+		var land := start
+		var s := 0.0
+		while s <= d:
+			var q := start + dir * s
+			if clearance(q) < MARGIN:
+				break
+			land = q
+			s += 0.05
+		if not clear(land, MARGIN):
+			continue
+		var mouth_i := waypoints.size()
+		waypoints.append(pp.mouth)
+		is_centre.append(false)
+		waypoints.append(Vector3(land.x, floor_y(land), land.y))
+		is_centre.append(false)
+		_pipe_landing[mouth_i] = mouth_i + 1
+
+
+## Putts that finish in a hole: the cup or a pipe mouth.
+func _is_target_hole(j: int) -> bool:
+	return j == 0 or _pipe_landing.has(j)
 
 
 ## Somewhere a ball can come to rest: floor, flat, not on a kicker or wall.
@@ -895,30 +954,49 @@ func _build_graph() -> void:
 	for i in range(1, n):
 		var a := Vector2(waypoints[i].x, waypoints[i].z)
 		var out := []
-		for j in n:
-			if j == i:
-				continue
-			if shot_ok(a, Vector2(waypoints[j].x, waypoints[j].z), j == 0):
-				out.append(j)
+		if not _pipe_landing.has(i):   # a mouth is not somewhere to putt from
+			for j in n:
+				if j == i:
+					continue
+				if shot_ok(a, Vector2(waypoints[j].x, waypoints[j].z), _is_target_hole(j)):
+					out.append(j)
 		edges[i] = out
 	# Fewest shots to the cup, by breadth-first search backwards.
 	shots_to_cup.resize(n)
 	shots_to_cup.fill(-1)
 	shots_to_cup[0] = 0
-	var frontier := [0]
-	var depth := 0
-	while not frontier.is_empty():
-		depth += 1
-		var next := []
+	if _pipe_landing.is_empty():
+		var frontier := [0]
+		var depth := 0
+		while not frontier.is_empty():
+			depth += 1
+			var next := []
+			for i in range(1, n):
+				if shots_to_cup[i] != -1:
+					continue
+				for j in edges[i]:
+					if j in frontier:
+						shots_to_cup[i] = depth
+						next.append(i)
+						break
+			frontier = next
+		return
+	# With pipes a mouth costs no shot of its own (it is worth what its
+	# landing is), so relax until nothing improves.
+	var changed := true
+	while changed:
+		changed = false
 		for i in range(1, n):
-			if shots_to_cup[i] != -1:
-				continue
-			for j in edges[i]:
-				if j in frontier:
-					shots_to_cup[i] = depth
-					next.append(i)
-					break
-		frontier = next
+			var best := -1
+			if _pipe_landing.has(i):
+				best = shots_to_cup[_pipe_landing[i]]
+			else:
+				for j in edges[i]:
+					if shots_to_cup[j] >= 0 and (best < 0 or shots_to_cup[j] + 1 < best):
+						best = shots_to_cup[j] + 1
+			if best >= 0 and (shots_to_cup[i] < 0 or best < shots_to_cup[i]):
+				shots_to_cup[i] = best
+				changed = true
 
 
 ## Fewest shots to hole out from a floor point (-1 if it cannot be done).
@@ -957,11 +1035,11 @@ func _best_target(p: Vector3, relax: int, need_speed := false) -> Dictionary:
 	for c in _candidates(p):
 		var j: int = c[3]
 		var b := Vector2(waypoints[j].x, waypoints[j].z)
-		if not shot_ok(a, b, j == 0, relax):
+		if not shot_ok(a, b, _is_target_hole(j), relax):
 			continue
 		var speed := 0.0
 		if need_speed:
-			speed = speed_for(a, b, CUP_OVERSHOOT if j == 0 else 0.0)
+			speed = speed_for(a, b, CUP_OVERSHOOT if _is_target_hole(j) else 0.0)
 			if speed <= 0.0:
 				continue
 		return {"j": j, "shots": c[0], "speed": speed}

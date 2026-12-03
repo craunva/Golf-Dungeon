@@ -88,6 +88,8 @@ var fine_level := 0
 ## small floor, on the 0.25 m grid at the small floor height (fine_level).
 var small_tiles := false
 var _small_last := Vector2i(1 << 30, 0)   # where the current drag last put one
+## A pipe just placed whose exit the next trigger press sets (-1 = none).
+var _pipe_pending := -1
 var _rail_mode := true              # this Edges drag places (true) or removes rails
 
 ## Drop-ball test (Ball tool): a real GolfBall rolls in a hidden life-size copy

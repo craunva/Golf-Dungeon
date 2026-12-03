@@ -171,25 +171,34 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		var s := _build_cup(root, cup_pos, theme, floor_phys)
 		if sensor == null:
 			sensor = s
+	# Hidden pipe mouths: holes cut like the cup's, with no bottom.
+	var pipes: Array[Dictionary] = []
+	var cuts: Array[Vector3] = cups.duplicate()
+	for pp in layout.pipes():
+		if not inc.call(cell_of.call(Vector2(pp.mouth.x, pp.mouth.z))):
+			continue
+		pipes.append(pp)
+		cuts.append(pp.mouth)
+		_build_pipe_mouth(root, pp.mouth, theme, preview)
 	if not preview:
 		# The holes in the visible floor: only the pieces round a cup go
 		# through a small CSG cut (visual only, no collision).
-		if not cups.is_empty():
+		if not cuts.is_empty():
 			var cut_comb := CSGCombiner3D.new()
 			cut_comb.name = "CupCut"
 			floor_node.add_child(cut_comb)
 			for mi in piece_nodes:
-				if _near_cup(mi.mesh, cups):
+				if _near_cup(mi.mesh, cuts):
 					var piece := CSGMesh3D.new()
 					piece.name = "Slab"
 					piece.mesh = CpuMesh.from_mesh(mi.mesh)
 					cut_comb.add_child(piece)
 					floor_node.remove_child(mi)
 					mi.free()
-			for cup_pos in cups:
+			for cup_pos in cuts:
 				cut_comb.add_child(_cup_cutter(cup_pos, theme.material("stone_dark", 1)))
 		var shape := ConcavePolygonShape3D.new()
-		shape.set_faces(baked.faces if not baked.is_empty() else _bake_faces(pieces, cups))
+		shape.set_faces(baked.faces if not baked.is_empty() else _bake_faces(pieces, _cut_spots(data, layout) if only.is_empty() else cuts))
 		var cs := CollisionShape3D.new()
 		cs.name = "FloorShape"
 		cs.shape = shape
@@ -280,6 +289,11 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			plate.position = HoleData.cell_center(tile.x, tile.y, tile.z) + Vector3(0, 0.0005, 0)
 			plate.material_override = theme.material("gold")
 			root.add_child(plate)
+
+	# --- Pipe exits ---------------------------------------------------------
+	for pp in layout.pipes():
+		if inc.call(cell_of.call(Vector2(pp.exit.x, pp.exit.z))):
+			_build_pipe_exit(walls, root, pp, theme)
 
 	# --- Objects -----------------------------------------------------------
 	var lights := 0
@@ -377,6 +391,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 								mxf.translated_local(Vector3(sx * (gw / 2 + 0.05), (MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05) / 2, 0)), theme.material("stone_light"))
 			"cup":
 				pass   # built with the cups above
+			"pipe":
+				pass   # mouth built with the cups, exit hood below
 			"slime", "caster", "patroller", "shield_wall", "troll_bowler":
 				# Cardboard cutout enemies: fixed where they stand, facing the
 				# way they were turned (the picture faces local +Z).
@@ -416,7 +432,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"root": root, "cup_sensor": sensor, "cups": cups, "layout": layout, "enemies": enemies, "pickups": pickups}
+	return {"root": root, "cup_sensor": sensor, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
@@ -688,7 +704,7 @@ static func bake_floor(data: HoleData) -> void:
 	if not data.sculpt.is_empty():
 		sculpt_layers.assign(Sculpt.all(data))
 	var meshes := _floor_meshes(data, data.min_floor_y() - BASE_THICKNESS, sculpt_layers, null, null, {})
-	var comb := _union(meshes, _cup_spots(data, layout))
+	var comb := _union(meshes, _cut_spots(data, layout))
 	var shape := comb.bake_collision_shape()
 	data.set_meta(FLOOR_META, {"key": floor_key(data), "meshes": meshes, "csg": comb,
 			"faces": shape.get_faces() if shape else PackedVector3Array()})
@@ -738,6 +754,65 @@ static func _cup_spots(data: HoleData, layout: HoleLayout) -> Array[Vector3]:
 			out.append(HoleData.cell_center(tile.x, tile.y, tile.z))
 	out.append_array(layout.cup_objects())
 	return out
+
+
+## Every hole cut through the floor: cups and pipe mouths.
+static func _cut_spots(data: HoleData, layout: HoleLayout) -> Array[Vector3]:
+	var out := _cup_spots(data, layout)
+	for pp in layout.pipes():
+		out.append(pp.mouth)
+	return out
+
+
+## A pipe mouth's dressing: a dark stone rim (not the cup's brass, so it
+## never reads as the cup) and darkness a little way down.
+static func _build_pipe_mouth(root: Node3D, mouth: Vector3, theme: HoleTheme, preview: bool) -> void:
+	var rim := MeshInstance3D.new()
+	rim.name = "PipeMouth"
+	var tm := TorusMesh.new()
+	tm.inner_radius = CUP_RADIUS
+	tm.outer_radius = CUP_RADIUS + 0.02
+	tm.rings = 32
+	rim.mesh = tm
+	rim.scale = Vector3(1, 0.3, 1)
+	rim.position = mouth + Vector3(0, 0.001, 0)
+	rim.material_override = theme.material("stone_dark")
+	root.add_child(rim)
+	var dark := MeshInstance3D.new()
+	var dm := CylinderMesh.new()
+	dm.top_radius = CUP_RADIUS
+	dm.bottom_radius = CUP_RADIUS
+	dm.height = 0.004
+	dark.mesh = dm
+	dark.position = mouth + Vector3(0, 0.002 if preview else -0.12, 0)
+	dark.material_override = theme.material("stone_dark", 1)
+	root.add_child(dark)
+
+
+## Where a pipe lets the ball out: a low stone hood with a dark opening,
+## standing just behind the exit point and facing the way the ball rolls
+## out. The hood bounces balls like a rail.
+const PIPE_HOOD := Vector3(0.24, 0.12, 0.14)
+static func _build_pipe_exit(walls: StaticBody3D, root: Node3D, pp: Dictionary, theme: HoleTheme) -> void:
+	var dir: Vector3 = pp.dir
+	var basis := Basis.looking_at(-dir, Vector3.UP)   # local -Z = back, +Z = out
+	var centre: Vector3 = pp.exit - dir * (PIPE_HOOD.z / 2) + Vector3(0, PIPE_HOOD.y / 2, 0)
+	_add_box(walls, PIPE_HOOD, Transform3D(basis, centre), theme.material("stone_light", 2))
+	var hole := MeshInstance3D.new()
+	hole.name = "PipeExit"
+	var cm := CylinderMesh.new()
+	cm.top_radius = BALL_RADIUS * 1.6
+	cm.bottom_radius = BALL_RADIUS * 1.6
+	cm.height = 0.004
+	hole.mesh = cm
+	hole.transform = Transform3D(basis * Basis(Vector3.RIGHT, PI / 2), pp.exit + Vector3(0, BALL_RADIUS * 1.6 + 0.004, 0.0) + dir * 0.002)
+	hole.material_override = theme.material("stone_dark", 1)
+	root.add_child(hole)
+
+
+## Where the ball comes out of a pipe (its centre).
+static func pipe_exit_point(pp: Dictionary) -> Vector3:
+	return pp.exit + (pp.dir as Vector3) * (BALL_RADIUS + 0.02) + Vector3(0, BALL_RADIUS + 0.002, 0)
 
 
 static func _cup_cutter(cup_pos: Vector3, mat: Material) -> CSGCylinder3D:

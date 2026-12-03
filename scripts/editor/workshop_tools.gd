@@ -78,6 +78,8 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			if is_object_brush():
 				if not first:
 					return false
+				if brush == "pipe" and _pipe_pending >= 0:
+					return set_pipe_exit_at(p)
 				if brush == "cup":
 					var cxz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
 					var why := edit.cup_spot_problem(cxz)
@@ -87,6 +89,9 @@ func tool_at(p: Vector3, first: bool) -> bool:
 				var placed := edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap, p.y, free_y_at(p, brush))
 				if placed >= 0 and (brush in MovingPart.TYPES or brush == "patroller"):
 					part_index = placed
+				if placed >= 0 and brush == "pipe":
+					_pipe_pending = placed
+					_set_status("Pipe mouth placed. Now point where the ball comes out and pull the trigger.")
 				return placed >= 0
 			if is_small_brush():
 				# One on the press, then one each time the drag has moved a
@@ -655,6 +660,7 @@ func _outline_height(q: Vector2) -> float:
 
 
 func set_tool(t: String) -> void:
+	_pipe_pending = -1
 	tool = t
 	_ghost_key = ""
 	_refresh_ui()
@@ -665,7 +671,27 @@ func next_tool() -> void:
 	set_tool(tools[(tools.find(tool) + 1) % tools.size()])
 
 
+## Second step of placing a pipe: its exit here, facing away from the mouth
+## (to the nearest 45 degrees).
+func set_pipe_exit_at(p: Vector3) -> bool:
+	var i := _pipe_pending
+	if i < 0 or i >= edit.hole.objects.size() or edit.hole.objects[i].type != "pipe":
+		_pipe_pending = -1
+		return false
+	var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
+	var d := (xz - HoleEdit.object_xz(edit.hole.objects[i])).normalized()
+	var deg := posmod(roundi(snappedf(rad_to_deg(atan2(-d.x, -d.y)), 45.0)), 360)
+	var why := edit.set_pipe_exit(i, xz, deg)
+	if why != "":
+		_set_status(why)
+		return false
+	_pipe_pending = -1
+	_set_status("Pipe done: a ball dropping in the mouth rolls out here.")
+	return true
+
+
 func set_brush(b: String) -> void:
+	_pipe_pending = -1
 	if b == FINE_BRUSH and brush != FINE_BRUSH:
 		fine_level = layer * 4   # start level with the tiles
 	elif b == DECK_BRUSH and brush != DECK_BRUSH:

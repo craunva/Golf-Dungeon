@@ -124,6 +124,50 @@ func floor_at(p: Vector2) -> float:
 	return h
 
 
+## Hidden pipes (`pipe` objects): {mouth, exit: floor points (Vector3), dir:
+## the way the ball rolls out (Vector3, level), index: the object's}. The
+## object stands at the mouth; params.to = [dx, dz] metres to the exit; its
+## r turns the exit (0 = out towards -Z, like a kicker). The exit stands on
+## the highest floor there no higher than the mouth (so under a bridge it
+## finds the lane).
+func pipes() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in hole.objects.size():
+		var o: Dictionary = hole.objects[i]
+		if o.get("type", "") != "pipe":
+			continue
+		var params: Dictionary = o.get("params", {})
+		var off: Array = params.get("offset", [0, 0])
+		var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
+		var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
+		var my := floor_at(xz)
+		if is_nan(my):
+			my = o.y * TileCatalog.STEP
+		var to: Array = params.get("to", [0.0, -2.0])
+		var exz := xz + Vector2(float(to[0]), float(to[1]))
+		var ey := floor_below(exz, my + 0.01)
+		var d := TileCatalog.rotate_point(Vector2(0, -1), o.r)
+		out.append({"mouth": Vector3(xz.x, my, xz.y), "exit": Vector3(exz.x, my if is_nan(ey) else ey, exz.y),
+				"dir": Vector3(d.x, 0, d.y), "index": i, "ok": not is_nan(ey)})
+	return out
+
+
+## The highest floor at p no higher than y (tile or any small floor layer).
+func floor_below(p: Vector2, y: float) -> float:
+	var h := NAN
+	var t := tile_at_point(p)
+	if t >= 0:
+		var th := floor_height(hole.tiles[t], p)
+		if not is_nan(th) and th <= y:
+			h = th
+	if not hole.sculpt.is_empty():
+		for sc in Sculpt.all(hole):
+			var s := sc.height_at(p)
+			if not is_nan(s) and s <= y and (is_nan(h) or s > h):
+				h = s
+	return h
+
+
 ## Where the cup objects stand (top of the floor), in order.
 func cup_objects() -> Array[Vector3]:
 	var out: Array[Vector3] = []
@@ -175,6 +219,12 @@ func reachable_from(start: int) -> Dictionary:
 	var all := links.duplicate()
 	if not hole.sculpt.is_empty():
 		all.append_array(Sculpt.all_tile_links(hole, self))
+	# A pipe joins the tile at its mouth to the tile at its exit.
+	for pp in pipes():
+		var a := tile_at_point(Vector2(pp.mouth.x, pp.mouth.z))
+		var b := tile_at_point(Vector2(pp.exit.x, pp.exit.z))
+		if a >= 0 and b >= 0 and pp.ok:
+			all.append(Vector2i(a, b))
 	for l in all:
 		adj.get_or_add(l.x, []).append(l.y)
 		adj.get_or_add(l.y, []).append(l.x)

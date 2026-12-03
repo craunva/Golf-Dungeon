@@ -114,6 +114,23 @@ const CUP_SKIM_KEEP := 0.9
 ## A ball over the hole slower than this always falls in.
 const CUP_ALWAYS_DROP_SPEED := 0.15
 
+## Hidden pipes (2026-12-03, Casey): a ball that drops into a pipe mouth
+## (a hole in the floor with the cup's lip rules) is carried, out of sight,
+## to the pipe's exit and rolls out. Exit speed comes from the drop: the
+## speed a free fall of the height would give, times PIPE_KEEP (a pipe loses
+## most of it to its bends), plus a little of the speed it went in with,
+## kept between PIPE_MIN_EXIT and PIPE_MAX_EXIT. GUESSes to tune with Casey.
+const PIPE_KEEP := 0.35
+const PIPE_CARRY := 0.3
+const PIPE_MIN_EXIT := 0.6
+const PIPE_MAX_EXIT := 3.5
+## How fast the hidden ball travels along the pipe (m/s, for the timing only).
+const PIPE_TRAVEL_SPEED := 2.5
+
+
+static func pipe_exit_speed(speed_in: float, drop: float) -> float:
+	return clampf(sqrt(2.0 * 9.81 * maxf(drop, 0.0)) * PIPE_KEEP + speed_in * PIPE_CARRY, PIPE_MIN_EXIT, PIPE_MAX_EXIT)
+
 # --- Ball material (leave the surface to decide, see above) ---------------
 const BALL_FRICTION := 1.0
 const BALL_BOUNCE := 0.0

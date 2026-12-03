@@ -82,6 +82,7 @@ func _ready() -> void:
 	# Kill zone: anything that falls 2 m below the lowest floor is out.
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
 	ball.cups = built.cups
+	ball.pipes = built.pipes
 	ball.place(start_point())
 	ball.fell_out.connect(_on_ball_fell_out)
 
@@ -165,6 +166,7 @@ func move_to_hole(i: int) -> void:
 	ball.visible = true
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
 	ball.cups = built.cups
+	ball.pipes = built.pipes
 	ball.place(hole.tee)
 	MovingPart.restart_clock()
 	var env := get_node_or_null("Environment") as WorldEnvironment

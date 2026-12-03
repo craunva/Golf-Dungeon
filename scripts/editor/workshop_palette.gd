@@ -384,7 +384,7 @@ const TILE_GROUPS := {
 	"Hazards": ["gap", "half_gap", "pit", "side_pit", "crumble"],
 }
 const OBJECT_GROUPS := {
-	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "torch", "cup"],
+	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "torch", "cup", "pipe"],
 	"Moving": ["gate", "sliding_wall", "piston"],
 	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler"],
 	"Items": ["heal_spot", "mead_horn", "brazier"],

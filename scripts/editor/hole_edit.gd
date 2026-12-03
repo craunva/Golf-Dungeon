@@ -27,6 +27,9 @@ const OBJECTS := {
 	"low_wall": {"size": [1.6, 0.08, 0.15]},
 	"torch": {},
 	"cup": {},
+	# Hidden pipe: a mouth in the floor here, the ball comes out at `to`
+	# (metres from the mouth) facing r. Placed in two steps in the workshop.
+	"pipe": {"to": [0.0, -2.0]},
 	# Moving parts (phase 3): see MovingPart for what each param does.
 	"gate": {"width": 1.6, "lift": 0.35, "period": 4.0, "phase": 0.0},
 	"sliding_wall": {"size": [0.6, 0.15, 0.2], "travel": 1.0, "period": 3.0, "phase": 0.0},
@@ -464,6 +467,10 @@ static func _rotate_clip_once(clip: Dictionary) -> Dictionary:
 	for item in clip.objects:
 		var o: Dictionary = (item.o as Dictionary).duplicate(true)
 		o.r = posmod(int(o.r) + 90, 360)
+		if o.type == "pipe" and o.get("params") is Dictionary:
+			var tv: Array = o.params.get("to", [0.0, -2.0])
+			var tr := TileCatalog.rotate_point(Vector2(float(tv[0]), float(tv[1])), 90)
+			o.params.to = [snappedf(tr.x, 0.001), snappedf(tr.y, 0.001)]
 		if o.type == "rail" and o.get("params") is Dictionary:
 			# A freestanding rail's ends are unrotated metres from its centre.
 			for k in ["a", "b"]:
@@ -1396,6 +1403,48 @@ static func snap_xz(xz: Vector2) -> Vector2:
 
 static func snap_deg(r: float) -> int:
 	return posmod(roundi(snappedf(r, SNAP_DEG)), 360)
+
+
+## Set where pipe i lets the ball out (hole metres) and which way it rolls
+## out (degrees, 0 = towards -Z). "" when done, else why not: the exit needs
+## floor no higher than the mouth, room in front of the hood, and no rail
+## or edge right there.
+func set_pipe_exit(i: int, xz: Vector2, r: int) -> String:
+	if i < 0 or i >= hole.objects.size() or hole.objects[i].type != "pipe":
+		return "No pipe."
+	var o: Dictionary = hole.objects[i]
+	var mouth := object_xz(o)
+	var why := pipe_exit_problem(mouth, xz, r)
+	if why != "":
+		return why
+	var to := xz - mouth
+	_begin()
+	o.params.to = [snappedf(to.x, 0.001), snappedf(to.y, 0.001)]
+	var off := TileCatalog.unrotate_point(mouth - Vector2(o.x, o.z) * TileCatalog.CELL, posmod(r, 360))
+	o.r = posmod(r, 360)
+	o.params.offset = [snappedf(off.x, 0.001), snappedf(off.y, 0.001)]
+	_done()
+	return ""
+
+
+func pipe_exit_problem(mouth: Vector2, xz: Vector2, r: int) -> String:
+	if xz.distance_to(mouth) < 0.4:
+		return "Put the exit further from the mouth."
+	var layout := get_layout()
+	var my := layout.floor_at(mouth)
+	if is_nan(my):
+		return "The mouth needs floor."
+	var dir := TileCatalog.rotate_point(Vector2(0, -1), r)
+	var ey := layout.floor_below(xz, my + 0.01)
+	if is_nan(ey):
+		return "The exit needs floor no higher than the mouth."
+	# The hood behind the exit and a ball's run out in front of it.
+	for k in [-0.12, 0.0, 0.1, 0.25]:
+		var q: Vector2 = xz + dir * k
+		var qy := layout.floor_below(q, ey + 0.02)
+		if is_nan(qy) or absf(qy - ey) > 0.03 or _in_rail(layout, q):
+			return "No room at the exit: it needs open, level floor in front."
+	return ""
 
 
 ## Height step of the floor under a point (the tile there, else 0).

@@ -22,6 +22,18 @@ var out_of_bounds_y := -2.0
 
 ## Cup centres (at floor level); main.gd sets them from the hole.
 var cups: Array[Vector3] = []
+## Hidden pipes (HoleLayout.pipes, from HoleBuilder.build "pipes"): a ball
+## that drops into a mouth (the cup's lip rules) is carried out of sight to
+## the exit and rolls out (BallPhysics.pipe_exit_speed).
+var pipes: Array[Dictionary] = []:
+	set(v):
+		pipes = v
+		_mouths.clear()
+		for pp in v:
+			_mouths.append(pp.mouth)
+var _mouths: Array[Vector3] = []
+## While carried through a pipe: {pp, t, time, speed, from, to}.
+var _pipe := {}
 
 var at_rest := true
 var _slow_time := 0.0
@@ -124,6 +136,8 @@ func place(pos: Vector3) -> void:
 	# so keep teleporting it until the server agrees.
 	_place_hold = 3
 	_cup_mode = CupMode.NONE
+	_pipe = {}
+	visible = true
 	_was_grounded = false
 	_last_velocity = Vector3.ZERO
 	collision_mask = SOLID_MASK
@@ -173,6 +187,9 @@ func _physics_process(delta: float) -> void:
 		_place_hold -= 1
 		if at_rest and freeze:
 			_apply_place()
+	if not _pipe.is_empty():
+		_carry_through_pipe(delta)
+		return
 	if global_position.y < out_of_bounds_y:
 		place(_last_safe_position)
 		fell_out.emit()
@@ -181,6 +198,9 @@ func _physics_process(delta: float) -> void:
 	if at_rest:
 		return
 	_update_cup()
+	if (_cup_mode == CupMode.DROP or _cup_mode == CupMode.RATTLE) and _cup in _mouths and global_position.y < _cup.y - RADIUS * 0.5:
+		_enter_pipe()
+		return
 	var v := linear_velocity
 	var ground := _probe_ground()
 	if _was_grounded:
@@ -360,7 +380,7 @@ func _update_cup() -> void:
 	var v := linear_velocity
 	var flat := Vector3(v.x, 0, v.z)
 	if _cup_mode == CupMode.NONE:
-		for c in cups:
+		for c in cups + _mouths:
 			var rel := Vector3(p.x - c.x, 0, p.z - c.z)
 			# Only a ball at floor level rolling over the opening counts.
 			if rel.length() >= HoleBuilder.CUP_RADIUS or absf(p.y - RADIUS - c.y) > RADIUS:
@@ -437,3 +457,54 @@ func _update_cup() -> void:
 				linear_velocity = Vector3(flat.x, v.y, flat.z)
 				_cup_mode = CupMode.NONE
 				collision_mask = SOLID_MASK
+
+
+func in_pipe() -> bool:
+	return not _pipe.is_empty()
+
+
+## The ball has dropped into a pipe mouth: hide it and carry it to the exit.
+func _enter_pipe() -> void:
+	var pp: Dictionary = {}
+	for q in pipes:
+		if (q.mouth as Vector3).is_equal_approx(_cup):
+			pp = q
+	if pp.is_empty():
+		return
+	var v := linear_velocity
+	var speed_in := Vector2(v.x, v.z).length()
+	var drop: float = (pp.mouth as Vector3).y - (pp.exit as Vector3).y
+	var to := HoleBuilder.pipe_exit_point(pp)
+	var run: float = Vector2(to.x - _cup.x, to.z - _cup.z).length() + absf(drop)
+	_pipe = {"pp": pp, "t": 0.0, "time": maxf(0.4, run * 1.3 / BallPhysics.PIPE_TRAVEL_SPEED),
+			"speed": BallPhysics.pipe_exit_speed(speed_in, drop),
+			"from": _cup + Vector3(0, RADIUS, 0), "to": to}
+	_cup_mode = CupMode.NONE
+	collision_mask = 0
+	freeze = true
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	visible = false
+
+
+## Out of sight it glides along the floor from mouth to exit (so cameras
+## following it pan across), then rolls out of the exit.
+func _carry_through_pipe(delta: float) -> void:
+	_pipe.t += delta
+	var k := clampf(_pipe.t / _pipe.time, 0.0, 1.0)
+	global_position = (_pipe.from as Vector3).lerp(_pipe.to, k)
+	if k < 1.0:
+		return
+	var dir: Vector3 = _pipe.pp.dir
+	var speed: float = _pipe.speed
+	_pipe = {}
+	visible = true
+	freeze = false
+	collision_mask = SOLID_MASK
+	linear_velocity = dir * speed
+	angular_velocity = dir.cross(Vector3.DOWN) * (speed / RADIUS)
+	_was_grounded = true
+	_air_frames = 0
+	_last_velocity = linear_velocity
+	_slow_time = 0.0
+

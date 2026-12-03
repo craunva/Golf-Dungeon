@@ -51,6 +51,7 @@ func play(hole: HoleData, max_strokes: int) -> Dictionary:
 	_world.add_child(ball)
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
 	ball.cups = built.cups
+	ball.pipes = built.pipes
 	ball.place(hole.tee)
 	var state := {"holed": false, "falls": 0}
 	(built.cup_sensor as Area3D).body_entered.connect(func(b): if b == ball: state.holed = true)
