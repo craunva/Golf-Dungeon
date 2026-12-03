@@ -27,6 +27,18 @@ const OBJECTS := {
 	"low_wall": {"size": [1.6, 0.08, 0.15]},
 	"torch": {},
 	"cup": {},
+	# Crypt props (2026-12-03, Casey: a wooden plank and other theme items).
+	# Plank: a board lying on the floor (roll over it; with free height it
+	# can bridge a gap). Barrel, crate, urn, coffin: bumpers that bounce like
+	# rails. Candles, skull, bones: decoration, nothing to hit.
+	"plank": {"size": [1.2, 0.04, 0.22]},
+	"barrel": {"radius": 0.15},
+	"crate": {"size": [0.3, 0.3, 0.3]},
+	"urn": {"radius": 0.1},
+	"coffin": {"size": [0.6, 0.14, 0.26]},
+	"candles": {},
+	"skull": {},
+	"bones": {},
 	# Hidden pipe: a mouth in the floor here, the ball comes out at `to`
 	# (metres from the mouth) facing r. Placed in two steps in the workshop.
 	"pipe": {"to": [0.0, -2.0], "speed": 1.0, "spread": 0.0},   # speed: x exit speed; spread: +- degrees of random aim

@@ -420,6 +420,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				pk.position = Vector3(xz.x, base_y, xz.y)
 				root.add_child(pk)
 				pickups[oi] = pk
+			"plank", "barrel", "crate", "urn", "coffin", "candles", "skull", "bones":
+				_add_prop(o.type, walls, root, Vector3(xz.x, base_y, xz.y), o.r, params, theme, floor_phys)
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
 				if lit:
@@ -1469,6 +1471,178 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 	mi.rotation.y = deg_to_rad(r)
 	mi.material_override = theme.material("stone_light", 2)
 	body.add_child(mi)
+
+
+## Crypt props (2026-12-03). Bumpers go on the rails' body, so they bounce
+## like rails (70%); the plank is its own solid body with the felt's
+## friction, so the ball rolls up over its edge and along it; candles, skull and bones are decoration only.
+const PLANK_SINK := 0.025   # a plank on the floor sits this far into it (1.5 cm proud)
+static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vector3, r: int, params: Dictionary, theme: HoleTheme, floor_phys: PhysicsMaterial) -> void:
+	var turn := Basis(Vector3.UP, deg_to_rad(r))
+	var mesh_at := func(parent: Node3D, mesh: Mesh, xf: Transform3D, role: String, shade := 0) -> void:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.transform = xf
+		mi.material_override = theme.material(role, shade)
+		parent.add_child(mi)
+	var box := func(size: Vector3) -> BoxMesh:
+		var bm := BoxMesh.new()
+		bm.size = size
+		return bm
+	var cyl := func(rad: float, h: float, top := -1.0, sides := 16) -> CylinderMesh:
+		var cm := CylinderMesh.new()
+		cm.top_radius = rad if top < 0.0 else top
+		cm.bottom_radius = rad
+		cm.height = h
+		cm.radial_segments = sides
+		return cm
+	match type:
+		"plank":
+			var sz: Array = params.get("size", [1.2, 0.04, 0.22])
+			var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))
+			var body := StaticBody3D.new()
+			body.name = "Plank"
+			# Solid (layer 1) only: on the floor layer the ball's floor-face
+			# bounce took its 1.5 cm edge for a wall and sent the ball back.
+			body.collision_layer = 1
+			body.physics_material_override = floor_phys
+			root.add_child(body)
+			var centre := pos + Vector3(0, size.y / 2 - (PLANK_SINK if not params.has("base") else 0.0), 0)
+			# Its long sides are bevelled (1 in 3) so a ball crossing it rolls
+			# up and over; a square 1.5 cm edge stopped it dead (no-bounce felt).
+			var hx := size.x / 2
+			var hz := size.z / 2
+			var hy := size.y / 2
+			var flare := size.y * 3.0
+			var pts := PackedVector3Array([
+				Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz),
+				Vector3(-hx, -hy, -hz - flare), Vector3(hx, -hy, -hz - flare), Vector3(hx, -hy, hz + flare), Vector3(-hx, -hy, hz + flare)])
+			var cs := CollisionShape3D.new()
+			var shape := ConvexPolygonShape3D.new()
+			shape.points = pts
+			cs.shape = shape
+			cs.transform = Transform3D(turn, centre)
+			body.add_child(cs)
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for f in [[0, 1, 2, 3], [3, 2, 6, 7], [1, 0, 4, 5], [0, 3, 7, 4], [2, 1, 5, 6]]:
+				for tri in [[f[0], f[1], f[2]], [f[0], f[2], f[3]]]:
+					for k in tri:
+						st.add_vertex(pts[k])
+			st.generate_normals()
+			mesh_at.call(body, kept_mesh(st), Transform3D(turn, centre), "wood")
+			# Two darker boards' seam and a nail at each end.
+			mesh_at.call(body, box.call(Vector3(size.x, 0.002, 0.01)), Transform3D(turn, centre + turn * Vector3(0, size.y / 2, 0)), "wood_dark")
+			for sx in [-1.0, 1.0]:
+				mesh_at.call(body, box.call(Vector3(0.02, 0.003, 0.02)), Transform3D(turn, centre + turn * Vector3(sx * (size.x / 2 - 0.06), size.y / 2, size.z * 0.25)), "iron")
+		"barrel":
+			var rad := float(params.get("radius", 0.15))
+			var h := rad * 2.0
+			var cs := CollisionShape3D.new()
+			var shape := CylinderShape3D.new()
+			shape.radius = rad
+			shape.height = h
+			cs.shape = shape
+			cs.position = pos + Vector3.UP * h / 2
+			walls.add_child(cs)
+			mesh_at.call(walls, cyl.call(rad * 0.92, h, rad * 0.92), Transform3D(Basis.IDENTITY, cs.position), "wood")
+			mesh_at.call(walls, cyl.call(rad, h * 0.5), Transform3D(Basis.IDENTITY, cs.position), "wood", 2)   # the bulge
+			for y in [0.2, 0.8]:
+				mesh_at.call(walls, cyl.call(rad * 0.96, 0.02), Transform3D(Basis.IDENTITY, pos + Vector3.UP * h * y), "iron")
+			mesh_at.call(walls, cyl.call(rad * 0.8, 0.005), Transform3D(Basis.IDENTITY, pos + Vector3.UP * (h + 0.002)), "wood_dark")
+		"crate":
+			var sz: Array = params.get("size", [0.3, 0.3, 0.3])
+			var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))
+			var xf := Transform3D(turn, pos + Vector3.UP * size.y / 2)
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = size
+			cs.shape = bs
+			cs.transform = xf
+			walls.add_child(cs)
+			mesh_at.call(walls, box.call(size), xf, "wood")
+			# Darker edge battens and a diagonal brace on the two big faces.
+			for sx in [-1.0, 1.0]:
+				for sz2 in [-1.0, 1.0]:
+					mesh_at.call(walls, box.call(Vector3(0.03, size.y + 0.004, 0.03)), xf.translated_local(Vector3(sx * (size.x / 2 - 0.013), 0, sz2 * (size.z / 2 - 0.013))), "wood_dark")
+			for sz2 in [-1.0, 1.0]:
+				var brace := Transform3D(Basis(Vector3.BACK, atan2(size.y, size.x)), Vector3(0, 0, sz2 * (size.z / 2 + 0.002)))
+				mesh_at.call(walls, box.call(Vector3(Vector2(size.x, size.y).length() * 0.9, 0.025, 0.004)), xf * brace, "wood_dark")
+		"urn":
+			var rad := float(params.get("radius", 0.1))
+			var cs := CollisionShape3D.new()
+			var shape := CylinderShape3D.new()
+			shape.radius = rad
+			shape.height = rad * 2.4
+			cs.shape = shape
+			cs.position = pos + Vector3.UP * rad * 1.2
+			walls.add_child(cs)
+			var belly := SphereMesh.new()
+			belly.radius = rad
+			belly.height = rad * 1.8
+			belly.radial_segments = 16
+			belly.rings = 8
+			mesh_at.call(walls, belly, Transform3D(Basis.IDENTITY, pos + Vector3.UP * rad * 0.95), "clay")
+			mesh_at.call(walls, cyl.call(rad * 0.45, rad * 0.6, rad * 0.6), Transform3D(Basis.IDENTITY, pos + Vector3.UP * rad * 2.0), "clay", 1)
+			mesh_at.call(walls, cyl.call(rad * 0.55, rad * 0.25), Transform3D(Basis.IDENTITY, pos + Vector3.UP * rad * 0.12), "clay", 1)
+		"coffin":
+			var sz: Array = params.get("size", [0.6, 0.14, 0.26])
+			var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))
+			var xf := Transform3D(turn, pos + Vector3.UP * size.y / 2)
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = size
+			cs.shape = bs
+			cs.transform = xf
+			walls.add_child(cs)
+			mesh_at.call(walls, box.call(size), xf, "wood_dark")
+			mesh_at.call(walls, box.call(Vector3(size.x * 0.96, 0.02, size.z * 0.9)), xf.translated_local(Vector3(0, size.y / 2 + 0.01, 0)), "wood_dark", 2)
+			# A gold cross on the lid.
+			mesh_at.call(walls, box.call(Vector3(size.x * 0.45, 0.006, 0.025)), xf.translated_local(Vector3(0, size.y / 2 + 0.022, 0)), "gold")
+			mesh_at.call(walls, box.call(Vector3(0.025, 0.006, size.z * 0.5)), xf.translated_local(Vector3(-size.x * 0.08, size.y / 2 + 0.022, 0)), "gold")
+		"candles":
+			# Three church candles of different heights, flames unshaded (no light).
+			for c in [[Vector3(0, 0, 0), 0.12], [Vector3(0.06, 0, 0.04), 0.08], [Vector3(-0.05, 0, 0.05), 0.06]]:
+				var at: Vector3 = pos + turn * (c[0] as Vector3)
+				var hh: float = c[1]
+				mesh_at.call(root, cyl.call(0.02, hh, -1.0, 10), Transform3D(Basis.IDENTITY, at + Vector3.UP * hh / 2), "wax")
+				var flame := SphereMesh.new()
+				flame.radius = 0.012
+				flame.height = 0.035
+				flame.radial_segments = 8
+				flame.rings = 4
+				mesh_at.call(root, flame, Transform3D(Basis.IDENTITY, at + Vector3.UP * (hh + 0.018)), "torch")
+		"skull":
+			# Bigger than a golf ball and tilted back with dark sockets, so it
+			# never reads as one.
+			var tilt := turn * Basis(Vector3.RIGHT, deg_to_rad(-25))
+			var head := SphereMesh.new()
+			head.radius = 0.07
+			head.height = 0.12
+			head.radial_segments = 12
+			head.rings = 6
+			mesh_at.call(root, head, Transform3D(tilt, pos + Vector3.UP * 0.06), "bone")
+			mesh_at.call(root, box.call(Vector3(0.07, 0.035, 0.05)), Transform3D(tilt, pos + Vector3.UP * 0.02 + turn * Vector3(0, 0, 0.04)), "bone", 1)
+			for sx in [-1.0, 1.0]:
+				var eye := SphereMesh.new()
+				eye.radius = 0.02
+				eye.height = 0.03
+				mesh_at.call(root, eye, Transform3D(tilt, pos + Vector3.UP * 0.075 + turn * Vector3(sx * 0.026, 0, 0.055)), "stone_dark", 1)
+			var nose := SphereMesh.new()
+			nose.radius = 0.01
+			nose.height = 0.02
+			mesh_at.call(root, nose, Transform3D(tilt, pos + Vector3.UP * 0.05 + turn * Vector3(0, 0, 0.066)), "stone_dark", 1)
+		"bones":
+			for b in [[Vector3(0, 0, 0), 30.0, 0.22], [Vector3(0.03, 0, 0.05), -50.0, 0.16], [Vector3(-0.06, 0, -0.03), 100.0, 0.12]]:
+				var basis := turn * Basis(Vector3.UP, deg_to_rad(b[1])) * Basis(Vector3.BACK, PI / 2)
+				var at: Vector3 = pos + turn * (b[0] as Vector3) + Vector3.UP * 0.012
+				var ln: float = b[2]
+				mesh_at.call(root, cyl.call(0.01, ln, -1.0, 8), Transform3D(basis, at), "bone")
+				for e in [-0.5, 0.5]:
+					var knob := SphereMesh.new()
+					knob.radius = 0.017
+					knob.height = 0.03
+					mesh_at.call(root, knob, Transform3D(Basis.IDENTITY, at + basis.y * ln * e), "bone", 1)
 
 
 static func _add_pillar(body: StaticBody3D, pos: Vector3, radius: float, height: float, theme: HoleTheme) -> void:

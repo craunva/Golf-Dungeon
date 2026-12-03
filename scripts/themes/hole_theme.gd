@@ -30,6 +30,13 @@ static func _dungeon() -> HoleTheme:
 		"gold": Color("#D4AF37"),
 		"danger": Color("#C8402E"),
 		"accent": Color("#3FC1B0"),
+		# Props (2026-12-03): planks, barrels, crates, coffins, candles, bones.
+		"wood": Color("#7A5434"),
+		"wood_dark": Color("#4B3221"),
+		"iron": Color("#4A4850"),
+		"clay": Color("#A0603E"),
+		"bone": Color("#D8CDB2"),
+		"wax": Color("#E9DFC4"),
 	}
 	return t
 

@@ -755,6 +755,11 @@ func _collect_obstacles() -> void:
 						obstacles.append({"kind": "rect", "c": cc + Vector2(float(e[0]), float(e[1])), "half": Vector2.ONE * POST_HALF, "rot": 0.0})
 			"rock":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.18)) * 1.15})
+			"barrel", "urn":
+				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.15 if o.type == "barrel" else 0.1))})
+			"crate", "coffin":
+				var bs: Array = params.get("size", [0.3, 0.3, 0.3] if o.type == "crate" else [0.6, 0.14, 0.26])
+				obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(bs[0]), float(bs[2])) / 2, "rot": rot})
 			"block":
 				var sz: Array = params.get("size", [0.4, 0.12, 0.3])
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(sz[0]), float(sz[2])) / 2, "rot": rot})

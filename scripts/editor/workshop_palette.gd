@@ -385,10 +385,11 @@ const TILE_GROUPS := {
 	"Hazards": ["gap", "half_gap", "pit", "side_pit", "crumble"],
 }
 const OBJECT_GROUPS := {
-	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "torch", "cup", "pipe"],
+	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "cup", "pipe", "plank", "barrel", "crate", "urn", "coffin"],
 	"Moving": ["gate", "sliding_wall", "piston"],
 	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler"],
 	"Items": ["heal_spot", "mead_horn", "brazier"],
+	"Decor": ["torch", "candles", "skull", "bones"],
 }
 const ICON_BUTTON := Vector2(98, 80)
 ## Settings buttons shown per part kind (others: all).

@@ -24,6 +24,7 @@ func _run() -> void:
 	_test_planner(h)
 	_test_small_clips()
 	await _test_small_play()
+	await _test_props()
 	main = load("res://main.tscn").instantiate()
 	main.hole_data = h
 	root.add_child(main)
@@ -278,3 +279,64 @@ func _test_small_play() -> void:
 	_check(back, "a putt into the small split's thin rail bounces back")
 	main.queue_free()
 	await process_frame
+
+
+# --- Crypt props (2026-12-03): plank, barrel, crate, urn, coffin, decor -----
+
+func _test_props() -> void:
+	var h := HoleData.new()
+	h.add_tile("tee", 0, 0, 2, 0)
+	for z in [1, 0, -1, -2]:
+		h.add_tile("plaza", 0, 0, z, 0)
+		h.add_tile("plaza", 1, 0, z, 0)
+	h.add_tile("cup", 0, 0, -3, 0)
+	var at := {"plank": [0, 1, [0.0, 0.0]], "barrel": [1, 1, [0.0, 0.0]], "crate": [1, 0, [0.0, 0.0]], "urn": [1, -1, [0.0, 0.0]],
+			"coffin": [1, -2, [0.0, 0.0]], "candles": [0, -1, [0.6, 0.0]], "skull": [0, -1, [-0.6, 0.0]], "bones": [0, -2, [0.6, 0.6]]}
+	for t in at:
+		var p: Dictionary = (HoleEdit.OBJECTS[t] as Dictionary).duplicate(true)
+		p.offset = at[t][2]
+		h.add_object(t, at[t][0], 0, at[t][1], 0, p)
+	h.refresh()
+	var planner := HolePlanner.new(h)
+	_check(planner.obstacles.size() == 4, "barrel, crate, urn and coffin are bumpers the planner goes round; plank and decor are not (%d)" % planner.obstacles.size())
+	main = load("res://main.tscn").instantiate()
+	main.hole_data = h
+	root.add_child(main)
+	for i in 20:
+		await physics_frame
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var top := func(x: float, z: float, mask := 0xFFFFFFFF) -> float:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(x, 2, z), Vector3(x, -1, z))
+		q.collision_mask = mask
+		var hit := space.intersect_ray(q)
+		return NAN if hit.is_empty() else hit.position.y
+	_check(absf(top.call(0.0, 2.0, 1) - (0.04 - HoleBuilder.PLANK_SINK)) < 0.003, "the plank lies 1.5 cm proud of the floor (%.3f)" % top.call(0.0, 2.0, 1))
+	_check(absf(top.call(2.0, 2.0) - 0.3) < 0.01 and absf(top.call(2.0, 0.0) - 0.3) < 0.01 and absf(top.call(2.0, -4.0) - 0.14) < 0.01, "barrel, crate and coffin stand at their heights")
+	_check(absf(top.call(0.6, -2.0)) < 0.005 and absf(top.call(-0.6, -2.0)) < 0.005, "candles and the skull have nothing to hit")
+	# A putt along the lane rolls over the plank; one into the barrel comes back.
+	var ball: GolfBall = main.ball
+	ball.place(Vector3(0, 0, 3.5))
+	for i in 4:
+		await physics_frame
+	ball.putt(Vector3.FORWARD, 2.0)
+	var past := false
+	for i in 300:
+		await physics_frame
+		past = past or ball.global_position.z < 1.8
+		if ball.at_rest:
+			break
+	_check(past, "a putt rolls over the plank (stopped at z %.2f)" % ball.global_position.z)
+	ball.place(Vector3(2, 0, 3.0))
+	for i in 4:
+		await physics_frame
+	ball.putt(Vector3.FORWARD, 1.5)
+	var back := false
+	for i in 300:
+		await physics_frame
+		if ball.linear_velocity.z > 0.2:
+			back = true
+			break
+	_check(back, "a putt into the barrel bounces back")
+	main.queue_free()
+	await process_frame
+
