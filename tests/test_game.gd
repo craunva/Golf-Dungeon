@@ -72,6 +72,7 @@ func _run() -> void:
 	await process_frame
 
 	await _test_vr_swing()
+	await _test_shaft_tilt()
 	_test_face_aim()
 	_test_swing_power_curve()
 	await _test_vr_closed_face_swing()
@@ -143,6 +144,40 @@ func _test_vr_swing() -> void:
 	_check(main.strokes == 1, "VR putter swing hits the ball (1 stroke)")
 	var v: Vector3 = main.ball.linear_velocity
 	_check(v.z < -1.0 and absf(v.x) < 0.05, "ball leaves along the swing direction at about swing speed x gain (v=%s)" % v.snapped(Vector3.ONE * 0.01))
+	main.queue_free()
+	await process_frame
+
+
+## The shaft tilt (SHAFT_PITCH_DEG) leans the club back toward the player, and
+## the head, its hit box and the floor stretch all follow it.
+func _test_shaft_tilt() -> void:
+	var main := await _fresh_main()
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.game = main
+	main.add_child(vr)
+	await physics_frame
+	var hand: Node3D = vr.right
+	# Controller pointing straight down, hand 0.8 m over the floor at y = 0.
+	hand.global_transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-90)), Vector3(0, 0.8, 0))
+	vr.snap_putter()
+	var shaft: Vector3 = -vr.putter.global_basis.z
+	var fist: Vector3 = -hand.global_basis.z
+	var angle := rad_to_deg(shaft.angle_to(fist))
+	_check(absf(angle - absf(vr.SHAFT_PITCH_DEG)) < 0.5, "shaft leans %.1f deg off the controller (SHAFT_PITCH_DEG %.1f)" % [angle, vr.SHAFT_PITCH_DEG])
+	# Pointing down, the controller's -Y side faces the player: the head leans that way.
+	_check(shaft.dot(-hand.global_basis.y) > 0.1, "the tilt leans the head back toward the player")
+	vr._floor_under_head = 0.0
+	vr._fit_length(1.0 / 90.0)
+	var to_head: Vector3 = vr.head.global_position - vr.putter.global_position
+	_check(to_head.normalized().dot(-vr.putter.global_basis.z) > 0.999, "the head sits on the end of the tilted shaft")
+	var sole: float = vr.head.global_position.y - vr.HEAD_SIZE.z * 0.5
+	_check(absf(sole) < 0.002, "the floor stretch puts the tilted club's sole on the floor (sole y %.3f)" % sole)
+	# The hit box is where the drawn head is: a ball just in front of the face is touched.
+	var hb: Basis = vr.head.global_basis
+	var touching: Vector3 = vr.head.global_position + hb.y.normalized() * (vr.HEAD_SIZE.y * 0.5 + GolfBall.RADIUS)
+	var clear: Vector3 = touching + hb.y.normalized() * 0.02
+	_check(vr.head_sweep_touches(vr.head.global_position, vr.head.global_position, hb, touching), "hit box touches a ball at the tilted head's face")
+	_check(not vr.head_sweep_touches(vr.head.global_position, vr.head.global_position, hb, clear), "hit box misses a ball 2 cm off the tilted head's face")
 	main.queue_free()
 	await process_frame
 

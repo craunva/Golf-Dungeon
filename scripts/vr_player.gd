@@ -23,9 +23,15 @@ extends XROrigin3D
 var game: Node   # set by main.gd before _ready
 
 # --- Putter grip -------------------------------------------------------------
-## Tilt of the shaft relative to the controller's grip pose. GUESS: 0 means the
-## shaft points straight out of the front of the fist, negative tips it down.
-const SHAFT_PITCH_DEG := -15.0
+## Tilt of the shaft relative to the controller's grip pose: THE one number to
+## tune how the club sits in the hand. 0 means the shaft points straight out of
+## the front of the fist; more negative tips the head back toward you (down
+## when the controller points forward). The head, its hit box and the floor
+## stretch all hang off the shaft, so they follow this automatically.
+## History: -15 felt angled too far forward in the headset (Casey, Quest 3 via
+## Virtual Desktop, 2026-12-02), so tilted back 12 degrees to -27. If it now
+## feels too far back, go toward -20; still too far forward, toward -30.
+const SHAFT_PITCH_DEG := -27.0
 ## Roll of the putter around its shaft, so the face points out of the palm
 ## (the way a right-handed golfer's right palm faces the target). GUESS: 90 for
 ## the right hand; the left hand uses the mirror (-90). If the face is still
