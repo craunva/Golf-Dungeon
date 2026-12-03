@@ -107,7 +107,12 @@ const KICK_FREQ := 38.0          # rad/s of the nod
 # Free walking (Tab; a connected run's next hole starts with it).
 const WALK_SPEED := 3.5          # m/s (GUESS)
 const WALK_FAST := 7.0           # with Shift (GUESS)
-const WALK_EYE := 1.5            # eye height over the floor (m)
+const WALK_EYE := 0.9            # eye height over the floor (m); Casey 2026-12-03: 1.5 was too high
+# The club while walking (Casey 2026-12-03: keep it visible, held upright):
+# the grip low on the right of the view, the head up, leaning a little
+# forward and in so it stays on screen. Camera space.
+const WALK_CLUB_GRIP := Vector3(0.26, -0.4, -0.62)
+const WALK_CLUB_UP := Vector3(-0.12, 1.0, -0.3)
 const WALK_PITCH := deg_to_rad(-12.0)   # looking a little down when a walk starts
 const WALK_STEP_UP := 0.6        # steps up to this (ramps, ledges, rails are ignored)
 const WALK_MAX_DROP := 2.5       # never walks off a drop deeper than this
@@ -904,7 +909,11 @@ func is_slowmo() -> bool:
 ## Stand the putter behind the ball, held by an unseen right-handed golfer.
 func _update_putter(ball_pos: Vector3) -> void:
 	var hit_follow := _swing_hit and swing_active
-	_putter.visible = (game.can_putt() or _swinging or hit_follow) and crouch < 0.5 and not walking
+	if walking:
+		_putter.visible = true
+		_putter.global_transform = walk_club_transform()
+		return
+	_putter.visible = (game.can_putt() or _swinging or hit_follow) and crouch < 0.5
 	if not _putter.visible:
 		return
 	if hit_follow:
@@ -931,6 +940,20 @@ func _update_putter(ball_pos: Vector3) -> void:
 		var twist := Transform3D(Basis(Vector3.UP, _face_turn), Vector3.ZERO)
 		xf = Transform3D.IDENTITY.translated(head_pos) * twist * Transform3D.IDENTITY.translated(-head_pos) * xf
 	_putter.global_transform = xf
+
+
+## Where the club is held while walking: upright in front of the camera, the
+## grip low on the right, the head up (the model runs from the grip down its
+## -Z to the head, so -Z points up here).
+func walk_club_transform() -> Transform3D:
+	var cb := camera.global_basis
+	var up := (cb * WALK_CLUB_UP).normalized()
+	var z := -up
+	var x := (cb * Vector3.FORWARD).cross(z).normalized()
+	if x.length() < 0.5:
+		x = cb.x
+	var y := z.cross(x).normalized()
+	return Transform3D(Basis(x, y, z), camera.global_position + cb * WALK_CLUB_GRIP)
 
 
 # --- Options -------------------------------------------------------------------

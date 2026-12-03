@@ -324,11 +324,18 @@ func _test_free_walk() -> void:
 	key.pressed = true
 	dp._input(key)
 	await _frames(3)
-	_check(dp.is_walking() and not dp._putter.visible, "Tab walks: the putter is put away")
+	_check(dp.is_walking() and dp._putter.visible, "Tab walks: the club stays in view")
 	await _frames(60)
 	var floor_y: float = ball.y - GolfBall.RADIUS
-	_check(absf(dp.walker_position().y - floor_y) < 0.05 and absf(cam.global_position.y - (floor_y + DP.WALK_EYE)) < 0.3,
+	_check(absf(dp.walker_position().y - floor_y) < 0.05 and absf(cam.global_position.y - (floor_y + DP.WALK_EYE)) < 0.1,
 			"the walker stands on the floor with the eye %.2f m up" % (cam.global_position.y - floor_y))
+	var club: Node3D = dp._putter
+	var head: Vector3 = club.global_transform * Vector3(0, 0, -PutterModel.LENGTH)
+	var grip: Vector3 = club.global_position
+	_check(head.y - grip.y > 0.6 * PutterModel.LENGTH, "the club is held upright, head up (%.2f m above the grip)" % (head.y - grip.y))
+	_check(not cam.is_position_behind(grip) and not cam.is_position_behind(head)
+			and Rect2(Vector2.ZERO, cam.get_viewport().get_visible_rect().size).has_point(cam.unproject_position(grip.lerp(head, 0.5))),
+			"and it is on screen")
 	# Looking around with a right-drag.
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_RIGHT
