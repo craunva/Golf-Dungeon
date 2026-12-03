@@ -141,6 +141,7 @@ func _build_ui() -> void:
 		var pb := _button(item[0], item[1], 13, 30)
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pgrid.add_child(pb)
+		_part_buttons.append([item[0], pb])
 	PaletteIcons.request(self, palette_tiles() + HoleEdit.OBJECTS.keys(), _set_icon)
 
 	var hole_page := _scroll_page(stack, "Hole")
@@ -390,6 +391,8 @@ const OBJECT_GROUPS := {
 	"Items": ["heal_spot", "mead_horn", "brazier"],
 }
 const ICON_BUTTON := Vector2(98, 80)
+## Settings buttons shown per part kind (others: all).
+const PART_BUTTONS := {"pipe": ["Slower", "Faster", "Narrower", "Wider"], "patroller": ["Shorter", "Longer"]}
 
 
 ## Which category a tile or object is listed under.
@@ -618,6 +621,11 @@ func _refresh_ui() -> void:
 		var ps := part_summary()
 		_part_box.visible = ps != ""
 		_part_label.text = ps
+		# Only the buttons that do something for this kind of part.
+		var kind: String = current_part().get("type", "")
+		var keep: Array = PART_BUTTONS.get(kind, [])
+		for pair in _part_buttons:
+			(pair[1] as Button).visible = keep.is_empty() or pair[0] in keep
 	if _name_label:
 		_name_label.text = edit.hole.hole_name
 	if _sel_row:

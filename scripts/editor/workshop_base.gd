@@ -168,6 +168,7 @@ var _free_button: Button
 ## Palette browsing (2026-12-03): category tabs, page tabs, the Small toggle,
 ## the name line over each picture grid, and which categories are showing.
 var _cat_buttons := {}
+var _part_buttons := []             # [label, Button] in the moving-part settings box
 var _piece_buttons := {}
 var _tab_buttons := {}
 var _small_button: Button

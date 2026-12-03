@@ -893,7 +893,7 @@ func _pipe_waypoints() -> void:
 		var out3 := HoleBuilder.pipe_exit_point(pp)
 		var start := Vector2(out3.x, out3.z)
 		var dir := Vector2(pp.dir.x, pp.dir.z)
-		var v := BallPhysics.pipe_exit_speed(1.0, float(pp.mouth.y) - float(pp.exit.y))
+		var v := BallPhysics.pipe_exit_speed(1.0, float(pp.mouth.y) - float(pp.exit.y)) * float(pp.get("speed", 1.0))
 		var d := _stop_distance(start, dir, v)
 		if d < 0.0:
 			continue   # it would fall or stall: no use to the plan

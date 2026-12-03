@@ -157,6 +157,34 @@ func _test_play(h: HoleData) -> void:
 			last = now
 		_check(was_in and held, "the camera holds still while the ball is in the pipe")
 		_check(jump > 1.0, "and cuts to the exit when it comes out (%.2f m in one frame)" % jump)
+	# Exit settings: x2 speed rolls further; a spread varies the aim.
+	var pipe_o: Dictionary = h.objects.filter(func(o): return o.type == "pipe")[0]
+	var outs := []
+	for setting in [[1.0, 0.0], [2.0, 0.0], [1.0, 25.0], [1.0, 25.0], [1.0, 25.0]]:
+		pipe_o.params.speed = setting[0]
+		pipe_o.params.spread = setting[1]
+		ball.pipes = HoleLayout.new(h).pipes()
+		ball.place(Vector3(0, 0.5, -1.0))
+		for i in 4:
+			await physics_frame
+		ball.putt(Vector3.FORWARD, 1.5)
+		var vel := Vector3.ZERO
+		var was := false
+		for i in 600:
+			await physics_frame
+			if ball.in_pipe():
+				was = true
+			elif was and vel == Vector3.ZERO:
+				vel = ball.linear_velocity
+			if was and ball.at_rest and not ball.in_pipe():
+				break
+		outs.append([vel, ball.global_position])
+	_check(outs[1][0].length() > outs[0][0].length() * 1.8 and outs[1][1].z < outs[0][1].z, "speed x2 lets it out twice as fast and it rolls further (%.2f vs %.2f m/s)" % [outs[1][0].length(), outs[0][0].length()])
+	var xs := [outs[2][0].x, outs[3][0].x, outs[4][0].x]
+	_check(absf(outs[0][0].x) < 0.01 and xs.max() - xs.min() > 0.05, "with no spread it comes out straight; with a spread the aim varies (%s)" % [xs])
+	pipe_o.params.speed = 1.0
+	pipe_o.params.spread = 0.0
+	ball.pipes = HoleLayout.new(h).pipes()
 	main.queue_free()
 	await process_frame
 
@@ -183,6 +211,16 @@ func _test_workshop() -> void:
 	var pp: Array = HoleLayout.new(ws.edit.hole).pipes()
 	_check(pp.size() == 1 and (pp[0].exit as Vector3).distance_to(Vector3(4, 0, -1.5)) < 0.15 and HoleValidator.check(ws.edit.hole).ok,
 			"the hole is playable through the new pipe")
+	_check(ws.part_summary().begins_with("Pipe exit") and ws._part_box.visible, "its exit settings show under the objects")
+	var shown: Array = ws._part_buttons.filter(func(pr): return pr[1].visible).map(func(pr): return pr[0])
+	_check(shown == ["Slower", "Faster", "Narrower", "Wider"], "only speed and spread buttons show for a pipe %s" % [shown])
+	ws.adjust_part("period", -0.5)
+	ws.adjust_part("width", 1.0)
+	ws.adjust_part("width", 1.0)
+	var po: Dictionary = ws.edit.hole.objects[pp[0].index]
+	_check(is_equal_approx(float(po.params.speed), 1.25) and is_equal_approx(float(po.params.spread), 10.0), "Faster and Wider step speed and spread (x%.2f, ±%d°)" % [float(po.params.speed), float(po.params.spread)])
+	ws.edit.undo()
+	_check(is_equal_approx(float(ws.edit.hole.objects[pp[0].index].params.spread), 5.0), "each step is one undo")
 	ws.queue_free()
 	await process_frame
 	WorkshopBase.force_vr = false

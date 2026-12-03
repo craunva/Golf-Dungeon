@@ -477,7 +477,7 @@ func _enter_pipe() -> void:
 	var to := HoleBuilder.pipe_exit_point(pp)
 	var run: float = Vector2(to.x - _cup.x, to.z - _cup.z).length() + absf(drop)
 	_pipe = {"pp": pp, "t": 0.0, "time": maxf(0.4, run * 1.3 / BallPhysics.PIPE_TRAVEL_SPEED),
-			"speed": BallPhysics.pipe_exit_speed(speed_in, drop),
+			"speed": BallPhysics.pipe_exit_speed(speed_in, drop) * float(pp.get("speed", 1.0)),
 			"from": _cup - Vector3(0, RADIUS * 3, 0), "to": to}
 	_cup_mode = CupMode.NONE
 	collision_mask = 0
@@ -497,6 +497,11 @@ func _carry_through_pipe(delta: float) -> void:
 		return
 	global_position = _pipe.to
 	var dir: Vector3 = _pipe.pp.dir
+	# A little random aim each time (the pipe's spread, degrees either way),
+	# so balls don't all land on the same spot.
+	var spread := float(_pipe.pp.get("spread", 0.0))
+	if spread > 0.0:
+		dir = dir.rotated(Vector3.UP, deg_to_rad(randf_range(-spread, spread)))
 	var speed: float = _pipe.speed
 	_pipe = {}
 	visible = true

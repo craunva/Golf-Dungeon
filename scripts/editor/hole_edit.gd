@@ -29,7 +29,7 @@ const OBJECTS := {
 	"cup": {},
 	# Hidden pipe: a mouth in the floor here, the ball comes out at `to`
 	# (metres from the mouth) facing r. Placed in two steps in the workshop.
-	"pipe": {"to": [0.0, -2.0]},
+	"pipe": {"to": [0.0, -2.0], "speed": 1.0, "spread": 0.0},   # speed: x exit speed; spread: +- degrees of random aim
 	# Moving parts (phase 3): see MovingPart for what each param does.
 	"gate": {"width": 1.6, "lift": 0.35, "period": 4.0, "phase": 0.0},
 	"sliding_wall": {"size": [0.6, 0.15, 0.2], "travel": 1.0, "period": 3.0, "phase": 0.0},

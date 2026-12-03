@@ -148,7 +148,8 @@ func pipes() -> Array[Dictionary]:
 		var ey := floor_below(exz, my + 0.01)
 		var d := TileCatalog.rotate_point(Vector2(0, -1), o.r)
 		out.append({"mouth": Vector3(xz.x, my, xz.y), "exit": Vector3(exz.x, my if is_nan(ey) else ey, exz.y),
-				"dir": Vector3(d.x, 0, d.y), "index": i, "ok": not is_nan(ey)})
+				"dir": Vector3(d.x, 0, d.y), "index": i, "ok": not is_nan(ey),
+				"speed": float(params.get("speed", 1.0)), "spread": float(params.get("spread", 0.0))})
 	return out
 
 

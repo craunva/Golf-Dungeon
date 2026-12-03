@@ -267,7 +267,7 @@ func drop_at(world: Vector3) -> bool:
 			ok = false
 		else:
 			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap, p.y, free_y_at(p, _carried.type))
-			if _carried.type in MovingPart.TYPES or _carried.type == "patroller":
+			if _carried.type in MovingPart.TYPES or _carried.type in ["patroller", "pipe"]:
 				part_index = _carried.index
 	_carried = {}
 	_ghost_key = ""
@@ -378,7 +378,7 @@ func current_part() -> Dictionary:
 	if part_index < 0 or part_index >= edit.hole.objects.size():
 		return {}
 	var o: Dictionary = edit.hole.objects[part_index]
-	return o if o.type in MovingPart.TYPES or o.type == "patroller" else {}
+	return o if o.type in MovingPart.TYPES or o.type in ["patroller", "pipe"] else {}
 
 
 ## One line on the current moving part's settings ("" = none).
@@ -388,6 +388,9 @@ func part_summary() -> String:
 		return ""
 	if o.type == "patroller":
 		return "Patroller: track %d cm (Shorter / Longer)" % roundi(float(o.get("params", {}).get("travel", CombatRules.PATROL_TRAVEL)) * 100)
+	if o.type == "pipe":
+		var pp: Dictionary = o.get("params", {})
+		return "Pipe exit: speed x%.2f, aim varies ±%d°" % [float(pp.get("speed", 1.0)), roundi(float(pp.get("spread", 0.0)))]
 	var p: Dictionary = MovingPart.DEFAULTS[o.type].duplicate(true)
 	p.merge(o.get("params", {}), true)
 	var reach := "lifts %d cm" % roundi(float(p.lift) * 100) if o.type == "gate" else "moves %d cm" % roundi(float(p.travel) * 100)
@@ -408,6 +411,15 @@ func adjust_part(key: String, step: float) -> bool:
 			return false
 		var cur := float(o.get("params", {}).get("travel", CombatRules.PATROL_TRAVEL))
 		return edit.set_object_param(part_index, "travel", clampf(cur + step * CombatRules.PATROL_STEP, 0.5, 4.0))
+	if o.type == "pipe":
+		# Slower / Faster: exit speed x0.25 .. x3 in quarters. Narrower /
+		# Wider: random aim 0 .. 30 degrees either way, in 5s.
+		var pp: Dictionary = o.get("params", {})
+		if key == "period":
+			return edit.set_object_param(part_index, "speed", clampf(float(pp.get("speed", 1.0)) - step * 0.5, 0.25, 3.0))
+		if key == "width":
+			return edit.set_object_param(part_index, "spread", clampf(float(pp.get("spread", 0.0)) + step * 5.0, 0.0, 30.0))
+		return false
 	var p: Dictionary = MovingPart.DEFAULTS[o.type].duplicate(true)
 	p.merge(o.get("params", {}), true)
 	var ok := false
@@ -686,7 +698,9 @@ func set_pipe_exit_at(p: Vector3) -> bool:
 		_set_status(why)
 		return false
 	_pipe_pending = -1
-	_set_status("Pipe done: a ball dropping in the mouth rolls out here.")
+	part_index = i
+	_refresh_ui()
+	_set_status("Pipe done. Set its exit speed and aim spread under the objects.")
 	return true
 
 
