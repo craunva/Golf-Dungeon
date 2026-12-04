@@ -12,6 +12,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var spec: float = ProjectSettings.get_setting("physics/jolt_physics_3d/simulation/speculative_contact_distance")
+	_check(is_equal_approx(spec, BallPhysics.JOLT_SPECULATIVE_DISTANCE), "Jolt speculative contact distance is %.3f m (project.godot matches BallPhysics)" % spec)
 	var threshold: float = ProjectSettings.get_setting("physics/jolt_physics_3d/simulation/bounce_velocity_threshold")
 	_check(is_equal_approx(threshold, BallPhysics.JOLT_BOUNCE_THRESHOLD),
 		"Jolt bounce threshold is %.2f m/s (project.godot matches BallPhysics)" % threshold)

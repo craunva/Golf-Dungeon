@@ -23,6 +23,7 @@ func _run() -> void:
 		await physics_frame
 	await _test_grind()
 	await _test_kicker_jump()
+	await _test_kicker_fast()
 	await _test_landing_bounce()
 	await _test_kicker_too_slow()
 	await _test_pillar()
@@ -109,6 +110,24 @@ func _test_kicker_jump() -> void:
 	# (v sin a)^2 / 2g above it. Any higher and the physics added energy.
 	var a := atan(0.15 / 0.45)
 	_check(top < 0.15 + pow(3.5 * sin(a), 2) / (2.0 * BallPhysics.GRAVITY) + 0.01, "no higher than real physics allows (%.2f m)" % top)
+
+
+## Fast hits off the kicker fly like a ball leaving an 18 degree lip, never
+## steeper. Jolt's contact prediction used to treat the lip edge as a wall and
+## kick 4-6 m/s balls almost straight up (0.6-1.1 m high, Casey 2026-12-03).
+func _test_kicker_fast() -> void:
+	var a := atan(0.15 / 0.45)
+	for speed in [4.0, 6.0, 8.0]:
+		main.ball.place(Vector3(0, 0, -0.9))
+		for i in 4:
+			await physics_frame
+		main.ball.putt(Vector3.FORWARD, speed, 20.0)
+		var top := 0.0
+		for i in 90:
+			await physics_frame
+			top = maxf(top, main.ball.global_position.y - GolfBall.RADIUS)
+		var limit := 0.15 + pow(speed * sin(a), 2) / (2.0 * BallPhysics.GRAVITY)
+		_check(top < limit + 0.03, "%.0f m/s off the kicker rises no higher than the 18 degree lip allows (%.2f m, limit %.2f m)" % [speed, top, limit])
 
 
 ## After the jump the ball bounces a little on landing, then rolls on.

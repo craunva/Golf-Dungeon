@@ -183,6 +183,12 @@ const FACE_PROBE := 0.004
 ## Jolt ignores bounce below this impact speed. Its default of 1 m/s made the
 ## ball slide along any rail it hit slower than that, which is most of them.
 const JOLT_BOUNCE_THRESHOLD := 0.05
+## Jolt predicts contacts this far ahead (m); its default 0.02 is as big as
+## the ball. Passing over a sharp edge (a kicker lip, a cup rim) the linear
+## prediction thinks the ball will hit the edge and pushes it away: 4-6 m/s
+## balls were kicked almost straight up off kicker lips (Casey, 2026-12-03).
+## 0.002 stops that; the ball still uses continuous collision against walls.
+const JOLT_SPECULATIVE_DISTANCE := 0.002
 
 
 static func ball_material() -> PhysicsMaterial:
