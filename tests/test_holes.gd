@@ -41,14 +41,17 @@ func _test_rotation() -> void:
 	_check(p.distance_to(Vector2(-1, 0)) < 1e-5, "rotate_point matches rotate_cell")
 
 
+## A fixed list, not every file in holes/ (Casey, 2026-12-04: new holes,
+## tiles and set pieces must never join the default run on their own). These
+## are the holes the other default suites play; the content holes
+## (new_tiles_showroom, pipe_sampler) are checked by the content suites.
+const CHECKED_HOLES := ["test_hole", "crypt_sampler", "v_room", "moving_sampler",
+		"physics_lab", "bounce_lab", "tile_showroom", "sculpt_sampler", "bridge_sampler"]
+
+
 func _test_files() -> void:
-	var dir := DirAccess.open("res://holes")
-	_check(dir != null, "holes folder exists")
-	if dir == null:
-		return
-	for f in dir.get_files():
-		if not f.ends_with(".json"):
-			continue
+	for name in CHECKED_HOLES:
+		var f: String = name + ".json"
 		var h := HoleData.load_json("res://holes/" + f)
 		_check(h != null and h.load_warnings.is_empty(), "%s loads cleanly" % f)
 		if h:
