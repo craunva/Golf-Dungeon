@@ -545,9 +545,11 @@ func _snap_turn(angle: float) -> void:
 ## VR-only softening on top of the shared swing curve: every VR swing (tap,
 ## medium or slam) gives this share of the ball speed the same head speed gives
 ## the desktop mouse swing. Casey (2026-12-03): soften all VR swings a bit;
-## 0.85 rolls about 25% shorter. The 12 m/s cap now takes a ~14.9 m/s head.
-## 1.0 = same as desktop again.
-const VR_POWER_SCALE := 0.85
+## 0.85 rolled about 25% shorter, but then the ball left slower than the head
+## on any swing over ~0.9 m/s, so the club visibly slid through the ball on
+## medium putts. Casey (2026-12-04) chose to undo it: 1.0 = same as desktop
+## (ball slower than head only above ~1.65 m/s). The 12 m/s cap takes ~12.6 m/s.
+const VR_POWER_SCALE := 1.0
 
 
 ## Ball speed from putter head speed (m/s), before the VR speed cap.

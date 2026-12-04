@@ -21,6 +21,12 @@ func _run() -> void:
 			"VR putter uses the mouse swing's power curve, scaled by VR_POWER_SCALE")
 	_check(is_equal_approx(BallPhysics.swing_ball_speed(1.0), 1.15) and is_equal_approx(BallPhysics.swing_ball_speed(6.0), 1.15 * pow(2.0, 0.72) + 0.95 * 4.0),
 			"desktop mouse swing power is unchanged by VR softening")
+	# Casey (2026-12-04): a ball leaving slower than the head lets the club slide
+	# through it, so medium VR swings (up to 1.5 m/s) must launch at least as fast.
+	var ahead := true
+	for h in [0.2, 0.5, 1.0, 1.5]:
+		ahead = ahead and vrp.hit_speed(h) >= h
+	_check(ahead, "medium VR swings launch the ball at least as fast as the putter head")
 	_test_contact_speed()
 	_test_tempo()
 	await _test_wobble_swing()
