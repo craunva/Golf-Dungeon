@@ -152,7 +152,7 @@ func _test_ramp_climb() -> void:
 			crest = speed
 		speed += 0.1
 	print("ramp: softest putt onto the upper level from 0.5 m out is %.1f m/s (desktop max %.1f)" % [crest, BallPhysics.MAX_PUTT_SPEED])
-	_check(crest <= 3.4, "a medium putt (%.1f m/s, about %d%% power) climbs the ramp" % [crest, roundi(crest / BallPhysics.MAX_PUTT_SPEED * 100)])
+	_check(crest <= 3.55, "a medium putt (%.1f m/s, about %d%% power) climbs the ramp" % [crest, roundi(crest / BallPhysics.MAX_PUTT_SPEED * 100)])
 
 
 ## The hardest VR slam up the ramp: the ball may hop off the crest (and fly

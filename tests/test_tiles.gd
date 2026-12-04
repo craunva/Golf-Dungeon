@@ -81,7 +81,7 @@ func _test_mound() -> void:
 	_check(main.ball.global_position.z < -9.3, "a firm putt rolls over the mound")
 	main.ball.place(Vector3(0.15, 0, -6.6))
 	await _frames(4)
-	main.ball.putt(Vector3.FORWARD, 1.6)
+	main.ball.putt(Vector3.FORWARD, 1.8)
 	await _until(func(): return main.ball.global_position.z < -9.0 or main.ball.at_rest)
 	_check(main.ball.global_position.x > 0.3, "an off-centre putt is kicked sideways by the mound (x %.2f)" % main.ball.global_position.x)
 

@@ -228,7 +228,7 @@ func _test_solo_run() -> void:
 	cp.referee.rules.player(1).hearts = 2
 	var old_id := cp.get_instance_id()
 	var old_marks := cp._marks_root.get_instance_id()
-	game.take_putt(game.hole.cup - game.ball.global_position, 4.0)
+	game.take_putt(game.hole.cup - game.ball.global_position, 4.3)
 	await _wait(func(): return game.hole_index == 1)
 	_check(current_scene == game and game.hole == d.chapter.hole(1) and game.strokes == 0 and not game.is_holed,
 			"the countdown moves on in the same scene, no reload")
@@ -258,7 +258,7 @@ func _test_solo_run() -> void:
 	await _wait(func(): return game.can_putt() and game.player_near_ball() and game.combat.arrived_sent, 8.0)
 	_check(not dp.is_walking() and game.can_putt() and game.combat.arrived_sent,
 			"Tab goes back to the ball, the player counts as arrived and the ball can be putted")
-	game.take_putt(game.hole.cup - game.ball.global_position, 4.0)
+	game.take_putt(game.hole.cup - game.ball.global_position, 4.3)
 	await process_frame
 	_check(game.stage.built_indices() == [1, 2], "putting on the new hole frees the one behind")
 	await _wait(func(): return game.hole_index == 2)
@@ -267,7 +267,7 @@ func _test_solo_run() -> void:
 	_check(game.stage.built_indices() == [1, 2] and game.glance_text().contains("hole 3 of 3"), "the last hole has nothing after it")
 	for i in 4:
 		await physics_frame
-	game.take_putt(game.hole.cup - game.ball.global_position, 4.0)
+	game.take_putt(game.hole.cup - game.ball.global_position, 4.3)
 	await _wait(func(): return d.state.over)
 	await process_frame
 	_check(d.state.over and game.run_panel != null, "the run ends with the scoreboard after hole 3 (%s, %s)" % [game.ball.global_position, game.glance_text()])

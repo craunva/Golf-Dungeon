@@ -170,7 +170,7 @@ func _test_solo_run() -> void:
 	_check(game.glance_text().contains("Normal run  ·  hole 1 of 2") and game.glance_text().contains(CombatPlay.hearts_text(3, 3)),
 			"the HUD shows the run and the hearts (%s)" % game.glance_text())
 	cp.referee.rules.player(1).hearts = 1   # as if two hearts were lost earlier
-	game.take_putt(game.hole.cup - game.ball.global_position, 4.0)
+	game.take_putt(game.hole.cup - game.ball.global_position, 4.3)
 	await _wait(func(): return cp.rules.is_finished())
 	_check(d.state.results.size() == 1 and game.glance_text().contains("Next hole in"),
 			"after the hole the run counts down to the next one (%s)" % game.glance_text().replace("\n", " | "))
@@ -189,7 +189,7 @@ func _test_solo_run() -> void:
 		RunDirector.next_delay = old_delay
 		return
 	cp = game2.combat
-	game2.take_putt(game2.hole.cup - game2.ball.global_position, 4.0)
+	game2.take_putt(game2.hole.cup - game2.ball.global_position, 4.3)
 	await _wait(func(): return cp.rules.is_finished())
 	await process_frame
 	_check(d.state.over and not d.state.wiped and game2.run_panel != null and game2.run_panel.visible,

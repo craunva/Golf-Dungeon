@@ -28,18 +28,21 @@ const SLOPE_GRAVITY := 9.8
 ## Felt drag has two parts: a constant deceleration (m/s^2) plus a part that
 ## grows with speed (per second), so fast putts lose more than slow ones, as
 ## on real carpet. See roll_distance() for what they add up to: a 1 m/s putt
-## rolls about 0.55 m, 2 m/s about 2 m, 3 m/s about 3.9 m and a full 4.5 m/s
-## desktop putt about 8 m.
+## rolls about 0.54 m, 2 m/s about 1.9 m, 3 m/s about 3.8 m and a full 4.5 m/s
+## desktop putt about 7.4 m.
 ## History: 0.5 constant felt like ice; 0.75 constant still rolled too smoothly
-## and too far in the headset (Casey, 2026-11-28).
+## and too far in the headset (Casey, 2026-11-28). ROLL_DRAG 0.15 -> 0.20
+## (Casey, 2026-12-04: slow the ball a little faster, instead of softening VR
+## swings, which let the club slide through the ball).
 ## Keep ROLL_DECEL below 5/7 g sin(slope) of the steepest ramp (0.87 for the
 ## sampler's 0.5 m over 4 m), or balls can stop halfway up ramps. That is why
 ## the speed part does most of the extra work.
 const ROLL_DECEL := 0.8
-const ROLL_DRAG := 0.15
+const ROLL_DRAG := 0.20
 ## Hardest putt (m/s) on desktop: a full power bar. Raised from 4.0 with the
-## extra drag so the 6 m test hole and the sampler ramp stay reachable.
-const MAX_PUTT_SPEED := 4.5
+## extra drag so the 6 m test hole and the sampler ramp stay reachable, and
+## 4.5 -> 4.8 with ROLL_DRAG 0.20 (2026-12-04) so a full bar still rolls ~8.2 m.
+const MAX_PUTT_SPEED := 4.8
 ## Hardest putt in VR. A real swing can go much harder than the desktop bar,
 ## so a slammed ball can fly back off the rails or off open edges. Raised from
 ## 9 to 12 m/s (Casey, 2026-11-28); with vr_player's power curve it takes a
