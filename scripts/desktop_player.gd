@@ -201,6 +201,7 @@ var _opt_cam: Button
 var _opt_wobble: Button
 var _opt_aim: Button
 var _opt_kick: Button
+var _opt_trail: Button
 var _opt_last: Label
 
 
@@ -1026,6 +1027,11 @@ func set_camera_kick(on: bool) -> void:
 	_refresh_options()
 
 
+func set_ball_trail(on: bool) -> void:
+	BallTrail.set_enabled(on)
+	_refresh_options()
+
+
 func set_wobble(on: bool) -> void:
 	wobble = on
 	_save_settings()
@@ -1055,7 +1061,7 @@ func _build_options(layer: CanvasLayer) -> void:
 	options.offset_right = 230
 	# Sits a little below centre, clear of the HUD text in the top left.
 	options.offset_top = -170
-	options.offset_bottom = 300
+	options.offset_bottom = 350
 	options.visible = false
 	layer.add_child(options)
 	var box := VBoxContainer.new()
@@ -1088,6 +1094,9 @@ func _build_options(layer: CanvasLayer) -> void:
 	_opt_aim = UIStyle.button("")
 	_opt_aim.pressed.connect(func(): set_aim_line(not show_aim_line))
 	box.add_child(_opt_aim)
+	_opt_trail = UIStyle.button("")
+	_opt_trail.pressed.connect(func(): set_ball_trail(not BallTrail.enabled))
+	box.add_child(_opt_trail)
 	_opt_last = UIStyle.label("", 16, UIStyle.MUTED, true)
 	box.add_child(_opt_last)
 	var close := UIStyle.button("Close (O)")
@@ -1109,6 +1118,7 @@ func _refresh_options() -> void:
 	_opt_cam.text = "Camera after a putt: " + CAM_NAMES[cam_mode]
 	_opt_aim.text = "Aim line: " + ("on" if show_aim_line else "off")
 	_opt_kick.text = "Camera kick on hard hits: " + ("on" if camera_kick else "off")
+	_opt_trail.text = "Ball trail: " + ("on" if BallTrail.enabled else "off")
 	if last_swing.has("head"):
 		var t: float = last_swing.get("turn", 0.0)
 		var face := "face square" if absf(t) < 0.05 else "face %.1f° %s" % [absf(t), "closed (left)" if t > 0.0 else "open (right)"]

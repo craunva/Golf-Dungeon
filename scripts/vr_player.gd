@@ -159,6 +159,7 @@ var menu_panel: VRPanel
 var pointer: VRPointer
 var _menu_score: Label
 var _menu_vignette: Button
+var _menu_trail: Button
 var _menu_continue: Button
 var _menu_reset: Button
 var _menu_leave: Button
@@ -363,6 +364,11 @@ func _on_button(button: String, hand: XRController3D) -> void:
 			var other := right if hand == left else left
 			if other.is_button_pressed("grip_click"):
 				swap_putter_hand()
+
+
+func toggle_ball_trail() -> void:
+	BallTrail.set_enabled(not BallTrail.enabled)
+	_refresh_menu()
 
 
 func toggle_vignette() -> void:
@@ -674,7 +680,7 @@ func _show_toast(text: String) -> void:
 # --- In-hole menu ------------------------------------------------------------------
 
 func _build_menu() -> void:
-	menu_panel = VRPanel.create(Vector2(400, 470), 0.6)
+	menu_panel = VRPanel.create(Vector2(400, 510), 0.6)
 	menu_panel.name = "Menu"
 	menu_panel.visible = false
 	# Parked out of reach of the pointer until opened.
@@ -692,6 +698,7 @@ func _build_menu() -> void:
 		["Continue", func(): close_menu(); _continue()],
 		["Reset hole", func(): close_menu(); _reset_hole.call_deferred()],
 		["Comfort vignette", toggle_vignette],
+		["Ball trail", toggle_ball_trail],
 		["Swap putter hand", swap_putter_hand],
 		["Leave", func(): close_menu(); game.back_to_menu()],
 	]
@@ -704,6 +711,7 @@ func _build_menu() -> void:
 			"Continue": _menu_continue = b
 			"Reset hole": _menu_reset = b
 			"Comfort vignette": _menu_vignette = b
+			"Ball trail": _menu_trail = b
 			"Leave": _menu_leave = b
 	col.add_child(UIStyle.label("Point and pull the trigger.  Stick click closes.", 13, UIStyle.MUTED, true))
 	menu_panel.set_ui(frame)
@@ -714,6 +722,7 @@ func _refresh_menu() -> void:
 	if _menu_vignette == null:
 		return
 	_menu_vignette.text = "Comfort vignette: %s" % ("on" if vignette_enabled else "off")
+	_menu_trail.text = "Ball trail: %s" % ("on" if BallTrail.enabled else "off")
 	if game and game.get("hole"):
 		_menu_score.text = game.score_text()
 	# Labels depend on the match, which main.gd sets up after this player.

@@ -316,6 +316,7 @@ func _test_combat_match() -> void:
 	var planner: HolePlanner = null
 	var overlap := false
 	var guest_moved := false
+	var guest_trail := 0
 	var guest_start := Vector3.INF
 	var enemy_phases := 0
 	var last_phase := ""
@@ -361,6 +362,9 @@ func _test_combat_match() -> void:
 				guest_start = gb.global_position
 			elif gb.global_position.distance_to(guest_start) > 0.3:
 				guest_moved = true
+			var tr := gb.get_node_or_null("Trail") as BallTrail
+			if tr:
+				guest_trail = maxi(guest_trail, tr.point_count())
 			if cp.is_shooting() and cp._remote[guest].streaming:
 				overlap = true
 		if game.can_putt():
@@ -378,6 +382,7 @@ func _test_combat_match() -> void:
 	_check(enemy_phases >= 1 and rules.round >= 2, "enemy phases ran between rounds (%d, %d rounds)" % [enemy_phases, rules.round])
 	_check(overlap, "both golfers putted in the same player phase (the guest's ball rolled while ours did)")
 	_check(guest_moved and first.samples > 5, "the guest's ball streamed to the host (%d samples)" % first.samples)
+	_check(guest_trail >= 3, "the guest's streamed ball leaves a trail on the host (%d points)" % guest_trail)
 	_check(first.cutouts == 2, "the host sees both cutouts")
 	var done := true
 	for p in rules.players:

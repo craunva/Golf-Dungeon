@@ -85,6 +85,7 @@ func _ready() -> void:
 	ball.pipes = built.pipes
 	ball.place(start_point())
 	ball.fell_out.connect(_on_ball_fell_out)
+	ball.add_child(BallTrail.new())
 
 	is_vr = _try_start_xr()
 	if is_vr:
