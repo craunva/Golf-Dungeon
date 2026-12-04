@@ -27,6 +27,7 @@ func _run() -> void:
 	await _test_kicker_too_slow()
 	await _test_pillar()
 	await _test_no_bounce_rolling_off_ramp()
+	await _test_bounce_lab()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -203,6 +204,51 @@ func _test_pillar() -> void:
 			break
 	print("pillar: comes back at %.2f m/s" % back)
 	_check(back > 0.3 and back < 1.5, "the pillar bounces the ball back, slower (%.2f m/s)" % back)
+
+
+## Bounce Lab: drop off a 0.5 m ledge, bounce clearly, and a firm putt hops
+## the low wall just past the drop.
+func _test_bounce_lab() -> void:
+	main.queue_free()
+	await process_frame
+	main = load("res://main.tscn").instantiate()
+	main.hole_path = "res://holes/bounce_lab.json"
+	root.add_child(main)
+	for i in 20:
+		await physics_frame
+	var h := HoleData.load_json("res://holes/bounce_lab.json")
+	_check(HoleValidator.check(h).ok, "Bounce Lab validates")
+	main.ball.place(Vector3(0, 0.5, -1.0))
+	for i in 4:
+		await physics_frame
+	main.ball.putt(Vector3.FORWARD, 3.0)
+	var peaks: Array[float] = []
+	var peak := 0.0
+	var prev_vy := 0.0
+	var landed := false
+	var came_back := false
+	for i in 600:
+		await physics_frame
+		var p: Vector3 = main.ball.global_position
+		var vy: float = main.ball.linear_velocity.y
+		if p.z < -3.2 and p.y < 0.03:
+			landed = true
+		if landed:
+			if vy > 0.0:
+				peak = maxf(peak, _floor_gap(p))
+			elif prev_vy > 0.0 and peak > 0.002:
+				peaks.append(peak)
+				peak = 0.0
+		if p.z < -3.5 and p.z > -4.3 and main.ball.linear_velocity.z > 0.1:
+			came_back = true
+		prev_vy = vy
+		if main.ball.at_rest or main.is_holed:
+			break
+	var mm: Array = peaks.map(func(b): return snappedf(b * 1000, 1))
+	print("bounce lab 3.0 m/s: bounces after the 0.5 m drop (mm) %s, ends at z %.2f" % [mm, main.ball.global_position.z])
+	_check(peaks.size() >= 2 and peaks[0] > 0.1, "a 0.5 m drop bounces back up over 10 cm (%s mm)" % [mm])
+	_check(peaks.size() >= 2 and peaks[1] < peaks[0] * 0.5, "and each bounce is much smaller than the last")
+	_check(not came_back and main.ball.global_position.z < -4.3, "the bounce carries the ball over the low wall (ends at z %.2f)" % main.ball.global_position.z)
 
 
 func _check(ok: bool, what: String) -> void:

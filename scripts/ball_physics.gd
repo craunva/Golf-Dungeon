@@ -68,11 +68,14 @@ const CREST_PROBE := 0.05
 ## Landing bounce. The felt has no bounce in the engine (it cannot take a
 ## material, and it keeps putts and cup drops clean), so ball.gd adds one: a
 ## ball coming down onto the floor faster than LANDING_MIN_SPEED (m/s) goes
-## back up with LANDING_BOUNCE of that speed. A 15 cm drop off a kicker lands
-## at about 1.7 m/s and bounces about 2.5 cm, then a few mm, then rolls on.
-## Rolling never comes down that fast, and drops into the cup are left alone.
-const LANDING_BOUNCE := 0.4
-const LANDING_MIN_SPEED := 0.3
+## back up with LANDING_BOUNCE of that speed. Rolling never comes down that
+## fast, and drops into the cup are left alone.
+## 2026-12-03 (Casey, aiming for a Walkabout-like feel): 0.4 -> 0.55 and
+## 0.3 -> 0.2 m/s, so drops visibly bounce. Off a 0.5 m ledge the ball comes
+## back up about 15 cm (was 7), enough to hop a low wall, then about 4 cm and
+## 1 cm. A 15 cm kicker drop bounces about 4 cm.
+const LANDING_BOUNCE := 0.55
+const LANDING_MIN_SPEED := 0.2
 ## The ball counts as on the ground when the floor is within this gap.
 const GROUND_PROBE := 0.004
 ## If the ball sinks into the felt more than this (m), it is lifted back out.
@@ -147,8 +150,10 @@ const FLOOR_BOUNCE := 0.0
 
 # --- Rails, banks, bumpers --------------------------------------------------
 ## Fraction of the speed into the wall that comes back out (coefficient of
-## restitution). Felt mini golf rails are about 0.6 to 0.75.
-const WALL_BOUNCE := 0.7
+## restitution). Felt mini golf rails are about 0.6 to 0.75. Flat, the same
+## at every speed (Casey rejected speed-dependent rails, 2026-11-28).
+## 2026-12-03: 0.7 -> 0.6, Casey found walls a little too lively.
+const WALL_BOUNCE := 0.6
 ## Low on purpose: a rolling ball's spin rubs on the rail and friction there
 ## turns into a hop. With 0.1 the ball keeps its speed along the rail.
 const WALL_FRICTION := 0.0

@@ -1061,11 +1061,27 @@ func next_shot(p: Vector3) -> Dictionary:
 	if best.is_empty():
 		# Stuck somewhere odd (wedged by a curved rail or a rock): nudge it
 		# towards the nearest stopping point it has a clear line to.
+		# Prefer a point the roll model says the ball can actually roll to:
+		# the relaxed line check ignores low walls, and a ball stuck in the
+		# channel behind a kicker was nudged into its low wall over and over.
 		var near := -1
+		var near_rolls := false
 		for j in range(1, waypoints.size()):
 			var b := Vector2(waypoints[j].x, waypoints[j].z)
-			if shots_to_cup[j] >= 0 and segment_clear(a, b, false, 2).ok and (near < 0 or a.distance_to(b) < a.distance_to(Vector2(waypoints[near].x, waypoints[near].z))):
+			if shots_to_cup[j] < 0 or not segment_clear(a, b, false, 2).ok:
+				continue
+			var rolls := _stop_distance(a, (b - a).normalized(), _flat_speed(a.distance_to(b))) >= 0.0
+			var closer := near < 0 or a.distance_to(b) < a.distance_to(Vector2(waypoints[near].x, waypoints[near].z))
+			if near < 0 or (rolls and not near_rolls) or (rolls == near_rolls and closer):
 				near = j
+				near_rolls = rolls
+		if not near_rolls:
+			# Nothing it can roll straight to (boxed in, say, between a kicker
+			# and its low wall): a short putt that frees it, to a spot with a
+			# planned shot onwards.
+			var escape := _escape_shot(p)
+			if not escape.is_empty():
+				return escape
 		if near < 0:
 			return {}
 		var tb := Vector2(waypoints[near].x, waypoints[near].z)
@@ -1087,3 +1103,27 @@ func _flat_speed(d: float) -> float:
 		else:
 			lo = mid
 	return hi * 1.02
+
+
+## A short putt out of a spot with no planned shot: tries 36 directions at two
+## lengths (0.5 and 1 m), keeps the ones the roll model and the line check
+## allow, and picks the one that ends where the fewest shots remain. Empty if
+## none helps.
+func _escape_shot(p: Vector3) -> Dictionary:
+	var a := Vector2(p.x, p.z)
+	var best := {}
+	for k in 72:
+		var d := Vector2.from_angle(TAU * (k % 36) / 36.0)
+		var speed := _flat_speed(0.5 if k < 36 else 1.0)
+		var s := _stop_distance(a, d, speed)
+		if s < 0.25:
+			continue
+		var q := a + d * s
+		if not segment_clear(a, q, false, 2).ok:
+			continue
+		var onward := _best_target(Vector3(q.x, p.y, q.y), 2, true)
+		if onward.is_empty():
+			continue
+		if best.is_empty() or onward.shots < best.shots_left - 1:
+			best = {"dir": Vector3(d.x, 0, d.y), "speed": speed, "target": Vector3(q.x, p.y, q.y), "shots_left": onward.shots + 1}
+	return best
