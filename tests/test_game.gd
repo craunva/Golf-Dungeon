@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## Headless smoke test: godot --headless --fixed-fps 90 -s res://tests/test_game.gd
 ## Loads the real main scene, putts at the cup at a range of speeds and checks
 ## stroke counting, resting, cup detection and reset.
@@ -194,7 +194,9 @@ func _test_swing_power_curve() -> void:
 	var tap := BallPhysics.roll_distance(vr.hit_speed(0.2))
 	_check(tap < 0.12, "a tiny 0.2 m/s tap rolls only a few cm (%.2f m)" % tap)
 	var soft := BallPhysics.roll_distance(vr.hit_speed(0.5))
-	_check(soft > 0.2 and soft < 0.45, "a soft 0.5 m/s swing rolls 0.2-0.45 m (%.2f m)" % soft)
+	_check(soft > 0.15 and soft < 0.3, "a soft 0.5 m/s swing rolls 0.15-0.3 m (%.2f m)" % soft)
+	var full: float = vr.hit_speed(12.6)
+	_check(full > 9.5 and full < 11.0, "VR softened 2026-12-03: the old 12.6 m/s full slam now gives about 10 m/s (%.1f m/s)" % full)
 	_check(BallPhysics.roll_distance(vr.hit_speed(1.0)) < 4.0, "a medium 1 m/s swing stays under 4 m")
 	# Across the putting range (up to a 2 m/s swing), doubling the swing should
 	# much less than quadruple the roll. Above that is slam territory.
@@ -203,7 +205,8 @@ func _test_swing_power_curve() -> void:
 		_check(r < 2.8, "doubling a %.2f m/s swing multiplies the roll by %.2f (under 2.8, was 4)" % [h, r])
 	_check(vr.hit_speed(6.0) < BallPhysics.MAX_VR_PUTT_SPEED * 0.7, "a hard 6 m/s swing is well short of the VR cap (%.1f m/s)" % vr.hit_speed(6.0))
 	_check(vr.hit_speed(11.0) < BallPhysics.MAX_VR_PUTT_SPEED, "an 11 m/s swing is still under the VR cap (%.1f m/s)" % vr.hit_speed(11.0))
-	_check(vr.hit_speed(13.0) >= BallPhysics.MAX_VR_PUTT_SPEED, "a 13 m/s slam reaches the VR cap (%.1f m/s)" % vr.hit_speed(13.0))
+	_check(vr.hit_speed(14.0) < BallPhysics.MAX_VR_PUTT_SPEED, "a 14 m/s swing is still under the VR cap (%.1f m/s)" % vr.hit_speed(14.0))
+	_check(vr.hit_speed(15.0) >= BallPhysics.MAX_VR_PUTT_SPEED, "a 15 m/s slam reaches the VR cap (%.1f m/s)" % vr.hit_speed(15.0))
 	_check(vr.hit_speed(2.01) > vr.hit_speed(2.0) and absf(vr.hit_speed(2.001) - vr.hit_speed(1.999)) < 0.01, "the power curve has no step where it turns straight")
 
 

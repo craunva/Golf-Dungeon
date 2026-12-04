@@ -16,8 +16,11 @@ func _initialize() -> void:
 func _run() -> void:
 	DP.settings_path = TEST_SETTINGS
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
-	_check(is_equal_approx(load("res://scripts/vr_player.gd").hit_speed(1.7), BallPhysics.swing_ball_speed(1.7)),
-			"mouse swing and VR putter share one power curve")
+	var vrp: GDScript = load("res://scripts/vr_player.gd")
+	_check(is_equal_approx(vrp.hit_speed(1.7), vrp.VR_POWER_SCALE * BallPhysics.swing_ball_speed(1.7)),
+			"VR putter uses the mouse swing's power curve, scaled by VR_POWER_SCALE")
+	_check(is_equal_approx(BallPhysics.swing_ball_speed(1.0), 1.15) and is_equal_approx(BallPhysics.swing_ball_speed(6.0), 1.15 * pow(2.0, 0.72) + 0.95 * 4.0),
+			"desktop mouse swing power is unchanged by VR softening")
 	_test_contact_speed()
 	_test_tempo()
 	await _test_wobble_swing()
