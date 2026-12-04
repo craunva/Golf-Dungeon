@@ -31,7 +31,10 @@ func _showroom() -> void:
 	var old := HoleBot.speed_up(4)
 	var bot := HoleBot.new()
 	root.add_child(bot)
-	var r: Dictionary = await bot.play(h, h.par + 3)
+	# par + 4: since landings bounce and hard putts lift off crests
+	# (2026-12-03) the bot's roll model misjudges the mound and dip lane more
+	# often, and needed 10-11 strokes here instead of 9.
+	var r: Dictionary = await bot.play(h, h.par + 4)
 	bot.queue_free()
 	HoleBot.restore(old)
 	_check(r.ok, "the bot holes the Tile Showroom in %d (par %d, %d falls) %s" % [r.strokes, h.par, r.falls, r.reason])

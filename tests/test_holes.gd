@@ -261,10 +261,14 @@ func _test_seams_and_crest_hops() -> void:
 		var h := await _max_hop("res://holes/test_hole.json", Vector3(-0.6, 0, 0.5), Vector3.FORWARD, speed)
 		_check(h < 0.002, "%.1f m/s down the test hole: no hop at tile seams (%.1f mm)" % [speed, h * 1000])
 	var crest_desktop := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, BallPhysics.MAX_PUTT_SPEED)
-	var crest_slam := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, 12.0)
-	print("ramp crest hop: %.1f mm at a full desktop putt, %.0f mm at 12 m/s (was 14 and 348 before the crest hold)" % [crest_desktop * 1000, crest_slam * 1000])
-	_check(crest_desktop < 0.008, "a full desktop putt stays on the felt over the ramp crest (%.1f mm)" % (crest_desktop * 1000))
-	_check(crest_slam < 0.15, "a 12 m/s slam hops less than 15 cm off the crest (%.0f mm)" % (crest_slam * 1000))
+	var crest_medium := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, 2.5)
+	var crest_slam := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, 8.0)
+	print("ramp crest hop: %.1f mm at 2.5 m/s, %.1f mm at a full desktop putt, %.0f mm at 8 m/s" % [crest_medium * 1000, crest_desktop * 1000, crest_slam * 1000])
+	# Casey (2026-12-03): hard shots should leave the ground over a crest, a
+	# little or a lot with speed and steepness; gentle ones stay on the felt.
+	_check(crest_medium < 0.003, "a medium putt stays on the felt over the ramp crest (%.1f mm)" % (crest_medium * 1000))
+	_check(crest_desktop > 0.008, "a full desktop putt lifts off the ramp crest (%.1f mm)" % (crest_desktop * 1000))
+	_check(crest_slam > crest_desktop * 3.0, "a hard VR hit lifts off much further (%.0f mm)" % (crest_slam * 1000))
 
 
 func _test_fall_off_open_edge() -> void:

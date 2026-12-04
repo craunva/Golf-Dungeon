@@ -71,13 +71,15 @@ const SLOW_DECEL := 1.6
 ## How long the ball must stay nearly still (s) before it counts as stopped and
 ## can be hit again. Was 0.35.
 const REST_TIME := 0.15
-## Ramp crests are a sharp edge in the mesh, so a ball going over one would
-## take off at the full slope angle. ball.gd folds up to this much of the
-## take-off speed (m/s, across the new floor) back along it, like a rounded
-## crest: a full 4.5 m/s desktop putt stays on the felt, a 12 m/s VR slam
-## hops about 15 cm instead of 35. CREST_PROBE is how far below the ball (m)
-## it looks for the floor that tilted away.
-const CREST_HOLD_SPEED := 1.2
+## Over a crest (the top of a ramp, kicker or mound) ball.gd can fold up to
+## CREST_HOLD_SPEED (m/s) of the take-off speed back along the new floor,
+## like a rounded crest. 1.2 kept even a full desktop putt on the felt; Casey
+## (2026-12-03) wants hard shots to leave the ground, a little or a lot with
+## speed and steepness, so it is 0 now: plain physics. Off the sampler ramp a
+## full desktop putt lifts about 2 cm, an 8 m/s VR hit about 16 cm; a medium
+## putt stays down. CREST_PROBE is how far below the ball (m) it looks for
+## the floor that tilted away.
+const CREST_HOLD_SPEED := 0.0
 const CREST_PROBE := 0.05
 ## Landing bounce. The felt has no bounce in the engine (it cannot take a
 ## material, and it keeps putts and cup drops clean), so ball.gd adds one: a
