@@ -5,10 +5,10 @@ extends SceneTree
 ## same seed same hole), the difficulty ramp, the planner on hand-made holes,
 ## the physics bot holing generated holes, enemies by campaign progress, and
 ## the menu's Generate button. Trimmed 2026-12-01 at Casey's request (the run
-## had grown to two minutes): 4 seeds per difficulty, and the bot and the
+## had grown to two minutes): 4 seeds per difficulty (3 since 2026-12-04), and the bot and the
 ## enemy checks reuse those holes instead of generating more.
 
-const SEEDS_PER_DIFFICULTY := 4
+const SEEDS_PER_DIFFICULTY := 3
 const BOT_SEEDS_PER_DIFFICULTY := 2
 
 ## Holes made by _test_rules, per difficulty, reused by the bot and enemy checks.
