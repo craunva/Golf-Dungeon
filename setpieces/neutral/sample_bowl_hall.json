@@ -1,4 +1,9 @@
 {
+  "combat": false,
+  "difficulty": [
+    1,
+    5
+  ],
   "format": "golfdungeon.setpiece",
   "hole": {
     "author": "",
@@ -49,5 +54,6 @@
   },
   "name": "Bowl Hall",
   "random_ok": true,
-  "version": 1
+  "theme": "neutral",
+  "version": 2
 }

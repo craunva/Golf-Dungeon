@@ -32,6 +32,10 @@ func _build_ui() -> void:
 		b.toggle_mode = true
 		_tool_buttons[t] = b
 		tools.add_child(b)
+	# The grid's tenth slot: Paste the last copy.
+	_paste_button = _button("Paste", paste_clipboard, 15, 34)
+	_paste_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tools.add_child(_paste_button)
 	var shape_row := HBoxContainer.new()
 	shape_row.add_theme_constant_override("separation", 4)
 	for item in [["Fill floor", fill_shape.bind(false)], ["Fill on ground", fill_shape.bind(true)], ["", toggle_dome], ["Rails", rail_shape], ["Clear", clear_shape]]:
@@ -56,13 +60,23 @@ func _build_ui() -> void:
 	col.add_child(smooth_row)
 	var sel_row := HBoxContainer.new()
 	sel_row.add_theme_constant_override("separation", 4)
-	for item in [["Copy", copy_selection], ["Save piece", start_save_piece], ["Rails", rail_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
-		var sb := _button(item[0], item[1], 15, 34)
+	for item in [["Copy", copy_selection], ["Mirror", mirror], ["Save piece", start_save_piece], ["Rails", rail_selection], ["Delete", delete_selection], ["Deselect", clear_selection]]:
+		var sb := _button(item[0], item[1], 13, 34)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sel_row.add_child(sb)
 	sel_row.visible = false
 	_sel_row = sel_row
 	col.add_child(sel_row)
+	# While a copy or selection is carried: mirror it, or stop.
+	var carry_row := HBoxContainer.new()
+	carry_row.add_theme_constant_override("separation", 4)
+	for item in [["Mirror", mirror], ["Stop", cancel_carry]]:
+		var cb := _button(item[0], item[1], 15, 34)
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		carry_row.add_child(cb)
+	carry_row.visible = false
+	_carry_row = carry_row
+	col.add_child(carry_row)
 
 	var stack := Control.new()
 	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -151,6 +165,8 @@ func _build_ui() -> void:
 	row.add_child(_button("Redo", do_redo, 15, 36))
 	row.add_child(_button("Save", save_hole, 15, 36))
 	row.add_child(_button("Play", play, 15, 36))
+	_folder_button = _button("", func(): save_folder = "neutral" if save_folder == "dungeon" else "dungeon"; _refresh_ui(), 15, 36)
+	hole_page.add_child(_folder_button)
 	hole_page.add_child(_button("Play from the test ball", play_from_ball, 15, 36))
 	var name_row := HBoxContainer.new()
 	hole_page.add_child(name_row)
@@ -199,17 +215,66 @@ func _build_ui() -> void:
 		var kb := _button(item[0], item[1], 14, 36)
 		kb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		key_row.add_child(kb)
+	_name_folder_button = _button("", func(): save_folder = "neutral" if save_folder == "dungeon" else "dungeon"; _refresh_ui(), 14, 34)
+	name_page.add_child(_name_folder_button)
 
 	# Pieces: the set piece library (phase 3). Place stamps a copy.
 	var pieces := _page(stack, "Pieces")
 	var pscroll := ScrollContainer.new()
 	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pscroll.custom_minimum_size = Vector2(0, 300)
+	pscroll.custom_minimum_size = Vector2(0, 190)
 	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pieces.add_child(pscroll)
 	_piece_list = VBoxContainer.new()
 	_piece_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pscroll.add_child(_piece_list)
+	# The chosen piece's tags (Casey, 2026-12-03) and Try in generator.
+	var pbox2 := VBoxContainer.new()
+	pbox2.add_theme_constant_override("separation", 3)
+	pieces.add_child(pbox2)
+	_piece_box = pbox2
+	_piece_title = UIStyle.label("", 15, UIStyle.GOLD)
+	_piece_title.clip_text = true
+	pbox2.add_child(_piece_title)
+	var drow := HBoxContainer.new()
+	drow.add_theme_constant_override("separation", 3)
+	pbox2.add_child(drow)
+	# Difficulty  [-] 1 [+]  to  [-] 5 [+]
+	var dl := UIStyle.label("Difficulty", 14)
+	dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	drow.add_child(dl)
+	drow.add_child(_button("-", piece_tag.bind("min", -1), 14, 32))
+	_piece_diff = UIStyle.label("", 15, UIStyle.GOLD)
+	drow.add_child(_piece_diff)
+	drow.add_child(_button("+", piece_tag.bind("min", 1), 14, 32))
+	drow.add_child(UIStyle.label(" to ", 14, UIStyle.MUTED))
+	drow.add_child(_button("-", piece_tag.bind("max", -1), 14, 32))
+	_piece_diff_max = UIStyle.label("", 15, UIStyle.GOLD)
+	drow.add_child(_piece_diff_max)
+	drow.add_child(_button("+", piece_tag.bind("max", 1), 14, 32))
+	var trow2 := HBoxContainer.new()
+	trow2.add_theme_constant_override("separation", 3)
+	pbox2.add_child(trow2)
+	_piece_combat = _button("Combat", piece_tag.bind("combat"), 14, 32)
+	_piece_combat.toggle_mode = true
+	_piece_combat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trow2.add_child(_piece_combat)
+	_piece_theme = _button("", piece_tag.bind("theme"), 14, 32)
+	_piece_theme.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trow2.add_child(_piece_theme)
+	_piece_size = UIStyle.label("", 13, UIStyle.MUTED)
+	trow2.add_child(_piece_size)
+	var tryrow := HBoxContainer.new()
+	tryrow.add_theme_constant_override("separation", 3)
+	pbox2.add_child(tryrow)
+	_try_button = _button("Try in generator", try_piece, 14, 32)
+	_try_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tryrow.add_child(_try_button)
+	_try_play.clear()
+	for i in 3:
+		var pb2 := _button("Play %d" % (i + 1), play_try.bind(i), 13, 32)
+		tryrow.add_child(pb2)
+		_try_play.append(pb2)
 
 	var open := _page(stack, "Open")
 	var scroll := ScrollContainer.new()
@@ -536,7 +601,20 @@ func _fill_piece_list() -> void:
 	if all.is_empty():
 		_piece_list.add_child(UIStyle.label("No set pieces yet. Select part of a hole and press Save piece.", 14, UIStyle.MUTED, true))
 	var keys := []
+	var last_theme := ""
+	all.sort_custom(func(a: SetPiece, b: SetPiece): return a.theme < b.theme)
+	if _piece_sel != null and not all.any(func(p2): return p2.path == _piece_sel.path):
+		_piece_sel = null
+	if _piece_sel == null and not all.is_empty():
+		_piece_sel = all[0]
+	elif _piece_sel != null:
+		for p2 in all:
+			if p2.path == _piece_sel.path:
+				_piece_sel = p2
 	for sp in all:
+		if sp.theme != last_theme:
+			last_theme = sp.theme
+			_piece_list.add_child(UIStyle.label("%s pieces" % sp.theme.capitalize(), 13, UIStyle.MUTED))
 		# One row: the piece's picture (press to place it), its name, whether
 		# the random generator may use it, delete.
 		var row := HBoxContainer.new()
@@ -549,9 +627,10 @@ func _fill_piece_list() -> void:
 		var key := "piece:" + sp.path
 		_piece_buttons[key] = pic
 		keys.append(key)
-		var label := UIStyle.label(sp.name, 14)
+		var label := _button(sp.name, func(): _piece_sel = sp; _try_results = []; _refresh_ui(), 14, 34)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.clip_text = true
+		label.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.add_child(label)
 		var rnd := _button("Random", Callable(), 13, 34)
 		rnd.toggle_mode = true
@@ -630,7 +709,30 @@ func _refresh_ui() -> void:
 	if _name_label:
 		_name_label.text = edit.hole.hole_name
 	if _sel_row:
-		_sel_row.visible = has_selection
+		_sel_row.visible = has_selection and (_carried.is_empty() or not _carried.kind in ["group", "stamp"])
+	if _carry_row:
+		_carry_row.visible = not _carried.is_empty() and _carried.kind in ["group", "stamp"]
+	if _paste_button:
+		_paste_button.disabled = _clipboard.is_empty()
+	if _folder_button:
+		_folder_button.text = "Save to: %s holes" % save_folder.capitalize()
+	if _name_folder_button:
+		_name_folder_button.text = "Folder: %s" % save_folder.capitalize()
+		_name_folder_button.visible = _name_target == "piece"
+	if _piece_box:
+		var sp := _piece_sel
+		_piece_box.visible = sp != null
+		if sp:
+			_piece_title.text = sp.name
+			_piece_diff.text = " %d " % sp.difficulty.x
+			_piece_diff_max.text = " %d " % sp.difficulty.y
+			_piece_combat.button_pressed = sp.combat
+			_piece_theme.text = sp.theme.capitalize()
+			_piece_size.text = sp.size_class().capitalize()
+			_try_button.disabled = _trying
+			_try_button.text = "Trying..." if _trying else "Try in generator"
+			for i in _try_play.size():
+				(_try_play[i] as Button).visible = i < _try_results.size() and _try_results[i].hole != null
 	if _smooth_row:
 		_smooth_row.visible = tool == "smooth"
 		_smooth_heights_button.text = "Heights: %s" % ("on" if smooth_heights else "off")

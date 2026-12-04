@@ -113,18 +113,24 @@ static func r_for_open(id: String, open: Array) -> int:
 ## `seed` until one passes; null if none of `attempts` does. `progress` is how
 ## far into the campaign the player is (0 = first hole, 1 = the end), which
 ## decides the enemies (see combat_plan); below 0 it follows the difficulty.
-static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, progress := -1.0) -> HoleData:
+## `pool`: set pieces to use instead of the library's (prepare_piece
+## results); `force`: lay one of them in every hole (the workshop's Try).
+static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, progress := -1.0, pool: Variant = null, force := false) -> HoleData:
 	for a in attempts:
-		var h := generate_attempt(difficulty, seed, a, progress)
+		var h := generate_attempt(difficulty, seed, a, progress, pool, force)
 		if h:
 			return h
 	return null
 
 
 ## One try. Null when the walk boxes itself in or the checks fail.
-static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress := -1.0) -> HoleData:
-	var g := _Walk.new(difficulty, hash([seed, attempt]))
+static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress := -1.0, pool: Variant = null, force := false) -> HoleData:
+	if progress < 0.0:
+		progress = (clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY) - MIN_DIFFICULTY) / float(MAX_DIFFICULTY - MIN_DIFFICULTY)
+	var g := _Walk.new(difficulty, hash([seed, attempt]), pool, progress, force)
 	if not g.run():
+		return null
+	if force and g.placed_pieces.is_empty():
 		return null
 	var h := g.to_hole()
 	var report := HoleValidator.check(h)
@@ -140,11 +146,13 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	h.id = "gen-%08x-%d" % [seed & 0xffffffff, attempt]
 	h.hole_name = "Random hole (difficulty %d)" % clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY)
 	h.author = "Generator"
-	if progress < 0.0:
-		progress = (clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY) - MIN_DIFFICULTY) / float(MAX_DIFFICULTY - MIN_DIFFICULTY)
 	var crng := RandomNumberGenerator.new()
 	crng.seed = hash([seed, attempt, "combat"])
 	var plan := combat_plan(progress, crng)
+	# Enemies a combat set piece brought count towards the hole's share.
+	var brought := h.objects.filter(func(o): return o.type in HoleBuilder.ENEMY_TYPES).size()
+	if brought > 0:
+		plan.kinds = plan.kinds.slice(0, maxi(0, plan.kinds.size() - brought))
 	var placed := CombatRules.place_enemies(h, crng.randi(), plan.kinds, planner)
 	if not placed.is_empty():
 		for e in placed:
@@ -198,6 +206,19 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 ## The pool is read once and kept; the workshop calls reload_pieces() when a
 ## piece is saved, deleted or switched. Tests set `pool_override`.
 static var pool_override: Variant = null
+## The theme random holes are made for: pieces from the neutral folder and
+## this theme's folder go in (only "dungeon" exists so far).
+static var theme := "dungeon"
+## Combat set pieces wait until this far into the campaign (like the
+## generator's own combat-focused holes).
+const COMBAT_PIECE_FROM := 0.15
+## How likely each size of piece is per difficulty (small ones early, big
+## ones late). GUESSes to tune with Casey.
+const SIZE_WEIGHTS := {
+	"small": [1.5, 1.2, 1.0, 0.8, 0.7],
+	"medium": [1.0, 1.0, 1.0, 1.0, 1.0],
+	"large": [0.3, 0.6, 1.0, 1.2, 1.4],
+}
 ## Pieces of a kind (with or without a cup) before they get their full
 ## weight; fewer show up proportionally less often.
 const POOL_FULL := 4
@@ -289,7 +310,25 @@ static func prepare_piece(sp: SetPiece) -> Dictionary:
 	var need := 1 if has_cup else 2
 	if (rots[0].ports as Array).size() < need:
 		return {}
-	return {"name": sp.name, "cup": has_cup, "rots": rots}
+	return {"name": sp.name, "cup": has_cup, "rots": rots, "difficulty": sp.difficulty,
+			"combat": sp.combat, "theme": sp.theme, "size": sp.size_class()}
+
+
+## Lay a piece into `count` random holes across its difficulty range (the
+## workshop's Try in generator). [{hole: HoleData or null, difficulty}].
+## Runs off the main thread fine.
+static func try_piece(sp: SetPiece, count := 3, seed := 0) -> Array:
+	var out := []
+	var prep := prepare_piece(sp)
+	for i in count:
+		var d := sp.difficulty.x
+		if count > 1:
+			d = roundi(lerpf(sp.difficulty.x, sp.difficulty.y, i / float(count - 1)))
+		var h: HoleData = null
+		if not prep.is_empty():
+			h = generate(d, hash([seed, sp.name, i]), 150, -1.0, [prep], true)
+		out.append({"hole": h, "difficulty": d})
+	return out
 
 
 ## Why the generator cannot use a piece ("" = it can): checked by laying it
@@ -305,8 +344,7 @@ static func piece_check(sp: SetPiece) -> String:
 		return "Needs two open tile sides facing out (a way in and out)." if not sp.hole.tiles.is_empty() else "Needs at least one tile."
 	# Try every turn and pair of ports on a fresh walk until one plans.
 	for seed in 8:
-		var g := _Walk.new(3, hash(["piece_check", sp.name, seed]))
-		g.pool = [prep]
+		var g := _Walk.new(3, hash(["piece_check", sp.name, seed]), [prep])
 		var h := g.piece_test_hole()
 		if h == null:
 			continue
@@ -392,11 +430,23 @@ class _Walk:
 	var pool: Array = []
 	var placed_pieces: Array[Dictionary] = []
 
-	func _init(d: int, s: int) -> void:
+	var force := false   # the workshop's Try: a piece in every hole
+
+	func _init(d: int, s: int, pool_in: Variant = null, progress := 0.5, force_in := false) -> void:
 		difficulty = clampi(d, MIN_DIFFICULTY, MAX_DIFFICULTY)
 		p = HoleGenerator.params(difficulty)
 		rng.seed = s
-		pool = HoleGenerator.piece_pool()
+		force = force_in
+		if pool_in != null:
+			pool = pool_in   # given pieces (tests, piece_check, Try) skip the tag filter
+		else:
+			# Library pieces by their tags: difficulty range, theme folder, and
+			# combat pieces only once enemies are about.
+			pool = HoleGenerator.piece_pool().filter(func(pc):
+				var dr: Vector2i = pc.get("difficulty", Vector2i(1, 5))
+				return difficulty >= dr.x and difficulty <= dr.y 						and pc.get("theme", "dungeon") in ["neutral", HoleGenerator.theme] 						and (not pc.get("combat", false) or progress >= HoleGenerator.COMBAT_PIECE_FROM))
+		if force:
+			p.pieces_max = maxi(1, p.pieces_max)
 
 	func _roll(range_: Array) -> int:
 		return rng.randi_range(range_[0], range_[1])
@@ -437,6 +487,8 @@ class _Walk:
 		var ramps_left := _roll(p.ramps)
 		var rooms_left := _roll(p.rooms)
 		var features_left := maxi(_roll(p.features), p.jumps_min)
+		if force and pool.any(func(pc): return not pc.cup):
+			features_left = maxi(features_left, 1)
 		var since_ramp := 9
 		while length < target or features_left > 0:
 			var left := target - length
@@ -487,7 +539,7 @@ class _Walk:
 		if _jump_count() < p.jumps_min:
 			return false
 		reserved[Vector2i.ZERO] = true
-		if _has_cup_pieces() and rng.randf() < p.cup_piece * _pool_share(true) and not _piece(cell, from, heading, level, true).is_empty():
+		if _has_cup_pieces() and (force or rng.randf() < p.cup_piece * _pool_share(true)) and not _piece(cell, from, heading, level, true).is_empty():
 			_branches()
 			_room_decor()
 			_open_edges()
@@ -745,7 +797,7 @@ class _Walk:
 		elif w.has("drop"):
 			w["drop"] *= 2.0   # up a ramp: a ledge is a good way back down
 		if not jump and placed_pieces.size() < p.pieces_max and pool.any(func(pc): return not pc.cup):
-			w["piece"] = p.piece_weight * _pool_share(false)
+			w["piece"] = 1000.0 if force and placed_pieces.is_empty() else p.piece_weight * _pool_share(false)
 		while not w.is_empty():
 			var kind := _pick(w)
 			w.erase(kind)
@@ -777,7 +829,13 @@ class _Walk:
 	## hole); otherwise only pieces without one, leaving by another port.
 	func _piece(cell: Vector2i, from: Vector2i, h: String, level: int, cup: bool) -> Dictionary:
 		var picks := pool.filter(func(pc): return pc.cup == cup)
-		_shuffle(picks)
+		# Weighted order by size for this difficulty (A-Res: key = u^(1/w)).
+		var keyed := []
+		for pc in picks:
+			var wgt: float = HoleGenerator.SIZE_WEIGHTS.get(pc.get("size", "medium"), [1.0, 1.0, 1.0, 1.0, 1.0])[difficulty - 1]
+			keyed.append([pow(rng.randf(), 1.0 / maxf(wgt, 0.01)), pc])
+		keyed.sort_custom(func(a, b): return a[0] > b[0])
+		picks = keyed.map(func(k): return k[1])
 		for pc in picks:
 			var turns := [0, 1, 2, 3]
 			_shuffle(turns)

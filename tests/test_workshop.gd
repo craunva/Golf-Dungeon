@@ -20,6 +20,8 @@ func _run() -> void:
 	_test_selection()
 	_test_cup_rules()
 	_test_rotate_clip()
+	_test_mirror()
+	_test_folders()
 	_test_save_load()
 	await _test_bench()
 	await _test_small_floor()
@@ -1185,3 +1187,69 @@ func _test_palette_browse() -> void:
 	await _frames(2)
 	WorkshopBase.force_vr = false
 	WorkshopBase.session = null
+
+
+## Mirror (2026-12-03): tiles become their mirror image, small floor and
+## objects flip, mirroring twice gives the same, a selection flips in place.
+func _test_mirror() -> void:
+	_check(HoleEdit.mirror_tile("hill_e", 0) == ["hill_w", 0] or HoleEdit.mirror_tile("hill_e", 0) == ["hill_e", 180], "an east side hill mirrors to a west one %s" % [HoleEdit.mirror_tile("hill_e", 0)])
+	var mc: Array = HoleEdit.mirror_tile("corner", 0)
+	var socks := []
+	for so in TileCatalog.get_def(mc[0]).sockets:
+		if so.type == "open":
+			socks.append(TileCatalog.rotate_dir(so.d, mc[1]))
+	socks.sort()
+	_check(socks == ["s", "w"], "a corner turning east mirrors to one turning west %s" % [socks])
+	_check(HoleEdit.mirror_tile("ramp", 90) == ["ramp", 270], "a ramp climbing west mirrors to one climbing east")
+	_check(HoleEdit.mirror_tile("plaza", 0)[0] == "plaza", "plain floor stays plain floor")
+	var hs: Array = HoleEdit.mirror_tile("half_gap", 0)
+	_check(hs[0] == "half_gap" and hs[1] == 180, "a half gap on the east mirrors to the same tile turned (%s)" % [hs])
+	var clip := {"tiles": [{"t": "hill_e", "x": 2, "y": 0, "z": 0, "r": 0}],
+			"edges": [{"list": "rails", "x": 2, "y": 0, "z": 0, "d": "e"}],
+			"squares": [{"x": 3, "z": 1, "h": [0.1, 0.2, 0.3, 0.4], "cut": "ne"}],
+			"square_rails": [{"x": 3, "z": 1, "d": "w"}],
+			"objects": [{"o": {"type": "rail", "x": 0, "y": 0, "z": 0, "r": 30, "params": {"a": [0.5, 0.2], "b": [-0.3, 0.1]}}, "xz": Vector2(1.5, -0.5)}]}
+	var m := HoleEdit.mirror_clip(clip)
+	_check(m.tiles[0].x == -2 and m.edges[0].x == -2 and m.edges[0].d == "w", "tiles and edge toggles flip across")
+	_check(m.squares[0].x == -4 and m.squares[0].h == [0.2, 0.1, 0.4, 0.3] and m.squares[0].cut == "nw" and m.square_rails[0].d == "e", "small floor flips: position, corner heights, cut and rails")
+	var mo: Dictionary = m.objects[0].o
+	_check(m.objects[0].xz == Vector2(-1.5, -0.5) and mo.r == 330 and mo.params.a == [-0.5, 0.2], "objects flip: place, facing and rail ends")
+	var back := HoleEdit.mirror_clip(m)
+	_check(back.tiles[0].t == HoleEdit.mirror_tile(m.tiles[0].t, m.tiles[0].r)[0] and back.squares[0].h == clip.squares[0].h and back.objects[0].xz == clip.objects[0].xz, "mirroring twice gives it back")
+	var ed := HoleEdit.new(HoleEdit.blank())
+	ed.place_tile("hill_e", 1, 0, 0, 0)
+	ed.place_tile("plaza", 2, 0, 0, 0)
+	var sel := ed.select_box(Vector2i(1, 0), Vector2i(2, 0))
+	_check(ed.mirror_selection(sel), "a selection mirrors in place")
+	var t1 := ed.tile_at(Vector2i(1, 0))
+	var t2 := ed.tile_at(Vector2i(2, 0))
+	_check(t1 >= 0 and t2 >= 0 and ed.hole.tiles[t1].t == "plaza" and ed.hole.tiles[t2].t in ["hill_w", "hill_e"], "it stays in its box, left and right swapped")
+	ed.undo()
+	_check(ed.hole.tiles[ed.tile_at(Vector2i(1, 0))].t == "hill_e", "one undo step")
+
+
+## Folders (2026-12-03): new holes go in the dungeon or neutral folder, a hole
+## in one moves to the other when saved there, holes elsewhere stay put, and
+## the hole list finds the folders.
+func _test_folders() -> void:
+	var dir := "user://test_hole_folders"
+	var ed := HoleEdit.new(HoleEdit.blank())
+	ed.path = ""
+	var base := HoleEdit.save_dir("neutral")
+	_check(base.ends_with("/holes/neutral"), "the neutral folder sits under holes (%s)" % base)
+	var p_old := dir + "/dungeon/a.json"
+	DirAccess.make_dir_recursive_absolute(dir + "/dungeon")
+	DirAccess.make_dir_recursive_absolute(dir + "/neutral")
+	ed.path = p_old
+	var r1 := ed.save("", "dungeon")
+	_check(r1.ok and FileAccess.file_exists(p_old) and not r1.moved, "a hole in the dungeon folder saves in place")
+	var r2 := ed.save("", "neutral")
+	_check(r2.ok and r2.moved and not FileAccess.file_exists(p_old) and HoleEdit.folder_of(r2.path) == "neutral", "saving it to Neutral moves it there")
+	if r2.ok:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(r2.path))
+	var loose := dir + "/loose.json"
+	ed.path = loose
+	var r3 := ed.save("", "neutral")
+	_check(r3.ok and r3.path == loose and FileAccess.file_exists(loose), "a hole outside the theme folders stays where it is")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(loose))
+

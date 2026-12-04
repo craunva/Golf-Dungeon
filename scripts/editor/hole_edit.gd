@@ -493,6 +493,120 @@ static func _rotate_clip_once(clip: Dictionary) -> Dictionary:
 	return out
 
 
+# --- Mirror (Casey, 2026-12-03: mirroring doubles set piece variety) ---------
+
+## The clip flipped left-right about its anchor cell's x = 0 line (cell x ->
+## -x). Tiles turn into their mirror image (mirror_tile: the same tile turned,
+## or its twin such as east/west side hills), edge toggles, small floor
+## (corner heights, cuts, rails) and objects (positions, facings, rail ends,
+## pipe exits) all flip.
+static func mirror_clip(clip: Dictionary) -> Dictionary:
+	var out := {"tiles": [], "edges": [], "squares": [], "square_rails": [], "objects": []}
+	var swap_d := {"e": "w", "w": "e", "n": "n", "s": "s", "x": "x"}
+	for t in clip.tiles:
+		var nt: Dictionary = (t as Dictionary).duplicate()
+		var m := mirror_tile(t.t, int(t.r))
+		nt.t = m[0]
+		nt.r = m[1]
+		nt.x = -int(t.x)
+		out.tiles.append(nt)
+	for e in clip.edges:
+		var ne: Dictionary = (e as Dictionary).duplicate()
+		ne.x = -int(e.x)
+		ne.d = swap_d[e.d]
+		out.edges.append(ne)
+	for q in clip.squares:
+		var nq: Dictionary = (q as Dictionary).duplicate(true)
+		nq.x = -int(q.x) - 1
+		var h: Array = q.h
+		nq.h = [h[Sculpt.NE], h[Sculpt.NW], h[Sculpt.SW], h[Sculpt.SE]]
+		if q.has("cut"):
+			nq.cut = {"nw": "ne", "ne": "nw", "se": "sw", "sw": "se"}[q.cut]
+		out.squares.append(nq)
+	for e in clip.square_rails:
+		var ne: Dictionary = (e as Dictionary).duplicate()
+		ne.x = -int(e.x) - 1
+		ne.d = swap_d[e.d]
+		out.square_rails.append(ne)
+	for item in clip.objects:
+		var o: Dictionary = (item.o as Dictionary).duplicate(true)
+		o.r = posmod(-int(o.r), 360)
+		if o.get("params") is Dictionary:
+			for k in ["a", "b", "to"]:
+				if o.params.has(k) and o.params[k] is Array and (o.params[k] as Array).size() == 2:
+					o.params[k] = [-float(o.params[k][0]), float(o.params[k][1])]
+		out.objects.append({"o": o, "xz": Vector2(-item.xz.x, item.xz.y)})
+	return out
+
+
+static var _mirror_cache := {}
+
+## [tile, r] that is the mirror image (x -> -x) of tile t turned r. Found
+## by comparing shapes (sockets, floor heights, rails, banks, holes) over
+## every catalog tile and turn, so new tiles mirror with no table to keep.
+static func mirror_tile(t: String, r: int) -> Array:
+	var key := "%s:%d" % [t, posmod(r, 360)]
+	if _mirror_cache.has(key):
+		return _mirror_cache[key]
+	var want := _tile_sig(t, r, true)
+	var found := [t, posmod(-r, 360)]
+	var order := [t] + TileCatalog.ids().filter(func(i): return i != t)
+	var done := false
+	for cand in order:
+		for r2 in [0, 90, 180, 270]:
+			if _tile_sig(cand, r2, false) == want:
+				found = [cand, r2]
+				done = true
+				break
+		if done:
+			break
+	_mirror_cache[key] = found
+	return found
+
+
+## A tile's shape turned r (and flipped x -> -x when `mirror`), as text.
+static func _tile_sig(t: String, r: int, mirror: bool) -> String:
+	var def := TileCatalog.get_def(t)
+	var parts: Array[String] = []
+	var mp := func(v: Vector2) -> Vector2: return Vector2(-v.x, v.y) if mirror else v
+	var md := func(d: String) -> String: return ({"e": "w", "w": "e"} as Dictionary).get(d, d) if mirror else d
+	var fmt := func(v: Vector2) -> String: return "%d,%d" % [roundi(v.x * 100), roundi(v.y * 100)]
+	for so in def.get("sockets", []):
+		var c: Vector2 = mp.call(Vector2(TileCatalog.rotate_cell(so.cell, r)))
+		parts.append("s%s,%s,%s,%d" % [fmt.call(c), md.call(TileCatalog.rotate_dir(so.d, r)), so.type, int(so.h)])
+	for c in def.get("cells", []):
+		for i in 4:
+			for j in 4:
+				var lp := Vector2(c) * TileCatalog.CELL + Vector2(-0.75 + 0.5 * i, -0.75 + 0.5 * j)
+				var h := TileCatalog.local_floor_height(def, lp)
+				parts.append("h%s=%s" % [fmt.call(mp.call(TileCatalog.rotate_point(lp, r))), "n" if is_nan(h) else str(roundi(h * 1000))])
+	for w in def.get("walls", []):
+		var a: String = fmt.call(mp.call(TileCatalog.rotate_point(w[0], r)))
+		var b: String = fmt.call(mp.call(TileCatalog.rotate_point(w[1], r)))
+		parts.append("w" + (a + "|" + b if a < b else b + "|" + a))
+	for hr in def.get("holes", []):
+		var rc: Rect2 = hr
+		var lo := Vector2(INF, INF)
+		var hi := -lo
+		for v in [rc.position, rc.end, Vector2(rc.position.x, rc.end.y), Vector2(rc.end.x, rc.position.y)]:
+			var wv: Vector2 = mp.call(TileCatalog.rotate_point(v, r))
+			lo = lo.min(wv)
+			hi = hi.max(wv)
+		parts.append("o%s|%s" % [fmt.call(lo), fmt.call(hi)])
+	if def.get("floor", "") == "gap":
+		parts.append("gap%d" % (posmod(r, 180) / 90))   # the trench runs across x or z (samples miss it)
+	for k in ["bank", "curve"]:
+		var corner: String = def.get(k, "")
+		if corner != "":
+			var v := Vector2(-1.0 if corner.contains("w") else 1.0, -1.0 if corner.contains("n") else 1.0)
+			parts.append(k + fmt.call(mp.call(TileCatalog.rotate_point(v, r))))
+	for k in ["feature", "spikes", "floor"]:
+		if def.has(k):
+			parts.append("%s=%s" % [k, def[k]])
+	parts.sort()
+	return ";".join(parts)
+
+
 ## Cells the clip covers, relative to its anchor: [lo, hi] (inclusive), or
 ## [] when it is empty.
 static func clip_bounds(clip: Dictionary) -> Array:
@@ -613,6 +727,20 @@ func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:
 			o.params.base = float(o.params.base) + dy * TileCatalog.STEP
 		_set_object_xz(o, item.xz + Vector2(at) * TileCatalog.CELL, o.r)
 		hole.objects.append(o)
+
+
+## Flip the selection left-right where it stands (one undo step).
+func mirror_selection(sel: Dictionary) -> bool:
+	if selection_empty(sel):
+		return false
+	var lo: Vector2i = sel.lo
+	var hi: Vector2i = sel.hi
+	var clip := mirror_clip(clip_from(sel, lo))
+	_begin()
+	_remove_selection(sel)
+	_put_clip(clip, lo + Vector2i(hi.x - lo.x, 0), 0)
+	_done()
+	return true
 
 
 func delete_selection(sel: Dictionary) -> bool:
@@ -1645,26 +1773,47 @@ func set_par(p: int) -> void:
 
 ## Folder holes are saved to: the project's holes/ when running from the
 ## editor (so they ship with the game), else the player's user://holes.
-static func save_dir() -> String:
-	return "res://holes" if OS.has_feature("editor") else "user://holes"
+## Where new holes go: res://holes from the editor (they ship), else
+## user://holes; with a folder ("dungeon" / "neutral", Casey's polished
+## holes), that subfolder.
+static func save_dir(folder := "") -> String:
+	var base := "res://holes" if OS.has_feature("editor") else "user://holes"
+	return base if folder == "" else base + "/" + folder
 
 
-## Validate and write the hole. Returns {ok, errors, warnings, path}. Holes
-## with errors (no tee, no path to the cup...) are not written.
-func save(to := "") -> Dictionary:
+## The theme folder a hole file is in ("" = the top holes folder).
+static func folder_of(p: String) -> String:
+	return SetPiece._folder_of(p)
+
+
+## Validate and write the hole. Returns {ok, errors, warnings, path, moved}.
+## Holes with errors (no tee, no path to the cup...) are not written. With
+## `folder`, a new hole goes in that folder, and a hole already saved in the
+## other theme folder moves there (its old file is removed); a hole saved
+## anywhere else stays where it is.
+func save(to := "", folder := "") -> Dictionary:
 	var report := HoleValidator.check(hole, false)
-	var out := {"ok": false, "errors": report.errors, "warnings": report.warnings, "path": ""}
+	var out := {"ok": false, "errors": report.errors, "warnings": report.warnings, "path": "", "moved": false}
 	if not report.ok:
 		return out
+	var old := ""
+	# Only between the two theme folders: a hole elsewhere (the samplers in
+	# holes/) is saved where it is.
+	if to == "" and folder != "" and path != "" and folder_of(path) != "" and folder_of(path) != folder:
+		old = path
+		path = ""
 	if to == "":
 		to = path
 	if to == "":
-		DirAccess.make_dir_recursive_absolute(save_dir())
-		to = "%s/ws_%s.json" % [save_dir(), hole.id]
+		DirAccess.make_dir_recursive_absolute(save_dir(folder))
+		to = "%s/ws_%s.json" % [save_dir(folder), hole.id]
 	var err := hole.save_json(to)
 	if err != OK:
 		out.errors = PackedStringArray(["Could not write %s (error %d)" % [to, err]])
 		return out
+	if old != "" and old != to:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(old))
+		out.moved = true
 	path = to
 	dirty = false
 	out.ok = true

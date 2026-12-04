@@ -107,19 +107,23 @@ func _ready() -> void:
 ## Every readable hole file, shipped ones first, sorted by name within each folder.
 static func list_holes() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for dir in HOLE_DIRS:
-		if not DirAccess.dir_exists_absolute(dir):
-			continue
-		var files := Array(DirAccess.get_files_at(dir))
-		files.sort()
-		for f in files:
-			if not f.ends_with(".json"):
+	# Each holes folder and its theme subfolders (Casey's polished holes:
+	# holes/dungeon, holes/neutral).
+	for base in HOLE_DIRS:
+		for folder in [""] + SetPiece.FOLDERS:
+			var dir: String = base if folder == "" else base + "/" + folder
+			if not DirAccess.dir_exists_absolute(dir):
 				continue
-			var path: String = dir + "/" + f
-			var hole := HoleData.load_json(path)
-			if hole == null:
-				continue
-			out.append({"path": path, "hole": hole, "report": HoleValidator.check(hole, false)})
+			var files := Array(DirAccess.get_files_at(dir))
+			files.sort()
+			for f in files:
+				if not f.ends_with(".json"):
+					continue
+				var path: String = dir + "/" + f
+				var hole := HoleData.load_json(path)
+				if hole == null:
+					continue
+				out.append({"path": path, "hole": hole, "report": HoleValidator.check(hole, false), "folder": folder})
 	return out
 
 

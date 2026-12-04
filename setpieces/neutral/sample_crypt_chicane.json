@@ -1,4 +1,9 @@
 {
+  "combat": false,
+  "difficulty": [
+    1,
+    5
+  ],
   "format": "golfdungeon.setpiece",
   "hole": {
     "author": "",
@@ -35,5 +40,6 @@
   },
   "name": "Crypt Chicane",
   "random_ok": true,
-  "version": 1
+  "theme": "neutral",
+  "version": 2
 }

@@ -17,13 +17,14 @@ func _initialize() -> void:
 		var sp := SetPiece.new()
 		sp.name = name
 		sp.random_ok = true
+		sp.theme = "neutral"
 		sp.hole = HoleData.new()
 		sp.hole.id = "sample%d" % n
 		sp.hole.hole_name = name
 		for t in pieces[name]:
 			sp.hole.add_tile(t[0], t[1], t[2], t[3], 0)
 		sp.hole.refresh()
-		var err := sp.save("res://setpieces/sample_%s.json" % SetPiece._slug(name))
+		var err := sp.save("res://setpieces/neutral/sample_%s.json" % SetPiece._slug(name))
 		var why := HoleGenerator.piece_check(sp)
 		print("%s: %s %s" % [name, error_string(err), "usable" if why == "" else why])
 		n += 1

@@ -88,6 +88,28 @@ var fine_level := 0
 ## small floor, on the 0.25 m grid at the small floor height (fine_level).
 var small_tiles := false
 var _small_last := Vector2i(1 << 30, 0)   # where the current drag last put one
+## Folder new saves go to (Casey, 2026-12-03): "dungeon" or "neutral", for
+## set pieces and polished holes alike.
+var save_folder := "dungeon"
+## The last copied selection, for Paste.
+var _clipboard := {}
+## Pieces page: the piece whose tags are shown, Try in generator results.
+var _piece_sel: SetPiece = null
+var _try_results: Array = []
+var _trying := false
+var _paste_button: Button
+var _carry_row: Control
+var _folder_button: Button
+var _name_folder_button: Button
+var _piece_box: Control
+var _piece_title: Label
+var _piece_diff: Label
+var _piece_diff_max: Label
+var _piece_combat: Button
+var _piece_theme: Button
+var _piece_size: Label
+var _try_button: Button
+var _try_play: Array = []          # Play 1..3 buttons
 ## A pipe just placed whose exit the next trigger press sets (-1 = none).
 var _pipe_pending := -1
 var _rail_mode := true              # this Edges drag places (true) or removes rails
@@ -659,4 +681,8 @@ func clear_ball() -> void:
 
 
 func _show_page(_name: String) -> void:
+	pass
+
+
+func _fill_piece_list() -> void:
 	pass

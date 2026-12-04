@@ -282,6 +282,7 @@ func cancel_carry() -> void:
 	_ghost_key = ""
 	if ghost:
 		ghost.visible = false
+	_refresh_ui()
 
 
 func carrying() -> Dictionary:
@@ -364,11 +365,47 @@ func copy_selection() -> bool:
 	if not has_selection or not _carried.is_empty():
 		return false
 	var clip := edit.clip_from(edit.select_box(sel_lo, sel_hi), sel_lo, true)
+	_clipboard = clip
 	_clip_serial += 1
 	_carried = {"kind": "stamp", "clip": clip, "hand": "RightHand", "dy": 0, "serial": _clip_serial}
 	_ghost_key = ""
-	_set_status("Pull the trigger to stamp copies down. Grip or B stops.")
+	_set_status("Pull the trigger to stamp copies down. Grip or B stops. Paste brings it back later.")
+	_refresh_ui()
 	return true
+
+
+## Pick the last copy up again to stamp more of it.
+func paste_clipboard() -> bool:
+	if _clipboard.is_empty():
+		_set_status("Copy a selection first.")
+		return false
+	cancel_carry()
+	_clip_serial += 1
+	_carried = {"kind": "stamp", "clip": _clipboard.duplicate(true), "hand": "RightHand", "dy": 0, "serial": _clip_serial}
+	_ghost_key = ""
+	_set_status("Pasting: pull the trigger to stamp it down. Grip or B stops.")
+	_refresh_ui()
+	return true
+
+
+## Mirror left-right: the copy or selection being carried, else the
+## selection where it stands.
+func mirror() -> bool:
+	if not _carried.is_empty() and _carried.kind in ["group", "stamp"]:
+		_carried.clip = HoleEdit.mirror_clip(_carried.clip)
+		if _carried.kind == "stamp" and not _clipboard.is_empty():
+			_clipboard = _carried.clip
+		_clip_serial += 1
+		_carried.serial = _clip_serial
+		_ghost_key = ""
+		_set_status("Mirrored.")
+		return true
+	if has_selection:
+		var ok := edit.mirror_selection(edit.select_box(sel_lo, sel_hi))
+		_set_status("Mirrored the selection." if ok else "Nothing to mirror.")
+		return ok
+	_set_status("Select something (or carry a copy) to mirror it.")
+	return false
 
 
 # --- Moving parts ------------------------------------------------------------------
@@ -452,6 +489,7 @@ func save_selection_as_piece(piece_name: String) -> SetPiece:
 		return null
 	var clip := edit.clip_from(edit.select_box(sel_lo, sel_hi), sel_lo, true)
 	var sp := SetPiece.from_clip(clip, piece_name if piece_name != "" else "Set piece")
+	sp.theme = save_folder
 	if sp.is_empty():
 		_set_status("Nothing in the selection to save.")
 		return null
@@ -459,9 +497,79 @@ func save_selection_as_piece(piece_name: String) -> SetPiece:
 	if err != OK:
 		_set_status("Could not save the set piece (error %d)." % err)
 		return null
-	_set_status("Saved set piece \"%s\". Place it from the Pieces page." % sp.name)
+	var themed := sp.themed_props()
+	if sp.theme == "neutral" and not themed.is_empty():
+		_set_status("Saved \"%s\" in Neutral, but it uses crypt-only props: %s." % [sp.name, ", ".join(themed)])
+	else:
+		_set_status("Saved set piece \"%s\" in %s. Place it from the Pieces page." % [sp.name, sp.theme.capitalize()])
 	HoleGenerator.reload_pieces()
+	_piece_sel = sp
 	return sp
+
+
+# --- Set piece tags and Try in generator --------------------------------------------
+
+## Step a tag of the piece shown on the Pieces page: "min" / "max"
+## difficulty by step, "combat" toggles, "theme" swaps folder (moves it).
+func piece_tag(key: String, step := 0) -> bool:
+	var sp := _piece_sel
+	if sp == null:
+		return false
+	match key:
+		"min":
+			sp.difficulty.x = clampi(sp.difficulty.x + step, 1, sp.difficulty.y)
+		"max":
+			sp.difficulty.y = clampi(sp.difficulty.y + step, sp.difficulty.x, 5)
+		"combat":
+			sp.combat = not sp.combat
+		"theme":
+			sp.theme = "neutral" if sp.theme == "dungeon" else "dungeon"
+	var err := sp.save()
+	HoleGenerator.reload_pieces()
+	if key == "theme" and sp.theme == "neutral" and not sp.themed_props().is_empty():
+		_set_status("Moved to Neutral, but it uses crypt-only props: %s." % ", ".join(sp.themed_props()))
+	if key == "theme":
+		_fill_piece_list()
+	_refresh_ui()
+	return err == OK
+
+
+## Lay the selected piece into three random holes across its difficulty
+## range on a thread; the results get Play buttons.
+func try_piece() -> void:
+	var sp := _piece_sel
+	if sp == null or _trying:
+		return
+	_trying = true
+	_try_results = []
+	_set_status("Trying \"%s\" in random holes..." % sp.name)
+	_refresh_ui()
+	var seed := randi()
+	var th := Thread.new()
+	th.start(func(): return HoleGenerator.try_piece(sp, 3, seed))
+	while th.is_alive():
+		await get_tree().process_frame
+	_try_results = th.wait_to_finish()
+	_trying = false
+	var made := _try_results.filter(func(r): return r.hole != null).size()
+	var why := HoleGenerator.piece_check(sp) if made == 0 else ""
+	_set_status("\"%s\" fitted %d of 3 random holes.%s" % [sp.name, made, "" if made > 0 else " " + why])
+	_refresh_ui()
+
+
+## Play one of the Try holes at life size; the game's menu comes back here.
+func play_try(i: int) -> Node:
+	if i < 0 or i >= _try_results.size() or _try_results[i].hole == null:
+		return null
+	cancel_carry()
+	session = edit
+	_autosave()
+	var hole: HoleData = (_try_results[i].hole as HoleData).duplicate_hole()
+	var tree := get_tree()
+	if VRFade.active(tree):
+		VRFade.change(tree, func(): _swap_to_game(tree, hole, Vector3.INF))
+		return null
+	return _swap_to_game(tree, hole, Vector3.INF)
 
 
 ## Put a copy of a set piece in the right hand to stamp (like Copy): each
@@ -1075,9 +1183,9 @@ func exit_to_menu() -> void:
 
 func save_hole() -> Dictionary:
 	cancel_carry()
-	var res := edit.save()
+	var res := edit.save("", save_folder)
 	if res.ok:
-		_set_status("Saved %s" % res.path + ("" if res.warnings.is_empty() else "\n" + "\n".join(res.warnings)))
+		_set_status(("Moved to %s holes: %s" if res.moved else "Saved in %s holes: %s") % [save_folder.capitalize(), res.path.get_file()] + ("" if res.warnings.is_empty() else "\n" + "\n".join(res.warnings)))
 	else:
 		_set_status("Not saved: " + "; ".join(res.errors))
 	return res
@@ -1119,4 +1227,7 @@ func open_hole(path: String, as_copy: bool) -> void:
 	else:
 		set_hole(h, path)
 		_set_status("Editing %s. Save overwrites it." % path.get_file())
+	var f := HoleEdit.folder_of(path)
+	if f != "":
+		save_folder = f
 	_show_page("Tiles")

@@ -1,4 +1,9 @@
 {
+  "combat": false,
+  "difficulty": [
+    1,
+    5
+  ],
   "format": "golfdungeon.setpiece",
   "hole": {
     "author": "",
@@ -6,8 +11,8 @@
     "clear": "hole_out",
     "enclosure": "indoor",
     "format": "golfdungeon.hole",
-    "id": "sample1",
-    "name": "Funnel Gate",
+    "id": "sample3",
+    "name": "Bowl Cup",
     "objects": [],
     "open_edges": [],
     "par": 2,
@@ -18,22 +23,37 @@
     "tiles": [
       {
         "r": 0,
-        "t": "funnel",
+        "t": "plaza",
         "x": 0,
         "y": 0,
         "z": 0
       },
       {
         "r": 0,
-        "t": "doorway",
+        "t": "plaza",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "room_cup",
         "x": 0,
+        "y": 0,
+        "z": -1
+      },
+      {
+        "r": 0,
+        "t": "bowl",
+        "x": 1,
         "y": 0,
         "z": -1
       }
     ],
     "version": 4
   },
-  "name": "Funnel Gate",
+  "name": "Bowl Cup",
   "random_ok": true,
-  "version": 1
+  "theme": "neutral",
+  "version": 2
 }

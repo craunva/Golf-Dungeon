@@ -17,6 +17,7 @@ func _run() -> void:
 	_test_check()
 	_test_generate()
 	_test_library()
+	_test_tags()
 	HoleGenerator.set_pool(null)
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -45,7 +46,7 @@ static func piece(name: String, tiles: Array, objects := []) -> SetPiece:
 func _samples() -> Array:
 	var out := []
 	for f in ["sample_crypt_chicane", "sample_funnel_gate", "sample_bowl_hall", "sample_bowl_cup"]:
-		out.append(SetPiece.load_file("res://setpieces/%s.json" % f))
+		out.append(SetPiece.load_file("res://setpieces/neutral/%s.json" % f))
 	return out
 
 
@@ -150,3 +151,54 @@ func _test_library() -> void:
 	DirAccess.remove_absolute(mine.path)
 	SetPiece.user_dir = "user://setpieces"
 	HoleGenerator.reload_pieces()
+
+
+## Tags and folders (2026-12-03): saved and loaded, version 1 files get
+## defaults, the generator only uses a piece inside its difficulty range and
+## theme, combat pieces wait for enemies, and Try in generator lays the piece
+## into holes across its range.
+func _test_tags() -> void:
+	OS.set_environment("GOLF_TEST_NO_LIBRARY", "1")
+	SetPiece.user_dir = TMP_DIR
+	DirAccess.make_dir_recursive_absolute(TMP_DIR)
+	var sp := piece("Tagged", [["chicane", 0, 0], ["split", 0, -1]])
+	sp.difficulty = Vector2i(2, 4)
+	sp.combat = true
+	sp.theme = "neutral"
+	_check(sp.save() == OK and sp.path.contains("/neutral/"), "a neutral piece saves in the neutral folder")
+	var back := SetPiece.load_file(sp.path)
+	_check(back.difficulty == Vector2i(2, 4) and back.combat and back.theme == "neutral" and back.size_class() == "small", "tags come back (difficulty, combat, theme, size)")
+	back.theme = "dungeon"
+	var old := back.path
+	back.save()
+	_check(back.path.contains("/dungeon/") and not FileAccess.file_exists(old), "switching to Dungeon moves the file")
+	DirAccess.remove_absolute(back.path)
+	var v1 := TMP_DIR + "/old_piece.json"
+	var f := FileAccess.open(v1, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"format": SetPiece.FORMAT, "version": 1, "name": "Old", "random_ok": true, "hole": piece("Old", [["plaza", 0, 0]]).hole.to_dict()}))
+	f.close()
+	var old_sp := SetPiece.load_file(v1)
+	_check(old_sp != null and old_sp.difficulty == Vector2i(1, 5) and not old_sp.combat, "a version 1 piece loads with difficulty 1-5")
+	DirAccess.remove_absolute(v1)
+	# The generator's tag filter (library pool): fake the library with set_pool.
+	var mid := piece("Mid", [["chicane", 0, 0], ["split", 0, -1]])
+	mid.difficulty = Vector2i(3, 3)
+	var other := piece("Other theme", [["camber", 0, 0], ["crown", 0, -1]])
+	other.theme = "lava"
+	var fight := piece("Fight", [["plaza", 0, 0], ["plaza", 0, -1]], [["slime", 0, 0]])
+	fight.combat = true
+	HoleGenerator.set_pool([mid, other, fight])
+	var names := func(d: int, prog: float) -> Array:
+		return HoleGenerator._Walk.new(d, 1, null, prog).pool.map(func(pc): return pc.name)
+	_check(names.call(3, 0.5).has("Mid") and not names.call(2, 0.5).has("Mid"), "a piece tagged difficulty 3 is only used at difficulty 3")
+	_check(not names.call(3, 0.5).has("Other theme"), "a piece from another theme's folder stays out of dungeon holes")
+	_check(names.call(3, 0.5).has("Fight") and not names.call(1, 0.0).has("Fight"), "a combat piece waits until enemies are about")
+	HoleGenerator.set_pool([])
+	var tries := HoleGenerator.try_piece(mid, 2, 7)
+	_check(tries.size() == 2 and tries.all(func(t): return t.hole != null and t.difficulty == 3 and (t.hole.get_meta("generator").pieces as Array).has("Mid")),
+			"Try in generator lays the piece into random holes at its difficulty")
+	var none := HoleGenerator.try_piece(piece("Tee", [["tee", 0, 0]]), 1, 7)
+	_check(none[0].hole == null, "and reports none for a piece the generator can't use")
+	SetPiece.user_dir = "user://setpieces"
+	HoleGenerator.set_pool(null)
+
