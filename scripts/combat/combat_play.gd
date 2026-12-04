@@ -490,7 +490,7 @@ func _sync_remote() -> void:
 		if not _remote.has(p.id):
 			var node := NetPlay.make_ghost(p.name, _color(p.id), 0.95)
 			var trail := BallTrail.new()
-			trail.color = _color(p.id).lerp(Color.WHITE, 0.3)
+			trail.style = TrailStyle.default_style().tinted(_color(p.id).lerp(Color.WHITE, 0.3))
 			node.add_child(trail)
 			game.add_child(node)
 			node.global_position = p.pos + Vector3(0, GolfBall.RADIUS, 0)

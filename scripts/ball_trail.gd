@@ -10,11 +10,10 @@ extends MeshInstance3D
 ## On by default; the player's choice is `enabled`, saved in
 ## user://settings.cfg [display] ball_trail (desktop options and VR pause menu).
 
-const LIFETIME := 0.45        # seconds a point lives before it has faded out
-const WIDTH := 0.034          # metres at the head (the ball is 42.7 mm across)
-const HEAD_ALPHA := 0.5
+## Looks (colour, length, width, fade) live in `TrailStyle` so they can become
+## cosmetics later; these are the mechanics.
 const MIN_STEP := 0.006       # metres between kept points
-const MAX_POINTS := 48
+const MAX_POINTS := 128       # at most one point a frame: 0.75 s at 144 fps fits
 ## A frame that jumps further than this (metres per second of frame time) is a
 ## teleport (reset, next tee, pipe exit, a stream catching up), not travel.
 const TELEPORT_SPEED := 25.0
@@ -28,8 +27,8 @@ static var enabled := true
 static var settings_path := "user://settings.cfg"
 static var _loaded := false
 
-## Warm off-white for the player's own ball; other players' balls use their colour.
-var color := Color(1.0, 0.92, 0.72)
+## How it looks. Other players' balls get `TrailStyle.default_style().tinted(...)`.
+var style: TrailStyle = TrailStyle.default_style()
 var _points: Array[Vector3] = []
 var _ages: Array[float] = []
 var _last_pos := Vector3.ZERO
@@ -124,7 +123,7 @@ func _process(delta: float) -> void:
 		return
 	for i in _ages.size():
 		_ages[i] += delta
-	while not _ages.is_empty() and _ages[0] >= LIFETIME:
+	while not _ages.is_empty() and _ages[0] >= style.lifetime:
 		_ages.pop_front()
 		_points.pop_front()
 	var pos := target.global_position
@@ -180,12 +179,12 @@ func _rebuild(head: Vector3) -> void:
 		var dir := b - a
 		if dir.length_squared() < 1e-10:
 			dir = Vector3.FORWARD
-		var life := 1.0 - clampf(ages[i] / LIFETIME, 0.0, 1.0)
+		var life := 1.0 - clampf(ages[i] / style.lifetime, 0.0, 1.0)
 		# Thins and fades toward the tail, and as points age.
 		var along := float(i) / float(n - 1)
 		var k := life * along
-		var half := WIDTH * 0.5 * (0.25 + 0.75 * k)
-		var c := Color(color, HEAD_ALPHA * k * k)
+		var half := style.width * 0.5 * lerpf(style.tail_width, 1.0, k)
+		var c := Color(style.color, style.head_alpha * k * k)
 		for s in [-1.0, 1.0]:
 			_imesh.surface_set_color(c)
 			_imesh.surface_set_normal(dir.normalized())

@@ -53,13 +53,13 @@ func _test_unit() -> void:
 	var n := trail.point_count()
 	_check(trail.visible and n >= 3 and n <= BallTrail.MAX_POINTS, "moving at 3 m/s: visible with %d points" % n)
 	var aabb := (trail.mesh as ImmediateMesh).get_aabb()
-	_check(aabb.size.z <= 3.0 * BallTrail.LIFETIME + 0.05, "the trail is no longer than the last %.2f s of travel (%.2f m)" % [BallTrail.LIFETIME, aabb.size.z])
+	_check(aabb.size.z <= 3.0 * trail.style.lifetime + 0.05, "the trail is no longer than the last %.2f s of travel (%.2f m)" % [trail.style.lifetime, aabb.size.z])
 
 	_step(trail, mover, Vector3(0, 0, -0.3), 0.6)
 	_check(trail.visible and trail.point_count() >= 2, "a slow roll (0.3 m/s) still leaves a trail")
 
-	_step(trail, mover, Vector3.ZERO, BallTrail.LIFETIME + 0.05)
-	_check(trail.point_count() == 0 and not trail.visible, "stopped: faded out within %.2f s" % BallTrail.LIFETIME)
+	_step(trail, mover, Vector3.ZERO, trail.style.lifetime + 0.05)
+	_check(trail.point_count() == 0 and not trail.visible, "stopped: faded out within %.2f s" % trail.style.lifetime)
 
 	_step(trail, mover, Vector3(0, 0, -3), 0.2)
 	mover.global_position += Vector3(5, 0, 0)
@@ -91,6 +91,21 @@ func _test_unit() -> void:
 	_check(not BallTrail.enabled, "and read back")
 	BallTrail.set_enabled(true)
 	mover.queue_free()
+
+	# Looks come from a swappable TrailStyle (future cosmetics).
+	var red := TrailStyle.default_style().tinted(Color.RED)
+	_check(red.color == Color.RED and TrailStyle.default_style().color != Color.RED, "a tinted style is a copy")
+	var m2 := Node3D.new()
+	root.add_child(m2)
+	var short := BallTrail.new()
+	short.style = TrailStyle.new()
+	short.style.lifetime = 0.2
+	m2.add_child(short)
+	short.set_process(false)
+	_step(short, m2, Vector3(0, 0, -3), 0.5)
+	var len2 := (short.mesh as ImmediateMesh).get_aabb().size.z
+	_check(len2 <= 3.0 * 0.2 + 0.05, "a style's lifetime sets the length (%.2f m at 0.2 s)" % len2)
+	m2.queue_free()
 
 	var mat := trail.material_override as ShaderMaterial
 	_check(trail.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and mat != null
