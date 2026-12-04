@@ -108,7 +108,7 @@ func _test_kicker_jump() -> void:
 	# A ball leaving an 18 degree, 15 cm lip at speed v rises at most
 	# (v sin a)^2 / 2g above it. Any higher and the physics added energy.
 	var a := atan(0.15 / 0.45)
-	_check(top < 0.15 + pow(3.5 * sin(a), 2) / 19.62 + 0.01, "no higher than real physics allows (%.2f m)" % top)
+	_check(top < 0.15 + pow(3.5 * sin(a), 2) / (2.0 * BallPhysics.GRAVITY) + 0.01, "no higher than real physics allows (%.2f m)" % top)
 
 
 ## After the jump the ball bounces a little on landing, then rolls on.

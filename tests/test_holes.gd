@@ -177,7 +177,7 @@ func _test_ramp_crest_at_vr_cap() -> void:
 	# (v sin a)^2 / 2g above the crest. Any higher and the physics added energy.
 	var slope_sin := sin(atan(0.5 / 2.0))
 	var v := BallPhysics.MAX_VR_PUTT_SPEED
-	var max_hop := pow(v * slope_sin, 2) / (2.0 * 9.81)
+	var max_hop := pow(v * slope_sin, 2) / (2.0 * BallPhysics.GRAVITY)
 	_check(top - landing < max_hop + 0.02, "a %.0f m/s VR slam hops off the crest no higher than real physics allows (%.2f m, limit %.2f m)" % [v, top - landing, max_hop])
 	_check(low == INF or low > GolfBall.RADIUS - 0.01, "the slam never sinks through the lower floor (lowest %.3f)" % low)
 	main.queue_free()

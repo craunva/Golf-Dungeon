@@ -58,6 +58,7 @@ var puppet_velocity := Vector3.ZERO
 
 func _init() -> void:
 	mass = 0.0459
+	gravity_scale = BallPhysics.GRAVITY_SCALE
 	continuous_cd = true
 	can_sleep = false
 	# Frozen while at rest so contact jitter cannot make a stopped ball creep.
@@ -253,12 +254,21 @@ func _physics_process(delta: float) -> void:
 		var sink: float = RADIUS - ground.distance
 		if sink > BallPhysics.MAX_SINK:
 			global_position += n * sink
-		# Downhill pull of gravity on a rolling ball (5/7 g sin(slope)).
-		slope_accel = 9.81 * sqrt(maxf(0.0, 1.0 - n.y * n.y)) * 5.0 / 7.0
+		# Downhill pull of gravity on a rolling ball (5/7 g sin(slope)). Slopes
+		# keep full gravity's pull (SLOPE_GRAVITY); only flight is floatier.
+		var sin_slope := sqrt(maxf(0.0, 1.0 - n.y * n.y))
+		slope_accel = BallPhysics.SLOPE_GRAVITY * sin_slope * 5.0 / 7.0
 		# Rolling resistance: physics engines model sliding friction but not the
 		# drag of felt, so slow the ball while it rolls: a constant part plus a
 		# part that grows with speed.
 		var along := v - n * v.dot(n)
+		# The engine only pulls the ball down a slope with the ball's reduced
+		# gravity; add the rest so hills and ramps bite as before.
+		if sin_slope > 0.01 and BallPhysics.SLOPE_GRAVITY > BallPhysics.GRAVITY:
+			var fall := (Vector3.DOWN - n * Vector3.DOWN.dot(n)).normalized()
+			along += fall * (BallPhysics.SLOPE_GRAVITY - BallPhysics.GRAVITY) * sin_slope * 5.0 / 7.0 * delta
+			v = along + n * v.dot(n)
+			linear_velocity = v
 		# Climb assist: give back part of gravity's pull while rolling uphill.
 		if slope_accel > 0.01 and BallPhysics.RAMP_CLIMB_GRAVITY < 1.0:
 			var downhill := (Vector3.DOWN - n * Vector3.DOWN.dot(n)).normalized()
@@ -451,7 +461,7 @@ func _update_cup() -> void:
 			# sideways at random.
 			if rel.length() < HoleBuilder.CUP_RADIUS + RADIUS:
 				global_position.y = _cup.y + RADIUS
-				var g: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+				var g := BallPhysics.GRAVITY
 				linear_velocity = Vector3(flat.x, maxf(v.y, 0.0) + g * get_physics_process_delta_time(), flat.z)
 			else:
 				linear_velocity = Vector3(flat.x, v.y, flat.z)

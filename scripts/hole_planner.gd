@@ -546,7 +546,7 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 		if flying:
 			s += vx * SIM_DT
 			y += vy * SIM_DT
-			vy -= 9.81 * SIM_DT
+			vy -= BallPhysics.GRAVITY * SIM_DT
 			p = a + dir * s
 			var hs := surface_y(p)
 			if not is_nan(hs) and y <= hs:
@@ -583,7 +583,7 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 		if not is_nan(h0) and not is_nan(h1) and absf(h1 - h0) < 0.01:
 			g = (h1 - h0) / 0.02
 		var sin_t := g / sqrt(1.0 + g * g)
-		var pull := 9.81 * 5.0 / 7.0 * sin_t   # positive = uphill
+		var pull := BallPhysics.SLOPE_GRAVITY * 5.0 / 7.0 * sin_t   # positive = uphill
 		if pull > 0.0:
 			pull *= BallPhysics.RAMP_CLIMB_GRAVITY
 		if not jumpers.is_empty():
@@ -592,7 +592,7 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 			if now_kicker and not on_kicker:
 				v *= KICKER_FOOT_KEEP
 			if now_kicker:
-				pull = 9.81 * sin_t * KICKER_PULL
+				pull = BallPhysics.SLOPE_GRAVITY * sin_t * KICKER_PULL
 			on_kicker = now_kicker
 		v -= pull * SIM_DT
 		var decel := BallPhysics.ROLL_DECEL + BallPhysics.ROLL_DRAG * absf(v)

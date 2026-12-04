@@ -60,6 +60,22 @@ func _test_roll_distance() -> void:
 	_check(not grew, "speed never increases while rolling on flat felt")
 	b.queue_free()
 	await _test_soft_stop()
+	await _test_gravity()
+
+
+## The ball falls with GRAVITY (80% of real, Casey 2026-12-03): a 0.5 m drop
+## takes sqrt(2h / g).
+func _test_gravity() -> void:
+	var b := await _new_ball(Vector3(-15, 0.5, 5))
+	b.putt(Vector3.RIGHT, 0.05)
+	var t := 0.0
+	while b.global_position.y > GolfBall.RADIUS + 0.003 and t < 2.0:
+		await physics_frame
+		t += 1.0 / 90.0
+	var want := sqrt(2.0 * 0.5 / BallPhysics.GRAVITY)
+	print("gravity: 0.5 m drop took %.3f s (%.3f s at %.2f m/s^2, %.3f s at real gravity)" % [t, want, BallPhysics.GRAVITY, sqrt(1.0 / 9.8)])
+	_check(absf(t - want) < 0.03, "the ball falls with the game's gravity (%.3f s, expected %.3f s)" % [t, want])
+	b.queue_free()
 
 
 ## The ball eases to a stop (no sudden jump in braking) and can be hit again

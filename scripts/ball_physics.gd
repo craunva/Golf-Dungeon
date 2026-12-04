@@ -9,6 +9,20 @@ extends RefCounted
 ## the two. So the ball's own material is bounce 0 and friction 1, and the
 ## surface it touches decides everything.
 
+# --- Gravity -------------------------------------------------------------------
+## The ball falls with GRAVITY_SCALE of real gravity (Casey, 2026-12-03: 0.8,
+## for a slightly floaty, Walkabout-like feel: jumps hang longer, bounces go
+## higher). Only the ball uses it (RigidBody gravity_scale); everything that
+## does flight maths for the ball (cup skim, pipe exits, the planner's jump
+## model) reads GRAVITY so they stay in step.
+## Slopes keep real gravity's pull (SLOPE_GRAVITY; ball.gd adds the missing
+## part along the slope): at 0.8 everywhere, hills and ramps went soft next
+## to the felt drag (a 7 degree slope could hold a ball, a ramp roll-back took
+## 30% longer). Rolling distance on flat felt does not depend on either.
+const GRAVITY_SCALE := 0.8
+const GRAVITY := 9.8 * GRAVITY_SCALE
+const SLOPE_GRAVITY := 9.8
+
 # --- Rolling on felt ------------------------------------------------------
 ## Rolling resistance as a constant deceleration (m/s^2). Higher = slower green.
 ## Felt drag has two parts: a constant deceleration (m/s^2) plus a part that
@@ -133,7 +147,7 @@ const PIPE_TRAVEL_SPEED := 2.5
 
 
 static func pipe_exit_speed(speed_in: float, drop: float) -> float:
-	return clampf(sqrt(2.0 * 9.81 * maxf(drop, 0.0)) * PIPE_KEEP + speed_in * PIPE_CARRY, PIPE_MIN_EXIT, PIPE_MAX_EXIT)
+	return clampf(sqrt(2.0 * GRAVITY * maxf(drop, 0.0)) * PIPE_KEEP + speed_in * PIPE_CARRY, PIPE_MIN_EXIT, PIPE_MAX_EXIT)
 
 # --- Ball material (leave the surface to decide, see above) ---------------
 const BALL_FRICTION := 1.0
@@ -152,8 +166,8 @@ const FLOOR_BOUNCE := 0.0
 ## Fraction of the speed into the wall that comes back out (coefficient of
 ## restitution). Felt mini golf rails are about 0.6 to 0.75. Flat, the same
 ## at every speed (Casey rejected speed-dependent rails, 2026-11-28).
-## 2026-12-03: 0.7 -> 0.6, Casey found walls a little too lively.
-const WALL_BOUNCE := 0.6
+## 2026-12-03: 0.7 -> 0.6, Casey found walls a little too lively, then 0.65.
+const WALL_BOUNCE := 0.65
 ## Low on purpose: a rolling ball's spin rubs on the rail and friction there
 ## turns into a hop. With 0.1 the ball keeps its speed along the rail.
 const WALL_FRICTION := 0.0
