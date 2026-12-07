@@ -19,7 +19,10 @@ extends RefCounted
 ## part along the slope): at 0.8 everywhere, hills and ramps went soft next
 ## to the felt drag (a 7 degree slope could hold a ball, a ramp roll-back took
 ## 30% longer). Rolling distance on flat felt does not depend on either.
-const GRAVITY_SCALE := 0.8
+## 2026-12-07: back to 1.0. Casey's Walkabout jump recording (fall time
+## against the ball's own size) gives about real gravity, as expected from a
+## Unity game on default settings; 0.8 was floatier than Walkabout.
+const GRAVITY_SCALE := 1.0
 const GRAVITY := 9.8 * GRAVITY_SCALE
 const SLOPE_GRAVITY := 9.8
 
@@ -63,9 +66,11 @@ const HIT_CURVE_END := 2.0
 const HIT_SLAM_GAIN := 0.95
 ## Climb assist: share of gravity's downhill pull a ball feels while rolling
 ## UP a slope (rolling back down always gets all of it). 1 = real physics.
-## Below 1 a medium putt makes it up a ramp; felt drag stays the same
-## everywhere. GUESS: 0.7 (a crest putt drops from about 3.6 to 3.25 m/s).
-const RAMP_CLIMB_GRAVITY := 0.7
+## Was 0.7 (2026-11-28) because the old felt made ramps need a near full
+## putt. With the Walkabout felt it is off (2026-12-07, Casey): the softest
+## putt up the sampler ramp from its foot went 4.1 -> 4.5 m/s, about a 10%
+## firmer swing, and ramps now behave like real slopes.
+const RAMP_CLIMB_GRAVITY := 1.0
 ## The ball only counts as stopped where the floor is flatter than this, so it
 ## never parks on a slope.
 const MAX_REST_SLOPE_DEG := 2.0
@@ -124,14 +129,15 @@ const ANGULAR_DAMP := 0.0
 ## over the rim, from its speed and how far off centre its path is. Rather
 ## than leaving it to how the engine happens to clip the sharp cut edge (which
 ## threw balls sideways at random), ball.gd plays out one of four outcomes.
-## Capture speed straight through the centre (m/s). Off centre it shrinks:
-## CUP_CAPTURE_SPEED * (1 - (d / R)^2) ^ CUP_OFFSET_FALLOFF.
-## A real cup catches about 1.6 m/s at the centre, falling off with the chord
-## (falloff 0.5). Casey found that too hard to sink (2026-11-28), so the game
-## cup is friendlier: 2.0 m/s at the centre, and it keeps more of that off
-## centre (a ball 2/3 of the way to the edge still drops at up to 1.7 m/s).
-const CUP_CAPTURE_SPEED := 2.0
-const CUP_OFFSET_FALLOFF := 0.3
+## Capture is plain physics (Casey, 2026-12-07: "only balls that fall in"):
+## crossing the opening along a chord, the ball falls freely; it is caught
+## if it has dropped at least CUP_CATCH_DROP (m, its own radius: then it meets
+## the far wall below its centre) before reaching the far rim. So the capture
+## speed is chord / sqrt(2 * CUP_CATCH_DROP / GRAVITY): about 1.6 m/s straight
+## through the centre, shrinking with the chord off centre (cup_capture_speed).
+## Was a friendlier made-up curve (2.0 m/s at the centre, falloff 0.3), which
+## caught balls a real cup would let roll across.
+const CUP_CATCH_DROP := 0.02135
 ## Below this share of the capture speed the ball drops cleanly. Between it
 ## and the capture speed it hits the back of the cup, pops up and drops.
 const CUP_RATTLE_FROM := 0.7
@@ -243,6 +249,13 @@ static func speed_for_distance(d: float) -> float:
 		else:
 			hi = mid
 	return (lo + hi) / 2
+
+
+## Fastest a ball can cross the cup and still be caught (m/s), for a path
+## `offset` metres from the cup centre (see CUP_CATCH_DROP).
+static func cup_capture_speed(offset: float, cup_radius := 0.054) -> float:
+	var half := sqrt(maxf(0.0, cup_radius * cup_radius - offset * offset))
+	return 2.0 * half / sqrt(2.0 * CUP_CATCH_DROP / GRAVITY)
 
 
 ## Felt drag (m/s^2) on a ball rolling at v m/s, before the slow-speed brake.

@@ -318,7 +318,7 @@ func _test_props() -> void:
 	ball.place(Vector3(0, 0, 3.5))
 	for i in 4:
 		await physics_frame
-	ball.putt(Vector3.FORWARD, 2.0)
+	ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(2.5))
 	var past := false
 	for i in 300:
 		await physics_frame

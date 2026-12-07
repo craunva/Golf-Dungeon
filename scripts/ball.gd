@@ -371,7 +371,7 @@ static func slow_decel(decel: float, speed: float) -> float:
 ## [mode, lip turn in radians]. Static so the tests can map it out.
 static func cup_outcome(speed: float, offset: float, side: float) -> Array:
 	var r := HoleBuilder.CUP_RADIUS
-	var cap := BallPhysics.CUP_CAPTURE_SPEED * pow(maxf(0.0, 1.0 - pow(offset / r, 2)), BallPhysics.CUP_OFFSET_FALLOFF)
+	var cap := BallPhysics.cup_capture_speed(offset, r)
 	if speed < BallPhysics.CUP_ALWAYS_DROP_SPEED or speed < cap * BallPhysics.CUP_RATTLE_FROM:
 		return [CupMode.DROP, 0.0]
 	if speed < cap:
