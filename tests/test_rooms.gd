@@ -39,7 +39,7 @@ func _test_v_room() -> void:
 	main.ball.place(Vector3(0, 0, 0))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.FORWARD, 3.0)
+	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(3.81))
 	var back := false
 	for i in 400:
 		await physics_frame
@@ -85,7 +85,7 @@ func _test_pit() -> void:
 	main.ball.place(Vector3(0, 0, -3.0))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.FORWARD, 2.5)
+	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(2.79))
 	for i in 400:
 		await physics_frame
 		if falls[0] > 0:

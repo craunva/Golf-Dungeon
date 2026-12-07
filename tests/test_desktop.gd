@@ -19,8 +19,8 @@ func _run() -> void:
 	var vrp: GDScript = load("res://scripts/vr_player.gd")
 	_check(is_equal_approx(vrp.hit_speed(1.7), vrp.VR_POWER_SCALE * BallPhysics.swing_ball_speed(1.7)),
 			"VR putter uses the mouse swing's power curve, scaled by VR_POWER_SCALE")
-	_check(is_equal_approx(BallPhysics.swing_ball_speed(1.0), 1.15) and is_equal_approx(BallPhysics.swing_ball_speed(6.0), 1.15 * pow(2.0, 0.72) + 0.95 * 4.0),
-			"desktop mouse swing power is unchanged by VR softening")
+	_check(is_equal_approx(BallPhysics.swing_ball_speed(1.0), BallPhysics.HIT_GAIN) and is_equal_approx(BallPhysics.swing_ball_speed(6.0), BallPhysics.HIT_GAIN * pow(2.0, BallPhysics.HIT_CURVE) + BallPhysics.HIT_SLAM_GAIN * 4.0),
+			"desktop mouse swing uses the shared power curve as written")
 	# Casey (2026-12-04): a ball leaving slower than the head lets the club slide
 	# through it, so medium VR swings (up to 1.5 m/s) must launch at least as fast.
 	var ahead := true

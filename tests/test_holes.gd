@@ -152,7 +152,9 @@ func _test_ramp_climb() -> void:
 			crest = speed
 		speed += 0.1
 	print("ramp: softest putt onto the upper level from 0.5 m out is %.1f m/s (desktop max %.1f)" % [crest, BallPhysics.MAX_PUTT_SPEED])
-	_check(crest <= 3.55, "a medium putt (%.1f m/s, about %d%% power) climbs the ramp" % [crest, roundi(crest / BallPhysics.MAX_PUTT_SPEED * 100)])
+	# 4.3 m/s since the Walkabout felt (2026-12-06; was 3.55): about the same
+	# swing as before, as the swing curve now gives a faster ball.
+	_check(crest <= 4.3, "a medium putt (%.1f m/s, about %d%% power) climbs the ramp" % [crest, roundi(crest / BallPhysics.MAX_PUTT_SPEED * 100)])
 
 
 ## The hardest VR slam up the ramp: the ball may hop off the crest (and fly
@@ -263,14 +265,14 @@ func _test_seams_and_crest_hops() -> void:
 	for speed in [4.5, 12.0]:
 		var h := await _max_hop("res://holes/test_hole.json", Vector3(-0.6, 0, 0.5), Vector3.FORWARD, speed)
 		_check(h < 0.002, "%.1f m/s down the test hole: no hop at tile seams (%.1f mm)" % [speed, h * 1000])
-	var crest_desktop := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, BallPhysics.MAX_PUTT_SPEED)
+	var crest_desktop := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, 5.5)
 	var crest_medium := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, 2.5)
-	var crest_slam := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, 8.0)
-	print("ramp crest hop: %.1f mm at 2.5 m/s, %.1f mm at a full desktop putt, %.0f mm at 8 m/s" % [crest_medium * 1000, crest_desktop * 1000, crest_slam * 1000])
+	var crest_slam := await _max_hop("res://holes/crypt_sampler.json", Vector3(2.0, 0, -4), Vector3.RIGHT, 12.0)
+	print("ramp crest hop: %.1f mm at 2.5 m/s, %.1f mm at 5.5 m/s, %.0f mm at 12 m/s" % [crest_medium * 1000, crest_desktop * 1000, crest_slam * 1000])
 	# Casey (2026-12-03): hard shots should leave the ground over a crest, a
 	# little or a lot with speed and steepness; gentle ones stay on the felt.
 	_check(crest_medium < 0.003, "a medium putt stays on the felt over the ramp crest (%.1f mm)" % (crest_medium * 1000))
-	_check(crest_desktop > 0.008, "a full desktop putt lifts off the ramp crest (%.1f mm)" % (crest_desktop * 1000))
+	_check(crest_desktop > 0.008, "a firm 5.5 m/s putt lifts off the ramp crest (%.1f mm)" % (crest_desktop * 1000))
 	_check(crest_slam > crest_desktop * 3.0, "a hard VR hit lifts off much further (%.0f mm)" % (crest_slam * 1000))
 
 

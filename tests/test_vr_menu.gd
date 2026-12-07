@@ -261,7 +261,7 @@ func _test_vr_lobby() -> void:
 	vr.open_menu()
 	_check(vr._menu_leave.text == "Leave the game" and not vr._menu_reset.visible, "in a match the VR menu offers Leave the game and no Reset")
 	vr.close_menu()
-	game.take_putt(game.hole.cup - game.ball.global_position, 4.3)
+	game.take_putt(game.hole.cup - game.ball.global_position, BallPhysics.speed_for_distance(6.90))
 	t0 = Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 15000 and not game.combat.rules.is_finished():
 		await process_frame

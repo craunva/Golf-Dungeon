@@ -156,7 +156,7 @@ func _test_build_and_roll() -> void:
 	main.ball.place(h.tee + Vector3(-0.1, 0, 0))
 	for i in 4:
 		await physics_frame
-	main.take_putt(Vector3.FORWARD, 2.9)
+	main.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(3.60))
 	var max_y := 0.0
 	for i in 600:
 		await physics_frame
@@ -170,7 +170,7 @@ func _test_build_and_roll() -> void:
 	for i in 4:
 		await physics_frame
 	main.strokes = 0
-	main.take_putt(Vector3(1, 0, -0.3).normalized(), 1.5)
+	main.take_putt(Vector3(1, 0, -0.3).normalized(), BallPhysics.speed_for_distance(1.13))
 	var bounced := false
 	for i in 400:
 		await physics_frame
@@ -183,7 +183,7 @@ func _test_build_and_roll() -> void:
 	main.ball.place(Vector3(0.75, 0, -0.5))
 	for i in 4:
 		await physics_frame
-	main.take_putt(Vector3.FORWARD, 1.5)
+	main.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(1.13))
 	for i in 400:
 		await physics_frame
 		if main.ball.at_rest:
@@ -276,11 +276,15 @@ func _test_hump_roll() -> void:
 	for i in 3:
 		await physics_frame
 	main.ball.putt(Vector3.RIGHT, 0.01)
+	# Track how far it gets: on the slicker felt (2026-12-06) it can roll
+	# right off the test pad, which puts it back where it started.
+	var far := 0.0
 	for i in 300:
 		await physics_frame
+		far = maxf(far, main.ball.global_position.x)
 		if main.ball.at_rest:
 			break
-	_check(main.ball.global_position.x > 1.2, "a ball dropped on its side rolls off the hill (x %.2f)" % main.ball.global_position.x)
+	_check(far > 1.2, "a ball dropped on its side rolls off the hill (x %.2f)" % far)
 	main.queue_free()
 	await process_frame
 
@@ -415,7 +419,8 @@ func _test_half_square_roll() -> void:
 	main.ball.place(Vector3(-0.2, 0, -3.0))
 	for i in 3:
 		await physics_frame
-	main.take_putt(Vector3(0.3, 0, -1).normalized(), 2.0)
+	# 1.5 m keeps it inside the circle (a longer roll reaches its rim).
+	main.take_putt(Vector3(0.3, 0, -1).normalized(), BallPhysics.speed_for_distance(1.5))
 	var max_y := 0.0
 	for i in 400:
 		await physics_frame
@@ -475,7 +480,7 @@ func _test_bridge() -> void:
 	main.ball.place(main.hole.tee)
 	for i in 3:
 		await physics_frame
-	main.take_putt(Vector3.FORWARD, 3.9)
+	main.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(5.89))
 	var min_y := 10.0
 	for i in 700:
 		await physics_frame
@@ -490,7 +495,7 @@ func _test_bridge() -> void:
 	for i in 3:
 		await physics_frame
 	main.is_holed = false
-	main.ball.putt(Vector3.RIGHT, 3.0)
+	main.ball.putt(Vector3.RIGHT, BallPhysics.speed_for_distance(3.81))
 	var max_y := 0.0
 	for i in 500:
 		await physics_frame

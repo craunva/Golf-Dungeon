@@ -277,7 +277,7 @@ func _physics_process(delta: float) -> void:
 				v = along + n * v.dot(n)
 		var speed := along.length()
 		if speed > 0.0:
-			var decel := roll_resistance + BallPhysics.ROLL_DRAG * speed
+			var decel := roll_resistance + BallPhysics.felt_decel(speed) - BallPhysics.ROLL_DECEL
 			# Ease into a stop, only where the ball could really stop. On a ramp
 			# the extra brake would hold the ball halfway up.
 			if n.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)):
@@ -286,9 +286,10 @@ func _physics_process(delta: float) -> void:
 			linear_velocity = v - along + new_along
 			angular_velocity = n.cross(new_along) / RADIUS
 	# Only stop on flat ground, so a ball on a ramp always rolls back down. The
-	# one exception is a slope too gentle for gravity to beat the felt (none in
-	# the tile kit yet), where the ball would otherwise never count as stopped.
-	var can_rest: bool = not ground.is_empty() and (ground.normal.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)) or slope_accel < roll_resistance * 0.9)
+	# exception is gentle tilt (REST_HOLD_ACCEL), mostly a ball sitting still
+	# between the facets at the bottom of a bowl; on a real slope that gentle
+	# it keeps rolling anyway, since it must stay this slow for REST_TIME.
+	var can_rest: bool = not ground.is_empty() and (ground.normal.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)) or slope_accel < BallPhysics.REST_HOLD_ACCEL)
 	if can_rest and linear_velocity.length() < REST_SPEED:
 		_slow_time += delta
 		if _slow_time >= REST_TIME:

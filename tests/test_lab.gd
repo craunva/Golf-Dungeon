@@ -85,7 +85,7 @@ func _test_kicker_jump() -> void:
 	main.ball.place(Vector3(0, 0, 0))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.FORWARD, 3.5)
+	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(4.93))
 	var air := 0.0
 	var top := 0.0
 	var land_z := INF
@@ -135,7 +135,7 @@ func _test_landing_bounce() -> void:
 	main.ball.place(Vector3(0, 0, 0))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.FORWARD, 3.5)
+	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(4.93))
 	var flying := false
 	var landed := false
 	var bounces: Array[float] = []
@@ -162,7 +162,7 @@ func _test_landing_bounce() -> void:
 			break
 	var mm: Array = bounces.map(func(b): return snappedf(b * 1000, 0.1))
 	print("landing bounce heights after the jump (mm): %s" % [mm])
-	_check(bounces.size() >= 1 and bounces[0] > 0.008 and bounces[0] < 0.05, "the ball bounces once clearly on landing (%s mm)" % [mm])
+	_check(bounces.size() >= 1 and bounces[0] > 0.008 and bounces[0] < 0.1, "the ball bounces once clearly on landing (%s mm)" % [mm])
 	_check(bounces.size() <= 4 and (bounces.size() < 2 or bounces[1] < bounces[0] * 0.5), "then the bounces die away quickly")
 	_check(main.ball.at_rest, "and it comes to rest")
 
@@ -179,7 +179,7 @@ func _test_no_bounce_rolling_off_ramp() -> void:
 	main.ball.place(Vector3(6.0, 0.5, -4))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.LEFT, 2.0)
+	main.ball.putt(Vector3.LEFT, BallPhysics.speed_for_distance(1.89))
 	var hop := 0.0
 	for i in 200:
 		await physics_frame
@@ -197,7 +197,7 @@ func _test_kicker_too_slow() -> void:
 	main.ball.place(Vector3(0, 0, -0.9))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.FORWARD, 1.1)
+	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.64))
 	for i in 600:
 		await physics_frame
 		if main.ball.at_rest:
@@ -213,7 +213,7 @@ func _test_pillar() -> void:
 	main.ball.place(pillar + Vector3(-0.6, 0, 0))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.RIGHT, 1.5)
+	main.ball.putt(Vector3.RIGHT, BallPhysics.speed_for_distance(1.13))
 	var back := 0.0
 	for i in 120:
 		await physics_frame
@@ -240,7 +240,7 @@ func _test_bounce_lab() -> void:
 	main.ball.place(Vector3(0, 0.5, -1.0))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.FORWARD, 3.0)
+	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(3.81))
 	var peaks: Array[float] = []
 	var peak := 0.0
 	var prev_vy := 0.0

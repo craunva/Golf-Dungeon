@@ -526,7 +526,7 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 	var v := v0
 	if flat:
 		for i in 4000:
-			var decel := GolfBall.slow_decel(BallPhysics.ROLL_DECEL + BallPhysics.ROLL_DRAG * v, v)
+			var decel := GolfBall.slow_decel(BallPhysics.felt_decel(v), v)
 			v = maxf(0.0, v - decel * SIM_DT)
 			if v <= 0.0:
 				return s
@@ -595,14 +595,40 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 				pull = BallPhysics.SLOPE_GRAVITY * sin_t * KICKER_PULL
 			on_kicker = now_kicker
 		v -= pull * SIM_DT
-		var decel := BallPhysics.ROLL_DECEL + BallPhysics.ROLL_DRAG * absf(v)
+		var decel := BallPhysics.felt_decel(v)
 		if absf(g) < FLAT_SLOPE:
 			decel = GolfBall.slow_decel(decel, absf(v))
 		v = maxf(0.0, v - decel * SIM_DT)
 		if v <= 0.0:
-			return s if absf(g) < FLAT_SLOPE else -1.0
+			if absf(g) < FLAT_SLOPE:
+				return s
+			return _settle_back(a, dir, s)
 		s += v * SIM_DT / sqrt(1.0 + g * g)
 	return s
+
+
+## A ball that stalls on a slope rolls back down. If the slope behind it
+## leads into a hollow (a dip, the foot of a hump) within 2 m, it settles at
+## the bottom: return that distance along the putt. Otherwise -1 (it would
+## roll away). Since the Walkabout felt (2026-12-06) balls coast further
+## onto far slopes, and treating every stall as a fail left the bot with no
+## way through a dip.
+func _settle_back(a: Vector2, dir: Vector2, s: float) -> float:
+	var prev := surface_y(a + dir * s)
+	var t := s
+	for i in 40:
+		t -= 0.05
+		if t <= 0.0:
+			return -1.0
+		var h := surface_y(a + dir * t)
+		if is_nan(h):
+			return -1.0
+		if h >= prev - 0.0005:
+			# Stopped descending: the bottom. Only a flat bottom counts.
+			var g := (surface_y(a + dir * (t + 0.05)) - surface_y(a + dir * (t - 0.05))) / 0.1
+			return t if absf(g) < FLAT_SLOPE * 2.0 else -1.0
+		prev = h
+	return -1.0
 
 
 ## Putt speed (m/s) from a that stops about at b (plus `extra`), or -1 if
@@ -613,10 +639,18 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 func speed_for(a: Vector2, b: Vector2, extra := 0.0, flat := false) -> float:
 	var dir := (b - a).normalized()
 	var d := a.distance_to(b) + extra
-	if _stop_distance(a, dir, MAX_SPEED, flat, d) < d:
+	# The hardest putt that gets there. Not always MAX_SPEED: since the
+	# Walkabout felt (2026-12-06) the top speed is high enough that a full
+	# putt over a jump can fly into the low wall beyond it.
+	var hi := -1.0
+	for i in 8:
+		var s := MAX_SPEED * (1.0 - i * 0.1)
+		if _stop_distance(a, dir, s, flat, d) >= d:
+			hi = s
+			break
+	if hi < 0.0:
 		return -1.0
 	var lo := 0.0
-	var hi := MAX_SPEED
 	for i in 11:
 		var mid := (lo + hi) / 2
 		if _stop_distance(a, dir, mid, flat, d) >= d:
@@ -625,7 +659,7 @@ func speed_for(a: Vector2, b: Vector2, extra := 0.0, flat := false) -> float:
 			lo = mid
 	var rest := _stop_distance(a, dir, hi, flat)
 	if rest < 0.0 or rest > d + (DOWNHILL_SLACK if _sim_flew else STOP_SLACK):
-		return -1.0
+		return _scan_speed(a, dir, d, flat)
 	_stop_distance(a, dir, hi, flat)
 	var flew := _sim_flew
 	var drop := 0.0 if flat else floor_fast(a) - floor_fast(b)
@@ -641,6 +675,19 @@ func speed_for(a: Vector2, b: Vector2, extra := 0.0, flat := false) -> float:
 		if r >= 0.0 and r <= d + slack:
 			return spare
 	return hi
+
+
+## Fallback for speed_for when roll-out is not monotonic in speed (over hills,
+## dips and jumps a slightly harder putt can stall on a slope or fly into a
+## wall): the softest speed, in 0.1 m/s steps, that stops near d.
+func _scan_speed(a: Vector2, dir: Vector2, d: float, flat: bool) -> float:
+	var s := 0.5
+	while s <= MAX_SPEED:
+		var r := _stop_distance(a, dir, s, flat)
+		if r >= d - STOP_SLACK and r <= d + (DOWNHILL_SLACK if _sim_flew else STOP_SLACK):
+			return s
+		s += 0.1
+	return -1.0
 
 
 ## Can a putt from a stop at b? (LOS plus speed.)

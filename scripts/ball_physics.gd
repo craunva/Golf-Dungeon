@@ -24,36 +24,41 @@ const GRAVITY := 9.8 * GRAVITY_SCALE
 const SLOPE_GRAVITY := 9.8
 
 # --- Rolling on felt ------------------------------------------------------
-## Rolling resistance as a constant deceleration (m/s^2). Higher = slower green.
-## Felt drag has two parts: a constant deceleration (m/s^2) plus a part that
-## grows with speed (per second), so fast putts lose more than slow ones, as
-## on real carpet. See roll_distance() for what they add up to: a 1 m/s putt
-## rolls about 0.54 m, 2 m/s about 1.9 m, 3 m/s about 3.8 m and a full 4.5 m/s
-## desktop putt about 7.4 m.
-## History: 0.5 constant felt like ice; 0.75 constant still rolled too smoothly
-## and too far in the headset (Casey, 2026-11-28). ROLL_DRAG 0.15 -> 0.20
-## (Casey, 2026-12-04: slow the ball a little faster, instead of softening VR
-## swings, which let the club slide through the ball).
-## Keep ROLL_DECEL below 5/7 g sin(slope) of the steepest ramp (0.87 for the
-## sampler's 0.5 m over 4 m), or balls can stop halfway up ramps. That is why
-## the speed part does most of the extra work.
-const ROLL_DECEL := 0.8
-const ROLL_DRAG := 0.20
-## Hardest putt (m/s) on desktop: a full power bar. Raised from 4.0 with the
-## extra drag so the 6 m test hole and the sampler ramp stay reachable, and
-## 4.5 -> 4.8 with ROLL_DRAG 0.20 (2026-12-04) so a full bar still rolls ~8.2 m.
-const MAX_PUTT_SPEED := 4.8
-## Hardest putt in VR. A real swing can go much harder than the desktop bar,
-## so a slammed ball can fly back off the rails or off open edges. Raised from
-## 9 to 12 m/s (Casey, 2026-11-28); with vr_player's power curve it takes a
-## putter head moving about 12.6 m/s, a real slam.
+## Felt drag (m/s^2) is ROLL_DECEL + ROLL_DRAG * v + ROLL_DRAG2 * v^2
+## (felt_decel()). Measured from Casey's Walkabout recordings (2026-12-06,
+## three flat putts tracked frame by frame on Shipwreck hole 1): braking
+## grows strongly with speed, so a fast ball slows quickly and a slow one
+## coasts and creeps. Roll-out (roll_distance()): 1 m/s about 0.7 m in 1.8 s,
+## 2 m/s 1.8 m, 3 m/s 3 m, 4.5 m/s 4.6 m, 8 m/s 8 m: distance grows about in
+## step with speed instead of with its square. The v^2 part is kept small:
+## the fastest measured point said more, but it was the least reliable.
+## History: constant 0.5 felt like ice; 0.75, then 0.8 + 0.15 v, then
+## 0.8 + 0.2 v (2026-11-28 to 12-04) rolled hard putts twice as far as
+## Walkabout and stopped soft ones too soon.
+const ROLL_DECEL := 0.3
+const ROLL_DRAG := 0.6
+const ROLL_DRAG2 := 0.06
+## Hardest putt (m/s) the planner and the default cap allow: about 8 m of
+## roll. Was 4.8 under the old drag (also about 8 m).
+const MAX_PUTT_SPEED := 8.0
+## Hardest putt in VR and with the desktop mouse swing (about 11 m of roll).
+## Was "a real swing can go much harder than the desktop bar"; 9 -> 12 m/s
+## (Casey, 2026-11-28).
 const MAX_VR_PUTT_SPEED := 12.0
 ## Swing power curve shared by the VR putter and the desktop mouse swing (VR
 ## multiplies it by vr_player.VR_POWER_SCALE; see vr_player.gd for the
 ## tuning history): ball speed = HIT_GAIN * head_speed ^ HIT_CURVE up to
 ## HIT_CURVE_END m/s of head speed, then HIT_SLAM_GAIN per extra 1 m/s.
-const HIT_GAIN := 1.15
-const HIT_CURVE := 0.72
+## Re-fitted with the Walkabout felt (2026-12-06): now a straight line, the
+## ball leaves at the head's speed up to a 2 m/s swing, then +0.95 m/s per
+## extra 1 m/s (a 12.6 m/s slam still reaches the 12 m/s cap). Swings up to
+## 2 m/s roll about as far as before (1 m/s 0.7 m, 2 m/s 1.8 m); harder ones
+## roll shorter, as in Walkabout (4 m/s 3.9 m, was 5.6). Was 1.15 * h^0.72:
+## that curve made up for roll-out growing with the square of speed. The
+## ball never leaves slower than the head (Casey, 2026-12-04: the club slid
+## through it).
+const HIT_GAIN := 1.0
+const HIT_CURVE := 1.0
 const HIT_CURVE_END := 2.0
 const HIT_SLAM_GAIN := 0.95
 ## Climb assist: share of gravity's downhill pull a ball feels while rolling
@@ -68,8 +73,15 @@ const MAX_REST_SLOPE_DEG := 2.0
 ## ball slows (a smoothstep), so it settles instead of creeping. It used to
 ## jump straight from 0.8 to 2.4 at 0.12 m/s, which looked like hitting glue;
 ## the eased version stops in the same distance.
-const SLOW_SPEED := 0.3
-const SLOW_DECEL := 1.6
+## 0.3 / 1.6 until 2026-12-06; the Walkabout recordings creep at about
+## 0.3-0.6 m/s^2 for the last half metre, so the final brake is gentler now.
+const SLOW_SPEED := 0.2
+const SLOW_DECEL := 0.9
+## Below this downhill pull (m/s^2, about a 6 degree tilt) a ball that has
+## stayed nearly still for REST_TIME counts as stopped. Was tied to the felt's
+## constant drag (0.72 at 0.8); with the slicker 0.3 felt a ball balanced in
+## a facetted bowl never counted as stopped.
+const REST_HOLD_ACCEL := 0.7
 ## How long the ball must stay nearly still (s) before it counts as stopped and
 ## can be hit again. Was 0.35.
 const REST_TIME := 0.15
@@ -92,7 +104,9 @@ const CREST_PROBE := 0.05
 ## 0.3 -> 0.2 m/s, so drops visibly bounce. Off a 0.5 m ledge the ball comes
 ## back up about 15 cm (was 7), enough to hop a low wall, then about 4 cm and
 ## 1 cm. A 15 cm kicker drop bounces about 4 cm.
-const LANDING_BOUNCE := 0.55
+## 2026-12-06: 0.55 -> 0.7, measured from Casey's Walkabout jump recording
+## (fall and rebound times: a landing gives back about 70% of its speed).
+const LANDING_BOUNCE := 0.7
 const LANDING_MIN_SPEED := 0.2
 ## The ball counts as on the ground when the floor is within this gap.
 const GROUND_PROBE := 0.004
@@ -208,12 +222,33 @@ static func wall_material() -> PhysicsMaterial:
 ## Expected roll-out on flat felt from a given speed (constant plus speed
 ## drag), ignoring the slow-speed brake and damping (both make it a little shorter).
 static func roll_distance(speed: float) -> float:
-	# dv/dt = -(a + k v)  =>  distance = (v - (a/k) ln(1 + k v / a)) / k
-	if ROLL_DRAG <= 0.0:
-		return speed * speed / (2.0 * ROLL_DECEL)
-	var a := ROLL_DECEL
-	var k := ROLL_DRAG
-	return (speed - (a / k) * log(1.0 + k * speed / a)) / k
+	# dv/dt = -felt_decel(v)  =>  distance = integral of v / felt_decel(v) dv.
+	var n := 200
+	var dv := speed / n
+	var d := 0.0
+	for i in n:
+		var v := (i + 0.5) * dv
+		d += v / felt_decel(v) * dv
+	return d
+
+
+## Putt speed (m/s) that rolls d metres on flat felt (inverse of roll_distance).
+static func speed_for_distance(d: float) -> float:
+	var lo := 0.0
+	var hi := 40.0
+	for i in 30:
+		var mid := (lo + hi) / 2
+		if roll_distance(mid) < d:
+			lo = mid
+		else:
+			hi = mid
+	return (lo + hi) / 2
+
+
+## Felt drag (m/s^2) on a ball rolling at v m/s, before the slow-speed brake.
+static func felt_decel(v: float) -> float:
+	var s := absf(v)
+	return ROLL_DECEL + ROLL_DRAG * s + ROLL_DRAG2 * s * s
 
 
 static func _material(friction: float, bounce: float) -> PhysicsMaterial:

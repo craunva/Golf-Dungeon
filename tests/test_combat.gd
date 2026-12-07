@@ -430,15 +430,15 @@ func _test_plain_hole() -> void:
 	_check(cp != null and cp.referee != null and cp.rules.enemies.is_empty(), "every hole has the rules and hearts, even with no enemies")
 	_check(game.glance_text().contains(CombatPlay.hearts_text(3, 3)) and game.glance_text().split("\n").size() == 1,
 			"the HUD line shows the hearts")
-	game.take_putt(Vector3.FORWARD, 1.0)
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.54))
 	await _wait(game, func(): return game.ball.at_rest)
 	_check(game.can_putt() and cp.rules.round == 2 and cp.mark_count() == 0, "no enemies: the next putt is ready the moment the ball stops")
-	game.take_putt(Vector3.FORWARD, 0.3)
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.05))
 	await _wait(game, func(): return game.ball.at_rest)
 	_check(game.strokes == 2 and cp.rules.player(1).strokes == 2, "strokes counted the same by the game and the rules")
 	for i in 3:
 		await _wait(game, func(): return game.can_putt(), 3.0)
-		game.take_putt(Vector3.BACK, 0.2)
+		game.take_putt(Vector3.BACK, BallPhysics.speed_for_distance(0.02))
 		await _wait(game, func(): return game.ball.at_rest)
 	var me := cp.rules.player(1)
 	_check(me.picked_up and me.hearts == 2 and not game.can_putt(), "stroking out (par + 3) picks the ball up and costs a heart")
@@ -521,7 +521,7 @@ func _test_knockdown() -> void:
 	var c: Cutout = cp.cutouts.values()[0]
 	var face := c.facing()
 	_check(face.distance_to(Vector3(0, 0, 1)) < 0.01, "r 0: the picture faces south, towards the tee")
-	game.take_putt(Vector3.FORWARD, 2.5)
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(2.79))
 	var hit := await _wait(game, func(): return c.knocked, 5.0)
 	_check(hit, "the putt tipped the slime over")
 	_check(CombatSound.last_played == "knock", "with a cardboard knock sound")
@@ -543,7 +543,7 @@ func _test_knockdown() -> void:
 	game = await _game(_hole([[CombatRules.SLIME, Vector3(0, 0, -1.5), 45]]))
 	cp = game.combat
 	c = cp.cutouts.values()[0]
-	game.take_putt(Vector3.FORWARD, 2.0)
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(2.5))
 	var t0 := Time.get_ticks_msec()
 	var side := 0.0
 	while Time.get_ticks_msec() - t0 < 3000 and game.ball.global_position.z > -1.45:
@@ -576,7 +576,7 @@ func _test_solo_fall() -> void:
 	# A fall during a stroke costs a heart.
 	game = await _game(HoleData.load_json("res://holes/test_hole.json"))
 	cp = game.combat
-	game.take_putt(Vector3.FORWARD, 0.5)
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.14))
 	game.ball.fell_out.emit()   # as if it went over an edge
 	await _wait(game, func(): return cp.rules.player(1).strokes > 0)
 	_check(cp.rules.player(1).hearts == 2 and cp.rules.player(1).strokes == 2, "falling off costs a heart and a stroke")
