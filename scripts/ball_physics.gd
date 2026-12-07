@@ -133,8 +133,9 @@ const ANGULAR_DAMP := 0.0
 ## crossing the opening along a chord, the ball falls freely; it is caught
 ## if it has dropped at least CUP_CATCH_DROP (m, its own radius: then it meets
 ## the far wall below its centre) before reaching the far rim. So the capture
-## speed is chord / sqrt(2 * CUP_CATCH_DROP / GRAVITY): about 1.6 m/s straight
-## through the centre, shrinking with the chord off centre (cup_capture_speed).
+## speed is chord / sqrt(2 * CUP_CATCH_DROP / GRAVITY): about 2.2 m/s straight
+## through the centre of the Walkabout-size cup (1.6 for a regulation one),
+## shrinking with the chord off centre (cup_capture_speed).
 ## Was a friendlier made-up curve (2.0 m/s at the centre, falloff 0.3), which
 ## caught balls a real cup would let roll across.
 const CUP_CATCH_DROP := 0.02135
@@ -253,7 +254,9 @@ static func speed_for_distance(d: float) -> float:
 
 ## Fastest a ball can cross the cup and still be caught (m/s), for a path
 ## `offset` metres from the cup centre (see CUP_CATCH_DROP).
-static func cup_capture_speed(offset: float, cup_radius := 0.054) -> float:
+static func cup_capture_speed(offset: float, cup_radius := -1.0) -> float:
+	if cup_radius < 0.0:
+		cup_radius = HoleBuilder.CUP_RADIUS
 	var half := sqrt(maxf(0.0, cup_radius * cup_radius - offset * offset))
 	return 2.0 * half / sqrt(2.0 * CUP_CATCH_DROP / GRAVITY)
 

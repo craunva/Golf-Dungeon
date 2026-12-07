@@ -9,7 +9,11 @@ extends RefCounted
 ## is a real hole cut through it.
 
 const BALL_RADIUS := 0.02135   # regulation golf ball
-const CUP_RADIUS := 0.054      # regulation cup (108 mm)
+## Cup (and pipe mouth) radius. 144 mm across, about 3.4 ball widths, as
+## measured in Casey's Walkabout recordings (2026-12-07); a regulation cup is
+## 108 mm (0.054), about 2.5 ball widths. Capture stays plain physics, so the
+## bigger opening is what makes holing out more forgiving.
+const CUP_RADIUS := 0.072
 const CUP_DEPTH := 0.10
 const BASE_THICKNESS := 0.35   # stone under the lowest tiles
 const WALL_HEIGHT := 0.15      # low stone rail, about 15 cm as in the style guide

@@ -31,7 +31,7 @@ func _run() -> void:
 func _test_outcome_map() -> void:
 	var cap := BallPhysics.cup_capture_speed(0.0)
 	var r := HoleBuilder.CUP_RADIUS
-	_check(absf(cap - 1.64) < 0.05, "a ball is caught up to about 1.6 m/s straight through the centre, as a real cup (%.2f)" % cap)
+	_check(absf(cap - 2.18) < 0.05, "a ball is caught up to about 2.2 m/s straight through the centre of the Walkabout-size cup (%.2f; a regulation cup is 1.64)" % cap)
 	_check(GolfBall.cup_outcome(0.5, 0.0, 0.0)[0] == GolfBall.CupMode.DROP, "slow and centred: clean drop")
 	_check(GolfBall.cup_outcome(cap * 0.9, 0.0, 0.0)[0] == GolfBall.CupMode.RATTLE, "just under capture speed: rattles in")
 	_check(GolfBall.cup_outcome(cap * 1.2, 0.0, 0.0)[0] == GolfBall.CupMode.LIP_OUT, "just over capture speed: lips out")
