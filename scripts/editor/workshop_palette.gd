@@ -26,20 +26,20 @@ func _build_ui() -> void:
 	tools.add_theme_constant_override("h_separation", 4)
 	tools.add_theme_constant_override("v_separation", 4)
 	col.add_child(tools)
-	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten"]:
+	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall"]:
 		var b := _button(t.capitalize(), func(): set_tool(t), 15, 34)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		_tool_buttons[t] = b
 		tools.add_child(b)
-	# The grid's tenth slot: Paste the last copy.
+	# The last slot: Paste the last copy.
 	_paste_button = _button("Paste", paste_clipboard, 15, 34)
 	_paste_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tools.add_child(_paste_button)
 	var shape_row := HBoxContainer.new()
 	shape_row.add_theme_constant_override("separation", 4)
-	for item in [["Fill floor", fill_shape.bind(false)], ["Fill on ground", fill_shape.bind(true)], ["", toggle_dome], ["Rails", rail_shape], ["Clear", clear_shape]]:
-		var sb := _button(item[0], item[1], 14, 34)
+	for item in [["Fill floor", fill_shape.bind(false)], ["Fill on ground", fill_shape.bind(true)], ["", toggle_dome], ["Rails", rail_shape], ["Wall", wall_shape], ["Clear", clear_shape]]:
+		var sb := _button(item[0], item[1], 13, 34)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if item[0] == "":
 			_dome_button = sb
@@ -47,6 +47,26 @@ func _build_ui() -> void:
 	shape_row.visible = false
 	_shape_row = shape_row
 	col.add_child(shape_row)
+	# Wall tool: the current wall's settings.
+	var wall_box := VBoxContainer.new()
+	wall_box.add_theme_constant_override("separation", 2)
+	_wall_label = UIStyle.label("", 14, UIStyle.GOLD)
+	wall_box.add_child(_wall_label)
+	var wall_row := HBoxContainer.new()
+	wall_row.add_theme_constant_override("separation", 3)
+	for item in [["Lower", adjust_wall.bind("height", -0.05)], ["Higher", adjust_wall.bind("height", 0.05)],
+			["Thinner", adjust_wall.bind("thickness", -0.02)], ["Thicker", adjust_wall.bind("thickness", 0.02)],
+			["Loop", adjust_wall.bind("loop")], ["- Point", adjust_wall.bind("point")], ["Delete", adjust_wall.bind("delete")]]:
+		var wb := _button(item[0], item[1], 12, 32)
+		wb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if item[0] == "Loop":
+			_wall_loop_button = wb
+			wb.toggle_mode = true
+		wall_row.add_child(wb)
+	wall_box.add_child(wall_row)
+	wall_box.visible = false
+	_wall_row = wall_box
+	col.add_child(wall_box)
 	var smooth_row := HBoxContainer.new()
 	smooth_row.add_theme_constant_override("separation", 4)
 	_smooth_heights_button = _button("", func(): smooth_heights = not smooth_heights; _refresh_ui(), 14, 34)
@@ -737,6 +757,11 @@ func _refresh_ui() -> void:
 		_smooth_row.visible = tool == "smooth"
 		_smooth_heights_button.text = "Heights: %s" % ("on" if smooth_heights else "off")
 		_smooth_edges_button.text = "Round edges: %s" % ("on" if smooth_edges else "off")
+	if _wall_row:
+		var ws := wall_summary()
+		_wall_row.visible = tool == "wall" and ws != ""
+		_wall_label.text = ws
+		_wall_loop_button.button_pressed = CurveWall.is_closed(current_wall()) if ws != "" else false
 	if _shape_row:
 		_shape_row.visible = tool == "shape" and shape.size() >= 3
 		_dome_button.text = "Top: dome" if shape_dome else "Top: flat"
@@ -763,6 +788,8 @@ func _refresh_ui() -> void:
 			how = "turn %d° · height %s m" % [rotation_deg, snappedf(fine_height(), 0.001)]
 		if tool in ["slope", "smooth", "flatten"]:
 			how = "radius %s m%s" % [slope_radius, " · snap 5 cm" if snap else ""]
+		elif tool == "wall":
+			how = "draw a line, drag the handles"
 		elif tool == "shape":
 			how = ("dome" if shape_dome else "flat top, skirt %s m" % slope_radius) + (" · fill height %s m" % snappedf(fine_height(), 0.001))
 		status_label.text = "%s · %s · %s · 1:%d%s\n%s" % [

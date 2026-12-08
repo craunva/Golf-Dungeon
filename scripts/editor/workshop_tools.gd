@@ -163,6 +163,8 @@ func tool_at(p: Vector3, first: bool) -> bool:
 				_draw_shape_line(_draw_points, false)
 				return true
 			return slope_pull(p.y)
+		"wall":
+			return wall_at(p, first)
 		"select":
 			if first:
 				_sel_start = cell
@@ -223,6 +225,13 @@ func pick_up(world: Vector3, hand: String) -> bool:
 	if o >= 0:
 		var obj: Dictionary = edit.hole.objects[o]
 		_carried = {"kind": "object", "index": o, "hand": hand, "r": int(obj.r), "type": obj.type}
+		if CurveWall.is_wall(obj):
+			# Carried by where it was grabbed, not its middle.
+			var gp := hole_point(world)
+			_carried.off = CurveWall.centre(obj) - Vector2(gp.x, gp.z)
+			_carried.params = (obj.params as Dictionary).duplicate(true)
+			_carried.r0 = int(obj.r)
+			wall_index = o
 		_ghost_key = ""
 		return true
 	var i := grab_tile_at(world)
@@ -266,7 +275,8 @@ func drop_at(world: Vector3) -> bool:
 			_set_status(why)
 			ok = false
 		else:
-			ok = edit.move_object(_carried.index, Vector2(p.x, p.z), _carried.r, snap, p.y, free_y_at(p, _carried.type))
+			var off: Vector2 = _carried.get("off", Vector2.ZERO)
+			ok = edit.move_object(_carried.index, Vector2(p.x, p.z) + off, _carried.r, snap, p.y, free_y_at(p, _carried.type))
 			if _carried.type in MovingPart.TYPES or _carried.type in ["patroller", "pipe"]:
 				part_index = _carried.index
 	_carried = {}
@@ -779,15 +789,216 @@ func _outline_height(q: Vector2) -> float:
 	return _draw_y if is_nan(t) else t
 
 
+# --- Wall tool (curved walls) -------------------------------------------------
+
+## How close (hole metres) the tip must be to a handle or a wall to grab it:
+## about 2 cm on the model at any zoom, at least 12 cm in the hole.
+func wall_reach() -> float:
+	return maxf(0.12, 0.02 / table_scale())
+
+
+func wall_at(p: Vector3, first: bool) -> bool:
+	var xz := Vector2(p.x, p.z)
+	if first:
+		_wall_drag = {}
+		_wall_drawing = false
+		var near := edit.curve_point_near(xz, wall_reach())
+		if near.is_empty():
+			# On a wall between its handles: add a handle there.
+			var o := edit.object_near(xz, wall_reach() * 0.6)
+			if o >= 0 and CurveWall.is_wall(edit.hole.objects[o]):
+				var k := edit.insert_curve_point(o, xz)
+				if k >= 0:
+					near = {"wall": o, "point": k}
+		if not near.is_empty():
+			_wall_drag = near
+			wall_index = int(near.wall)
+			wall_point = int(near.point)
+			_refresh_ui()
+			return true
+		_wall_drawing = true
+		_wall_y = p.y
+		_wall_points = PackedVector2Array([xz])
+		_draw_wall_line()
+		return true
+	if not _wall_drag.is_empty():
+		return edit.set_curve_point(int(_wall_drag.wall), int(_wall_drag.point), xz)
+	if _wall_drawing:
+		if _wall_points[_wall_points.size() - 1].distance_to(xz) >= 0.02:
+			_wall_points.append(xz)
+			_draw_wall_line()
+		return true
+	return false
+
+
+## Trigger let go: finish the line being drawn into a wall, or end a drag.
+func wall_release() -> void:
+	if not _wall_drag.is_empty():
+		_wall_drag = {}
+		_autosave()
+		return
+	if not _wall_drawing:
+		return
+	_wall_drawing = false
+	var made := CurveWall.from_stroke(_wall_points)
+	_wall_points = PackedVector2Array()
+	_draw_wall_line()
+	if made.is_empty():
+		_set_status("Too short for a wall: drag a longer line.")
+		return
+	var i := edit.add_curve_wall(made.points, made.closed, _wall_y)
+	if i >= 0:
+		wall_index = i
+		wall_point = -1
+		_set_status("Curved wall made%s. Drag its handles to reshape it." % (" (a loop)" if made.closed else ""))
+	_refresh_ui()
+
+
+## The current wall's object, or {} (it may have been removed or undone).
+func current_wall() -> Dictionary:
+	if wall_index < 0 or wall_index >= edit.hole.objects.size() or not CurveWall.is_wall(edit.hole.objects[wall_index]):
+		return {}
+	return edit.hole.objects[wall_index]
+
+
+func wall_summary() -> String:
+	var o := current_wall()
+	if o.is_empty():
+		return ""
+	return "Wall: %d cm high, %d cm thick, %.1f m%s" % [roundi(CurveWall.height_of(o) * 100), roundi(CurveWall.thickness_of(o) * 100),
+			CurveWall.length_of(o), ", loop" if CurveWall.is_closed(o) else ""]
+
+
+## Palette steps for the current wall: "height" / "thickness" by step (m),
+## "loop" toggles, "point" removes the last grabbed handle, "delete" the wall.
+func adjust_wall(key: String, step := 0.0) -> bool:
+	var o := current_wall()
+	if o.is_empty():
+		return false
+	var done := false
+	match key:
+		"height":
+			done = edit.set_object_param(wall_index, "height", snappedf(clampf(CurveWall.height_of(o) + step, CurveWall.MIN_HEIGHT, CurveWall.MAX_HEIGHT), 0.001))
+		"thickness":
+			done = edit.set_object_param(wall_index, "thickness", snappedf(clampf(CurveWall.thickness_of(o) + step, CurveWall.MIN_THICKNESS, CurveWall.MAX_THICKNESS), 0.001))
+		"loop":
+			if (o.params.get("points", []) as Array).size() < 3:
+				_set_status("A loop needs at least three handles.")
+				return false
+			done = edit.set_object_param(wall_index, "closed", not CurveWall.is_closed(o))
+		"point":
+			done = edit.remove_curve_point(wall_index, wall_point)
+			if done:
+				wall_point = -1
+			else:
+				_set_status("Grab a handle first (a wall keeps at least two, a loop three).")
+		"delete":
+			done = edit.remove_object(wall_index)
+			if done:
+				wall_index = -1
+				wall_point = -1
+	if done:
+		_autosave()
+	_refresh_ui()
+	return done
+
+
+## A closed wall round the Shape tool's outline.
+func wall_shape() -> int:
+	if shape.size() < 3:
+		return -1
+	var pts := CurveWall.simplify(shape, CurveWall.SIMPLIFY)
+	if pts.size() > 3 and pts[pts.size() - 1].distance_to(pts[0]) < CurveWall.MIN_GAP:
+		pts.remove_at(pts.size() - 1)
+	var i := edit.add_curve_wall(pts, true, _draw_y)
+	if i >= 0:
+		wall_index = i
+		_set_status("Walled the outline. Pick the Wall tool to reshape it.")
+	_refresh_ui()
+	return i
+
+
+func _draw_wall_line() -> void:
+	if shape_line == null:
+		_draw_shape_line(PackedVector2Array(), false)
+	if _wall_points.size() < 2:
+		if tool == "wall":
+			shape_line.mesh = null
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINE_STRIP)
+	for q in _wall_points:
+		st.add_vertex(Vector3(q.x, _outline_height(q) + 0.03, q.y))
+	shape_line.mesh = st.commit()
+
+
+## Handles on every curved wall's points while the Wall tool is picked
+## (gold; the current wall's in white), redrawn when the hole or zoom changes.
+func _update_wall_handles() -> void:
+	var on := tool == "wall"
+	var key := "%s:%d:%d:%s" % [on, wall_index, wall_point, snappedf(table_scale(), 0.001)]
+	if on:
+		var walls := []
+		for o in edit.hole.objects:
+			if CurveWall.is_wall(o):
+				walls.append(o)
+		key += ":%d" % hash(walls)
+	if key == _handles_key:
+		return
+	_handles_key = key
+	if wall_handles == null:
+		wall_handles = MeshInstance3D.new()
+		wall_handles.name = "WallHandles"
+		wall_handles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.vertex_color_use_as_albedo = true
+		mat.no_depth_test = true
+		wall_handles.material_override = mat
+		content.add_child(wall_handles)
+	wall_handles.visible = on
+	if not on:
+		return
+	var size := maxf(0.04, 0.006 / table_scale())
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var layout := edit.get_layout()
+	var layers := edit.get_layers()
+	var any := false
+	for i in edit.hole.objects.size():
+		var o: Dictionary = edit.hole.objects[i]
+		if not CurveWall.is_wall(o):
+			continue
+		var cp := CurveWall.control_points(o)
+		var ys := CurveWall.floor_heights(o, cp, layout, layers)
+		var top := CurveWall.height_of(o)
+		for k in cp.size():
+			var col := Color(0.4, 0.85, 1.0) if i == wall_index and k == wall_point else (Color.WHITE if i == wall_index else Color(0.95, 0.75, 0.25))
+			st.set_color(col)
+			var c := Vector3(cp[k].x, ys[k] + top + size, cp[k].y)
+			# A small diamond (octahedron).
+			var v := [c + Vector3(size, 0, 0), c + Vector3(0, 0, size), c + Vector3(-size, 0, 0), c + Vector3(0, 0, -size)]
+			for side in 4:
+				for tip in [c + Vector3(0, size, 0), c - Vector3(0, size, 0)]:
+					st.add_vertex(v[side])
+					st.add_vertex(v[(side + 1) % 4])
+					st.add_vertex(tip)
+			any = true
+	wall_handles.mesh = st.commit() if any else null
+
+
 func set_tool(t: String) -> void:
 	_pipe_pending = -1
 	tool = t
 	_ghost_key = ""
+	_wall_drawing = false
+	_wall_drag = {}
 	_refresh_ui()
+	_update_wall_handles()
 
 
 func next_tool() -> void:
-	var tools := ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten"]
+	var tools := ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall"]
 	set_tool(tools[(tools.find(tool) + 1) % tools.size()])
 
 
@@ -848,6 +1059,7 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 		if slope_cursor:
 			slope_cursor.visible = false
 		return
+	_update_wall_handles()
 	var p := hole_point(world)
 	var cell := cell_of(p)
 	edge_cursor.visible = false
@@ -871,7 +1083,8 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			_show_ghost("tile", t, _carried.r, edit.fits(t, cell.x, cell.y, _carried.r))
 			ghost.position = HoleData.cell_center(cell.x, _carried.layer, cell.y)
 		else:
-			var xz := HoleEdit.snap_xz(Vector2(p.x, p.z)) if snap else Vector2(p.x, p.z)
+			var off: Vector2 = _carried.get("off", Vector2.ZERO)
+			var xz := HoleEdit.snap_xz(Vector2(p.x, p.z) + off) if snap else Vector2(p.x, p.z) + off
 			_show_ghost("object", _carried.type, _carried.r, _carried.type != "cup" or edit.cup_spot_problem(xz) == "")
 			_place_object_ghost(xz, p, _carried.type)
 		return
@@ -1055,6 +1268,13 @@ func _show_ghost(kind: String, id: String, r: int, fits: bool, clip := {}) -> vo
 		h = HoleEdit.clip_hole(SmallTiles.clip(id, r))
 	elif kind == "tile":
 		h.add_tile(id, 0, 0, 0, r)
+	elif id == CurveWall.TYPE and _carried.has("params"):
+		# The carried wall itself, turned by how far the stick has turned it.
+		var wp: Dictionary = (_carried.params as Dictionary).duplicate(true)
+		wp.erase("base")
+		wp.offset = [0.0, 0.0]
+		wp.points = HoleEdit._turned_points(wp.get("points", []), r - int(_carried.get("r0", 0)))
+		h.add_object(id, 0, 0, 0, 0, wp)
 	else:
 		h.add_object(id, 0, 0, 0, r, (HoleEdit.OBJECTS.get(id, {}) as Dictionary).duplicate(true))
 	var holder := Node3D.new()

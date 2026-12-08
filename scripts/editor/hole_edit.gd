@@ -483,6 +483,8 @@ static func _rotate_clip_once(clip: Dictionary) -> Dictionary:
 			var tv: Array = o.params.get("to", [0.0, -2.0])
 			var tr := TileCatalog.rotate_point(Vector2(float(tv[0]), float(tv[1])), 90)
 			o.params.to = [snappedf(tr.x, 0.001), snappedf(tr.y, 0.001)]
+		if CurveWall.is_wall(o) and o.get("params") is Dictionary:
+			o.params.points = _turned_points(o.params.get("points", []), 90)
 		if o.type == "rail" and o.get("params") is Dictionary:
 			# A freestanding rail's ends are unrotated metres from its centre.
 			for k in ["a", "b"]:
@@ -535,6 +537,11 @@ static func mirror_clip(clip: Dictionary) -> Dictionary:
 			for k in ["a", "b", "to"]:
 				if o.params.has(k) and o.params[k] is Array and (o.params[k] as Array).size() == 2:
 					o.params[k] = [-float(o.params[k][0]), float(o.params[k][1])]
+			if CurveWall.is_wall(o):
+				var mp := []
+				for q in o.params.get("points", []):
+					mp.append([-float(q[0]), float(q[1])])
+				o.params.points = mp
 		out.objects.append({"o": o, "xz": Vector2(-item.xz.x, item.xz.y)})
 	return out
 
@@ -1700,8 +1707,12 @@ func move_object(i: int, xz: Vector2, r: float, snap := true, hint := NAN, free_
 	var o: Dictionary = hole.objects[i]
 	if not o.has("params") or not (o.params is Dictionary):
 		o.params = {}
+	var deg := snap_deg(r) if snap else roundi(r)
+	if CurveWall.is_wall(o):
+		# Its points are not turned by r, so turn them here.
+		o.params.points = _turned_points(o.params.get("points", []), deg - int(o.r))
 	_seat_object(o, xz, hint, free_y)
-	_set_object_xz(o, xz, snap_deg(r) if snap else roundi(r))
+	_set_object_xz(o, xz, deg)
 	_done()
 	return true
 
@@ -1715,12 +1726,121 @@ func remove_object(i: int) -> bool:
 	return true
 
 
+# --- Curved walls (CurveWall; Casey, 2026-12-08) ------------------------------
+
+static func _turned_points(points: Array, deg: int) -> Array:
+	var out := []
+	for q in points:
+		var v := TileCatalog.rotate_point(Vector2(float(q[0]), float(q[1])), deg)
+		out.append([snappedf(v.x, 0.001), snappedf(v.y, 0.001)])
+	return out
+
+
+## A curved wall through `points` (hole metres), standing on the floor
+## nearest `hint` (the height it was drawn at). Returns its object index.
+func add_curve_wall(points: PackedVector2Array, closed := false, hint := NAN, height := CurveWall.DEFAULT_HEIGHT, thickness := CurveWall.DEFAULT_THICKNESS) -> int:
+	if points.size() < 2:
+		return -1
+	var c := CurveWall.middle(points)
+	_begin()
+	var o := {"type": CurveWall.TYPE, "x": 0, "y": level_at(points[0]), "z": 0, "r": 0,
+			"params": {"closed": closed and points.size() >= 3, "height": height, "thickness": thickness}}
+	# Base: the floor under its first point nearest where it was drawn.
+	var f := floor_for_object(points[0], hint)
+	if is_nan(f):
+		f = get_layout().floor_at(points[0])
+	if not is_nan(f) and absf(f - o.y * TileCatalog.STEP) > 1e-4:
+		o.params.base = snappedf(f, 0.0001)
+	_set_object_xz(o, c, 0)
+	o.params.points = CurveWall.relative(points, CurveWall.centre(o))
+	hole.objects.append(o)
+	_done()
+	return hole.objects.size() - 1
+
+
+## Move control point k of curved wall i to xz (hole metres).
+func set_curve_point(i: int, k: int, xz: Vector2) -> bool:
+	if i < 0 or i >= hole.objects.size() or not CurveWall.is_wall(hole.objects[i]):
+		return false
+	var o: Dictionary = hole.objects[i]
+	var pts: Array = o.params.get("points", [])
+	if k < 0 or k >= pts.size():
+		return false
+	var rel := xz - CurveWall.centre(o)
+	var v := [snappedf(rel.x, 0.001), snappedf(rel.y, 0.001)]
+	if pts[k] == v:
+		return false
+	_begin()
+	pts[k] = v
+	_done()
+	return true
+
+
+## Remove control point k (a wall keeps at least two, a loop three).
+func remove_curve_point(i: int, k: int) -> bool:
+	if i < 0 or i >= hole.objects.size() or not CurveWall.is_wall(hole.objects[i]):
+		return false
+	var o: Dictionary = hole.objects[i]
+	var pts: Array = o.params.get("points", [])
+	if k < 0 or k >= pts.size() or pts.size() <= (3 if CurveWall.is_closed(o) else 2):
+		return false
+	_begin()
+	pts.remove_at(k)
+	_done()
+	return true
+
+
+## Add a control point on curved wall i where it passes nearest xz.
+## Returns the new point's number, or -1.
+func insert_curve_point(i: int, xz: Vector2) -> int:
+	if i < 0 or i >= hole.objects.size() or not CurveWall.is_wall(hole.objects[i]):
+		return -1
+	var o: Dictionary = hole.objects[i]
+	var cp := CurveWall.control_points(o)
+	var closed := CurveWall.is_closed(o)
+	var best := -1
+	var best_d := INF
+	for k in (cp.size() if closed else cp.size() - 1):
+		var a := cp[k]
+		var b := cp[(k + 1) % cp.size()]
+		var d := Geometry2D.get_closest_point_to_segment(xz, a, b).distance_to(xz)
+		if d < best_d:
+			best_d = d
+			best = k
+	if best < 0 or cp.size() >= CurveWall.MAX_POINTS:
+		return -1
+	_begin()
+	var rel := xz - CurveWall.centre(o)
+	(o.params.points as Array).insert(best + 1, [snappedf(rel.x, 0.001), snappedf(rel.y, 0.001)])
+	_done()
+	return best + 1
+
+
+## The control point of any curved wall nearest xz within `radius`:
+## {wall, point} or {}.
+func curve_point_near(xz: Vector2, radius: float) -> Dictionary:
+	var out := {}
+	var best := radius
+	for i in hole.objects.size():
+		var o: Dictionary = hole.objects[i]
+		if not CurveWall.is_wall(o):
+			continue
+		var cp := CurveWall.control_points(o)
+		for k in cp.size():
+			var d := cp[k].distance_to(xz)
+			if d <= best:
+				best = d
+				out = {"wall": i, "point": k}
+	return out
+
+
 ## The object nearest a point, within `radius` metres, or -1.
 func object_near(xz: Vector2, radius := 0.4) -> int:
 	var best := -1
 	var best_d := radius
 	for i in hole.objects.size():
-		var d := object_xz(hole.objects[i]).distance_to(xz)
+		var o: Dictionary = hole.objects[i]
+		var d := CurveWall.distance_to(o, xz) if CurveWall.is_wall(o) else object_xz(o).distance_to(xz)
 		if d <= best_d:
 			best_d = d
 			best = i

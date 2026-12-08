@@ -419,6 +419,15 @@ func _object_room(p: Vector2, c: Vector2i) -> float:
 			room = minf(room, Geometry2D.get_closest_point_to_segment(p, o.a, o.b).distance_to(p) - float(o.get("half", HoleBuilder.WALL_THICKNESS / 2)))
 		elif o.kind == "circle":
 			room = minf(room, p.distance_to(o.c) - o.r)
+		elif o.kind == "polyline":
+			var bx: Rect2 = o.box
+			var dx := maxf(maxf(bx.position.x - p.x, p.x - bx.end.x), 0.0)
+			var dz := maxf(maxf(bx.position.y - p.y, p.y - bx.end.y), 0.0)
+			if Vector2(dx, dz).length() - float(o.half) >= room:
+				continue
+			var pts: PackedVector2Array = o.pts
+			for i in pts.size() - 1:
+				room = minf(room, Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1]).distance_to(p) - float(o.half))
 		else:
 			var q: Vector2 = (p - o.c).rotated(-o.rot)
 			room = minf(room, maxf(absf(q.x) - o.half.x, absf(q.y) - o.half.y))
@@ -759,6 +768,8 @@ static func _object_height(o: Dictionary) -> float:
 			return MovingPart.GATE_HEIGHT + float(params.get("lift", 0.35))
 		"slime", "caster", "patroller", "shield_wall", "troll_bowler":
 			return Cutout.HEIGHT
+		"curve_wall":
+			return CurveWall.height_of(o)
 	return 1.0
 
 
@@ -774,7 +785,7 @@ func _collect_obstacles() -> void:
 				obstacles.append({"kind": "rect", "c": origin + TileCatalog.rotate_point(e, tile.r), "half": Vector2.ONE * POST_HALF, "rot": 0.0})
 	for o in hole.objects:
 		var params: Dictionary = o.get("params", {})
-		if params.has("base"):
+		if params.has("base") and not CurveWall.is_wall(o):
 			# Placed at a free height: skip it when the ball rolls under it
 			# (a ball is 4.3 cm tall) or it is sunk below the floor.
 			var off0: Array = params.get("offset", [0, 0])
@@ -800,6 +811,14 @@ func _collect_obstacles() -> void:
 				if thick >= HoleBuilder.WALL_THICKNESS:
 					for e in [pa, pb]:
 						obstacles.append({"kind": "rect", "c": cc + Vector2(float(e[0]), float(e[1])), "half": Vector2.ONE * POST_HALF, "rot": 0.0})
+			"curve_wall":
+				# One polyline (with its box, so far points skip it quickly).
+				var cpts := CurveWall.samples(o, 0.1)
+				if cpts.size() >= 2:
+					var box := Rect2(cpts[0], Vector2.ZERO)
+					for q in cpts:
+						box = box.expand(q)
+					obstacles.append({"kind": "polyline", "pts": cpts, "box": box, "half": CurveWall.thickness_of(o) / 2})
 			"rock":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.18)) * 1.15})
 			"barrel", "urn":

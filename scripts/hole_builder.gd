@@ -368,6 +368,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				if thick >= WALL_THICKNESS:
 					for end in [ra, rb]:
 						_add_post(root, end, base_y, theme)
+			"curve_wall":
+				# A freely drawn curved wall (CurveWall): one smooth trimesh
+				# on the rails' body, following the floor.
+				CurveWall.build(walls, o, layout, sculpt_layers, theme)
 			"gate", "sliding_wall", "piston":
 				# Moving parts: their own animated bodies (MovingPart).
 				var mxf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))

@@ -1,0 +1,327 @@
+extends SceneTree
+## Curved walls (CurveWall, the workshop's Wall tool):
+##   godot --headless --fixed-fps 90 --path . -s res://tests/test_curve_wall.gd
+## The curve through the points, turning a drawn stroke into handles, edits
+## (add, move, insert, remove a point, turn, mirror, undo, save), that the
+## wall follows the floor up a slope, that the ball bounces off it like a
+## rail and rides round a curve without snagging, that the planner goes
+## round it, and the Wall tool on the VR bench.
+
+var failures := 0
+const Workshop := preload("res://scripts/editor/workshop.gd")
+const WorkshopBase := preload("res://scripts/editor/workshop_base.gd")
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_test_spline()
+	_test_stroke()
+	_test_edits()
+	_test_planner()
+	await _test_follows_floor()
+	await _test_bounce()
+	await _test_ride()
+	await _test_bench()
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+
+## A 3 x 3 plaza room (6 m square, centre at the origin).
+func _room() -> HoleData:
+	var h := HoleData.new()
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			h.add_tile("plaza", x, 0, z)
+	return h
+
+
+func _wall(h: HoleData, pts: Array, closed := false, extra := {}) -> Dictionary:
+	var p := {"points": pts, "closed": closed, "offset": [0.0, 0.0]}
+	p.merge(extra, true)
+	h.add_object(CurveWall.TYPE, 0, 0, 0, 0, p)
+	return h.objects[h.objects.size() - 1]
+
+
+func _arc_points(c: Vector2, r: float, a0: float, a1: float, n: int) -> Array:
+	var out := []
+	for i in n + 1:
+		var a := lerpf(a0, a1, float(i) / n)
+		out.append([c.x + cos(a) * r, c.y + sin(a) * r])
+	return out
+
+
+func _test_spline() -> void:
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(1, 0.5), Vector2(2, 0), Vector2(3, 1)])
+	var s := CurveWall.spline(pts, false, 0.04)
+	var through := true
+	for p in pts:
+		var best := INF
+		for q in s:
+			best = minf(best, q.distance_to(p))
+		through = through and best < 0.005
+	_check(through, "the curve passes through every handle")
+	var gap := 0.0
+	for i in s.size() - 1:
+		gap = maxf(gap, s[i].distance_to(s[i + 1]))
+	_check(gap <= 0.05, "facets are short (longest %.3f m)" % gap)
+	var loop := CurveWall.spline(pts, true, 0.04)
+	_check(loop[0].distance_to(loop[loop.size() - 1]) < 1e-4 and loop.size() > s.size(), "a loop closes on itself")
+
+
+func _test_stroke() -> void:
+	var circle := PackedVector2Array()
+	for i in 121:
+		var a := TAU * i / 120.0
+		circle.append(Vector2(cos(a), sin(a)) * 1.5 + Vector2(0.01 * sin(i * 7.0), 0))
+	var made := CurveWall.from_stroke(circle)
+	_check(not made.is_empty() and made.closed, "a stroke that ends where it started becomes a loop")
+	_check(made.points.size() >= 8 and made.points.size() <= 40, "a dense circle stroke turns into a handful of handles (%d)" % made.points.size())
+	var line := PackedVector2Array()
+	for i in 50:
+		line.append(Vector2(i * 0.05, 0))
+	var ml := CurveWall.from_stroke(line)
+	_check(not ml.closed and ml.points.size() == 2, "a straight stroke becomes a two-handle wall (%d)" % ml.points.size())
+	_check(CurveWall.from_stroke(PackedVector2Array([Vector2.ZERO, Vector2(0.1, 0)])).is_empty(), "a tiny stroke is refused")
+
+
+func _test_edits() -> void:
+	var ed := HoleEdit.new(_room())
+	var pts := PackedVector2Array([Vector2(-1, 1), Vector2(0, 0), Vector2(1, 1)])
+	var undo0 := ed._undo.size()
+	var i := ed.add_curve_wall(pts, false)
+	var o: Dictionary = ed.hole.objects[i]
+	var cp := CurveWall.control_points(o)
+	_check(i >= 0 and cp.size() == 3 and cp[1].distance_to(Vector2.ZERO) < 0.002, "add_curve_wall keeps the handles where they were drawn")
+	_check(ed._undo.size() == undo0 + 1, "adding a wall is one undo step")
+	_check(ed.object_near(Vector2(0.5, 0.25), 0.1) == i, "a wall is picked by its line, not its middle")
+	_check(ed.set_curve_point(i, 1, Vector2(0, -0.5)) and CurveWall.control_points(ed.hole.objects[i])[1].distance_to(Vector2(0, -0.5)) < 0.002, "a handle moves")
+	var k := ed.insert_curve_point(i, Vector2(0.5, 0.2))
+	_check(k == 2 and (ed.hole.objects[i].params.points as Array).size() == 4, "a handle is added between the nearest two")
+	_check(ed.remove_curve_point(i, k) and (ed.hole.objects[i].params.points as Array).size() == 3, "a handle is removed")
+	_check(ed.set_object_param(i, "height", 0.3) and is_equal_approx(CurveWall.height_of(ed.hole.objects[i]), 0.3), "height is a setting")
+	# Save and load keep it.
+	var back := HoleData.from_dict(JSON.parse_string(JSON.stringify(ed.hole.to_dict())))
+	var bo: Dictionary = back.objects[i]
+	var bcp := CurveWall.control_points(bo)
+	_check(CurveWall.is_wall(bo) and bcp.size() == 3 and bcp[1].distance_to(Vector2(0, -0.5)) < 0.002, "a curved wall survives saving and loading")
+	# Turning and mirroring a clip turn its handles.
+	var clip := {"tiles": [], "edges": [], "squares": [], "square_rails": [], "objects": [{"o": ed.hole.objects[i].duplicate(true), "xz": Vector2.ZERO}]}
+	var turned: Dictionary = HoleEdit.rotate_clip(clip, 1).objects[0].o
+	var tp: Array = turned.params.points
+	var v0 := TileCatalog.rotate_point(Vector2(-1, 1) - CurveWall.centre(ed.hole.objects[i]), 90)
+	_check(Vector2(float(tp[0][0]), float(tp[0][1])).distance_to(v0) < 0.002, "turning a selection turns the wall's handles")
+	var mirrored: Dictionary = HoleEdit.mirror_clip(clip).objects[0].o
+	var mp: Array = mirrored.params.points
+	var op: Array = ed.hole.objects[i].params.points
+	_check(is_equal_approx(float(mp[0][0]), -float(op[0][0])) and is_equal_approx(float(mp[0][1]), float(op[0][1])), "mirroring flips the handles")
+	# Carrying turns it with the stick (its handles turn, the middle moves).
+	var before := CurveWall.control_points(ed.hole.objects[i])
+	ed.move_object(i, CurveWall.centre(ed.hole.objects[i]) + Vector2(2, 0), 90, false)
+	var after := CurveWall.control_points(ed.hole.objects[i])
+	_check(absf(after[0].distance_to(after[2]) - before[0].distance_to(before[2])) < 0.003, "moving and turning a wall keeps its shape")
+	ed.undo()
+	_check(CurveWall.control_points(ed.hole.objects[i])[0].distance_to(before[0]) < 0.003, "undo puts it back")
+	# A file with junk in it does not break anything.
+	var junk := {"type": CurveWall.TYPE, "x": 0, "y": 0, "z": 0, "r": 0, "params": {"points": [["a", 2], [1e9, 0], 5, [0, 0]]}}
+	_check(CurveWall.control_points(junk).size() == 2 and CurveWall.samples(junk).size() < 2000, "bad handles in a file are skipped or pulled in")
+
+
+func _test_planner() -> void:
+	var h := _room()
+	_wall(h, [[-3.0, 0.0], [3.0, 0.0]], false, {"thickness": 0.08})
+	var pl := HolePlanner.new(h)
+	_check(pl._object_room(Vector2(0.5, 0.0), Vector2i(0, 0)) < 0.0, "the planner sees the wall as solid")
+	_check(pl._object_room(Vector2(0.5, 0.5), Vector2i(0, 0)) > 0.4, "and leaves room beside it")
+
+
+## World of its own with the hole built in it.
+func _build(h: HoleData) -> Node3D:
+	var world := Node3D.new()
+	root.add_child(world)
+	HoleBuilder.build(h, world)
+	await _frames(3)
+	return world
+
+
+func _ray_down(world: Node3D, x: float, z: float, mask := 0xFFFFFFFF) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 5, z), Vector3(x, -5, z), mask)
+	return world.get_world_3d().direct_space_state.intersect_ray(q)
+
+
+func _test_follows_floor() -> void:
+	# A wall drawn up the ramp tile: its top stays the same height above the
+	# floor all the way.
+	var h := HoleData.new()
+	h.add_tile("ramp", 0, 0, 0, 0)
+	var r0 := Vector2(0.6, 0.9)
+	var r1 := Vector2(0.6, -2.9)
+	_wall(h, [[r0.x, r0.y], [r1.x, r1.y]], false, {"height": 0.15})
+	var world: Node3D = await _build(h)
+	var lay := HoleLayout.new(h)
+	var worst := 0.0
+	var lift := 0.0
+	for i in 9:
+		var p := r0.lerp(r1, i / 8.0)
+		var hit := _ray_down(world, p.x, p.y)
+		var fl := lay.floor_at(p)
+		if hit.is_empty() or is_nan(fl):
+			worst = INF
+			continue
+		worst = maxf(worst, absf(hit.position.y - fl - 0.15))
+		lift = maxf(lift, fl)
+	_check(worst < 0.01 and lift > 0.3, "the wall's top follows the floor up the ramp (worst %.3f m off, climbs %.2f m)" % [worst, lift])
+	world.queue_free()
+
+
+func _ball(world: Node3D, at: Vector3) -> GolfBall:
+	var b := GolfBall.new()
+	b.out_of_bounds_y = -5.0
+	world.add_child(b)
+	b.place(at)
+	await _frames(5)
+	return b
+
+
+func _test_bounce() -> void:
+	var h := _room()
+	_wall(h, [[-1.5, -1.0], [1.5, -1.0]])
+	var world: Node3D = await _build(h)
+	var b: GolfBall = await _ball(world, Vector3(0, 0, 0.0))
+	b.putt(Vector3.FORWARD, 2.5)
+	var hit_speed := 0.0
+	var back := 0.0
+	var prev_z := 0.5
+	for i in 180:
+		await physics_frame
+		var v := b.linear_velocity
+		if v.z < -0.05:
+			hit_speed = -v.z
+		elif v.z > 0.05 and back == 0.0:
+			back = v.z
+			break
+		prev_z = b.global_position.z
+	var ratio := back / maxf(hit_speed, 0.001)
+	print("bounce: in %.2f m/s, out %.2f m/s (%.0f%%)" % [hit_speed, back, ratio * 100])
+	_check(ratio > 0.5 and ratio < 0.8, "the ball comes back off a curved wall like a rail (%.0f%%, rails %.0f%%)" % [ratio * 100, BallPhysics.WALL_BOUNCE * 100])
+	world.queue_free()
+
+
+func _floor_gap(world: Node3D, p: Vector3) -> float:
+	var hit := _ray_down(world, p.x, p.z, HoleBuilder.FLOOR_LAYER)
+	return INF if hit.is_empty() else p.y - hit.position.y - GolfBall.RADIUS
+
+
+func _test_ride() -> void:
+	# A quarter circle of radius 1.5 m drawn with 7 handles, centre (1.5, 1.0):
+	# from (0, 1) heading north it turns the ball east.
+	var h := _room()
+	var c := Vector2(1.5, 1.0)
+	var r := 1.5
+	var th := 0.08
+	_wall(h, _arc_points(c, r, PI, PI * 1.5, 6), false, {"thickness": th})
+	var world: Node3D = await _build(h)
+	var face := r - th / 2
+	for speed in [1.5, 3.0]:
+		var b: GolfBall = await _ball(world, Vector3(c.x - face + GolfBall.RADIUS + 0.003, 0, 1.4))
+		b.putt(Vector3.FORWARD, speed)
+		var hop := 0.0
+		var on_arc := 0
+		var worst_drop := 0.0
+		var prev: float = speed
+		for i in 300:
+			await physics_frame
+			var p := b.global_position
+			var s := b.linear_velocity.length()
+			var rel := Vector2(p.x - c.x, p.z - c.y)
+			if rel.x < 0.0 and rel.y < 0.0:
+				on_arc += 1
+				worst_drop = maxf(worst_drop, prev - s)
+				hop = maxf(hop, _floor_gap(world, p))
+			prev = s
+			if p.x > c.x + 0.2 or b.at_rest:
+				break
+		var v := b.linear_velocity
+		var heading := rad_to_deg(Vector3.RIGHT.angle_to(Vector3(v.x, 0, v.z)))
+		print("ride %.1f m/s: %d frames on the curve, worst drop %.3f m/s, hop %.1f mm, leaves %.0f deg off east" % [speed, on_arc, worst_drop, hop * 1000, heading])
+		_check(on_arc > 10 and hop < 0.004 and worst_drop < 0.15 * speed and heading < 25.0,
+				"at %.1f m/s the ball rides round the curved wall and leaves heading east" % speed)
+		b.queue_free()
+	world.queue_free()
+
+
+func _test_bench() -> void:
+	WorkshopBase.AUTOSAVE = "user://test_curve_wall_autosave.json"
+	WorkshopBase.AUTOSAVE_PATH = "user://test_curve_wall_autosave_path.txt"
+	WorkshopBase.force_vr = true
+	var h := HoleEdit.new().hole
+	WorkshopBase.session = HoleEdit.new(h)
+	var ws: Node = load("res://workshop.tscn").instantiate()
+	root.add_child(ws)
+	current_scene = ws
+	await _frames(2)
+	ws.pointer.global_transform = Transform3D(Basis.looking_at(Vector3.UP, Vector3.BACK), Vector3(0, 1.2, 0))
+	var edit: HoleEdit = ws.edit
+	var r: XRController3D = ws.right
+	ws.left.global_transform = Transform3D(Basis.IDENTITY, Vector3(-3, 0.3, 2))
+	ws.set_tool("wall")
+	var on_model := func(p: Vector3) -> Vector3: return ws.content.to_global(p) + Vector3(0, 0.01, 0)
+	var put := func(world: Vector3) -> void: r.global_transform = Transform3D(Basis.IDENTITY, world - Workshop.TIP_OFFSET)
+	var n0 := edit.hole.objects.size()
+	var undo0 := edit._undo.size()
+	# Draw an S across the straight north of the tee.
+	for i in 21:
+		var z := lerpf(-1.0, -3.0, i / 20.0)
+		put.call(on_model.call(Vector3(0.4 * sin(i / 20.0 * TAU), 0, z)))
+		ws.fake_input[r.name] = {"trigger": 1.0}
+		await _frames(2)
+	ws.fake_input[r.name] = {}
+	await _frames(3)
+	_check(edit.hole.objects.size() == n0 + 1 and CurveWall.is_wall(edit.hole.objects[n0]), "a trigger drag with the Wall tool draws a curved wall")
+	_check(edit._undo.size() == undo0 + 1, "one undo step")
+	var o: Dictionary = edit.hole.objects[n0]
+	var cp := CurveWall.control_points(o)
+	_check(cp.size() >= 3 and ws.wall_index == n0, "it gets handles (%d) and becomes the current wall" % cp.size())
+	_check(ws._wall_row.visible and ws._wall_label.text.begins_with("Wall:"), "the wall's settings show on the palette")
+	_check(ws.wall_handles != null and ws.wall_handles.visible and ws.wall_handles.mesh != null, "its handles show on the model")
+	# Drag the first handle 0.5 m east.
+	var undo1 := edit._undo.size()
+	put.call(on_model.call(Vector3(cp[0].x, 0, cp[0].y)))
+	ws.fake_input[r.name] = {"trigger": 1.0}
+	await _frames(2)
+	put.call(on_model.call(Vector3(cp[0].x + 0.5, 0, cp[0].y)))
+	await _frames(2)
+	ws.fake_input[r.name] = {}
+	await _frames(2)
+	var moved := CurveWall.control_points(edit.hole.objects[n0])[0]
+	_check(moved.distance_to(cp[0] + Vector2(0.5, 0)) < 0.02 and edit._undo.size() == undo1 + 1, "dragging a handle reshapes the wall in one undo step")
+	var h0 := CurveWall.height_of(edit.hole.objects[n0])
+	ws.adjust_wall("height", 0.05)
+	_check(is_equal_approx(CurveWall.height_of(edit.hole.objects[n0]), h0 + 0.05), "Higher raises it")
+	ws.adjust_wall("thickness", 0.02)
+	_check(is_equal_approx(CurveWall.thickness_of(edit.hole.objects[n0]), CurveWall.DEFAULT_THICKNESS + 0.02), "Thicker thickens it")
+	ws.adjust_wall("loop")
+	_check(CurveWall.is_closed(edit.hole.objects[n0]), "Loop joins its ends")
+	# Every page with the wall row showing still fits the panel.
+	ws._show_page("Tiles")
+	await _frames(1)
+	var need: Vector2 = ws._ui.get_combined_minimum_size()
+	_check(need.x <= Workshop.PALETTE_SIZE.x and need.y <= Workshop.PALETTE_SIZE.y, "the palette still fits with the wall row (needs %s)" % need)
+	ws.adjust_wall("delete")
+	_check(edit.hole.objects.size() == n0 and ws.wall_index == -1, "Delete removes the wall")
+	ws.queue_free()
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null

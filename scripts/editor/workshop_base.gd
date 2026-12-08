@@ -52,8 +52,9 @@ const PALETTE_OFFSET := Vector3(0.0, 0.1, 0.02)
 const PALETTE_TILT_DEG := -35.0
 const PALETTE_WIDTH := 0.34
 ## The palette's layout size (UI pixels). Everything must fit inside it:
-## the VR quad shows only this much (test_workshop checks it).
-const PALETTE_SIZE := Vector2(470, 740)
+## the VR quad shows only this much (test_workshop checks it). 780 tall
+## since the third row of tools (Wall, 2026-12-08).
+const PALETTE_SIZE := Vector2(470, 780)
 
 ## Set by tests to build the VR bench without a headset.
 static var force_vr := false
@@ -64,7 +65,7 @@ var edit: HoleEdit
 var is_vr := false
 
 ## Tool state shared by VR and desktop.
-var tool := "paint"                 # paint, erase, edges, ball, select, slope, shape
+var tool := "paint"                 # paint, erase, edges, ball, select, slope, shape, smooth, flatten, wall
 var brush := "plaza"                # a TileCatalog id or a HoleEdit.OBJECTS type
 var rotation_deg := 0               # rotation for new tiles (90 steps) and objects
 var layer := 0                      # height step new tiles go on
@@ -178,6 +179,23 @@ var shape_line: MeshInstance3D
 var _drawing := false
 var _draw_points := PackedVector2Array()
 var _draw_y := 0.0
+## Wall tool (Casey, 2026-12-08: curved walls the ball can ride): trigger
+## drag on open floor draws a freehand line that becomes one smooth curved
+## wall (CurveWall); ending near the start makes a loop. Trigger on one of a
+## wall's handles drags that point; on the wall between handles adds a point
+## there and drags it. The palette's wall row sets the current wall's height
+## and thickness, makes it a loop or not, and deletes a point or the wall.
+var wall_index := -1                # the current wall (last drawn or edited)
+var wall_point := -1                # its last grabbed handle
+var _wall_drag := {}                # while dragging a handle: {wall, point}
+var _wall_drawing := false
+var _wall_points := PackedVector2Array()
+var _wall_y := 0.0
+var wall_handles: MeshInstance3D
+var _handles_key := ""
+var _wall_row: Control
+var _wall_label: Label
+var _wall_loop_button: Button
 var _piece_list: VBoxContainer
 var _name_target := "hole"          # the keyboard names the hole or a new set piece
 var _smooth_row: Control
@@ -557,9 +575,16 @@ func _piece_signatures() -> Dictionary:
 		put.call(Sculpt.cell_of_fine(Vector2i(q.x, q.z)), q)
 	for e in h.sculpt_rails:
 		put.call(Sculpt.cell_of_fine(Vector2i(e.x, e.z)), e)
+	var floors := bucket.duplicate()
 	for o in h.objects:
 		var xz := HoleEdit.object_xz(o)
-		put.call(Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL)), o)
+		var oc := Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL))
+		put.call(oc, o)
+		if CurveWall.is_wall(o):
+			# Built in its middle's piece but it follows the floor all along:
+			# that piece changes when any floor under it does.
+			for wc in CurveWall.cells(o):
+				put.call(oc, [floors.get(wc, 0)])
 	var base := h.min_floor_y()
 	var out := {}
 	for c in bucket:
