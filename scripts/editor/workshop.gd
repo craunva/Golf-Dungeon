@@ -154,11 +154,13 @@ func vr_step(delta: float) -> void:
 				_autosave()
 		if tool == "wall":
 			wall_release()
+		if tool == "ramp" and not _trigger_on_panel:
+			ramp_release(hole_point(tip_of(right)))
 		brush_release()
 		_selecting = false
 		_trigger_on_panel = false
 		end_stroke()
-	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall"] or (tool in ["paint", "erase"] and not is_object_brush())):
+	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp"] or (tool in ["paint", "erase"] and not is_object_brush())):
 		tool_at(hole_point(tip_of(right)), false)
 
 	# Right stick: turn / raise the carried piece or the brush (not while
@@ -324,6 +326,8 @@ func _unhandled_input(event: InputEvent) -> void:
 							_autosave()
 					if tool == "wall":
 						wall_release()
+					if tool == "ramp":
+						ramp_release(hole_point(w) if w != null else Vector3.INF)
 					if tool == "ball" and w != null:
 						ball_release(hole_point(w))
 					brush_release()
@@ -365,6 +369,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_slope.mouse_y = float(_slope.get("mouse_y", 0.0)) - event.relative.y * 0.01
 				slope_pull(float(_slope.start_y) + float(_slope.mouse_y))
 			return
-		elif _desk_tool_down and (tool in ["edges", "ball", "select", "smooth", "flatten", "wall"] or (tool in ["paint", "erase"] and not is_object_brush())):
+		elif _desk_tool_down and (tool in ["edges", "ball", "select", "smooth", "flatten", "wall", "raise", "ramp"] or (tool in ["paint", "erase"] and not is_object_brush())):
 			tool_at(hole_point(w), false)
 		show_cursor(w + Vector3(0, 0.01, 0))

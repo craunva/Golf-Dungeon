@@ -1,5 +1,5 @@
 extends SceneTree
-## Curved walls and round floor edges (CurveWall, the workshop's Wall tool):
+## Curved walls, round floor edges, the Raise brush and the Ramp tool:
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_curve_wall.gd
 ## The curve through the points, turning a drawn stroke into handles, edits
 ## (add, move, insert, remove a point, turn, mirror, undo, save), that the
@@ -28,6 +28,9 @@ func _run() -> void:
 	_test_round_fill()
 	await _test_round_edge_physics()
 	_test_round_planner()
+	_test_raise()
+	_test_ramp()
+	await _test_raise_bench()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -434,3 +437,83 @@ func _test_round_planner() -> void:
 		if e.kind == "drop" and (e.a as Vector2).distance_to(c) > 1.1 and (e.a as Vector2).distance_to(c) < 1.25:
 			near_edge = true
 	_check(near_edge, "the planner sees the round edge as a drop along the curve")
+
+
+# --- Raise brush and ramp ----------------------------------------------------------
+
+## A 3 x 3 plaza room (flat tile floor at 0) in a HoleEdit.
+func _room_edit() -> HoleEdit:
+	var h := _room()
+	h.add_tile("tee", 0, 0, 2)
+	return HoleEdit.new(h)
+
+
+func _test_raise() -> void:
+	var ed := _room_edit()
+	ed.begin_stroke()
+	for i in 20:
+		ed.raise_step(Vector2(0.5, 0.5), 1.0, 0.01)
+	ed.end_stroke()
+	var sc := Sculpt.new(ed.hole, 0)
+	var top := sc.height_at(Vector2(0.5, 0.5))
+	var rim := sc.height_at(Vector2(1.45, 0.5))
+	_check(ed.hole.sculpt.size() > 40, "brushing a tile lays small floor over it (%d squares)" % ed.hole.sculpt.size())
+	_check(absf(top - 0.2) < 0.02 and rim < 0.01, "the middle rises most, the rim of the brush stays on the floor (%.3f, %.3f)" % [top, rim])
+	_check(ed._undo.size() == 1, "one undo step per stroke")
+	ed.begin_stroke()
+	for i in 60:
+		ed.raise_step(Vector2(0.5, 0.5), 1.0, -0.01)
+	ed.end_stroke()
+	sc = Sculpt.new(ed.hole, 0)
+	_check(absf(sc.height_at(Vector2(0.5, 0.5))) < 1e-4, "lowering stops at the tile floor (small floor never digs into a tile)")
+	# Off the tiles the brush only shapes small floor that is there.
+	var ed2 := _room_edit()
+	_check(not ed2.raise_step(Vector2(20, 20), 1.0, 0.05), "nothing to raise off the floor")
+
+
+func _test_ramp() -> void:
+	var ed := _room_edit()
+	# A plateau 0.4 m up in the north of the room, then a ramp up to it.
+	var block: Array[Vector2i] = []
+	for x in range(-8, 8):
+		for z in range(-12, -8):
+			block.append(Vector2i(x, z))
+	ed.paint_squares(block, 0.4)
+	_check(ed.ramp(Vector2(0, 1.0), Vector2(0, -2.0), 0.0, 0.4, 1.0), "the ramp is laid")
+	var sc := Sculpt.new(ed.hole, 0)
+	var mid := sc.height_at(Vector2(0, -0.5))
+	var even := true
+	for i in 7:
+		var z := lerpf(0.9, -1.9, i / 6.0)
+		var want := lerpf(0.0, 0.4, (1.0 - z) / 3.0)
+		even = even and absf(sc.height_at(Vector2(0.1, z)) - want) < 0.02
+	_check(even and absf(mid - 0.2) < 0.02, "the floor climbs evenly from one end to the other (%.3f halfway)" % mid)
+	_check(is_nan(sc.height_at(Vector2(1.2, -0.5))) or sc.height_at(Vector2(1.2, -0.5)) < 0.01, "only the strip is sloped")
+	var lay := HoleLayout.new(ed.hole)
+	_check(HoleValidator.check(ed.hole, false).ok and lay.floor_at(Vector2(0, -2.1)) > 0.39, "the top meets the plateau")
+
+
+func _test_raise_bench() -> void:
+	WorkshopBase.force_vr = true
+	WorkshopBase.session = _room_edit()
+	var ws: Node = load("res://workshop.tscn").instantiate()
+	root.add_child(ws)
+	current_scene = ws
+	await _frames(2)
+	ws.pointer.global_transform = Transform3D(Basis.looking_at(Vector3.UP, Vector3.BACK), Vector3(0, 1.2, 0))
+	ws.left.global_transform = Transform3D(Basis.IDENTITY, Vector3(-3, 0.3, 2))
+	var r: XRController3D = ws.right
+	ws.set_tool("raise")
+	_check(ws._raise_row.visible, "the Raise / Lower row shows with the Raise tool")
+	r.global_transform = Transform3D(Basis.IDENTITY, ws.content.to_global(Vector3(0, 0, 0)) + Vector3(0, 0.01, 0) - Workshop.TIP_OFFSET)
+	ws.fake_input[r.name] = {"trigger": 1.0}
+	for i in 40:
+		await process_frame
+	ws.fake_input[r.name] = {}
+	await _frames(2)
+	var h: float = ws.edit.get_layout().floor_at(Vector2(0, 0))
+	_check(h > 0.005, "holding the trigger with the Raise tool raises the floor (%.3f m)" % h)
+	_check(ws.edit._undo.size() == 1, "one undo step")
+	ws.queue_free()
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null

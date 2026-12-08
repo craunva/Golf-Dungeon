@@ -1467,6 +1467,138 @@ func set_corner_heights(changes: Array) -> bool:
 	return true
 
 
+# --- Raise/lower brush and ramp (2026-12-08, free-shaping step 3) -----------
+
+## Lowest and highest a raised or lowered corner may go (m).
+const SHAPE_MIN := -2.0
+const SHAPE_MAX := 3.0
+
+
+## Small floor squares laid over the tile floor under a circle (layer 0),
+## each corner at the tile's own height there, so a brush can shape a tile
+## (Casey's pick from the design check: brushing a tile turns it into
+## sculptable floor). Skips squares already there, over holes in the floor
+## and near cups and pipe mouths. Returns how many were added.
+func cover_tiles(centre: Vector2, radius: float) -> int:
+	var sc := get_sculpt(0)
+	var layout := get_layout()
+	var spots := HoleBuilder._cut_spots(hole, layout)
+	var reach := ceili(radius / Sculpt.Q) + 1
+	var start := Sculpt.fine_of(centre)
+	var todo := []
+	for dz in range(-reach, reach + 1):
+		for dx in range(-reach, reach + 1):
+			var c: Vector2i = start + Vector2i(dx, dz)
+			if sc.has(c) or Sculpt.centre(c).distance_to(centre) > radius:
+				continue
+			var t := layout.tile_at_point(Sculpt.centre(c))
+			if t < 0:
+				continue
+			var near_cut := false
+			for sp in spots:
+				near_cut = near_cut or Sculpt.centre(c).distance_to(Vector2(sp.x, sp.z)) < HoleBuilder.CUP_RADIUS + Sculpt.Q
+			if near_cut:
+				continue
+			var hs := []
+			for q in Sculpt.corners(c):
+				var fh := HoleLayout.floor_height(hole.tiles[t], q)
+				if is_nan(fh):
+					break
+				hs.append(fh)
+			if hs.size() == 4:
+				todo.append([c, hs])
+	if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
+		return 0
+	_begin()
+	for item in todo:
+		hole.add_square(item[0].x, item[0].y, item[1], "", 0)
+	_done()
+	return todo.size()
+
+
+## Raise (amount > 0) or lower every small floor corner within `radius`,
+## most in the middle (cosine falloff), keeping steps inside the brush. On
+## layer 0 tile floor under the brush is covered with squares first
+## (cover_tiles), and nothing goes below the tile floor it stands on (small
+## floor can only raise a tile, never dig into it).
+func raise_step(centre: Vector2, radius: float, amount: float, layer := 0, cover := true) -> bool:
+	var r := maxf(radius, Sculpt.Q * 0.75)
+	var added := cover_tiles(centre, r + Sculpt.Q) > 0 if cover and layer == 0 else false
+	var vm := vertex_map(centre, r, layer, true)
+	var layout := get_layout()
+	var changes := []
+	for v in vm:
+		var p := Vector2(v) * Sculpt.Q
+		var w := 0.5 * (1.0 + cos(PI * minf(p.distance_to(centre) / r, 1.0)))
+		if w < 1e-3:
+			continue
+		var floor_min := SHAPE_MIN
+		if layer == 0:
+			var t := layout.tile_at_point(p)
+			if t >= 0:
+				var fh := HoleLayout.floor_height(hole.tiles[t], p)
+				if not is_nan(fh):
+					floor_min = fh
+		for ik in vm[v]:
+			var cur := float(hole.sculpt[ik[0]].h[ik[1]])
+			var nh := clampf(cur + amount * w, minf(floor_min, cur), SHAPE_MAX)
+			if absf(nh - cur) > 1e-5:
+				changes.append([ik[0], ik[1], snappedf(nh, 0.0001)])
+	return set_corner_heights(changes) or added
+
+
+## Ramp: an even slope from a (height ha) to b (height hb), `width` wide.
+## Small floor is laid where the strip has none (over tiles at their height,
+## elsewhere at the slope), then every corner inside the strip takes the
+## slope's height there. One undo step when called inside a stroke.
+func ramp(a: Vector2, b: Vector2, ha: float, hb: float, width: float, layer := 0) -> bool:
+	if a.distance_to(b) < Sculpt.Q:
+		return false
+	var half := maxf(width, Sculpt.Q * 2) / 2
+	var along := (b - a).normalized()
+	var sc := get_sculpt(layer)
+	var lo := a.min(b) - Vector2.ONE * half
+	var hi := a.max(b) + Vector2.ONE * half
+	var slope_at := func(q: Vector2) -> float:
+		return lerpf(ha, hb, clampf((q - a).dot(along) / a.distance_to(b), 0.0, 1.0))
+	var in_strip := func(q: Vector2) -> bool:
+		var t := (q - a).dot(along)
+		var off := absf((q - a).dot(Vector2(-along.y, along.x)))
+		return t >= -1e-4 and t <= a.distance_to(b) + 1e-4 and off <= half + 1e-4
+	var todo := []
+	for z in range(floori(lo.y / Sculpt.Q), ceili(hi.y / Sculpt.Q)):
+		for x in range(floori(lo.x / Sculpt.Q), ceili(hi.x / Sculpt.Q)):
+			var c := Vector2i(x, z)
+			if sc.has(c) or not in_strip.call(Sculpt.centre(c)):
+				continue
+			var hs := []
+			for q in Sculpt.corners(c):
+				hs.append(slope_at.call(q))
+			if not headroom_ok(c, float(hs.min()), float(hs.max()), layer):
+				continue
+			todo.append([c, hs])
+	if hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
+		return false
+	_begin()
+	for item in todo:
+		hole.add_square(item[0].x, item[0].y, item[1], "", layer)
+	_invalidate()
+	sc = get_sculpt(layer)
+	for z in range(floori(lo.y / Sculpt.Q) - 1, ceili(hi.y / Sculpt.Q) + 1):
+		for x in range(floori(lo.x / Sculpt.Q) - 1, ceili(hi.x / Sculpt.Q) + 1):
+			var c := Vector2i(x, z)
+			if not sc.has(c):
+				continue
+			var cs := Sculpt.corners(c)
+			var hh: Array = (hole.sculpt[sc.index[c]].h as Array).duplicate()
+			for k in 4:
+				if in_strip.call(cs[k]):
+					hh[k] = snappedf(slope_at.call(cs[k]), 0.0001)
+			hole.sculpt[sc.index[c]].h = hh
+	_done()
+	return true
+
+
 ## Steepest slope of any square (degrees), measured along its edges.
 func steepest_slope() -> float:
 	var worst := 0.0

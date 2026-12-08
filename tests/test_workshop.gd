@@ -265,14 +265,17 @@ func _test_bench() -> void:
 	_check(ws.is_vr and ws.palette.get_parent() == l, "VR bench with the palette on the left wrist")
 	# Every page and row fits on the palette's quad (nothing off the edge).
 	var worst := Vector2.ZERO
+	# The tool rows (Shape, Smooth, Wall, Raise) belong to one tool each, so
+	# only one shows at a time; the selection row can show with any of them.
+	ws._wall_label.text = "Wall: 60 cm high, 30 cm thick, 12.5 m, loop"
+	var tool_rows: Array = [ws._shape_row, ws._smooth_row, ws._wall_row, ws._raise_row]
 	for page in ws._pages:
 		ws._show_page(page)
-		ws._shape_row.visible = true
 		ws._sel_row.visible = true
-		ws._smooth_row.visible = true
-		ws._wall_row.visible = true
-		ws._wall_label.text = "Wall: 60 cm high, 30 cm thick, 12.5 m, loop"
-		worst = worst.max(ws._ui.get_combined_minimum_size())
+		for row in tool_rows:
+			for other in tool_rows:
+				other.visible = other == row
+			worst = worst.max(ws._ui.get_combined_minimum_size())
 	ws._show_page("Tiles")
 	ws._refresh_ui()
 	_check(worst.x <= Workshop.PALETTE_SIZE.x and worst.y <= Workshop.PALETTE_SIZE.y, "the palette fits its panel on every page (needs %s, has %s)" % [worst, Workshop.PALETTE_SIZE])

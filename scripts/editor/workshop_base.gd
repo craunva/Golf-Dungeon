@@ -52,9 +52,9 @@ const PALETTE_OFFSET := Vector3(0.0, 0.1, 0.02)
 const PALETTE_TILT_DEG := -35.0
 const PALETTE_WIDTH := 0.34
 ## The palette's layout size (UI pixels). Everything must fit inside it:
-## the VR quad shows only this much (test_workshop checks it). 780 tall
-## since the third row of tools (Wall, 2026-12-08).
-const PALETTE_SIZE := Vector2(470, 780)
+## the VR quad shows only this much (test_workshop checks it, with one
+## tool's own row showing at a time).
+const PALETTE_SIZE := Vector2(470, 740)
 
 ## Set by tests to build the VR bench without a headset.
 static var force_vr := false
@@ -65,7 +65,7 @@ var edit: HoleEdit
 var is_vr := false
 
 ## Tool state shared by VR and desktop.
-var tool := "paint"                 # paint, erase, edges, ball, select, slope, shape, smooth, flatten, wall
+var tool := "paint"                 # paint, erase, edges, ball, select, slope, shape, smooth, flatten, wall, raise, ramp
 var brush := "plaza"                # a TileCatalog id or a HoleEdit.OBJECTS type
 var rotation_deg := 0               # rotation for new tiles (90 steps) and objects
 var layer := 0                      # height step new tiles go on
@@ -190,6 +190,18 @@ var _draw_y := 0.0
 ## wall's handles drags that point; on the wall between handles adds a point
 ## there and drags it. The palette's wall row sets the current wall's height
 ## and thickness, makes it a loop or not, and deletes a point or the wall.
+## Raise brush (tool "raise"): trigger held raises (or, with Lower picked,
+## lowers) the floor under it, most in the middle, at RAISE_SPEED; radius on
+## the stick like Slope. Over a tile it lays small floor first. Ramp tool:
+## trigger at one height, drag, let go at another: the floor between gets an
+## even slope, as wide as the brush diameter (at least half a metre).
+const RAISE_SPEED := 0.25           # m/s in the middle of the brush. GUESS
+var raise_down := false
+var _raise_last := 0
+var _ramp := {}                     # while dragging: {a, ha, layer}
+var _raise_row: Control
+var _raise_button: Button
+var _lower_button: Button
 var wall_index := -1                # the current wall (last drawn or edited)
 var wall_point := -1                # its last grabbed handle
 var _wall_drag := {}                # while dragging a handle: {wall, point}

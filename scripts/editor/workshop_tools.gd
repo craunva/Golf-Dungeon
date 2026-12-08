@@ -165,6 +165,31 @@ func tool_at(p: Vector3, first: bool) -> bool:
 			return slope_pull(p.y)
 		"wall":
 			return wall_at(p, first)
+		"raise":
+			var rxz := Vector2(p.x, p.z)
+			var now := Time.get_ticks_msec()
+			if first:
+				_brushing = true
+				_brush_layer = layer_at(p)
+				_raise_last = now
+				return false
+			if not _brushing:
+				return false
+			var dt := clampf((now - _raise_last) / 1000.0, 0.0, 0.05)
+			_raise_last = now
+			if dt <= 0.0:
+				return false
+			return edit.raise_step(rxz, slope_radius, RAISE_SPEED * dt * (-1.0 if raise_down else 1.0), _brush_layer)
+		"ramp":
+			if first:
+				var fy := edit.get_layout().floor_at(Vector2(p.x, p.z))
+				_ramp = {"a": Vector2(p.x, p.z), "ha": p.y if is_nan(fy) else fy, "layer": layer_at(p)}
+				_set_status("Ramp from %s m: drag to where it ends and let go." % snappedf(float(_ramp.ha), 0.01))
+				return true
+			if not _ramp.is_empty():
+				_ramp.b = Vector2(p.x, p.z)
+				_draw_ramp_line(p)
+			return true
 		"select":
 			if first:
 				_sel_start = cell
@@ -301,7 +326,7 @@ func carrying() -> Dictionary:
 
 ## Stick or key turn: the carried piece if any, else the paint brush.
 func turn(steps: int) -> void:
-	if _carried.is_empty() and tool in ["slope", "shape", "smooth", "flatten"]:
+	if _carried.is_empty() and tool in ["slope", "shape", "smooth", "flatten", "raise", "ramp"]:
 		var i := clampi(SLOPE_RADII.find(slope_radius) - steps, 0, SLOPE_RADII.size() - 1)
 		slope_radius = SLOPE_RADII[i]
 		_refresh_ui()
@@ -800,6 +825,55 @@ func _outline_height(q: Vector2) -> float:
 	return _draw_y if is_nan(t) else t
 
 
+# --- Ramp tool ------------------------------------------------------------------
+
+## Trigger let go: lay the ramp from where it was pressed to here.
+func ramp_release(p: Vector3) -> bool:
+	if _ramp.is_empty():
+		return false
+	var r := _ramp
+	_ramp = {}
+	_draw_ramp_line(Vector3.INF)
+	var b := Vector2(p.x, p.z)
+	if p == Vector3.INF:
+		if not r.has("b"):
+			return false
+		b = r.b
+	if (r.a as Vector2).distance_to(b) < 0.3:
+		_set_status("Too short for a ramp: drag further.")
+		return false
+	var hb := edit.get_layout().floor_at(b)
+	if is_nan(hb):
+		hb = p.y if p != Vector3.INF else float(r.ha)
+	var ok := edit.ramp(r.a, b, float(r.ha), hb, maxf(slope_radius * 2.0, 0.5), int(r.layer))
+	if ok:
+		var deg := rad_to_deg(atan(absf(hb - float(r.ha)) / (r.a as Vector2).distance_to(b)))
+		_set_status("Ramp laid: %s m to %s m, %d°%s" % [snappedf(float(r.ha), 0.01), snappedf(hb, 0.01), roundi(deg),
+				" (steep: the ramp tile is 14°)" if deg > SLOPE_WARN_DEG else ""])
+		_autosave()
+	return ok
+
+
+func _draw_ramp_line(p: Vector3) -> void:
+	if shape_line == null:
+		_draw_shape_line(PackedVector2Array(), false)
+	if p == Vector3.INF or _ramp.is_empty():
+		if tool == "ramp":
+			shape_line.mesh = null
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINES)
+	var a: Vector2 = _ramp.a
+	st.add_vertex(Vector3(a.x, float(_ramp.ha) + 0.03, a.y))
+	st.add_vertex(Vector3(p.x, p.y + 0.03, p.z))
+	shape_line.mesh = st.commit()
+
+
+func set_raise_down(down: bool) -> void:
+	raise_down = down
+	_refresh_ui()
+
+
 # --- Wall tool (curved walls) -------------------------------------------------
 
 ## How close (hole metres) the tip must be to a handle or a wall to grab it:
@@ -1015,7 +1089,7 @@ func set_tool(t: String) -> void:
 
 
 func next_tool() -> void:
-	var tools := ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall"]
+	var tools := ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp"]
 	set_tool(tools[(tools.find(tool) + 1) % tools.size()])
 
 
@@ -1106,7 +1180,7 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 			_place_object_ghost(xz, p, _carried.type)
 		return
 	match tool:
-		"slope", "smooth", "flatten":
+		"slope", "smooth", "flatten", "raise", "ramp":
 			_show_slope_cursor(p)
 			return
 		"paint" when is_fine_brush():

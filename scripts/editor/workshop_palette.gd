@@ -26,7 +26,7 @@ func _build_ui() -> void:
 	tools.add_theme_constant_override("h_separation", 4)
 	tools.add_theme_constant_override("v_separation", 4)
 	col.add_child(tools)
-	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall"]:
+	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp"]:
 		var b := _button(t.capitalize(), func(): set_tool(t), 15, 34)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
@@ -73,6 +73,18 @@ func _build_ui() -> void:
 	wall_box.visible = false
 	_wall_row = wall_box
 	col.add_child(wall_box)
+	# Raise brush: raise or lower.
+	var raise_row := HBoxContainer.new()
+	raise_row.add_theme_constant_override("separation", 4)
+	_raise_button = _button("Raise", set_raise_down.bind(false), 14, 34)
+	_lower_button = _button("Lower", set_raise_down.bind(true), 14, 34)
+	for rb in [_raise_button, _lower_button]:
+		rb.toggle_mode = true
+		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		raise_row.add_child(rb)
+	raise_row.visible = false
+	_raise_row = raise_row
+	col.add_child(raise_row)
 	var smooth_row := HBoxContainer.new()
 	smooth_row.add_theme_constant_override("separation", 4)
 	_smooth_heights_button = _button("", func(): smooth_heights = not smooth_heights; _refresh_ui(), 14, 34)
@@ -759,6 +771,10 @@ func _refresh_ui() -> void:
 			_try_button.text = "Trying..." if _trying else "Try in generator"
 			for i in _try_play.size():
 				(_try_play[i] as Button).visible = i < _try_results.size() and _try_results[i].hole != null
+	if _raise_row:
+		_raise_row.visible = tool == "raise"
+		_raise_button.button_pressed = not raise_down
+		_lower_button.button_pressed = raise_down
 	if _smooth_row:
 		_smooth_row.visible = tool == "smooth"
 		_smooth_heights_button.text = "Heights: %s" % ("on" if smooth_heights else "off")
@@ -796,8 +812,12 @@ func _refresh_ui() -> void:
 				else "turn %d° · height %d" % [rotation_deg, layer]
 		if is_small_brush():
 			how = "turn %d° · height %s m" % [rotation_deg, snappedf(fine_height(), 0.001)]
-		if tool in ["slope", "smooth", "flatten"]:
-			how = "radius %s m%s" % [slope_radius, " · snap 5 cm" if snap else ""]
+		if tool in ["slope", "smooth", "flatten", "raise"]:
+			how = "radius %s m%s" % [slope_radius, " · snap 5 cm" if snap and tool != "raise" else ""]
+			if tool == "raise":
+				how += " · lowering" if raise_down else " · raising"
+		elif tool == "ramp":
+			how = "width %s m · drag from one height to another" % maxf(slope_radius * 2.0, 0.5)
 		elif tool == "wall":
 			how = "draw a line, drag the handles"
 		elif tool == "shape":
