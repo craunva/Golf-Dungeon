@@ -36,13 +36,18 @@ func _build_ui() -> void:
 	_paste_button = _button("Paste", paste_clipboard, 15, 34)
 	_paste_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tools.add_child(_paste_button)
-	var shape_row := HBoxContainer.new()
-	shape_row.add_theme_constant_override("separation", 4)
-	for item in [["Fill floor", fill_shape.bind(false)], ["Fill on ground", fill_shape.bind(true)], ["", toggle_dome], ["Rails", rail_shape], ["Wall", wall_shape], ["Clear", clear_shape]]:
+	var shape_row := GridContainer.new()
+	shape_row.columns = 4
+	shape_row.add_theme_constant_override("h_separation", 4)
+	shape_row.add_theme_constant_override("v_separation", 4)
+	for item in [["Fill floor", fill_shape.bind(false)], ["Fill on ground", fill_shape.bind(true)], ["dome", toggle_dome], ["round", toggle_round_fill],
+			["Rails", rail_shape], ["Wall", wall_shape], ["Clear", clear_shape]]:
 		var sb := _button(item[0], item[1], 13, 34)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if item[0] == "":
+		if item[0] == "dome":
 			_dome_button = sb
+		elif item[0] == "round":
+			_round_button = sb
 		shape_row.add_child(sb)
 	shape_row.visible = false
 	_shape_row = shape_row
@@ -62,6 +67,7 @@ func _build_ui() -> void:
 		if item[0] == "Loop":
 			_wall_loop_button = wb
 			wb.toggle_mode = true
+		_wall_buttons.append([item[0], wb])
 		wall_row.add_child(wb)
 	wall_box.add_child(wall_row)
 	wall_box.visible = false
@@ -762,9 +768,13 @@ func _refresh_ui() -> void:
 		_wall_row.visible = tool == "wall" and ws != ""
 		_wall_label.text = ws
 		_wall_loop_button.button_pressed = CurveWall.is_closed(current_wall()) if ws != "" else false
+		var is_edge := CurveWall.is_edge(current_wall())
+		for pair in _wall_buttons:
+			(pair[1] as Button).visible = not is_edge or pair[0] in ["- Point", "Delete"]
 	if _shape_row:
 		_shape_row.visible = tool == "shape" and shape.size() >= 3
 		_dome_button.text = "Top: dome" if shape_dome else "Top: flat"
+		_round_button.text = "Edge: round" if round_fill else "Edge: stepped"
 	_gen_label.text = "  Difficulty %d  " % _gen_difficulty
 	if status_label:
 		var what: String = brush_label(brush) + (" (small)" if is_small_brush() else "")

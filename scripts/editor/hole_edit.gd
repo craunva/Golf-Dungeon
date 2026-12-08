@@ -483,7 +483,7 @@ static func _rotate_clip_once(clip: Dictionary) -> Dictionary:
 			var tv: Array = o.params.get("to", [0.0, -2.0])
 			var tr := TileCatalog.rotate_point(Vector2(float(tv[0]), float(tv[1])), 90)
 			o.params.to = [snappedf(tr.x, 0.001), snappedf(tr.y, 0.001)]
-		if CurveWall.is_wall(o) and o.get("params") is Dictionary:
+		if CurveWall.is_curve(o) and o.get("params") is Dictionary:
 			o.params.points = _turned_points(o.params.get("points", []), 90)
 		if o.type == "rail" and o.get("params") is Dictionary:
 			# A freestanding rail's ends are unrotated metres from its centre.
@@ -537,7 +537,7 @@ static func mirror_clip(clip: Dictionary) -> Dictionary:
 			for k in ["a", "b", "to"]:
 				if o.params.has(k) and o.params[k] is Array and (o.params[k] as Array).size() == 2:
 					o.params[k] = [-float(o.params[k][0]), float(o.params[k][1])]
-			if CurveWall.is_wall(o):
+			if CurveWall.is_curve(o):
 				var mp := []
 				for q in o.params.get("points", []):
 					mp.append([-float(q[0]), float(q[1])])
@@ -1164,7 +1164,13 @@ func shape_region(poly: PackedVector2Array, radius: float, dome: bool, layer := 
 ## with small floor take its height, else the tile floor under them, else h);
 ## otherwise flat at h. Existing squares are left as they are. Returns squares
 ## added (half squares count).
-func fill_shape(poly: PackedVector2Array, h: float, follow := false, layer := 0) -> int:
+## round: whole squares over everything the shape touches, plus a round
+## floor edge along the outline that cuts them to the curve (one undo
+## step). Falls back to the stepped fill (half squares) where the outline
+## would cut floor that was already there, and says so in `last_fill_note`.
+var last_fill_note := ""
+func fill_shape(poly: PackedVector2Array, h: float, follow := false, layer := 0, round := false) -> int:
+	last_fill_note = ""
 	var lo := Vector2(INF, INF)
 	var hi := -lo
 	for p in poly:
@@ -1185,7 +1191,10 @@ func fill_shape(poly: PackedVector2Array, h: float, follow := false, layer := 0)
 			var n_in := inside.count(true)
 			var centre_in := Geometry2D.is_point_in_polygon(Sculpt.centre(c), poly)
 			var cut := ""
-			if n_in == 3:
+			if round:
+				if n_in < 4 and Geometry2D.intersect_polygons(PackedVector2Array(cs0), poly).is_empty():
+					continue
+			elif n_in == 3:
 				cut = Sculpt.CUTS[inside.find(false)]
 			elif n_in < 4 and not centre_in:
 				continue
@@ -1197,6 +1206,34 @@ func fill_shape(poly: PackedVector2Array, h: float, follow := false, layer := 0)
 			if not headroom_ok(c, float(hs.min()), float(hs.max()), layer):
 				continue
 			todo.append([c, hs, cut])
+	if round:
+		# Would the edge cut floor that was there before? Then fill stepped.
+		var simple := CurveWall.simplify(poly, CurveWall.SIMPLIFY)
+		if simple.size() > 3 and simple[simple.size() - 1].distance_to(simple[0]) < CurveWall.MIN_GAP:
+			simple.remove_at(simple.size() - 1)
+		var probe := {"type": CurveWall.EDGE_TYPE, "x": 0, "y": 0, "z": 0, "r": 0, "params": {"offset": [0.0, 0.0], "points": CurveWall.relative(simple, Vector2.ZERO)}}
+		var outline := CurveWall.outline(probe)
+		for c in sc.index:
+			var cs1 := Sculpt.corners(c)
+			var n1 := 0
+			for k in 4:
+				if Geometry2D.is_point_in_polygon(cs1[k], outline):
+					n1 += 1
+			if n1 > 0 and n1 < 4 and not Geometry2D.intersect_polygons(sc.base_polygon(c), outline).is_empty():
+				var stepped := fill_shape(poly, h, follow, layer, false)
+				last_fill_note = "Filled with stepped edges: a round edge would cut the floor that is already there."
+				return stepped
+		if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
+			return 0
+		_begin()
+		for item in todo:
+			hole.add_square(item[0].x, item[0].y, item[1], item[2], layer)
+		var o := {"type": CurveWall.EDGE_TYPE, "x": 0, "y": level_at(simple[0]), "z": 0, "r": 0, "params": {"layer": layer}}
+		_set_object_xz(o, CurveWall.middle(simple), 0)
+		o.params.points = CurveWall.relative(simple, CurveWall.centre(o))
+		hole.objects.append(o)
+		_done()
+		return todo.size()
 	if todo.is_empty() or hole.sculpt.size() + todo.size() > HoleData.MAX_SCULPT:
 		return 0
 	_begin()
@@ -1708,7 +1745,7 @@ func move_object(i: int, xz: Vector2, r: float, snap := true, hint := NAN, free_
 	if not o.has("params") or not (o.params is Dictionary):
 		o.params = {}
 	var deg := snap_deg(r) if snap else roundi(r)
-	if CurveWall.is_wall(o):
+	if CurveWall.is_curve(o):
 		# Its points are not turned by r, so turn them here.
 		o.params.points = _turned_points(o.params.get("points", []), deg - int(o.r))
 	_seat_object(o, xz, hint, free_y)
@@ -1758,9 +1795,24 @@ func add_curve_wall(points: PackedVector2Array, closed := false, hint := NAN, he
 	return hole.objects.size() - 1
 
 
+## A round floor edge (CurveWall.EDGE_TYPE) round `points`: it cuts the
+## small floor on `layer` that it crosses down to the part inside it.
+func add_floor_edge(points: PackedVector2Array, layer := 0) -> int:
+	if points.size() < 3:
+		return -1
+	var c := CurveWall.middle(points)
+	_begin()
+	var o := {"type": CurveWall.EDGE_TYPE, "x": 0, "y": level_at(points[0]), "z": 0, "r": 0, "params": {"layer": layer}}
+	_set_object_xz(o, c, 0)
+	o.params.points = CurveWall.relative(points, CurveWall.centre(o))
+	hole.objects.append(o)
+	_done()
+	return hole.objects.size() - 1
+
+
 ## Move control point k of curved wall i to xz (hole metres).
 func set_curve_point(i: int, k: int, xz: Vector2) -> bool:
-	if i < 0 or i >= hole.objects.size() or not CurveWall.is_wall(hole.objects[i]):
+	if i < 0 or i >= hole.objects.size() or not CurveWall.is_curve(hole.objects[i]):
 		return false
 	var o: Dictionary = hole.objects[i]
 	var pts: Array = o.params.get("points", [])
@@ -1778,7 +1830,7 @@ func set_curve_point(i: int, k: int, xz: Vector2) -> bool:
 
 ## Remove control point k (a wall keeps at least two, a loop three).
 func remove_curve_point(i: int, k: int) -> bool:
-	if i < 0 or i >= hole.objects.size() or not CurveWall.is_wall(hole.objects[i]):
+	if i < 0 or i >= hole.objects.size() or not CurveWall.is_curve(hole.objects[i]):
 		return false
 	var o: Dictionary = hole.objects[i]
 	var pts: Array = o.params.get("points", [])
@@ -1793,7 +1845,7 @@ func remove_curve_point(i: int, k: int) -> bool:
 ## Add a control point on curved wall i where it passes nearest xz.
 ## Returns the new point's number, or -1.
 func insert_curve_point(i: int, xz: Vector2) -> int:
-	if i < 0 or i >= hole.objects.size() or not CurveWall.is_wall(hole.objects[i]):
+	if i < 0 or i >= hole.objects.size() or not CurveWall.is_curve(hole.objects[i]):
 		return -1
 	var o: Dictionary = hole.objects[i]
 	var cp := CurveWall.control_points(o)
@@ -1823,7 +1875,7 @@ func curve_point_near(xz: Vector2, radius: float) -> Dictionary:
 	var best := radius
 	for i in hole.objects.size():
 		var o: Dictionary = hole.objects[i]
-		if not CurveWall.is_wall(o):
+		if not CurveWall.is_curve(o):
 			continue
 		var cp := CurveWall.control_points(o)
 		for k in cp.size():
@@ -1834,13 +1886,17 @@ func curve_point_near(xz: Vector2, radius: float) -> Dictionary:
 	return out
 
 
-## The object nearest a point, within `radius` metres, or -1.
-func object_near(xz: Vector2, radius := 0.4) -> int:
+## The object nearest a point, within `radius` metres, or -1. Round floor
+## edges are left out unless `edges` (only the Wall tool edits them, so
+## erasing or carrying near a round edge never takes it by surprise).
+func object_near(xz: Vector2, radius := 0.4, edges := false) -> int:
 	var best := -1
 	var best_d := radius
 	for i in hole.objects.size():
 		var o: Dictionary = hole.objects[i]
-		var d := CurveWall.distance_to(o, xz) if CurveWall.is_wall(o) else object_xz(o).distance_to(xz)
+		if CurveWall.is_edge(o) and not edges:
+			continue
+		var d := CurveWall.distance_to(o, xz) if CurveWall.is_curve(o) else object_xz(o).distance_to(xz)
 		if d <= best_d:
 			best_d = d
 			best = i

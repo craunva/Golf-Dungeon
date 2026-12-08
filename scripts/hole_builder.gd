@@ -399,6 +399,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 								mxf.translated_local(Vector3(sx * (gw / 2 + 0.05), (MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05) / 2, 0)), theme.material("stone_light"))
 			"cup":
 				pass   # built with the cups above
+			"floor_edge":
+				pass   # a round floor edge: it cuts the small floor (Sculpt)
 			"pipe":
 				pass   # mouth built with the cups, exit hood below
 			"slime", "caster", "patroller", "shield_wall", "troll_bowler":

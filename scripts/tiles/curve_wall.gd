@@ -18,6 +18,11 @@ extends RefCounted
 ## round it without snagging on joints.
 
 const TYPE := "curve_wall"
+## Round floor edge (2026-12-08): the same kind of handle loop, but instead
+## of a wall it cuts the small floor squares it crosses down to the part
+## inside it (Sculpt), so small floor gets truly round edges. Always a loop;
+## params.layer picks the small floor layer it cuts (0 ground, 1-3 decks).
+const EDGE_TYPE := "floor_edge"
 const DEFAULT_HEIGHT := 0.15        # same as the rails (HoleBuilder.WALL_HEIGHT)
 const DEFAULT_THICKNESS := 0.08
 const MIN_HEIGHT := 0.05
@@ -46,6 +51,15 @@ static func is_wall(o: Dictionary) -> bool:
 	return o.get("type", "") == TYPE
 
 
+static func is_edge(o: Dictionary) -> bool:
+	return o.get("type", "") == EDGE_TYPE
+
+
+## A wall or a round edge: both are handle curves edited the same way.
+static func is_curve(o: Dictionary) -> bool:
+	return is_wall(o) or is_edge(o)
+
+
 static func centre(o: Dictionary) -> Vector2:
 	var params: Dictionary = o.get("params", {})
 	var off: Array = params.get("offset", [0, 0])
@@ -68,7 +82,15 @@ static func control_points(o: Dictionary) -> PackedVector2Array:
 
 
 static func is_closed(o: Dictionary) -> bool:
-	return bool((o.get("params", {}) as Dictionary).get("closed", false))
+	return is_edge(o) or bool((o.get("params", {}) as Dictionary).get("closed", false))
+
+
+## A round edge's outline as a polygon (no repeated end point).
+static func outline(o: Dictionary, step := 0.05) -> PackedVector2Array:
+	var s := samples(o, step)
+	if s.size() > 2 and s[0].distance_to(s[s.size() - 1]) < 1e-4:
+		s.remove_at(s.size() - 1)
+	return s
 
 
 static func height_of(o: Dictionary) -> float:

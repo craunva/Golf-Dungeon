@@ -243,6 +243,18 @@ func _collect_sculpt() -> void:
 					continue
 				var eh := (sc.height_at(a.lerp(b, 0.25) - out_dir * 0.02) + sc.height_at(a.lerp(b, 0.75) - out_dir * 0.02)) / 2
 				add.call({"a": a, "b": b, "kind": "drop", "probe": mid - out_dir * 0.02, "h": eh})
+			# A round floor edge (CurveWall.EDGE_TYPE) is a drop along the curve.
+			for e in sc.clip_edges(c):
+				var ca: Vector2 = e[0]
+				var cb: Vector2 = e[1]
+				var cout: Vector2 = e[2]
+				var cmid := (ca + cb) / 2
+				var cbeyond := cmid + cout * 0.02
+				var ct := layout.tile_at_point(cbeyond)
+				var chere := sc.height_at(cmid - cout * 0.02)
+				if ct >= 0 and not is_nan(chere) and absf(HoleLayout.floor_height(hole.tiles[ct], cbeyond) - chere) < Sculpt.JOIN_TOLERANCE:
+					continue
+				add.call({"a": ca, "b": cb, "kind": "drop", "probe": cmid - cout * 0.02, "h": sc.bilinear(c, cmid)})
 	# Tile sides partly met by squares keep rails across the gaps.
 	for s in layout.sockets:
 		if not s.wall:

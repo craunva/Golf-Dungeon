@@ -175,6 +175,11 @@ var _brush_layer := 0
 ## it with small floor, flat at the brush height or draped over the ground.
 var shape := PackedVector2Array()
 var shape_dome := false
+## Fill makes a round edge along the outline (2026-12-08) instead of 45
+## degree half squares.
+var round_fill := true
+var _round_button: Button
+var _wall_buttons := []             # [key, Button] in the wall row
 var shape_line: MeshInstance3D
 var _drawing := false
 var _draw_points := PackedVector2Array()
@@ -580,6 +585,10 @@ func _piece_signatures() -> Dictionary:
 		var xz := HoleEdit.object_xz(o)
 		var oc := Vector2i(roundi(xz.x / TileCatalog.CELL), roundi(xz.y / TileCatalog.CELL))
 		put.call(oc, o)
+		if CurveWall.is_edge(o):
+			# A round edge changes the squares in every cell it crosses.
+			for wc in CurveWall.cells(o):
+				put.call(wc, o)
 		if CurveWall.is_wall(o):
 			# Built in its middle's piece but it follows the floor all along:
 			# that piece changes when any floor under it does.

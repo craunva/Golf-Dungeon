@@ -1,5 +1,5 @@
 extends SceneTree
-## Curved walls (CurveWall, the workshop's Wall tool):
+## Curved walls and round floor edges (CurveWall, the workshop's Wall tool):
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_curve_wall.gd
 ## The curve through the points, turning a drawn stroke into handles, edits
 ## (add, move, insert, remove a point, turn, mirror, undo, save), that the
@@ -25,6 +25,9 @@ func _run() -> void:
 	await _test_bounce()
 	await _test_ride()
 	await _test_bench()
+	_test_round_fill()
+	await _test_round_edge_physics()
+	_test_round_planner()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -325,3 +328,109 @@ func _test_bench() -> void:
 	ws.queue_free()
 	WorkshopBase.force_vr = false
 	WorkshopBase.session = null
+
+
+# --- Round floor edges ---------------------------------------------------------
+
+func _circle(c: Vector2, r: float, n := 48) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in n:
+		var a := TAU * i / n
+		out.append(c + Vector2(cos(a), sin(a)) * r)
+	return out
+
+
+## Blank hole (tee, straight, cup) plus a round pad of small floor east of it.
+func _pad(h_m: float, r := 1.0) -> HoleEdit:
+	var ed := HoleEdit.new()
+	var undo0 := ed._undo.size()
+	var n := ed.fill_shape(_circle(Vector2(5, -1), r), h_m, false, 0, true)
+	_check(n > 0 and ed._undo.size() == undo0 + 1, "a round fill is one undo step (%d squares)" % n)
+	return ed
+
+
+func _test_round_fill() -> void:
+	var ed := _pad(0.1)
+	var edges := 0
+	for o in ed.hole.objects:
+		if CurveWall.is_edge(o):
+			edges += 1
+	_check(edges == 1 and ed.last_fill_note == "", "Fill with round edges adds one round edge along the outline")
+	var sc := Sculpt.new(ed.hole, 0)
+	var c := Vector2(5, -1)
+	var inside := 0
+	var outside := 0
+	var clipped_spots := 0
+	for i in 64:
+		var dir := Vector2.from_angle(TAU * i / 64)
+		if not is_nan(sc.height_at(c + dir * 0.96)):
+			inside += 1
+		var out_p := c + dir * 1.04
+		if sc.has(Sculpt.fine_of(out_p)):
+			clipped_spots += 1
+			if is_nan(sc.height_at(out_p)):
+				outside += 1
+	_check(inside == 64, "floor reaches the curve all the way round (%d of 64 spots at 0.96 m)" % inside)
+	_check(clipped_spots > 10 and outside == clipped_spots, "just past the curve there is no floor even inside a square (%d of %d)" % [outside, clipped_spots])
+	var o := ed.hole.objects[ed.hole.objects.size() - 1]
+	_check(ed.object_near(c + Vector2(1, 0), 0.2) != ed.hole.objects.size() - 1 and ed.object_near(c + Vector2(1, 0), 0.2, true) == ed.hole.objects.size() - 1,
+		"erasing and carrying skip round edges; the Wall tool finds them")
+	# Moving a handle moves the cut.
+	var k0 := CurveWall.control_points(o)
+	var east := 0
+	for k in k0.size():
+		if k0[k].x > k0[east].x:
+			east = k
+	ed.set_curve_point(ed.hole.objects.size() - 1, east, k0[east] - Vector2(0.3, 0))
+	var sc2 := Sculpt.new(ed.hole, 0)
+	_check(is_nan(sc2.height_at(c + Vector2(0.9, 0))) and not is_nan(sc2.height_at(c + Vector2(0.6, 0))), "pulling a handle in cuts the floor back with it")
+	# The stepped fallback: a round fill over existing floor would cut it.
+	var n := ed.fill_shape(_circle(Vector2(5.5, -1), 1.0), 0.1, false, 0, true)
+	_check(n > 0 and ed.last_fill_note != "", "a round fill over existing floor falls back to stepped edges and says why")
+	var back := HoleData.from_dict(JSON.parse_string(JSON.stringify(ed.hole.to_dict())))
+	_check(Sculpt.new(back, 0).is_clipped(Sculpt.fine_of(c + Vector2(0, 0.99))), "round edges survive saving and loading")
+
+
+func _test_round_edge_physics() -> void:
+	var ed := _pad(0.3, 1.2)
+	var world: Node3D = await _build(ed.hole)
+	var c := Vector2(5, -1)
+	# The floor's top follows the curve: hit at 1.15 m, miss (lower) at 1.25 m.
+	var good := 0
+	for i in 16:
+		var dir := Vector2.from_angle(TAU * i / 16 + 0.1)
+		var a := _ray_down(world, c.x + dir.x * 1.15, c.y + dir.y * 1.15, HoleBuilder.FLOOR_LAYER)
+		var b := _ray_down(world, c.x + dir.x * 1.25, c.y + dir.y * 1.25, HoleBuilder.FLOOR_LAYER)
+		if not a.is_empty() and absf(a.position.y - 0.3) < 0.01 and (b.is_empty() or b.position.y < 0.2):
+			good += 1
+	_check(good == 16, "the built floor ends on the curve (%d of 16 directions)" % good)
+	# Roll a ball off the pad at an angle: it rolls smoothly over the cut
+	# squares and leaves the floor at the curve, not at a square's side.
+	var dir := Vector2.from_angle(0.6)
+	var b: GolfBall = await _ball(world, Vector3(c.x, 0.32, c.y))
+	b.putt(Vector3(dir.x, 0, dir.y), 1.6)
+	var left_at := -1.0
+	var hop := 0.0
+	for i in 240:
+		await physics_frame
+		var p := b.global_position
+		var r := Vector2(p.x, p.z).distance_to(c)
+		if p.y < 0.3 + GolfBall.RADIUS - 0.01 and left_at < 0.0:
+			left_at = r
+			break
+		if r > 0.4 and r < 1.1:   # past the first bounce from being set down
+			hop = maxf(hop, p.y - (0.3 + GolfBall.RADIUS))
+	print("round pad: left the floor %.3f m out, worst hop %.1f mm" % [left_at, hop * 1000])
+	_check(left_at > 1.15 and left_at < 1.32 and hop < 0.003, "the ball rolls over the cut squares and drops off at the curve")
+	world.queue_free()
+
+
+func _test_round_planner() -> void:
+	var ed := _pad(0.0, 1.2)
+	var pl := HolePlanner.new(ed.hole)
+	var c := Vector2(5, -1)
+	var near_edge := false
+	for e in pl._sculpt_edges.get(Vector2i(roundi(c.x / 2), roundi(c.y / 2)), []):
+		if e.kind == "drop" and (e.a as Vector2).distance_to(c) > 1.1 and (e.a as Vector2).distance_to(c) < 1.25:
+			near_edge = true
+	_check(near_edge, "the planner sees the round edge as a drop along the curve")

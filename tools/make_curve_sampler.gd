@@ -2,7 +2,8 @@ extends SceneTree
 ## Writes holes/curve_sampler.json: a room shaped by freely drawn curved walls
 ## (CurveWall): rounded far corners the ball rides round, a swooping S-wall
 ## splitting the room over a low small floor mound (the wall follows it up and
-## over), and a cup inside a horseshoe.
+## over), a cup inside a horseshoe, and a raised oval island with a round
+## floor edge (CurveWall.EDGE_TYPE).
 ##   godot --headless --path . -s res://tools/make_curve_sampler.gd
 
 
@@ -46,6 +47,13 @@ func _initialize() -> void:
 	# A horseshoe round the cup, open to the south-west.
 	ed.add_curve_wall(_arc(Vector2(1.6, -7.6), 0.7, PI * 0.75, PI * 2.25, 8), false, NAN, 0.15, 0.08)
 	ed.place_object("cup", Vector2(1.6, -7.6), 0, false)
+	# A raised round island with a truly round edge (Fill with Edge: round),
+	# a bumper to bank off, north of the S.
+	var island := PackedVector2Array()
+	for i in 40:
+		var a := TAU * i / 40.0
+		island.append(Vector2(-0.3, -8.0) + Vector2(cos(a) * 0.75, sin(a) * 0.45))
+	ed.fill_shape(island, 0.1, false, 0, true)
 	var err := h.save_json("res://holes/curve_sampler.json")
 	var rep := HoleValidator.check(h, false)
 	print("saved: %s, valid: %s %s" % [error_string(err), rep.ok, rep.errors])

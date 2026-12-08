@@ -83,6 +83,13 @@ func rails_in(layout: HoleLayout, only: Dictionary) -> Array[Dictionary]:
 
 ## Placed rails on this layer: Vector3i(x, z, dir) -> true (dir 0-3 = n e s w, 4 = x).
 var _rail_set := {}
+## Round floor edges on this layer (CurveWall.EDGE_TYPE objects): each cuts
+## every square it crosses down to the part inside it. Squares wholly inside
+## or wholly outside an edge are left alone. `_clip` = {square: [polygons
+## in hole metres]} for the squares an edge cuts (worked out on first use).
+var _edges: Array[PackedVector2Array] = []
+var _clip := {}
+var _clip_done := false
 
 
 func _init(h: HoleData, layer_ := 0) -> void:
@@ -95,6 +102,66 @@ func _init(h: HoleData, layer_ := 0) -> void:
 	for e in h.sculpt_rails:
 		if int(e.get("layer", 0)) == layer:
 			_rail_set[Vector3i(e.x, e.z, _dir_index(e.d))] = true
+	for o in h.objects:
+		if CurveWall.is_edge(o) and int((o.get("params", {}) as Dictionary).get("layer", 0)) == layer:
+			var poly := CurveWall.outline(o)
+			if poly.size() >= 3:
+				_edges.append(poly)
+
+
+## The floor polygon of a square before any round edge (a half square's triangle).
+func base_polygon(c: Vector2i) -> PackedVector2Array:
+	var cs := corners(c)
+	var out := PackedVector2Array()
+	for k in floor_corners(c):
+		out.append(cs[k])
+	return out
+
+
+## The polygons a round edge cuts a square down to, or [] when no edge cuts it.
+func clip_of(c: Vector2i) -> Array:
+	if not _clip_done:
+		_compute_clips()
+	return _clip.get(c, [])
+
+
+func is_clipped(c: Vector2i) -> bool:
+	return not clip_of(c).is_empty()
+
+
+func _compute_clips() -> void:
+	_clip_done = true
+	for poly in _edges:
+		var box := Rect2(poly[0], Vector2.ZERO)
+		for q in poly:
+			box = box.expand(q)
+		for z in range(floori(box.position.y / Q) - 1, ceili(box.end.y / Q) + 1):
+			for x in range(floori(box.position.x / Q) - 1, ceili(box.end.x / Q) + 1):
+				var c := Vector2i(x, z)
+				if not has(c):
+					continue
+				var shapes: Array = _clip.get(c, [base_polygon(c)])
+				var area0 := 0.0
+				var cut: Array = []
+				var area1 := 0.0
+				for sh in shapes:
+					area0 += _area(sh)
+					for piece in Geometry2D.intersect_polygons(sh, poly):
+						if _area(piece) > 1e-6:
+							cut.append(piece)
+							area1 += _area(piece)
+				if cut.is_empty() or area1 >= area0 - 1e-6:
+					continue   # wholly outside or wholly inside: not cut
+				_clip[c] = cut
+
+
+static func _area(poly: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in poly.size():
+		var p := poly[i]
+		var q := poly[(i + 1) % poly.size()]
+		a += p.x * q.y - q.x * p.y
+	return absf(a) / 2.0
 
 
 static func _dir_index(d: String) -> int:
@@ -216,6 +283,21 @@ func height_at(p: Vector2) -> float:
 		var cv := 1.0 if k == SE or k == SW else 0.0
 		if absf(u - cu) + absf(v - cv) < 1.0:
 			return NAN
+	var clip := clip_of(c)
+	if not clip.is_empty():
+		var inside := false
+		for poly in clip:
+			inside = inside or Geometry2D.is_point_in_polygon(p, poly)
+		if not inside:
+			return NAN
+	return bilinear(c, p)
+
+
+## Height of square c's surface at p (bilinear over its corners, no cut test).
+func bilinear(c: Vector2i, p: Vector2) -> float:
+	var o := Vector2(c) * Q
+	var u := clampf((p.x - o.x) / Q, 0.0, 1.0)
+	var v := clampf((p.y - o.y) / Q, 0.0, 1.0)
 	var h := heights(c)
 	var top := lerpf(float(h[NW]), float(h[NE]), u)
 	var bottom := lerpf(float(h[SW]), float(h[SE]), u)
@@ -591,6 +673,13 @@ func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> M
 				near_cup = near_cup or centre(c).distance_to(Vector2(cp.x, cp.z)) < HoleBuilder.CUP_RADIUS + Q
 			if near_cup:
 				continue
+			var clip := clip_of(c)
+			if not clip.is_empty():
+				for poly in clip:
+					var ti := Geometry2D.triangulate_polygon(poly)
+					for k in ti:
+						st.add_vertex(Vector3(poly[k].x, bilinear(c, poly[k]) + 0.002, poly[k].y))
+				continue
 			var cs := corners(c)
 			var h := heights(c)
 			var fc := floor_corners(c)
@@ -620,12 +709,14 @@ func _regions() -> Dictionary:
 		var list: Array[Vector2i] = [c]
 		region[c] = regions.size()
 		var k := 0
-		while k < list.size():
+		# A square a round edge cuts is a region of its own (a closed column),
+		# so no wall has to match a neighbour's partial side.
+		while k < list.size() and not is_clipped(c):
 			var cur: Vector2i = list[k]
 			k += 1
 			for d in ["n", "e", "s", "w"]:
 				var n: Vector2i = cur + TileCatalog.DIR_VEC[d]
-				if has(n) and not region.has(n) and _exact(cur, n, d):
+				if has(n) and not region.has(n) and not is_clipped(n) and _exact(cur, n, d):
 					region[n] = regions.size()
 					list.append(n)
 		regions.append(list)
@@ -650,6 +741,10 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 	var deck := layer > 0
 	var down := func(v: Vector3) -> Vector3: return Vector3(v.x, v.y - DECK_THICKNESS if deck else bottom_y, v.z)
 	for c in list:
+		var clip := clip_of(c)
+		if not clip.is_empty():
+			_clip_column(c, clip, top, sides, down, deck, bottom_y)
+			continue
 		var cs := corners(c)
 		var h := heights(c)
 		var p: Array[Vector3] = []
@@ -694,6 +789,62 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 	return mesh
 
 
+## A square cut by a round edge: a closed column per kept polygon (top
+## following the square's corner heights, a wall on every side).
+func _clip_column(c: Vector2i, clip: Array, top: SurfaceTool, sides: SurfaceTool, down: Callable, deck: bool, bottom_y: float) -> void:
+	for poly in clip:
+		var tri := Geometry2D.triangulate_polygon(poly)
+		if tri.is_empty():
+			continue
+		var p3: Array[Vector3] = []
+		var mid := Vector3.ZERO
+		for q in poly:
+			var v := Vector3(q.x, bilinear(c, q), q.y)
+			p3.append(v)
+			mid += v / poly.size()
+		for i in range(0, tri.size(), 3):
+			var a: Vector3 = p3[tri[i]]
+			var b: Vector3 = p3[tri[i + 1]]
+			var d: Vector3 = p3[tri[i + 2]]
+			_tri(top, a, b, d, Vector3((a.x + b.x + d.x) / 3, mid.y - 1.0, (a.z + b.z + d.z) / 3))
+			_tri(sides, down.call(a), down.call(b), down.call(d), Vector3((a.x + b.x + d.x) / 3, mid.y + 1.0, (a.z + b.z + d.z) / 3))
+		for i in p3.size():
+			var a: Vector3 = p3[i]
+			var b: Vector3 = p3[(i + 1) % p3.size()]
+			if a.distance_to(b) < 1e-5:
+				continue
+			# Inside: just in from the edge's middle, towards the polygon.
+			var m2 := (Vector2(a.x, a.z) + Vector2(b.x, b.z)) / 2
+			var n2 := Vector2(b.z - a.z, -(b.x - a.x)).normalized() * 0.01
+			if not Geometry2D.is_point_in_polygon(m2 + n2, poly):
+				n2 = -n2
+			var iy := (a.y + b.y) / 2 - DECK_THICKNESS * 0.5 if deck else ((a.y + b.y) / 2 + bottom_y) / 2
+			HoleBuilder._quad(sides, a, b, down.call(b), down.call(a), Vector3(m2.x + n2.x, iy, m2.y + n2.y))
+
+
+## The cut (round) part of a clipped square's outline: polygon sides that do
+## not lie on the square's own sides, as [[a, b, outward], ...] in hole metres.
+func clip_edges(c: Vector2i) -> Array:
+	var out := []
+	var o := Vector2(c) * Q
+	for poly in clip_of(c):
+		for i in poly.size():
+			var a: Vector2 = poly[i]
+			var b: Vector2 = poly[(i + 1) % poly.size()]
+			if a.distance_to(b) < 1e-5:
+				continue
+			var on_side := (absf(a.x - o.x) < 1e-4 and absf(b.x - o.x) < 1e-4) or (absf(a.x - o.x - Q) < 1e-4 and absf(b.x - o.x - Q) < 1e-4) \
+					or (absf(a.y - o.y) < 1e-4 and absf(b.y - o.y) < 1e-4) or (absf(a.y - o.y - Q) < 1e-4 and absf(b.y - o.y - Q) < 1e-4)
+			if on_side:
+				continue
+			var m := (a + b) / 2
+			var n := Vector2(b.y - a.y, -(b.x - a.x)).normalized()
+			if Geometry2D.is_point_in_polygon(m + n * 0.005, poly):
+				n = -n
+			out.append([a, b, n])
+	return out
+
+
 ## A triangle wound to face away from `centre` (like HoleBuilder._quad).
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, centre: Vector3) -> void:
 	var n := (b - a).cross(c - a)
@@ -727,6 +878,22 @@ func trim_mesh(mat: Material, only_cells := {}) -> MeshInstance3D:
 	else:
 		list = squares_in(only_cells)
 	for c in list:
+		if is_clipped(c):
+			# The round edge gets the stone trim; the square's own sides are
+			# inside the edge or joined to neighbours.
+			for e in clip_edges(c):
+				any = true
+				var o3 := Vector3(e[2].x, 0, e[2].y)
+				var a := Vector3(e[0].x, bilinear(c, e[0]), e[0].y)
+				var b := Vector3(e[1].x, bilinear(c, e[1]), e[1].y)
+				var a1 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
+				var b1 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
+				var a2 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
+				var b2 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
+				var inside := (a + b) / 2 - o3 * 0.1 + Vector3.DOWN * 0.05
+				HoleBuilder._quad(st, a + Vector3.UP * 0.001, b + Vector3.UP * 0.001, b1, a1, inside)
+				HoleBuilder._quad(st, a1, b1, b2, a2, inside)
+			continue
 		var cs := corners(c)
 		var h := heights(c)
 		var mid2 := centre(c)

@@ -754,9 +754,20 @@ func shape_grab(p: Vector3) -> bool:
 func fill_shape(follow: bool) -> int:
 	if shape.size() < 3:
 		return 0
-	var n := edit.fill_shape(shape, fine_height(), follow, brush_layer())
-	_set_status("Filled %d small squares." % n if n > 0 else "Nothing to fill: the shape is already floored.")
+	var n := edit.fill_shape(shape, fine_height(), follow, brush_layer(), round_fill)
+	if n > 0 and edit.last_fill_note != "":
+		_set_status(edit.last_fill_note)
+	elif n > 0 and round_fill:
+		wall_index = edit.hole.objects.size() - 1
+		_set_status("Filled %d small squares with a round edge (the Wall tool reshapes it)." % n)
+	else:
+		_set_status("Filled %d small squares." % n if n > 0 else "Nothing to fill: the shape is already floored.")
 	return n
+
+
+func toggle_round_fill() -> void:
+	round_fill = not round_fill
+	_refresh_ui()
 
 
 func _draw_shape_line(poly: PackedVector2Array, closed: bool) -> void:
@@ -805,8 +816,8 @@ func wall_at(p: Vector3, first: bool) -> bool:
 		var near := edit.curve_point_near(xz, wall_reach())
 		if near.is_empty():
 			# On a wall between its handles: add a handle there.
-			var o := edit.object_near(xz, wall_reach() * 0.6)
-			if o >= 0 and CurveWall.is_wall(edit.hole.objects[o]):
+			var o := edit.object_near(xz, wall_reach() * 0.6, true)
+			if o >= 0 and CurveWall.is_curve(edit.hole.objects[o]):
 				var k := edit.insert_curve_point(o, xz)
 				if k >= 0:
 					near = {"wall": o, "point": k}
@@ -856,7 +867,7 @@ func wall_release() -> void:
 
 ## The current wall's object, or {} (it may have been removed or undone).
 func current_wall() -> Dictionary:
-	if wall_index < 0 or wall_index >= edit.hole.objects.size() or not CurveWall.is_wall(edit.hole.objects[wall_index]):
+	if wall_index < 0 or wall_index >= edit.hole.objects.size() or not CurveWall.is_curve(edit.hole.objects[wall_index]):
 		return {}
 	return edit.hole.objects[wall_index]
 
@@ -865,6 +876,8 @@ func wall_summary() -> String:
 	var o := current_wall()
 	if o.is_empty():
 		return ""
+	if CurveWall.is_edge(o):
+		return "Round edge: %.1f m round" % CurveWall.length_of(o)
 	return "Wall: %d cm high, %d cm thick, %.1f m%s" % [roundi(CurveWall.height_of(o) * 100), roundi(CurveWall.thickness_of(o) * 100),
 			CurveWall.length_of(o), ", loop" if CurveWall.is_closed(o) else ""]
 
@@ -876,6 +889,8 @@ func adjust_wall(key: String, step := 0.0) -> bool:
 	if o.is_empty():
 		return false
 	var done := false
+	if CurveWall.is_edge(o) and key in ["height", "thickness", "loop"]:
+		return false
 	match key:
 		"height":
 			done = edit.set_object_param(wall_index, "height", snappedf(clampf(CurveWall.height_of(o) + step, CurveWall.MIN_HEIGHT, CurveWall.MAX_HEIGHT), 0.001))
@@ -940,7 +955,7 @@ func _update_wall_handles() -> void:
 	if on:
 		var walls := []
 		for o in edit.hole.objects:
-			if CurveWall.is_wall(o):
+			if CurveWall.is_curve(o):
 				walls.append(o)
 		key += ":%d" % hash(walls)
 	if key == _handles_key:
@@ -967,13 +982,15 @@ func _update_wall_handles() -> void:
 	var any := false
 	for i in edit.hole.objects.size():
 		var o: Dictionary = edit.hole.objects[i]
-		if not CurveWall.is_wall(o):
+		if not CurveWall.is_curve(o):
 			continue
 		var cp := CurveWall.control_points(o)
 		var ys := CurveWall.floor_heights(o, cp, layout, layers)
-		var top := CurveWall.height_of(o)
+		var top := CurveWall.height_of(o) if CurveWall.is_wall(o) else 0.03
+		# Walls gold, round floor edges green; the current one white.
+		var idle := Color(0.95, 0.75, 0.25) if CurveWall.is_wall(o) else Color(0.35, 0.95, 0.45)
 		for k in cp.size():
-			var col := Color(0.4, 0.85, 1.0) if i == wall_index and k == wall_point else (Color.WHITE if i == wall_index else Color(0.95, 0.75, 0.25))
+			var col := Color(0.4, 0.85, 1.0) if i == wall_index and k == wall_point else (Color.WHITE if i == wall_index else idle)
 			st.set_color(col)
 			var c := Vector3(cp[k].x, ys[k] + top + size, cp[k].y)
 			# A small diamond (octahedron).
