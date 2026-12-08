@@ -356,9 +356,17 @@ func _build_desktop() -> void:
 	_desk_status.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_desk_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer_ui.add_child(_desk_status)
-	# Clicked buttons must not keep the keyboard (arrows, Space and Tab
-	# would drive the palette instead of the shortcuts).
-	get_viewport().gui_focus_changed.connect(func(c: Control): c.release_focus.call_deferred())
+	# Palette buttons never take the keyboard (arrows, Space and Tab would
+	# drive the palette instead of the shortcuts). Not by releasing focus on
+	# click: losing focus mid-click cancels the press, so no button worked.
+	for b in _ui.find_children("*", "BaseButton", true, false):
+		(b as BaseButton).focus_mode = Control.FOCUS_NONE
+	get_tree().node_added.connect(_desk_no_focus)
+
+
+func _desk_no_focus(n: Node) -> void:
+	if n is BaseButton and _ui.is_ancestor_of(n):
+		(n as BaseButton).focus_mode = Control.FOCUS_NONE
 
 
 func _place_desk_camera() -> void:

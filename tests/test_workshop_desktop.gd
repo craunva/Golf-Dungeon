@@ -23,6 +23,7 @@ func _run() -> void:
 	current_scene = ws
 	await _frames(3)
 	_check(not ws.is_vr and ws.desk_camera != null, "the workshop opens in desktop mode")
+	await _test_palette_click()
 	_test_picking()
 	await _test_orbit_zoom()
 	await _test_carry_and_keys()
@@ -94,6 +95,23 @@ func _key(k: int, ctrl := false, unicode := 0) -> void:
 	e.ctrl_pressed = ctrl
 	e.unicode = unicode
 	ws._unhandled_input(e)
+
+
+## Palette buttons, also ones built later, never take keyboard focus. The
+## first desktop version dropped focus as soon as a button got it, which
+## cancelled every click on the palette (Casey: "make the menu clickable").
+## (A real click cannot be pushed through a headless window: its mouse
+## coordinates come out scaled; tools/desk_builder_shots.gd-style windowed
+## runs clicked fine.)
+func _test_palette_click() -> void:
+	ws._show_page("Open")
+	await _frames(2)
+	var all: Array = ws._ui.find_children("*", "BaseButton", true, false)
+	var focusable := all.filter(func(b): return (b as BaseButton).focus_mode != Control.FOCUS_NONE)
+	_check(all.size() > 20 and focusable.is_empty(), "palette buttons never take the keyboard (%d of %d could)" % [focusable.size(), all.size()])
+	_check(not get_root().gui_focus_changed.get_connections().any(func(c): return c.callable.get_object() == ws),
+			"nothing drops focus in the middle of a click")
+	ws._show_page("Tiles")
 
 
 func _test_picking() -> void:
