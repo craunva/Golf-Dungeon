@@ -952,20 +952,36 @@ func wall_summary() -> String:
 		return ""
 	if CurveWall.is_edge(o):
 		return "Round edge: %.1f m round" % CurveWall.length_of(o)
+	if CurveWall.bank_side(o) != 0:
+		return "Banked: %d cm high, %d cm wide, %.1f m%s" % [roundi(CurveWall.bank_height_of(o) * 100), roundi(CurveWall.bank_width_of(o) * 100),
+				CurveWall.length_of(o), ", loop" if CurveWall.is_closed(o) else ""]
 	return "Wall: %d cm high, %d cm thick, %.1f m%s" % [roundi(CurveWall.height_of(o) * 100), roundi(CurveWall.thickness_of(o) * 100),
 			CurveWall.length_of(o), ", loop" if CurveWall.is_closed(o) else ""]
 
 
 ## Palette steps for the current wall: "height" / "thickness" by step (m),
 ## "loop" toggles, "point" removes the last grabbed handle, "delete" the wall.
+## "bank" steps a wall through flat -> banked (bobsled turn, bank towards the
+## middle of the turn) -> banked on the other side -> flat. On a banked wall
+## "height" sets the bank's height and "thickness" its width.
 func adjust_wall(key: String, step := 0.0) -> bool:
 	var o := current_wall()
 	if o.is_empty():
 		return false
 	var done := false
-	if CurveWall.is_edge(o) and key in ["height", "thickness", "loop"]:
+	if CurveWall.is_edge(o) and key in ["height", "thickness", "loop", "bank"]:
 		return false
+	var banked := CurveWall.bank_side(o) != 0
 	match key:
+		"bank":
+			var side := CurveWall.bank_side(o)
+			var auto := CurveWall.auto_bank_side(o)
+			var nxt := auto if side == 0 else (-side if side == auto else 0)
+			done = edit.set_object_param(wall_index, "bank", nxt)
+		"height" when banked:
+			done = edit.set_object_param(wall_index, "bank_height", snappedf(clampf(CurveWall.bank_height_of(o) + step, CurveWall.MIN_BANK_HEIGHT, CurveWall.MAX_BANK_HEIGHT), 0.001))
+		"thickness" when banked:
+			done = edit.set_object_param(wall_index, "bank_width", snappedf(clampf(CurveWall.bank_width_of(o) + step * 2.5, CurveWall.MIN_BANK_WIDTH, CurveWall.MAX_BANK_WIDTH), 0.001))
 		"height":
 			done = edit.set_object_param(wall_index, "height", snappedf(clampf(CurveWall.height_of(o) + step, CurveWall.MIN_HEIGHT, CurveWall.MAX_HEIGHT), 0.001))
 		"thickness":

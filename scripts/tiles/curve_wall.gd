@@ -45,6 +45,24 @@ const SINK := 0.05                  # reaches below the floor so no gap shows on
 ## span between two points is cut into at most MAX_SPAN_STEPS facets.
 const MAX_REACH := 40.0
 const MAX_SPAN_STEPS := 600
+## Banked curve (Casey, 2026-12-08: "yes like a bobsled turn"): a wall with
+## params.bank = 1 or -1 grows a curved felt bank on one side (1 = left of the
+## drawing direction, the curve's normal) that rises from the floor, flat at
+## its foot, up to vertical against the wall. params.bank_height and
+## params.bank_width size it; the wall then stands BANK_LIP above the bank's
+## top. Open ends taper over BANK_TAPER so the ball rolls on and off it.
+const BANK_HEIGHT := 0.25
+const BANK_WIDTH := 0.45
+const MIN_BANK_HEIGHT := 0.1
+const MAX_BANK_HEIGHT := 0.5
+const MIN_BANK_WIDTH := 0.2
+const MAX_BANK_WIDTH := 1.0
+const BANK_LIP := 0.05
+const BANK_TAPER := 0.5
+## The bank's foot sits this far under the floor, so the ball meets the
+## floor, not an edge, where the bank begins.
+const BANK_SINK := 0.003
+const BANK_STEPS := 10                 # facets across the bank
 
 
 static func is_wall(o: Dictionary) -> bool:
@@ -93,8 +111,49 @@ static func outline(o: Dictionary, step := 0.05) -> PackedVector2Array:
 	return s
 
 
+## How high the wall stands above the floor (on a banked wall, at least
+## BANK_LIP above the bank's top).
 static func height_of(o: Dictionary) -> float:
-	return clampf(float((o.get("params", {}) as Dictionary).get("height", DEFAULT_HEIGHT)), MIN_HEIGHT, MAX_HEIGHT)
+	var h := clampf(float((o.get("params", {}) as Dictionary).get("height", DEFAULT_HEIGHT)), MIN_HEIGHT, MAX_HEIGHT)
+	if bank_side(o) != 0:
+		h = maxf(h, bank_height_of(o) + BANK_LIP)
+	return h
+
+
+## Which side the bank is on: 1 left of the drawing direction, -1 right, 0 none.
+static func bank_side(o: Dictionary) -> int:
+	if not is_wall(o):
+		return 0
+	var b: Variant = (o.get("params", {}) as Dictionary).get("bank", 0)
+	if not (b is int or b is float):
+		return 0
+	return signi(int(b))
+
+
+static func bank_height_of(o: Dictionary) -> float:
+	return clampf(float((o.get("params", {}) as Dictionary).get("bank_height", BANK_HEIGHT)), MIN_BANK_HEIGHT, MAX_BANK_HEIGHT)
+
+
+static func bank_width_of(o: Dictionary) -> float:
+	return clampf(float((o.get("params", {}) as Dictionary).get("bank_width", BANK_WIDTH)), MIN_BANK_WIDTH, MAX_BANK_WIDTH)
+
+
+## The side a bobsled turn banks on: towards the middle of the turn (the wall
+## on the outside, the bank between it and the track). A loop banks inwards.
+static func auto_bank_side(o: Dictionary) -> int:
+	var s := samples(o, 0.1)
+	var turn := 0.0
+	for i in range(1, s.size() - 1):
+		var a := s[i] - s[i - 1]
+		var b := s[i + 1] - s[i]
+		if a.length() > 1e-5 and b.length() > 1e-5:
+			turn += a.angle_to(b)
+	if is_closed(o) and s.size() > 3:
+		var a := s[s.size() - 1] - s[s.size() - 2]
+		var b := s[1] - s[0]
+		if a.length() > 1e-5 and b.length() > 1e-5:
+			turn += a.angle_to(b)
+	return -1 if turn < 0.0 else 1
 
 
 static func thickness_of(o: Dictionary) -> float:
@@ -395,6 +454,8 @@ static func build(body: StaticBody3D, o: Dictionary, layout: HoleLayout, layers:
 			inside.y = (bots[i] + tops[i]) / 2.0
 			quad.call(left[i] + Vector3.UP * bots[i], right[i] + Vector3.UP * bots[i],
 					right[i] + Vector3.UP * tops[i], left[i] + Vector3.UP * tops[i], inside)
+	if bank_side(o) != 0:
+		_build_bank(body, o, s, ys, closed, layout, layers, theme)
 	var cs := CollisionShape3D.new()
 	cs.name = "CurveWallShape"
 	var shape := ConcavePolygonShape3D.new()
@@ -407,3 +468,129 @@ static func build(body: StaticBody3D, o: Dictionary, layout: HoleLayout, layers:
 	mi.mesh = HoleBuilder.kept_mesh(st)
 	mi.material_override = theme.material("stone_light", 1)
 	body.add_child(mi)
+
+
+## Bank widths along the samples, narrowed where the bank lies on the inside
+## of a turn tighter than it is wide (it would fold over itself there).
+static func _bank_widths(s: PackedVector2Array, closed: bool, side: int, width: float, half: float) -> PackedFloat32Array:
+	var n := s.size()
+	var cap := PackedFloat32Array()
+	cap.resize(n)
+	for i in n:
+		cap[i] = width
+		if not closed and (i == 0 or i == n - 1):
+			continue
+		var a := s[i] - s[posmod(i - 1, n)]
+		var b := s[posmod(i + 1, n)] - s[i]
+		var ds := (a.length() + b.length()) / 2.0
+		if ds < 1e-5 or a.length() < 1e-5 or b.length() < 1e-5:
+			continue
+		var k := a.angle_to(b) / ds     # > 0: turning left, towards the normal
+		if k * side > 1e-4:
+			cap[i] = clampf(0.85 / absf(k) - half, 0.08, width)
+	# Spread each narrowing to its neighbours, then smooth it.
+	var reach := 6
+	var w := PackedFloat32Array()
+	w.resize(n)
+	for i in n:
+		var m := cap[i]
+		for d in range(-reach, reach + 1):
+			var j := i + d
+			if closed:
+				j = posmod(j, n)
+			elif j < 0 or j >= n:
+				continue
+			m = minf(m, cap[j])
+		w[i] = m
+	for pass_i in 3:
+		var nw := w.duplicate()
+		for i in n:
+			var lo := posmod(i - 1, n) if closed else maxi(i - 1, 0)
+			var hi := posmod(i + 1, n) if closed else mini(i + 1, n - 1)
+			nw[i] = minf(w[i], (w[lo] + w[i] * 2.0 + w[hi]) / 4.0)
+		w = nw
+	return w
+
+
+## The felt bank: one curved sheet from the floor up to the wall's face, on
+## its own body (no bounce, no friction: the felt drag comes from ball.gd,
+## like the kicker's slope).
+static func _build_bank(walls: StaticBody3D, o: Dictionary, s: PackedVector2Array, ys: PackedFloat32Array, closed: bool, layout: HoleLayout, layers: Array, theme: HoleTheme) -> void:
+	var n := s.size()
+	if n < 2:
+		return
+	var side := bank_side(o)
+	var half := thickness_of(o) / 2.0
+	var hb := bank_height_of(o)
+	var widths := _bank_widths(s, closed, side, bank_width_of(o), half)
+	# Taper towards open ends.
+	var along := PackedFloat32Array([0.0])
+	for i in range(1, n):
+		along.append(along[i - 1] + s[i].distance_to(s[i - 1]))
+	var total := along[n - 1]
+	var taper := minf(BANK_TAPER, total / 2.0)
+	var ref := HoleBuilder.object_base(o)
+	var grid: Array = []     # grid[i][k]: Vector3, k = 0 at the foot
+	var dirs: Array[Vector2] = []
+	for i in n:
+		var prev: Vector2 = s[posmod(i - 1, n)] if closed else s[maxi(i - 1, 0)]
+		var next: Vector2 = s[posmod(i + 1, n)] if closed else s[mini(i + 1, n - 1)]
+		var t := (next - prev).normalized()
+		if t == Vector2.ZERO:
+			t = Vector2.RIGHT
+		var d := Vector2(-t.y, t.x) * side      # from the wall towards the track
+		dirs.append(d)
+		var f := 1.0
+		if not closed and taper > 1e-4:
+			f = smoothstep(0.0, taper, minf(along[i], total - along[i]))
+		var w := widths[i]
+		var face := s[i] + d * (half - 0.01)    # a little inside the wall
+		var y_out := ys[i]
+		var y_in := floor_near(layout, layers, face + d * w, ref)
+		if is_nan(y_in) or absf(y_in - y_out) > 0.3:
+			y_in = y_out
+		var row: Array[Vector3] = []
+		for k in BANK_STEPS + 1:
+			var th := float(k) / BANK_STEPS * PI / 2.0
+			var dist := w * (1.0 - sin(th))
+			var p := face + d * dist
+			var y := lerpf(y_out, y_in, dist / w) + f * hb * (1.0 - cos(th)) - BANK_SINK
+			row.append(Vector3(p.x, y, p.y))
+		grid.append(row)
+	var faces := PackedVector3Array()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := n if closed else n - 1
+	for i in segs:
+		var j := (i + 1) % n
+		var a_row: Array = grid[i]
+		var b_row: Array = grid[j]
+		var back := -(dirs[i] + dirs[j]).normalized() * 0.05
+		for k in BANK_STEPS:
+			var a: Vector3 = a_row[k]
+			var b: Vector3 = b_row[k]
+			var c: Vector3 = b_row[k + 1]
+			var e: Vector3 = a_row[k + 1]
+			var inside := (a + b + c + e) / 4.0 + Vector3(back.x, -0.05, back.y)
+			HoleBuilder._quad(st, a, b, c, e, inside)
+			faces.append_array(PackedVector3Array([a, b, c, a, c, e]))
+	var bank := StaticBody3D.new()
+	bank.name = "Bank"
+	var phys := PhysicsMaterial.new()
+	phys.friction = 0.0
+	phys.bounce = 0.0
+	bank.physics_material_override = phys
+	walls.add_child(bank)
+	var cs := CollisionShape3D.new()
+	cs.name = "BankShape"
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	cs.shape = shape
+	bank.add_child(cs)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "BankFelt"
+	mi.mesh = HoleBuilder.kept_mesh(st)
+	mi.material_override = theme.material("felt", 2)   # a touch lighter, so the bank reads
+	bank.add_child(mi)

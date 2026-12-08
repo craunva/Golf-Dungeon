@@ -61,13 +61,19 @@ func _build_ui() -> void:
 	wall_row.add_theme_constant_override("separation", 3)
 	for item in [["Lower", adjust_wall.bind("height", -0.05)], ["Higher", adjust_wall.bind("height", 0.05)],
 			["Thinner", adjust_wall.bind("thickness", -0.02)], ["Thicker", adjust_wall.bind("thickness", 0.02)],
-			["Loop", adjust_wall.bind("loop")], ["- Point", adjust_wall.bind("point")], ["Delete", adjust_wall.bind("delete")]]:
+			["Loop", adjust_wall.bind("loop")], ["Bank", adjust_wall.bind("bank")], ["- Point", adjust_wall.bind("point")], ["Delete", adjust_wall.bind("delete")]]:
 		var wb := _button(item[0], item[1], 12, 32)
 		wb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if item[0] == "Loop":
 			_wall_loop_button = wb
 			wb.toggle_mode = true
+		if item[0] == "Bank":
+			_wall_bank_button = wb
 		_wall_buttons.append([item[0], wb])
+		if item[0] == "Loop":
+			wall_box.add_child(wall_row)
+			wall_row = HBoxContainer.new()
+			wall_row.add_theme_constant_override("separation", 3)
 		wall_row.add_child(wb)
 	wall_box.add_child(wall_row)
 	wall_box.visible = false
@@ -787,6 +793,11 @@ func _refresh_ui() -> void:
 		var is_edge := CurveWall.is_edge(current_wall())
 		for pair in _wall_buttons:
 			(pair[1] as Button).visible = not is_edge or pair[0] in ["- Point", "Delete"]
+		var side := CurveWall.bank_side(current_wall())
+		_wall_bank_button.text = "Bank" if side == 0 else ("Flip" if side == CurveWall.auto_bank_side(current_wall()) else "Flat")
+		for pair in _wall_buttons:
+			if pair[0] == "Thinner" or pair[0] == "Thicker":
+				(pair[1] as Button).text = ({"Thinner": "Narrower", "Thicker": "Wider"} if side != 0 else {"Thinner": "Thinner", "Thicker": "Thicker"})[pair[0]]
 	if _shape_row:
 		_shape_row.visible = tool == "shape" and shape.size() >= 3
 		_dome_button.text = "Top: dome" if shape_dome else "Top: flat"

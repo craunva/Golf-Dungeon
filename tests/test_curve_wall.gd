@@ -25,6 +25,8 @@ func _run() -> void:
 	await _test_bounce()
 	await _test_ride()
 	await _test_bench()
+	_test_bank_shape()
+	await _test_bank_ride()
 	_test_round_fill()
 	await _test_round_edge_physics()
 	_test_round_planner()
@@ -321,6 +323,24 @@ func _test_bench() -> void:
 	_check(is_equal_approx(CurveWall.thickness_of(edit.hole.objects[n0]), CurveWall.DEFAULT_THICKNESS + 0.02), "Thicker thickens it")
 	ws.adjust_wall("loop")
 	_check(CurveWall.is_closed(edit.hole.objects[n0]), "Loop joins its ends")
+	# Bank: flat -> banked inwards -> the other side -> flat.
+	var auto := CurveWall.auto_bank_side(edit.hole.objects[n0])
+	ws.adjust_wall("bank")
+	var o_b: Dictionary = edit.hole.objects[n0]
+	_check(CurveWall.bank_side(o_b) == auto and ws._wall_label.text.begins_with("Banked:") and ws._wall_bank_button.text == "Flip", "Bank banks the wall towards the middle of its turn")
+	var bh := CurveWall.bank_height_of(o_b)
+	ws.adjust_wall("height", 0.05)
+	_check(is_equal_approx(CurveWall.bank_height_of(edit.hole.objects[n0]), bh + 0.05) and CurveWall.height_of(edit.hole.objects[n0]) >= bh + 0.05 + CurveWall.BANK_LIP - 1e-4,
+			"on a banked wall Higher raises the bank and the wall stays above it")
+	await _frames(2)
+	ws._show_page("Tiles")
+	await _frames(1)
+	var need_b: Vector2 = ws._ui.get_combined_minimum_size()
+	_check(need_b.x <= Workshop.PALETTE_SIZE.x and need_b.y <= Workshop.PALETTE_SIZE.y, "the palette still fits with the banked wall row (needs %s)" % need_b)
+	ws.adjust_wall("bank")
+	_check(CurveWall.bank_side(edit.hole.objects[n0]) == -auto, "pressed again it banks the other side")
+	ws.adjust_wall("bank")
+	_check(CurveWall.bank_side(edit.hole.objects[n0]) == 0 and ws._wall_label.text.begins_with("Wall:"), "and once more it is a flat wall again")
 	# Every page with the wall row showing still fits the panel.
 	ws._show_page("Tiles")
 	await _frames(1)
@@ -331,6 +351,98 @@ func _test_bench() -> void:
 	ws.queue_free()
 	WorkshopBase.force_vr = false
 	WorkshopBase.session = null
+
+
+# --- Banked curves -------------------------------------------------------------
+
+## A quarter circle of radius r round c (from west of c to north of c), so a
+## ball rolling north along its inside turns east. Banked towards c.
+func _bank_hole(c: Vector2, r: float, extra := {}) -> HoleData:
+	var h := _room()
+	var p := {"bank": 0}
+	p.merge(extra, true)
+	var o := _wall(h, _arc_points(c, r, PI, PI * 1.5, 8), false, p)
+	if int(extra.get("bank", 0)) == 0:
+		o.params.bank = CurveWall.auto_bank_side(o)
+	return h
+
+
+func _test_bank_shape() -> void:
+	var c := Vector2(2.0, 1.5)
+	var h := _bank_hole(c, 2.4)
+	var o: Dictionary = h.objects[0]
+	# Drawn from west to north, the arc turns right (clockwise seen from
+	# above): the middle of the turn is c, on the wall's right.
+	var s := CurveWall.samples(o, 0.1)
+	var mid := s[s.size() / 2]
+	var t := (s[s.size() / 2 + 1] - s[s.size() / 2 - 1]).normalized()
+	var towards := Vector2(-t.y, t.x) * CurveWall.bank_side(o)
+	_check(towards.dot(c - mid) > 0.0, "a turn banks towards its middle (side %d)" % CurveWall.bank_side(o))
+	_check(CurveWall.height_of(o) >= CurveWall.BANK_HEIGHT + CurveWall.BANK_LIP - 1e-4, "the wall stands above the bank (%.2f m)" % CurveWall.height_of(o))
+	# A tight turn narrows the bank instead of folding it.
+	var w := CurveWall._bank_widths(CurveWall.spline(PackedVector2Array([Vector2(0, 0), Vector2(0.3, -0.3), Vector2(0, -0.6)]), false, 0.04), false, -1, 0.6, 0.04)
+	var narrowest := 1.0
+	for x in w:
+		narrowest = minf(narrowest, x)
+	_check(narrowest < 0.4, "a bank on the inside of a tight turn gets narrower (%.2f m)" % narrowest)
+
+
+func _test_bank_ride() -> void:
+	var c := Vector2(1.5, 1.2)
+	var r := 1.6
+	var h := _bank_hole(c, r)
+	var world: Node3D = await _build(h)
+	var o: Dictionary = h.objects[0]
+	var face := r - CurveWall.thickness_of(o) / 2.0
+	var w := CurveWall.bank_width_of(o)
+	var hb := CurveWall.bank_height_of(o)
+	# Profile in the middle of the turn (45 degrees round): low at the foot,
+	# high at the wall.
+	var dir := Vector2(-1, -1).normalized()
+	var foot := c + dir * (face - w + 0.02)
+	var top := c + dir * (face - 0.02)
+	var hf := _ray_down(world, foot.x, foot.y)
+	var ht := _ray_down(world, top.x, top.y)
+	var fy: float = hf.position.y if not hf.is_empty() else INF
+	var ty: float = ht.position.y if not ht.is_empty() else -INF
+	print("bank: foot %.3f m, near the wall %.3f m (bank %.2f m)" % [fy, ty, hb])
+	_check(fy < 0.01 and ty > hb * 0.6, "the bank rises from the floor to the wall")
+	for speed in [1.5, 3.0, 4.5]:
+		# Rolling north, a little in from the bank's foot.
+		var start := Vector3(c.x - (face - w) + 0.15, 0, c.y + 0.6)
+		var b: GolfBall = await _ball(world, start)
+		b.putt(Vector3.FORWARD, speed)
+		var climb := 0.0
+		var hop := 0.0
+		var escaped := false
+		var prev_y := b.global_position.y
+		for i in 400:
+			await physics_frame
+			var p := b.global_position
+			climb = maxf(climb, p.y - start.y)
+			var rel := Vector2(p.x - c.x, p.z - c.y)
+			if rel.length() > face + 0.05:
+				escaped = true
+			if p.y > CurveWall.height_of(o) + 0.1:
+				escaped = true
+			var under := _ray_down(world, p.x, p.z)
+			if not under.is_empty():
+				hop = maxf(hop, p.y - under.position.y - GolfBall.RADIUS)
+			prev_y = p.y
+			if p.x > c.x + 0.2 or b.at_rest:
+				break
+		var v := b.linear_velocity
+		var heading := rad_to_deg(Vector3.RIGHT.angle_to(Vector3(v.x, 0, v.z)))
+		var got_round := b.global_position.x > c.x + 0.2
+		print("  (flat roll-out %.1f m)" % BallPhysics.roll_distance(speed))
+		print("bank ride %.1f m/s: climbs %.0f mm, hop %.1f mm, round %s, leaves %.0f deg off east, %.2f m/s" % [speed, climb * 1000, hop * 1000, got_round, heading, v.length()])
+		if speed >= 3.0:
+			_check(got_round and not escaped and climb > 0.02 and heading < 40.0 and hop < 0.01,
+					"at %.1f m/s the ball rides up the bank and round the turn" % speed)
+		else:
+			_check(not escaped and hop < 0.01, "at %.1f m/s the ball stays on the bank without hopping" % speed)
+		b.queue_free()
+	world.queue_free()
 
 
 # --- Round floor edges ---------------------------------------------------------

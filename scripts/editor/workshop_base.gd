@@ -213,6 +213,7 @@ var _handles_key := ""
 var _wall_row: Control
 var _wall_label: Label
 var _wall_loop_button: Button
+var _wall_bank_button: Button
 var _piece_list: VBoxContainer
 var _name_target := "hole"          # the keyboard names the hole or a new set piece
 var _smooth_row: Control

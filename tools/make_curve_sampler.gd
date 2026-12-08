@@ -1,7 +1,7 @@
 extends SceneTree
 ## Writes holes/curve_sampler.json: a room shaped by freely drawn curved walls
 ## (CurveWall): rounded far corners the ball rides round, a swooping S-wall
-## splitting the room over a low small floor mound (the wall follows it up and
+## splitting the room (the far corners banked like bobsled turns) over a low small floor mound (the wall follows it up and
 ## over), a cup inside a horseshoe, and a raised oval island with a round
 ## floor edge (CurveWall.EDGE_TYPE).
 ##   godot --headless --path . -s res://tools/make_curve_sampler.gd
@@ -27,6 +27,9 @@ func _initialize() -> void:
 	# Room spans x -3..3, z -9..-3. Round its two far corners (radius 2 m).
 	ed.add_curve_wall(_arc(Vector2(-1.0, -7.0), 2.0, PI, PI * 1.5, 6), false)
 	ed.add_curve_wall(_arc(Vector2(1.0, -7.0), 2.0, PI * 1.5, TAU, 6), false)
+	# Both corners are banked like a bobsled turn (bank towards the room).
+	for i in range(h.objects.size() - 2, h.objects.size()):
+		ed.set_object_param(i, "bank", CurveWall.auto_bank_side(h.objects[i]))
 	# A swooping S across the middle, leaving gaps at both rails.
 	ed.add_curve_wall(PackedVector2Array([Vector2(-2.3, -4.6), Vector2(-1.2, -5.4), Vector2(0.0, -5.0), Vector2(1.0, -5.8), Vector2(1.6, -6.8)]), false, NAN, 0.15, 0.1)
 	# A low mound of small floor under the S, so the wall can be seen
