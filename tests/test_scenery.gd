@@ -5,7 +5,9 @@ extends SceneTree
 ## merged into a few draws with no shadows and at most two lights, walkable
 ## floor on the walkway layer only, walls that stop walking, and a kill height
 ## at the room floor so a falling ball never sinks through the stone.
-## Uses the one sample room (crypt_hall); kit pieces have no tests of their own.
+## Uses the sample kit room (crypt_hall); kit pieces have no tests of their own.
+## The barrow (built from generated shapes, not kit pieces) checks the marked
+## collision boxes and the room's mood settings.
 
 const DP := preload("res://scripts/desktop_player.gd")
 
@@ -19,6 +21,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_data()
 	await _test_room()
+	await _test_shape_room()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -98,3 +101,41 @@ func _test_room() -> void:
 	main.queue_free()
 	await process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(DP.settings_path))
+
+
+func _test_shape_room() -> void:
+	var packed := load(Scenery.path_for("barrow")) as PackedScene
+	_check(packed != null, "the barrow room loads")
+	if packed == null:
+		return
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var we := WorldEnvironment.new()
+	we.name = "Environment"
+	we.environment = Environment.new()
+	holder.add_child(we)
+	var moon := DirectionalLight3D.new()
+	moon.name = "Moonlight"
+	holder.add_child(moon)
+	var room := packed.instantiate() as Node3D
+	var marks := room.find_children("*", "", true, false).filter(func(n): return n.has_meta("placeholder"))
+	_check(marks.size() >= 4, "showpiece placeholders are marked (%d)" % marks.size())
+	Scenery.prepare(room)
+	holder.add_child(room)
+	Scenery.apply_mood(room, holder)
+	_check(room.find_children("*", "", true, false).all(func(n): return not n.has_meta("collide_only")), "collision-only boxes are dropped")
+	var meshes := room.find_children("*", "MeshInstance3D", true, false)
+	_check(meshes.size() <= 3, "merged into %d meshes (ground, wood, glow)" % meshes.size())
+	_check(room.find_children("*", "Light3D", true, false).size() <= Scenery.MAX_LIGHTS, "light budget kept")
+	_check(we.environment.fog_light_color == room.get_meta("fog_color") and is_equal_approx(moon.light_energy, room.get_meta("moon_energy")), "the room's mood reaches the environment")
+	for i in 3:
+		await physics_frame
+	var space := room.get_world_3d().direct_space_state
+	var spot := Vector3(-7, 0, 4)
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(spot + Vector3(0, 2, 0), spot - Vector3(0, 1, 0), ChapterStage.WALK_LAYER))
+	_check(not hit.is_empty() and absf(hit.position.y) < 0.02, "walkable earth floor")
+	_check(Scenery.blocked(space, Vector3(10.7, 0, 0), Vector3(10.9, 0, 0)), "the wall stops walking")
+	_check(Scenery.blocked(space, Vector3(-8.6, 0, -9.8), Vector3(-8.6, 0, -10.1)), "a standing stone stops walking")
+	_check(not Scenery.blocked(space, Vector3(-5, 0, 3), Vector3(-5.1, 0, 3)), "open floor does not")
+	holder.queue_free()
+	await process_frame

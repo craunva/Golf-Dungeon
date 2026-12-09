@@ -1,0 +1,24 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[sub_resource type="Gradient" id="Gradient_cct0b"]
+colors = PackedColorArray(0.62, 0.62, 0.62, 1, 1, 1, 1, 1)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_6dsrv"]
+seed = 3
+frequency = 0.02
+fractal_octaves = 4
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_vp4gy"]
+width = 256
+height = 256
+noise = SubResource("FastNoiseLite_6dsrv")
+color_ramp = SubResource("Gradient_cct0b")
+seamless = true
+
+[resource]
+resource_name = "barrow_ground"
+vertex_color_use_as_albedo = true
+vertex_color_is_srgb = true
+albedo_texture = SubResource("NoiseTexture2D_vp4gy")
+uv1_scale = Vector3(0.8, 0.8, 0.8)
+uv1_triplanar = true

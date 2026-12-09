@@ -39,6 +39,7 @@ func _run() -> void:
 		["overview", c + Vector3(-17, 22, 17), c],
 		["corner", c + Vector3(11.5, 1.9, -11.5), c + Vector3(-4, 0.8, 4)],
 		["wall_close", c + Vector3(0, 1.7, 8), c + Vector3(-12, 1.6, 9)],
+		["north_end", c + Vector3(1.5, 1.8, -4), c + Vector3(0, 1.0, -12)],
 	]
 	for v in views:
 		cam.global_position = v[1]

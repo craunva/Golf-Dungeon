@@ -1,0 +1,322 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://assets/barrow/floor.res" id="1_68mou"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/earth_bank.res" id="2_oay6s"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/footing.res" id="3_s38dc"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/post.res" id="4_0c077"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/beams_ceiling.res" id="5_3w5if"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/roots.res" id="6_bhiv1"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/entrance.res" id="7_8gq0m"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/standing_stone_0.res" id="8_wl0lm"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/standing_stone_1.res" id="9_yccrs"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/standing_stone_2.res" id="10_fl7bc"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/standing_stone_3.res" id="11_g8a43"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/boulders.res" id="12_ivbe4"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/torch.res" id="13_admlp"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/longship.res" id="14_8mtni"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/ship_bed.res" id="15_6lju5"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/runestone_0.res" id="16_d4qjy"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/runestone_2.res" id="17_ai80t"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/urn.res" id="18_5i0m5"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/wisp_green.res" id="19_ptoto"]
+[ext_resource type="ArrayMesh" path="res://assets/barrow/wisp_purple.res" id="20_vxu70"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_3rja5"]
+size = Vector3(23, 0.2, 27)
+
+[sub_resource type="BoxMesh" id="BoxMesh_e2gji"]
+size = Vector3(23, 2.5, 0.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_o6oef"]
+size = Vector3(23, 2.5, 0.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_cvexk"]
+size = Vector3(0.6, 2.5, 27)
+
+[sub_resource type="BoxMesh" id="BoxMesh_3o1s1"]
+size = Vector3(0.6, 2.5, 27)
+
+[node name="Barrow" type="Node3D" unique_id=1183409339]
+metadata/ambient_color = Color(0.3529412, 0.27450982, 0.21176471, 1)
+metadata/ambient_energy = 0.7
+metadata/background_color = Color(0.07058824, 0.047058824, 0.039215688, 1)
+metadata/fog_color = Color(0.12941177, 0.08627451, 0.05882353, 1)
+metadata/fog_density = 0.035
+metadata/moon_energy = 0.25
+
+[node name="Floor" type="Node3D" parent="." unique_id=658046790]
+
+[node name="EarthFloor" type="MeshInstance3D" parent="Floor" unique_id=1983320026]
+mesh = ExtResource("1_68mou")
+
+[node name="FloorCollision" type="MeshInstance3D" parent="Floor" unique_id=1583891956]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+visible = false
+mesh = SubResource("BoxMesh_3rja5")
+metadata/collide = "floor"
+metadata/collide_only = true
+
+[node name="Walls" type="Node3D" parent="." unique_id=281057306]
+
+[node name="WallCollisionN" type="MeshInstance3D" parent="Walls" unique_id=364406369]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, -13.3)
+visible = false
+mesh = SubResource("BoxMesh_e2gji")
+metadata/collide = "wall"
+metadata/collide_only = true
+
+[node name="WallCollisionS" type="MeshInstance3D" parent="Walls" unique_id=624798523]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 13.3)
+visible = false
+mesh = SubResource("BoxMesh_o6oef")
+metadata/collide = "wall"
+metadata/collide_only = true
+
+[node name="WallCollisionW" type="MeshInstance3D" parent="Walls" unique_id=1535817071]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.3, 1.25, 0)
+visible = false
+mesh = SubResource("BoxMesh_cvexk")
+metadata/collide = "wall"
+metadata/collide_only = true
+
+[node name="WallCollisionE" type="MeshInstance3D" parent="Walls" unique_id=668849682]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.3, 1.25, 0)
+visible = false
+mesh = SubResource("BoxMesh_3o1s1")
+metadata/collide = "wall"
+metadata/collide_only = true
+
+[node name="EarthBank" type="MeshInstance3D" parent="Walls" unique_id=112026257]
+mesh = ExtResource("2_oay6s")
+
+[node name="DryStoneFooting" type="MeshInstance3D" parent="Walls" unique_id=383745124]
+mesh = ExtResource("3_s38dc")
+
+[node name="Timber" type="Node3D" parent="." unique_id=264453403]
+
+[node name="Post" type="MeshInstance3D" parent="Timber" unique_id=1331112980]
+transform = Transform3D(0.74179375, 0, 0.6706281, 0, 1, 0, -0.6706281, 0, 0.74179375, -10.1, 0, -9.75)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post2" type="MeshInstance3D" parent="Timber" unique_id=1247901294]
+transform = Transform3D(0.471911, 0, 0.8816462, 0, 1, 0, -0.8816462, 0, 0.471911, -10.1, 0, -6.5)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post3" type="MeshInstance3D" parent="Timber" unique_id=1669908239]
+transform = Transform3D(-0.65602463, 0, -0.75473946, 0, 1, 0, 0.75473946, 0, -0.65602463, -10.1, 0, -3.25)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post4" type="MeshInstance3D" parent="Timber" unique_id=879522754]
+transform = Transform3D(0.8207782, 0, 0.57124704, 0, 1, 0, -0.57124704, 0, 0.8207782, -10.1, 0, 0)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post5" type="MeshInstance3D" parent="Timber" unique_id=2146052816]
+transform = Transform3D(-0.3511385, 0, 0.9363235, 0, 1, 0, -0.9363235, 0, -0.3511385, -10.1, 0, 3.25)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post6" type="MeshInstance3D" parent="Timber" unique_id=1116086046]
+transform = Transform3D(0.7626551, 0, 0.6468054, 0, 1, 0, -0.6468054, 0, 0.7626551, -10.1, 0, 6.5)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post7" type="MeshInstance3D" parent="Timber" unique_id=122222388]
+transform = Transform3D(0.97400993, 0, -0.22650534, 0, 1, 0, 0.22650534, 0, 0.97400993, -10.1, 0, 9.75)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post8" type="MeshInstance3D" parent="Timber" unique_id=566440671]
+transform = Transform3D(-0.9839303, 0, 0.1785529, 0, 1, 0, -0.1785529, 0, -0.9839303, 10.1, 0, -9.75)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post9" type="MeshInstance3D" parent="Timber" unique_id=499964997]
+transform = Transform3D(0.93483216, 0, -0.3550899, 0, 1, 0, 0.3550899, 0, 0.93483216, 10.1, 0, -6.5)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post10" type="MeshInstance3D" parent="Timber" unique_id=379067564]
+transform = Transform3D(-0.14408502, 0, 0.9895653, 0, 1, 0, -0.9895653, 0, -0.14408502, 10.1, 0, -3.25)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post11" type="MeshInstance3D" parent="Timber" unique_id=1069525501]
+transform = Transform3D(-0.52778137, 0, -0.84938025, 0, 1, 0, 0.84938025, 0, -0.52778137, 10.1, 0, 0)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post12" type="MeshInstance3D" parent="Timber" unique_id=1921618789]
+transform = Transform3D(-0.78979427, 0, 0.61337185, 0, 1, 0, -0.61337185, 0, -0.78979427, 10.1, 0, 3.25)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post13" type="MeshInstance3D" parent="Timber" unique_id=1836158234]
+transform = Transform3D(0.7435716, 0, -0.6686563, 0, 1, 0, 0.6686563, 0, 0.7435716, 10.1, 0, 6.5)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="Post14" type="MeshInstance3D" parent="Timber" unique_id=1954083153]
+transform = Transform3D(-0.96987516, 0, 0.24360262, 0, 1, 0, -0.24360262, 0, -0.96987516, 10.1, 0, 9.75)
+mesh = ExtResource("4_0c077")
+metadata/collide = "wall"
+
+[node name="BeamsAndCeiling" type="MeshInstance3D" parent="Timber" unique_id=409468518]
+mesh = ExtResource("5_3w5if")
+
+[node name="Roots" type="MeshInstance3D" parent="Timber" unique_id=1475863057]
+mesh = ExtResource("6_bhiv1")
+
+[node name="Entrance" type="Node3D" parent="." unique_id=1235891385]
+
+[node name="Doorway" type="MeshInstance3D" parent="Entrance" unique_id=679083648]
+mesh = ExtResource("7_8gq0m")
+metadata/collide = "wall"
+
+[node name="StandingStones" type="Node3D" parent="." unique_id=729299523]
+
+[node name="StandingStone" type="MeshInstance3D" parent="StandingStones" unique_id=846216229]
+transform = Transform3D(0.9672952, 0, 0.2536533, 0, 1, 0, -0.2536533, 0, 0.9672952, -8.6, 0, -10.6)
+mesh = ExtResource("8_wl0lm")
+metadata/collide = "wall"
+
+[node name="StandingStone2" type="MeshInstance3D" parent="StandingStones" unique_id=867784409]
+transform = Transform3D(0.06749366, 0, 0.9977197, 0, 1, 0, -0.9977197, 0, 0.06749366, 8.7, 0, -10.4)
+mesh = ExtResource("9_yccrs")
+metadata/collide = "wall"
+
+[node name="StandingStone3" type="MeshInstance3D" parent="StandingStones" unique_id=620629082]
+transform = Transform3D(-0.71417576, 0, 0.69996643, 0, 1, 0, -0.69996643, 0, -0.71417576, -8.5, 0, 10.7)
+mesh = ExtResource("10_fl7bc")
+metadata/collide = "wall"
+
+[node name="StandingStone4" type="MeshInstance3D" parent="StandingStones" unique_id=1659938876]
+transform = Transform3D(0.9710609, 0, 0.2388321, 0, 1, 0, -0.2388321, 0, 0.9710609, 8.6, 0, 10.5)
+mesh = ExtResource("11_g8a43")
+metadata/collide = "wall"
+
+[node name="Boulders" type="MeshInstance3D" parent="StandingStones" unique_id=124937241]
+mesh = ExtResource("12_ivbe4")
+
+[node name="Torches" type="Node3D" parent="." unique_id=508495538]
+
+[node name="Torch" type="MeshInstance3D" parent="Torches" unique_id=1243573702]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -9.94, 1.9, 0)
+mesh = ExtResource("13_admlp")
+
+[node name="Torch2" type="MeshInstance3D" parent="Torches" unique_id=545868406]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -9.94, 1.9, 3.25)
+mesh = ExtResource("13_admlp")
+
+[node name="Torch3" type="MeshInstance3D" parent="Torches" unique_id=785658664]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -9.94, 1.9, 6.5)
+mesh = ExtResource("13_admlp")
+
+[node name="Torch4" type="MeshInstance3D" parent="Torches" unique_id=279650035]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -9.94, 1.9, 9.75)
+mesh = ExtResource("13_admlp")
+
+[node name="Torch5" type="MeshInstance3D" parent="Torches" unique_id=1924812046]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 9.94, 1.9, 0)
+mesh = ExtResource("13_admlp")
+
+[node name="Torch6" type="MeshInstance3D" parent="Torches" unique_id=1338545584]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 9.94, 1.9, 3.25)
+mesh = ExtResource("13_admlp")
+
+[node name="Torch7" type="MeshInstance3D" parent="Torches" unique_id=258573652]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 9.94, 1.9, 6.5)
+mesh = ExtResource("13_admlp")
+
+[node name="Torch8" type="MeshInstance3D" parent="Torches" unique_id=888779713]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 9.94, 1.9, 9.75)
+mesh = ExtResource("13_admlp")
+
+[node name="TorchLight" type="OmniLight3D" parent="Torches" unique_id=150687428]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 5.5)
+light_color = Color(1, 0.63529414, 0.2901961, 1)
+light_energy = 2.2
+omni_range = 15.0
+omni_attenuation = 1.2
+
+[node name="Placeholders" type="Node3D" parent="." unique_id=1472924955]
+
+[node name="Longship" type="MeshInstance3D" parent="Placeholders" unique_id=206867393]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, -11.3)
+mesh = ExtResource("14_8mtni")
+metadata/placeholder = "Meshy: burial longship, clinker planks, carved dragon prow, shields along the side"
+metadata/collide = "wall"
+
+[node name="ShipStones" type="MeshInstance3D" parent="Placeholders" unique_id=120289320]
+mesh = ExtResource("15_6lju5")
+
+[node name="Runestone" type="MeshInstance3D" parent="Placeholders" unique_id=1371062313]
+transform = Transform3D(0.9689124, 0, -0.24740396, 0, 1, 0, 0.24740396, 0, 0.9689124, -6.3, 0, -10.6)
+mesh = ExtResource("16_d4qjy")
+metadata/placeholder = "Meshy: carved runestone, serpent band of runes, red paint"
+metadata/collide = "wall"
+
+[node name="Runestone2" type="MeshInstance3D" parent="Placeholders" unique_id=1640383534]
+transform = Transform3D(0.9689124, 0, 0.24740396, 0, 1, 0, -0.24740396, 0, 0.9689124, 6.3, 0, -10.6)
+mesh = ExtResource("17_ai80t")
+metadata/placeholder = "Meshy: carved runestone, serpent band of runes, red paint"
+metadata/collide = "wall"
+
+[node name="Urn" type="MeshInstance3D" parent="Placeholders" unique_id=2021559107]
+transform = Transform3D(-0.4831308, 0, -0.6491401, 0, 0.80919605, 0, 0.6491401, 0, -0.4831308, -4.9, 0, -10)
+mesh = ExtResource("18_5i0m5")
+metadata/placeholder = "Meshy: clay burial urn"
+
+[node name="Urn2" type="MeshInstance3D" parent="Placeholders" unique_id=1748665666]
+transform = Transform3D(-0.2426504, 0, 1.1623942, 0, 1.1874508, 0, -1.1623942, 0, -0.2426504, -4.3, 0, -9.5)
+mesh = ExtResource("18_5i0m5")
+metadata/placeholder = "Meshy: clay burial urn"
+
+[node name="Urn3" type="MeshInstance3D" parent="Placeholders" unique_id=875645117]
+transform = Transform3D(-0.9331655, 0, 0.12450884, 0, 0.9414352, 0, -0.12450884, 0, -0.9331655, 4.6, 0, -9.8)
+mesh = ExtResource("18_5i0m5")
+metadata/placeholder = "Meshy: clay burial urn"
+
+[node name="Urn4" type="MeshInstance3D" parent="Placeholders" unique_id=909167725]
+transform = Transform3D(0.10195902, 0, -0.92328244, 0, 0.9288951, 0, 0.92328244, 0, 0.10195902, 5, 0, -9.3)
+mesh = ExtResource("18_5i0m5")
+metadata/placeholder = "Meshy: clay burial urn"
+
+[node name="Wisps" type="Node3D" parent="." unique_id=445835404]
+
+[node name="Wisp" type="MeshInstance3D" parent="Wisps" unique_id=2130099187]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2, 1.7, -10.4)
+mesh = ExtResource("19_ptoto")
+
+[node name="Wisp2" type="MeshInstance3D" parent="Wisps" unique_id=1027417010]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 2.2, -9.8)
+mesh = ExtResource("20_vxu70")
+
+[node name="Wisp3" type="MeshInstance3D" parent="Wisps" unique_id=1565358611]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.1, 1.5, -10.1)
+mesh = ExtResource("19_ptoto")
+
+[node name="Wisp4" type="MeshInstance3D" parent="Wisps" unique_id=1883134232]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.2, 2, -11.6)
+mesh = ExtResource("20_vxu70")
+
+[node name="Wisp5" type="MeshInstance3D" parent="Wisps" unique_id=45378495]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.3, 2.7, -10)
+mesh = ExtResource("19_ptoto")
+
+[node name="Wisp6" type="MeshInstance3D" parent="Wisps" unique_id=65790429]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.4, 2.6, -10)
+mesh = ExtResource("20_vxu70")
+
+[node name="Wisp7" type="MeshInstance3D" parent="Wisps" unique_id=518505579]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 1.2, -12.1)
+mesh = ExtResource("19_ptoto")
+
+[node name="WispLight" type="OmniLight3D" parent="Wisps" unique_id=745261364]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.2, -10)
+light_color = Color(0.62352943, 0.8784314, 0.47843137, 1)
+light_energy = 1.6
+omni_range = 9.0

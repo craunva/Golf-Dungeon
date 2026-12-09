@@ -14,10 +14,16 @@ extends RefCounted
 ## - pieces get collision from their file name and size: `floor_*` pieces a
 ##   walkable slab on `ChapterStage.WALK_LAYER` (desktop walking and VR
 ##   floor-follow read it), every other piece taller than `WALL_MIN_HEIGHT` a
-##   box on `WALL_LAYER` (walking stops at it), small props nothing;
+##   box on `WALL_LAYER` (walking stops at it), small props nothing. Rooms
+##   built from generated shapes (not kit pieces) mark nodes instead: meta
+##   `collide` = "floor" or "wall" (a box round the node's meshes), and
+##   `collide_only` for invisible boxes that are dropped once read;
 ## - every mesh is merged per material (all kit pieces share one material,
 ##   so the whole room is one or two draw calls) and casts no shadow;
 ## - at most `MAX_LIGHTS` OmniLights are kept, without shadows (Quest 2).
+## - optional mood on the room root, applied to main's environment: metas
+##   `ambient_color`, `ambient_energy`, `background_color`, `fog_color`,
+##   `fog_density`, `moon_energy` (the theme's dim key light).
 ## Holes name a backdrop by id only (`HoleData.scenery`), and only scenes in
 ## res://scenery load, so a stranger's hole file cannot pull in other files.
 
@@ -112,7 +118,29 @@ static func add(id: String, hole: HoleData, parent: Node3D) -> Node3D:
 	room.position = anchor_for(hole)
 	prepare(room)
 	parent.add_child(room)
+	apply_mood(room, parent)
 	return room
+
+
+## The room's mood metas (see the top of this file) onto `parent`'s
+## "Environment" and "Moonlight" (HoleTheme.build_environment makes both).
+static func apply_mood(room: Node3D, parent: Node) -> void:
+	var we := parent.get_node_or_null("Environment") as WorldEnvironment
+	if we and we.environment:
+		var e := we.environment
+		if room.has_meta("ambient_color"):
+			e.ambient_light_color = room.get_meta("ambient_color")
+		if room.has_meta("ambient_energy"):
+			e.ambient_light_energy = room.get_meta("ambient_energy")
+		if room.has_meta("background_color") and e.background_mode == Environment.BG_COLOR:
+			e.background_color = room.get_meta("background_color")
+		if room.has_meta("fog_color"):
+			e.fog_light_color = room.get_meta("fog_color")
+		if room.has_meta("fog_density"):
+			e.fog_density = room.get_meta("fog_density")
+	var moon := parent.get_node_or_null("Moonlight") as DirectionalLight3D
+	if moon and room.has_meta("moon_energy"):
+		moon.light_energy = room.get_meta("moon_energy")
 
 
 ## The floor top of a room placed for `hole` (kill height for the ball sits
@@ -132,6 +160,10 @@ static func prepare(room: Node3D) -> void:
 	walls.collision_layer = WALL_LAYER
 	walls.collision_mask = 0
 	_collide(room, Transform3D.IDENTITY, floors, walls)
+	for n in room.find_children("*", "", true, false):
+		if n.has_meta("collide_only"):
+			n.get_parent().remove_child(n)
+			n.free()
 	var lights := 0
 	for l in room.find_children("*", "Light3D", true, false):
 		lights += 1
@@ -156,6 +188,9 @@ static func _collide(n: Node, xf: Transform3D, floors: StaticBody3D, walls: Stat
 			continue
 		var cxf: Transform3D = xf * (c as Node3D).transform
 		var piece := _piece_name(c)
+		var marked: String = c.get_meta("collide", "")
+		if marked != "":
+			piece = "floor" if marked == "floor" else "marked"
 		if piece.is_empty() or c.has_meta("no_collision"):
 			_collide(c, cxf, floors, walls)
 			continue
@@ -167,7 +202,7 @@ static func _collide(n: Node, xf: Transform3D, floors: StaticBody3D, walls: Stat
 			# A thin walkable slab level with the piece's top face.
 			box = AABB(Vector3(box.position.x, box.end.y - 0.1, box.position.z), Vector3(box.size.x, 0.1, box.size.z))
 			target = floors
-		elif box.size.y * cxf.basis.get_scale().y >= WALL_MIN_HEIGHT:
+		elif piece == "marked" or box.size.y * cxf.basis.get_scale().y >= WALL_MIN_HEIGHT:
 			target = walls
 		if target == null:
 			continue
