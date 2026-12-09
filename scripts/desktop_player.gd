@@ -734,7 +734,7 @@ func step_walk(move: Vector2, fast: bool, delta: float) -> void:
 				var past := _floor_at(to + s.normalized() * WALK_BRIDGE, _walker.y)
 				if not is_nan(past) and absf(past - _walker.y) < 0.1:
 					y = _walker.y
-			if not is_nan(y) and y > _walker.y - WALK_MAX_DROP:
+			if not is_nan(y) and y > _walker.y - WALK_MAX_DROP 					and not Scenery.blocked(get_world_3d().direct_space_state, _walker, Vector3(to.x, y, to.z)):
 				_walker = Vector3(to.x, y, to.z)
 				break
 	else:

@@ -228,6 +228,10 @@ func _build_ui() -> void:
 	_clear_button = _button("", func(): edit.set_clear("hole_out" if edit.hole.clear == "either" else "either"), 15, 36)
 	_clear_button.name = "ClearButton"
 	hole_page.add_child(_clear_button)
+	# Backdrop room shown around the hole when it is played (Scenery).
+	_scenery_button = _button("", func(): edit.set_scenery(Scenery.next_id(edit.hole.scenery)), 15, 36)
+	_scenery_button.name = "SceneryButton"
+	hole_page.add_child(_scenery_button)
 	hole_page.add_child(_button("New blank hole", new_blank, 15, 36))
 	var gen_row := HBoxContainer.new()
 	hole_page.add_child(gen_row)
@@ -739,6 +743,8 @@ func _refresh_ui() -> void:
 	if _free_button:
 		_free_button.button_pressed = free_height
 	_par_label.text = "  Par %d  " % edit.hole.par
+	if _scenery_button:
+		_scenery_button.text = "Scenery: %s" % Scenery.display_name(edit.hole.scenery)
 	if _clear_button:
 		_clear_button.text = "Clear: hole out or knock every enemy over" if edit.hole.clear == "either" else "Clear: hole out"
 	if _part_box:

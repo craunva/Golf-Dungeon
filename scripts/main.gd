@@ -14,6 +14,8 @@ signal holed(strokes: int)
 
 var hole: HoleData
 var theme: HoleTheme
+## The backdrop room (`Scenery`), when the hole names one.
+var scenery: Node3D
 ## Set before adding to the tree to play a specific hole (tests, designer playtest).
 var hole_path := ""
 ## Or a hole already in memory (a generated one). Wins over hole_path.
@@ -74,13 +76,18 @@ func _ready() -> void:
 		built = stage.show_hole(hole_index)
 	else:
 		built = HoleBuilder.build(hole, self, theme)
+		scenery = Scenery.add(hole.scenery, hole, self)   # backdrop room, single holes only
 	_hook_cup(built, hole_index)
 
 	ball = GolfBall.new()
 	ball.name = "Ball"
 	add_child(ball)
-	# Kill zone: anything that falls 2 m below the lowest floor is out.
+	# Kill zone: anything that falls 2 m below the lowest floor is out. With a
+	# backdrop the room floor is closer: out as the ball reaches it, so it never
+	# sinks through the stone (the ball does not collide with scenery).
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
+	if scenery:
+		ball.out_of_bounds_y = Scenery.floor_y(hole) + HoleBuilder.BALL_RADIUS
 	ball.cups = built.cups
 	ball.pipes = built.pipes
 	ball.place(start_point())

@@ -48,6 +48,9 @@ const MAX_OBJECTS := 512
 @export var theme := "dungeon"
 ## "indoor" or "open_sky"; picks a ceiling/fog look or a sky from the theme.
 @export var enclosure := "indoor"
+## Backdrop room around the hole (`Scenery`, res://scenery/<id>.tscn); "" = none.
+## Looks and walking only. Saved only when set, so older files stay unchanged.
+@export var scenery := ""
 @export var par := 2
 ## "hole_out" or "either" (see CLEAR_MODES).
 @export var clear := "hole_out"
@@ -164,7 +167,7 @@ func tee_direction() -> Vector3:
 # --- JSON ------------------------------------------------------------------
 
 func to_dict() -> Dictionary:
-	return {
+	var d := {
 		"format": FORMAT, "version": VERSION, "id": id, "name": hole_name,
 		"author": author, "theme": theme, "enclosure": enclosure, "par": par, "clear": clear,
 		"catalog_version": TileCatalog.VERSION,
@@ -172,6 +175,9 @@ func to_dict() -> Dictionary:
 		"open_edges": open_edges.duplicate(true), "rails": rails.duplicate(true),
 		"sculpt": sculpt.duplicate(true), "sculpt_rails": sculpt_rails.duplicate(true),
 	}
+	if not scenery.is_empty():
+		d["scenery"] = scenery
+	return d
 
 
 func to_json() -> String:
@@ -180,6 +186,8 @@ func to_json() -> String:
 	lines.append("{")
 	var d := to_dict()
 	var keys := ["format", "version", "id", "name", "author", "theme", "enclosure", "par", "clear", "catalog_version"]
+	if d.has("scenery"):
+		keys.append("scenery")
 	for k in keys:
 		lines.append('  "%s": %s,' % [k, JSON.stringify(d[k])])
 	for list_key in ["tiles", "objects", "open_edges", "rails", "sculpt", "sculpt_rails"]:
@@ -223,6 +231,10 @@ static func from_dict(d: Dictionary) -> HoleData:
 	h.author = str(d.get("author", ""))
 	h.theme = str(d.get("theme", "dungeon"))
 	h.enclosure = str(d.get("enclosure", "indoor"))
+	h.scenery = str(d.get("scenery", ""))
+	if not h.scenery.is_empty() and not Scenery.valid_id(h.scenery):
+		h.load_warnings.append("Ignored bad scenery id '%s'" % h.scenery)
+		h.scenery = ""
 	h.par = clampi(int(d.get("par", 2)), 1, 10)
 	h.clear = str(d.get("clear", "hole_out"))
 	if not h.clear in CLEAR_MODES:

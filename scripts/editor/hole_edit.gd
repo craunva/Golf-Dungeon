@@ -2075,6 +2075,15 @@ func set_hole_name(n: String) -> void:
 	_done()
 
 
+## Pick the backdrop room around the hole (`Scenery` id, "" = none). Undoable.
+func set_scenery(id: String) -> void:
+	if id == hole.scenery or (id != "" and not Scenery.valid_id(id)):
+		return
+	_begin()
+	hole.scenery = id
+	_done()
+
+
 ## Change one setting of an object (a moving part's period, travel...).
 func set_object_param(i: int, key: String, value: Variant) -> bool:
 	if i < 0 or i >= hole.objects.size():

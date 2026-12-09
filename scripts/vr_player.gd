@@ -606,7 +606,12 @@ func _move(stick: Vector2, delta: float, hand: XRController3D = null) -> void:
 	# Rescale so motion starts at zero at the deadzone edge.
 	var amount := clampf((stick.length() - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.0)
 	var dir := (fwd * stick.y + right_dir * stick.x).normalized()
-	global_position += dir * amount * MOVE_SPEED * delta
+	var step := dir * amount * MOVE_SPEED * delta
+	# Backdrop walls (Scenery) stop the glide; walking for real is never stopped.
+	var feet := Vector3(camera.global_position.x, global_position.y, camera.global_position.z)
+	if Scenery.blocked(get_world_3d().direct_space_state, feet, feet + step):
+		return
+	global_position += step
 
 
 ## Keep the player's feet on the floor under the headset, so walking (with the

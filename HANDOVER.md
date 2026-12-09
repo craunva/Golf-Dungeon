@@ -2,7 +2,7 @@
 
 Read this first in every session, and update it before you finish (what changed, new decisions, new known issues). `README.md` is the player-facing guide (controls, hole format example); this file is for whoever works on the code next.
 
-Last updated: 2026-12-09 (copies of small floor place on the 0.25 m grid; fix: mirroring a selection with small floor stopped the builder; 2026-12-08: curved walls, banked curves, round floor edges, Raise brush, Ramp tool; the whole builder on desktop with mouse and keyboard).
+Last updated: 2026-12-09 (backdrop rooms from the free KayKit dungeon kit: Scenery, the Crypt Hall test room, builder picker; copies of small floor place on the 0.25 m grid; fix: mirroring a selection with small floor stopped the builder; 2026-12-08: curved walls, banked curves, round floor edges, Raise brush, Ramp tool; the whole builder on desktop with mouse and keyboard).
 
 ## State of the game
 
@@ -273,6 +273,20 @@ Milestone 2 of the desktop putting doc. Casey: slope hints are always part of th
 ### Themes (`scripts/themes/hole_theme.gd`)
 Only "dungeon" (cozy crypt): palette materials, torches, sky, fog, lighting. A theme changes looks only, never collision.
 
+### Scenery: backdrop rooms (`scripts/scenery/scenery.gd`, `scenery/*.tscn`, `assets/kaykit_dungeon/`)
+Built 2026-12-09 (Casey has no 3D modelling experience; the coordinator recommended a free modular kit assembled in Godot, Casey said yes). Scenery is looks plus simple walk collision; holes are still built by our builder from JSON.
+- Kit: KayKit Dungeon Remastered 1.0 by Kay Lousberg, CC0 (free for commercial use, Steam included; credit not required but nice: "Kay Lousberg, www.kaylousberg.com"). From https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0 (the Godot Asset Library copy). All 203 pieces are in `assets/kaykit_dungeon/models` (9 MB) with `LICENSE.txt`. Every piece's `.import` was rewritten to discard the glb's embedded texture and use the one shared `assets/kaykit_dungeon/kit_material.tres` (atlas `dungeon_texture.png`, nearest filter, mipmaps), LODs and lightmap UVs off. A newly added kit piece needs the same three import edits (or set them in the editor's Advanced Import dialog), or it brings its own texture copy and material.
+- Kit sizes: walls are 4 m wide, 4 m tall, 1 m thick with the origin at the bottom middle; floors 4 x 4 m (top 0.05 above origin); barrels 2 m tall. The Crypt Hall uses architecture at 0.75 (3 m walls) and props at 0.5.
+- A backdrop is `res://scenery/<id>.tscn`: a Node3D whose origin is the middle of the room floor (floor top y = 0) with kit pieces as children, made and edited in the Godot editor by dragging pieces in. `HoleData.scenery` names it by id ("" = none; saved in the JSON only when set; ids are `[a-z0-9_]` and only `res://scenery` loads, so hole files cannot pull in other files). `Scenery.add(id, hole, parent)` (main.gd, single holes only, not connected runs) instantiates it centred on the hole's footprint (tiles and small floor), floor top at the bottom of the hole's stone base (`min_floor_y - BASE_THICKNESS`), so the hole stands on the room floor like a 35 cm plinth, then `prepare()`:
+  - collision from the piece's file name and size: `floor_*` pieces get a thin slab on `ChapterStage.WALK_LAYER` (desktop walking and VR floor-follow already read it; the ball, combat zones and the planner never do); any other piece taller than `WALL_MIN_HEIGHT` 0.6 m gets a box on `Scenery.WALL_LAYER` (16); small props nothing. Mark a node `no_collision` (meta) to skip it.
+  - lights: at most `MAX_LIGHTS` 2 OmniLights, shadows off (the hole's own torches add up to 3 more; Quest 2 budget).
+  - meshes merged per material, no shadow casting: the Crypt Hall is 2 draws (kit + torch flames).
+- Walls stop walking: `Scenery.blocked(space, from, to)` (rays at 0.4 and 1.2 m, `WALL_CLEARANCE` 0.3 m ahead) in `desktop_player.step_walk` and VR stick `_move`. Real room-scale walking in VR is never stopped.
+- Kill height: with a backdrop the ball is out when its centre reaches the room floor + a ball radius (main.gd), so a ball off an open edge never sinks through the stone (it does not collide with scenery). Everything on a hole is above that (trenches and pits are through-holes).
+- Builder: "Scenery: None / Crypt hall" button on the Hole page cycles `Scenery.list()` (`HoleEdit.set_scenery`, undoable). The bench model does not show the room; it shows when the hole is played.
+- Crypt Hall (`scenery/crypt_hall.tscn`, written by `tools/make_crypt_hall.gd`; running the tool again overwrites hand edits): 21 x 21 m inside (7 x 7 floor tiles of 3 m), 3 m walls with portcullises in the north and south walls, corner pillars, 8 wall torches with unshaded flame spheres (2 real lights, on the east and west walls), banners, barrels, crates, a table, a chest of gold, candles. Fits every hand-made hole but the 30 m Tile Showroom. `holes/crypt_hall.json` is Crypt Sampler with the room on, listed in the menu as "Crypt Hall".
+- Test: `test_scenery` (quick suite). Pictures: `tools/scenery_shots.gd -- --desktop --out=<prefix>` (putting view, eye level from the tee, overview, far corner, along a wall).
+
 ### Tools
 - `tools/hole_preview.tscn`: orbit view of any hole with validation messages.
 - `tools/screenshot.gd`: renders a scene to a PNG (docs screenshots in `docs/`).
@@ -282,6 +296,7 @@ Only "dungeon" (cozy crypt): palette materials, torches, sky, fog, lighting. A t
 - `tools/perf_probe.gd`: performance probe (see Performance).
 - `tools/chapter_shots.gd`: connected run pictures (see Connected runs).
 - `tools/trail_shots.gd`: ball trail pictures (see Ball trail).
+- `tools/scenery_shots.gd`: backdrop room pictures; `tools/make_crypt_hall.gd`: rewrites the Crypt Hall room (see Scenery).
 - `tools/make_sample_pieces.gd`: rewrites the four sample set pieces in `res://setpieces`; `tools/make_new_tiles_showroom.gd`: rewrites `holes/new_tiles_showroom.json`.
 
 ### Performance (`tools/perf_probe.gd`, `HoleBuilder.merge_static`, `tests/test_perf.gd`)
@@ -381,6 +396,7 @@ Mechanics without tests yet: VR snap turn, grip hand swap, vignette toggle, VR B
 - Platforms: desktop and PC VR first (Steam), standalone Quest 2 last. Keep Quest 2 limits in mind (3 lights, merged collision).
 - Holes are JSON, never `.tres`/`.tscn`, so loading a stranger's hole cannot run code.
 - Tiles are procedural from a code catalog with flat palette materials, not a GridMap/MeshLibrary as the design doc says. Swap in modelled meshes per theme later.
+- Scenery around holes (2026-12-09): rooms assembled in the Godot editor from a free CC0 modular kit (KayKit Dungeon Remastered), not modelled; one shared kit material; looks and walk collision only, never touched by the ball; holes pick one by id. Meshy or similar only for a few showpieces later.
 - Runs are one connected space (2026-12-02): holes placed in world space by shifting their data (no turning yet), walkways between, only the near holes built, holes switched in place. The run's rules and state (RunState, CombatRules) never know about the space; `RunDirector.advance` is the one step that does.
 - Floors: collision is the CSG union baked to a trimesh at build time (in runs, ahead on the director's thread); the visible floor is plain slab meshes. No live CSG floor since 2026-12-02 (load-time pass).
 - Static hole meshes are merged per material at build time (2026-12-02, optimisation pass 1), so draw calls stay down; anything that moves or is looked up later stays its own node.
@@ -408,6 +424,7 @@ Casey wants all of these, in this order (item 1 done 2026-11-28, waiting for hea
 6. ~~Seams and ramp edges~~ Done 2026-11-28: flat tile seams were already smooth (merged CSG floor, 0 mm hop at 12 m/s, now tested). The ramp crest is still a sharp edge in the mesh, but `ball.gd` folds up to `CREST_HOLD_SPEED` 1.2 m/s of take-off speed back along the new floor (keeping the ball's speed), like a rounded crest: full desktop putt 14 -> 5 mm hop, 9 m/s 173 -> 27 mm, 12 m/s 348 -> 113 mm. Hard VR slams can still clear a rail off the crest. A real rounded crest in the mesh would need the slab mesh to support more than one plane per cell.
 
 ## Known issues and open questions
+- Scenery (2026-12-09, not tried in a headset or by Casey yet): rooms are a fixed size centred on the hole, so a hole bigger than the room pokes through its walls (Tile Showroom in the Crypt Hall); no turning or offsetting a room per hole yet. The desktop orbit and overhead cameras can end up behind a wall and see its back. No ceiling (open to the indigo void, like the rest of the game). Connected runs have no scenery yet (the generated dungeon dressing is the next step there). The room floor reads quite pale next to the walls; GUESSes: 0.75 architecture scale, 2 torch lights, room size 21 m. Not measured on the perf probe yet (2 draws, but the whole room is one merged mesh, so no culling; vertex count not measured).
 
 - Desktop builder (2026-12-08, not tried by Casey yet). GUESSes: orbit and pan speeds, `DESK_FIT`, 1 cm per pixel for Slope / Shape pulls, the key layout (Casey was not asked; easy to change in `DESK_TOOL_KEYS`). The floor ray ignores objects (kickers, walls, props): pointing at the top of a tall object picks the floor behind it. Free height on desktop is measured from the floor under the mouse, not absolute. No touchpad gestures (Shift + right drag pans for a laptop without a middle button).
 - Raise and Ramp (2026-12-08, not tried by Casey yet). GUESSes: `RAISE_SPEED`, the ramp's minimum width. Squares laid over tiles stay when the tile is lifted or erased (as with any small floor). A ramp's sides are open drops unless railed by hand. Raise works on whole squares at 0.25 m, so a small bump is a low pyramid (as with Slope).
