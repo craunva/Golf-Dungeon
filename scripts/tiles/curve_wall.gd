@@ -39,6 +39,7 @@ const MIN_GAP := 0.12
 ## A stroke that ends this close to where it started becomes a loop.
 const CLOSE_GAP := 0.3
 const MIN_LENGTH := 0.3
+const STRAIGHT_SPAN := 0.25         # keep_straight: longest span between handles (m)
 const MAX_POINTS := 96
 const SINK := 0.05                  # reaches below the floor so no gap shows on slopes
 ## Points further than this from the wall's middle are pulled in (m), and a
@@ -277,6 +278,63 @@ static func from_stroke(stroke: PackedVector2Array) -> Dictionary:
 			thin.append(kept[int(float(i) / (MAX_POINTS - 1) * (kept.size() - 1))])
 		kept = thin
 	return {"points": kept, "closed": closed}
+
+
+## Extra handles along long spans (at most `span` apart), taken from the
+## drawn line `source` itself (where it is given) or the straight span, so the
+## smooth curve keeps a drawn straight line straight instead of bowing it out
+## between two far apart handles (a half shape's flat side, 2026-12-09), and a
+## gentle curve stays on the drawn line. `pts` are points of `source` (as
+## simplify keeps them) or any points when there is no source.
+static func keep_straight(pts: PackedVector2Array, closed: bool, span := STRAIGHT_SPAN, source := PackedVector2Array()) -> PackedVector2Array:
+	var n := pts.size()
+	var out := PackedVector2Array()
+	var segs := n if closed and n >= 3 else n - 1
+	var at := 0      # where in source the last kept point was found
+	for i in n:
+		out.append(pts[i])
+		if i >= segs:
+			continue
+		var a := pts[i]
+		var b := pts[(i + 1) % n]
+		# The drawn path from a to b, when it is there.
+		var path := PackedVector2Array()
+		if source.size() > 2:
+			var ia := -1
+			for k in range(at, source.size()):
+				if source[k].is_equal_approx(a):
+					ia = k
+					break
+			if ia >= 0:
+				at = ia
+				path.append(a)
+				var k2 := ia + 1
+				while k2 < source.size() + (1 if closed else 0):
+					var q := source[k2 % source.size()]
+					path.append(q)
+					if q.is_equal_approx(b):
+						break
+					k2 += 1
+				if not path[path.size() - 1].is_equal_approx(b):
+					path = PackedVector2Array()
+		if path.size() < 2:
+			path = PackedVector2Array([a, b])
+		var total := 0.0
+		for k in path.size() - 1:
+			total += path[k].distance_to(path[k + 1])
+		var count := ceili(total / span)
+		if count < 2:
+			continue
+		var step := total / count
+		var walked := 0.0
+		var next := step
+		for k in path.size() - 1:
+			var d := path[k].distance_to(path[k + 1])
+			while next < walked + d - 1e-6 and next < total - step * 0.5:
+				out.append(path[k].lerp(path[k + 1], (next - walked) / d))
+				next += step
+			walked += d
+	return out
 
 
 static func simplify(pts: PackedVector2Array, tol: float) -> PackedVector2Array:

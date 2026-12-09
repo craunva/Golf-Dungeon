@@ -244,6 +244,9 @@ func pick_up(world: Vector3, hand: String) -> bool:
 		if not clip.is_empty():
 			_clip_serial += 1
 			_carried = {"kind": "group", "clip": clip, "hand": hand, "dy": 0, "anchor": at, "serial": _clip_serial}
+			# Where in its cell it was grabbed, so a small floor piece does not
+			# jump when it starts moving on the fine grid.
+			_carried.grab = Sculpt.fine_of(Vector2(hole_point(world).x, hole_point(world).z)) - at * Sculpt.PER_CELL
 			_ghost_key = ""
 			return true
 	var o := grab_object_at(world)
@@ -282,11 +285,13 @@ func drop_at(world: Vector3) -> bool:
 		if not ok:
 			edit.cancel_lift()
 	elif _carried.kind == "group":
-		var cell := cell_of(p)
-		ok = edit.drop_clip(_carried.clip, cell, _carried.dy)
+		var place := clip_place(p)
+		var cell: Vector2i = place[0]
+		var put: Dictionary = place[1]
+		ok = edit.drop_clip(put, cell, _carried.dy)
 		if ok:
 			# The selection follows what was in it (turned too, if it was).
-			var bounds := HoleEdit.clip_bounds(_carried.clip)
+			var bounds := HoleEdit.clip_bounds(put)
 			if not bounds.is_empty():
 				set_selection(cell + (bounds[0] as Vector2i), cell + (bounds[1] as Vector2i))
 		else:
@@ -653,11 +658,27 @@ func delete_piece(sp: SetPiece, button: Button = null) -> bool:
 	return err == OK
 
 
+## Where the carried copy or selection goes for a point: [anchor cell, clip].
+## With tiles in it, whole 2 m cells; with only small floor and objects, the
+## 0.25 m small floor grid (the clip comes back shifted, anchored at 0, 0).
+func clip_place(p: Vector3) -> Array:
+	var clip: Dictionary = _carried.clip
+	if not HoleEdit.is_fine_clip(clip):
+		return [cell_of(p), clip]
+	return [Vector2i.ZERO, HoleEdit.shift_clip(clip, clip_shift(p))]
+
+
+## The fine shift (small floor squares) a tile-free clip gets at this point.
+func clip_shift(p: Vector3) -> Vector2i:
+	return Sculpt.fine_of(Vector2(p.x, p.z)) - (_carried.get("grab", Vector2i.ZERO) as Vector2i)
+
+
 ## Stamp the copied selection with its corner at this point.
 func stamp_at(p: Vector3) -> bool:
 	if _carried.is_empty() or _carried.kind != "stamp":
 		return false
-	var ok := edit.paste_clip(_carried.clip, cell_of(p), _carried.dy)
+	var place := clip_place(p)
+	var ok := edit.paste_clip(place[1], place[0], _carried.dy)
 	if not ok:
 		_set_status("A copy can't cover other tiles.")
 	return ok
@@ -1183,7 +1204,11 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 		if _carried.kind in ["group", "stamp"]:
 			var anchor := cell
 			_show_ghost("clip", str(_carried.serial), 0, edit.fits_clip(_carried.clip, anchor), _carried.clip)
-			ghost.position = HoleData.cell_center(anchor.x, _carried.dy, anchor.y)
+			if HoleEdit.is_fine_clip(_carried.clip):
+				var fs := clip_shift(p)
+				ghost.position = HoleData.cell_center(0, _carried.dy, 0) + Vector3(fs.x, 0, fs.y) * Sculpt.Q
+			else:
+				ghost.position = HoleData.cell_center(anchor.x, _carried.dy, anchor.y)
 			return
 		if _carried.kind == "tile":
 			var t: String = _carried.data.tile.t

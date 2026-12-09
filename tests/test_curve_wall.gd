@@ -31,6 +31,7 @@ func _run() -> void:
 	await _test_round_edge_physics()
 	_test_round_planner()
 	_test_mirror_round_floor()
+	await _test_fine_paste()
 	_test_raise()
 	_test_ramp()
 	await _test_raise_bench()
@@ -568,6 +569,73 @@ func _test_mirror_round_floor() -> void:
 	_check(same, "every square lands flipped, none lost or doubled (%d -> %d)" % [n0, ed.hole.sculpt.size()])
 	_check(flipped, "the round edge flips with them")
 	_check(ed.undo() and ed.hole.sculpt.size() == n0, "one undo puts it back")
+
+
+## A copy with no tiles in it goes down on the 0.25 m small floor grid
+## (Casey, 2026-12-09: draw half a shape, copy, mirror and put it right next
+## to the other half). Half an oval on open ground west of the room with its
+## flat side at x = -5.25 m, which is not on the 2 m grid, mirrored and
+## stamped against itself.
+func _test_fine_paste() -> void:
+	WorkshopBase.AUTOSAVE = "user://test_curve_wall_autosave.json"
+	WorkshopBase.AUTOSAVE_PATH = "user://test_curve_wall_autosave_path.txt"
+	WorkshopBase.force_vr = true
+	var ed := _room_edit()
+	var half := PackedVector2Array()
+	for i in 25:
+		var a := -PI / 2 + PI * i / 24.0
+		half.append(Vector2(-5.25 - cos(a) * 0.75, -0.5 + sin(a) * 0.6))
+	ed.fill_shape(half, 0.2, false, 0, true)
+	var orig := {}
+	for q in ed.hole.sculpt:
+		orig[Vector2i(q.x, q.z)] = true
+	var n0 := ed.hole.sculpt.size()
+	WorkshopBase.session = ed
+	var ws: Node = load("res://workshop.tscn").instantiate()
+	root.add_child(ws)
+	current_scene = ws
+	await _frames(2)
+	ws.set_selection(Vector2i(-3, -1), Vector2i(-3, 0))
+	_check(ws.copy_selection() and ws.mirror(), "a small floor half is copied and mirrored")
+	# Mirrored about its anchor cell's middle (x = -6 m), the copy spans
+	# x -0.75..0.05 from there; it belongs at -5.25..-4.45, so 4.5 m east of
+	# the origin (18 squares), and 2 m north (the anchor cell is z -1).
+	var at := Vector3((-18 + 0.25) * Sculpt.Q, 0, (-8 + 0.25) * Sculpt.Q)
+	ws.show_cursor(ws.content.to_global(at))
+	_check(ws.ghost.visible and ws.ghost.position.distance_to(Vector3(-4.5, 0, -2.0)) < 1e-4, "the ghost follows on the 0.25 m grid (%s)" % ws.ghost.position)
+	_check(ws.stamp_at(at), "it stamps down off the 2 m grid")
+	var paired := ed.hole.sculpt.size() == n0 * 2
+	for c in orig:
+		var mate := Vector2i(-c.x - 43, c.y)   # mirrored about x = -5.25 m (fine line -21)
+		paired = paired and ed.square_index(mate) >= 0
+	_check(paired, "every square of the half has its mirror image right against it (%d -> %d squares)" % [n0, ed.hole.sculpt.size()])
+	var edges := ed.hole.objects.filter(func(o): return CurveWall.is_edge(o))
+	var flush := edges.size() == 2
+	if flush:
+		var a0 := CurveWall.control_points(edges[0])
+		var a1 := CurveWall.control_points(edges[1])
+		for i in a0.size():
+			flush = flush and a1[i].distance_to(Vector2(-10.5 - a0[i].x, a0[i].y)) < 0.01
+	_check(flush, "the round edge comes down mirrored on the same line")
+	# The two halves' edges cross each other's squares near the ends of the
+	# seam: those squares keep what lies inside either edge, so the floor
+	# runs across the seam right to its ends (they used to be cut to slivers).
+	var sc: Sculpt = ed.get_layers()[0]
+	var gaps := 0
+	for z in [-1.0, -0.8, -0.5, -0.2, 0.0]:
+		for x in [-5.3, -5.2]:
+			if is_nan(sc.height_at(Vector2(x, z))):
+				gaps += 1
+	_check(gaps == 0, "the floor runs across the seam right to its ends (%d gaps)" % gaps)
+	# A copy with a tile in it still snaps to whole cells.
+	ws.cancel_carry()
+	ws.set_selection(Vector2i(0, 0), Vector2i(0, 0))
+	ws.copy_selection()
+	ws.show_cursor(ws.content.to_global(Vector3(-5.3, 0, -0.6)))
+	_check(ws.ghost.position.distance_to(Vector3(-6.0, 0, 0.0)) < 1e-4, "a copy with tiles still snaps to the 2 m grid (%s)" % ws.ghost.position)
+	ws.queue_free()
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
 
 
 func _test_round_planner() -> void:

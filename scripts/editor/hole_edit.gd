@@ -634,6 +634,28 @@ static func clip_bounds(clip: Dictionary) -> Array:
 	return [lo, hi]
 
 
+## Can the clip go down anywhere on the small floor grid? True when it has
+## no tiles (tiles and their edge toggles stay on the 2 m grid); small floor
+## and objects then move in 0.25 m steps (Casey, 2026-12-09: draw half a
+## shape, copy, mirror and put it right next to the other half).
+static func is_fine_clip(clip: Dictionary) -> bool:
+	return (clip.tiles as Array).is_empty() and (clip.edges as Array).is_empty()
+
+
+## The clip moved by `fine` small floor squares (0.25 m each).
+static func shift_clip(clip: Dictionary, fine: Vector2i) -> Dictionary:
+	var out: Dictionary = clip.duplicate(true)
+	for q in out.squares:
+		q.x = int(q.x) + fine.x
+		q.z = int(q.z) + fine.y
+	for e in out.square_rails:
+		e.x = int(e.x) + fine.x
+		e.z = int(e.z) + fine.y
+	for item in out.objects:
+		item.xz = (item.xz as Vector2) + Vector2(fine) * Sculpt.Q
+	return out
+
+
 ## The clip as a hole of its own at the origin (for the see-through ghost).
 static func clip_hole(clip: Dictionary) -> HoleData:
 	var h := HoleData.new()
@@ -1216,6 +1238,9 @@ func fill_shape(poly: PackedVector2Array, h: float, follow := false, layer := 0,
 		var simple := CurveWall.simplify(poly, CurveWall.SIMPLIFY)
 		if simple.size() > 3 and simple[simple.size() - 1].distance_to(simple[0]) < CurveWall.MIN_GAP:
 			simple.remove_at(simple.size() - 1)
+		simple = CurveWall.keep_straight(simple, true, CurveWall.STRAIGHT_SPAN, poly)
+		if simple.size() > CurveWall.MAX_POINTS:
+			simple = CurveWall.simplify(poly, CurveWall.SIMPLIFY * 3)
 		var probe := {"type": CurveWall.EDGE_TYPE, "x": 0, "y": 0, "z": 0, "r": 0, "params": {"offset": [0.0, 0.0], "points": CurveWall.relative(simple, Vector2.ZERO)}}
 		var outline := CurveWall.outline(probe)
 		for c in sc.index:

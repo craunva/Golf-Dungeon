@@ -131,6 +131,12 @@ func is_clipped(c: Vector2i) -> bool:
 
 func _compute_clips() -> void:
 	_clip_done = true
+	# Per square, what each edge leaves of it. A square inside any edge stays
+	# whole; one that edges only cross keeps what lies inside any of them
+	# (the union), so two round shapes meeting along a line (a mirrored
+	# half pasted against the other, 2026-12-09) do not cut each other's
+	# squares down to slivers.
+	var parts := {}      # cell -> Array of pieces, or true when wholly inside an edge
 	for poly in _edges:
 		var box := Rect2(poly[0], Vector2.ZERO)
 		for q in poly:
@@ -138,21 +144,71 @@ func _compute_clips() -> void:
 		for z in range(floori(box.position.y / Q) - 1, ceili(box.end.y / Q) + 1):
 			for x in range(floori(box.position.x / Q) - 1, ceili(box.end.x / Q) + 1):
 				var c := Vector2i(x, z)
-				if not has(c):
+				if not has(c) or parts.get(c, null) is bool:
 					continue
-				var shapes: Array = _clip.get(c, [base_polygon(c)])
-				var area0 := 0.0
+				var sh := base_polygon(c)
+				var area0 := _area(sh)
 				var cut: Array = []
 				var area1 := 0.0
-				for sh in shapes:
-					area0 += _area(sh)
-					for piece in Geometry2D.intersect_polygons(sh, poly):
-						if _area(piece) > 1e-6:
-							cut.append(piece)
-							area1 += _area(piece)
-				if cut.is_empty() or area1 >= area0 - 1e-6:
-					continue   # wholly outside or wholly inside: not cut
-				_clip[c] = cut
+				for piece in Geometry2D.intersect_polygons(sh, poly):
+					if _area(piece) > 1e-6:
+						cut.append(piece)
+						area1 += _area(piece)
+				if cut.is_empty():
+					continue   # wholly outside this edge
+				if area1 >= area0 - 1e-6:
+					parts[c] = true   # wholly inside: not cut
+					continue
+				(parts.get_or_add(c, []) as Array).append(cut)
+	for c in parts:
+		if parts[c] is bool:
+			continue
+		var sets: Array = parts[c]
+		var out: Array = sets[0]
+		for k in range(1, sets.size()):
+			out = _union(out, sets[k])
+		if _area_of(out) >= _area(base_polygon(c)) - 1e-6:
+			continue
+		_clip[c] = out
+
+
+## The union of two lists of pieces (outer outlines only).
+static func _union(a: Array, b: Array) -> Array:
+	var out: Array = a.duplicate()
+	for piece in b:
+		var merged := false
+		for i in out.size():
+			var m := Geometry2D.merge_polygons(out[i], piece)
+			if m.size() == 1:
+				out[i] = m[0]
+				merged = true
+				break
+			if m.size() > 1:
+				# Touching or overlapping with a hole: keep the outer outline
+				# (the biggest), drop holes (they wind the other way).
+				var big := 0
+				for j in m.size():
+					if _area(m[j]) > _area(m[big]):
+						big = j
+				var cw := Geometry2D.is_polygon_clockwise(m[big])
+				var keep: Array = []
+				for j in m.size():
+					if Geometry2D.is_polygon_clockwise(m[j]) == cw:
+						keep.append(m[j])
+				if keep.size() == 1:
+					out[i] = keep[0]
+					merged = true
+					break
+		if not merged:
+			out.append(piece)
+	return out
+
+
+static func _area_of(pieces: Array) -> float:
+	var a := 0.0
+	for p in pieces:
+		a += _area(p)
+	return a
 
 
 static func _area(poly: PackedVector2Array) -> float:
