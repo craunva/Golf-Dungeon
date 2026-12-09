@@ -752,6 +752,14 @@ static func floor_at(space: PhysicsDirectSpaceState3D, x: float, z: float, near_
 	_floor_q.from = Vector3(x, near_y + 0.3, z)
 	_floor_q.to = Vector3(x, near_y - 0.6, z)
 	var hit := space.intersect_ray(_floor_q)
+	if hit.is_empty():
+		# A ray straight down a seam of the baked floor's triangles can slip
+		# through (seen 2026-12-09: a troll's lane on Troll Hall stopped
+		# 0.7 m out at a cell edge as if the floor ended). Try once more a
+		# hair off before calling it a hole.
+		_floor_q.from += Vector3(0.003, 0, 0.002)
+		_floor_q.to += Vector3(0.003, 0, 0.002)
+		hit = space.intersect_ray(_floor_q)
 	return NAN if hit.is_empty() else float(hit.position.y)
 
 

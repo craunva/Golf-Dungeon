@@ -46,7 +46,8 @@ func _test_rotation() -> void:
 ## are the holes the other default suites play; the content holes
 ## (new_tiles_showroom, pipe_sampler) are checked by the content suites.
 const CHECKED_HOLES := ["test_hole", "crypt_sampler", "v_room", "moving_sampler",
-		"physics_lab", "bounce_lab", "tile_showroom", "sculpt_sampler", "bridge_sampler"]
+		"physics_lab", "bounce_lab", "tile_showroom", "sculpt_sampler", "bridge_sampler",
+		"combat_puzzle"]  # load and validate only (Casey: keep the suite lean)
 
 
 func _test_files() -> void:

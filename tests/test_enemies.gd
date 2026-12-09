@@ -27,6 +27,7 @@ func _run() -> void:
 	_test_generator()
 	_test_pictures()
 	await _test_live()
+	await _test_seam_lane()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -259,3 +260,27 @@ func _test_live() -> void:
 	await process_frame
 	CombatReferee.enemy_phase_time = old[0]
 	CombatReferee.settle_time = old[1]
+
+
+## A lane crossing a cell edge of an open room runs its full length: a floor
+## ray down a seam of the baked floor's triangles used to slip through, so the
+## troll's lane on Troll Hall stopped 0.7 m out as if the floor ended there.
+func _test_seam_lane() -> void:
+	var h := HoleData.new()
+	h.add_tile("tee", 0, 0, 0)
+	for z in range(-1, -5, -1):
+		for x in range(-2, 3):
+			h.add_tile("room_cup" if Vector2i(x, z) == Vector2i(-2, -4) else "plaza", x, 0, z)
+	h.refresh()
+	var game: Node = load("res://main.tscn").instantiate()
+	game.hole_data = h
+	root.add_child(game)
+	current_scene = game
+	for i in 5:
+		await physics_frame
+	var cp: CombatPlay = game.combat
+	var r: Dictionary = cp.slide(Vector3(3.75, 0, -6), Vector3.LEFT, 6.0)
+	_check(not r.fell and absf(float(r.dist) - 6.0) < 0.01,
+			"a lane across the room's cell edges runs its full 6 m (got %.2f m, fell %s)" % [float(r.dist), r.fell])
+	game.queue_free()
+	await process_frame
