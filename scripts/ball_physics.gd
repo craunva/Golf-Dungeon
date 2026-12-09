@@ -27,23 +27,28 @@ const GRAVITY := 9.8 * GRAVITY_SCALE
 const SLOPE_GRAVITY := 9.8
 
 # --- Rolling on felt ------------------------------------------------------
-## Felt drag (m/s^2) is ROLL_DECEL + ROLL_DRAG * v + ROLL_DRAG2 * v^2
-## (felt_decel()). Measured from Casey's Walkabout recordings (2026-12-06,
-## three flat putts tracked frame by frame on Shipwreck hole 1): braking
-## grows strongly with speed, so a fast ball slows quickly and a slow one
-## coasts and creeps. Roll-out (roll_distance()): 1 m/s about 0.7 m in 1.8 s,
-## 2 m/s 1.8 m, 3 m/s 3 m, 4.5 m/s 4.6 m, 8 m/s 8 m: distance grows about in
-## step with speed instead of with its square. The v^2 part is kept small:
-## the fastest measured point said more, but it was the least reliable.
+## Felt drag (m/s^2), felt_decel(): ROLL_DECEL + ROLL_DRAG * v up to
+## ROLL_DRAG_KNEE m/s, then only ROLL_DRAG_FAST more per extra 1 m/s.
+## The slow part was measured from Casey's Walkabout recordings (2026-12-06,
+## three flat putts tracked frame by frame): a slow ball coasts and creeps.
+## The fast part is softer than the recordings suggested: with the measured
+## drag (plus a v^2 term) a full swing at Crypt Hall / Crypt Sampler could
+## not bank off the corner and climb the ramp (Casey, 2026-12-08); now an
+## 8 m/s ball does, the same swing as with the old felt. Roll-out
+## (roll_distance()): 1 m/s 0.75 m, 2 m/s 2 m, 3 m/s 3.6 m, 4 m/s 5.6 m,
+## 6 m/s 10.7 m, 8 m/s 16.9 m.
 ## History: constant 0.5 felt like ice; 0.75, then 0.8 + 0.15 v, then
-## 0.8 + 0.2 v (2026-11-28 to 12-04) rolled hard putts twice as far as
-## Walkabout and stopped soft ones too soon.
+## 0.8 + 0.2 v (2026-11-28 to 12-04) stopped soft putts too soon;
+## 0.3 + 0.6 v + 0.06 v^2 (2026-12-06) braked fast balls too hard.
 const ROLL_DECEL := 0.3
 const ROLL_DRAG := 0.6
-const ROLL_DRAG2 := 0.06
-## Hardest putt (m/s) the planner and the default cap allow: about 8 m of
-## roll. Was 4.8 under the old drag (also about 8 m).
-const MAX_PUTT_SPEED := 8.0
+const ROLL_DRAG_KNEE := 2.0
+const ROLL_DRAG_FAST := 0.15
+## Hardest putt (m/s) the planner and the default cap allow: about 9.3 m of
+## roll (5.0, 8 m, was too short for the Tile Showroom's gap jump; 6.0 let the
+## generator's par drop at high difficulty). 4.8 under the 0.8 + 0.2 v felt,
+## 8.0 under the 2026-12-06 one.
+const MAX_PUTT_SPEED := 5.5
 ## Hardest putt in VR and with the desktop mouse swing (about 11 m of roll).
 ## Was "a real swing can go much harder than the desktop bar"; 9 -> 12 m/s
 ## (Casey, 2026-11-28).
@@ -54,9 +59,10 @@ const MAX_VR_PUTT_SPEED := 12.0
 ## HIT_CURVE_END m/s of head speed, then HIT_SLAM_GAIN per extra 1 m/s.
 ## Re-fitted with the Walkabout felt (2026-12-06): now a straight line, the
 ## ball leaves at the head's speed up to a 2 m/s swing, then +0.95 m/s per
-## extra 1 m/s (a 12.6 m/s slam still reaches the 12 m/s cap). Swings up to
-## 2 m/s roll about as far as before (1 m/s 0.7 m, 2 m/s 1.8 m); harder ones
-## roll shorter, as in Walkabout (4 m/s 3.9 m, was 5.6). Was 1.15 * h^0.72:
+## extra 1 m/s (a 12.6 m/s slam still reaches the 12 m/s cap). With the
+## 2026-12-08 felt a swing rolls about as far as it did before the Walkabout
+## change at every strength (1 m/s 0.75 m, 2 m/s 2 m, 4 m/s 5.4 m, was 5.6),
+## soft ones just creep longer at the end. Was 1.15 * h^0.72:
 ## that curve made up for roll-out growing with the square of speed. The
 ## ball never leaves slower than the head (Casey, 2026-12-04: the club slid
 ## through it).
@@ -264,7 +270,9 @@ static func cup_capture_speed(offset: float, cup_radius := -1.0) -> float:
 ## Felt drag (m/s^2) on a ball rolling at v m/s, before the slow-speed brake.
 static func felt_decel(v: float) -> float:
 	var s := absf(v)
-	return ROLL_DECEL + ROLL_DRAG * s + ROLL_DRAG2 * s * s
+	if s <= ROLL_DRAG_KNEE:
+		return ROLL_DECEL + ROLL_DRAG * s
+	return ROLL_DECEL + ROLL_DRAG * ROLL_DRAG_KNEE + ROLL_DRAG_FAST * (s - ROLL_DRAG_KNEE)
 
 
 static func _material(friction: float, bounce: float) -> PhysicsMaterial:

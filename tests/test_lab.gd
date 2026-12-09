@@ -85,7 +85,7 @@ func _test_kicker_jump() -> void:
 	main.ball.place(Vector3(0, 0, 0))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(4.93))
+	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(5.6))
 	var air := 0.0
 	var top := 0.0
 	var land_z := INF
@@ -135,7 +135,7 @@ func _test_landing_bounce() -> void:
 	main.ball.place(Vector3(0, 0, 0))
 	for i in 4:
 		await physics_frame
-	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(4.93))
+	main.ball.putt(Vector3.FORWARD, BallPhysics.speed_for_distance(5.6))
 	var flying := false
 	var landed := false
 	var bounces: Array[float] = []
