@@ -6,8 +6,10 @@ extends RefCounted
 ## Head axes: X toe-to-heel, Y the swing direction, Z along the shaft.
 
 const LENGTH := 0.85
-## A mini golf blade: long toe to heel, thin front to back.
-const HEAD_SIZE := Vector3(0.12, 0.022, 0.03)   # toe-heel, front-back, height
+## A mini golf blade: long toe to heel, thin front to back. Toe to heel was
+## 0.12; Casey asked for a slightly longer, more mini golf looking head
+## (2026-12-09). The VR hit box uses this size too.
+const HEAD_SIZE := Vector3(0.135, 0.022, 0.03)   # toe-heel, front-back, height
 
 
 static func build() -> Node3D:

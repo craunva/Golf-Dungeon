@@ -16,6 +16,8 @@ extends XROrigin3D
 ##   Left trigger: jump to the ball
 ##   Left menu button: open/close the menu
 ##   Left grip + right grip together: swap putter hand (also in the menu)
+##   Near the ball, hold one grip and push that hand's stick left/right: circle
+##   around the ball to aim (keeps the same distance, the ball stays in front)
 ##
 ## Everything marked GUESS was set without a headset on and is meant to be
 ## tuned by playing. They are all near the top of this file.
@@ -41,6 +43,16 @@ const FACE_ROLL_DEG := 90.0
 ## tilted, so only the face direction follows the hand. Set false to have the
 ## head follow the controller rigidly.
 const KEEP_HEAD_LEVEL := true
+## Ignore the controller's twist around its own long axis, so rolling the wrist
+## does not swing the head or turn the face (Casey, 2026-12-09: the head yawed
+## left and right with every twist). The face then follows only where the
+## controller points (turn the hand left or right to aim). false = the club
+## follows the full controller rotation, twist included.
+const LOCK_TWIST := true
+## Controller pitch (sine of the angle below horizontal) past which the aim
+## heading starts coming from the controller's top instead of its pointing
+## direction, since pointing straight down has no heading. 0.87 = 60 degrees.
+const TWIST_STEEP_START := 0.87
 ## Steadies the putter against tracking jitter, which the long shaft magnifies.
 ## 0 = rigidly follows the controller, 1 = heavy smoothing. The smoothing backs
 ## off as the head speeds up, so a real swing stays quick and keeps its speed.
@@ -111,6 +123,12 @@ const MOVE_SPEED := 1.4
 const MOVE_WITH_CONTROLLER := true
 const STICK_DEADZONE := 0.2
 const SNAP_TURN_DEG := 30.0
+## Grip + stick circles the player around the ball (Casey, 2026-12-09) when the
+## headset is within ORBIT_RANGE (m, flat) of it. Full stick turns
+## ORBIT_SPEED_DEG a second. GUESSes.
+const ORBIT_RANGE := 1.5
+const ORBIT_SPEED_DEG := 60.0
+const GRIP_PRESS := 0.6            # analog grip value that counts as held
 ## Highest step the floor-follow will climb onto (hole floors step by 0.5 m).
 const MAX_STEP_UP := 0.6
 ## How fast the player's height eases to the floor below the headset (1/s).
@@ -243,7 +261,30 @@ func _attach_putter(hand: XRController3D) -> void:
 
 ## Where the putter would be if it were held rigidly, in origin space.
 func _putter_target() -> Transform3D:
-	return putter_hand.transform * _putter_offset
+	var hand := putter_hand.transform
+	if LOCK_TWIST:
+		hand.basis = untwisted(hand.basis)
+	return hand * _putter_offset
+
+
+## The controller rotation with its twist around its own long axis (-Z) taken
+## out: same pointing direction, its right side kept level. The heading comes
+## from where the controller points; when it points steeply down that gets
+## unstable, so its top (which then faces away) takes over.
+static func untwisted(b: Basis) -> Basis:
+	b = b.orthonormalized()
+	var f := -b.z
+	var heading := Vector3(f.x, 0, f.z)
+	var steep := smoothstep(TWIST_STEEP_START, 1.0, -f.y)
+	if steep > 0.0:
+		var top := Vector3(b.y.x, 0, b.y.z)
+		heading = heading * (1.0 - steep) + top * steep
+	if heading.length_squared() < 1e-6:
+		return b
+	var x := heading.normalized().cross(Vector3.UP)
+	var z := -f
+	x = (x - z * x.dot(z)).normalized()
+	return Basis(x, z.cross(x), z)
 
 
 ## Put the putter exactly in the hand, with no smoothing.
@@ -417,6 +458,17 @@ func _physics_process(delta: float) -> void:
 	# Putter-hand stick: left/right snap turns, forward/back walks. Whichever
 	# axis is pushed further wins, so walking never turns by accident.
 	var off_hand := left if putter_hand == right else right
+	var orbit := orbit_stick()
+	if orbit != 0.0:
+		# Grip held near the ball: the stick circles the ball instead of
+		# walking or snap turning.
+		_turn_ready = false
+		_moving = true
+		orbit_ball(orbit * deg_to_rad(ORBIT_SPEED_DEG) * delta)
+		_follow_floor(delta)
+		_measure_floor_under_head()
+		_track_head(delta)
+		return
 	var stick := putter_hand.get_vector2("primary")
 	var turning := is_turn(stick)
 	if turning and absf(stick.x) > 0.7 and _turn_ready:
@@ -431,7 +483,10 @@ func _physics_process(delta: float) -> void:
 	_move(walk, delta, walk_hand)
 	_follow_floor(delta)
 	_measure_floor_under_head()
+	_track_head(delta)
 
+
+func _track_head(delta: float) -> void:
 	# Track the head in origin space so walking or turning does not count as a
 	# swing; only the hand moving does.
 	var pos := head.global_position
@@ -442,6 +497,42 @@ func _physics_process(delta: float) -> void:
 	if _cooldown == 0.0 and game.can_putt():
 		_check_hit(from, pos)
 	_last_head_local = local
+
+
+## Is this controller's grip held? Reads the analog value with our own
+## threshold too, like the trigger, in case a runtime does not report the click.
+static func grip_held(hand: XRController3D) -> bool:
+	return hand.get_float("grip") > GRIP_PRESS or hand.is_button_pressed("grip_click")
+
+
+## Is the headset close enough to the ball to circle it?
+func near_ball() -> bool:
+	if game == null or game.ball == null:
+		return false
+	var d: Vector3 = game.ball.global_position - camera.global_position
+	return Vector2(d.x, d.z).length() <= ORBIT_RANGE
+
+
+## Sideways stick (-1..1, deadzone taken out) of the one hand whose grip is
+## held, when near the ball; 0 otherwise. Both grips at once swap hands instead.
+func orbit_stick() -> float:
+	var r := grip_held(right)
+	var l := grip_held(left)
+	if r == l or not near_ball():
+		return 0.0
+	var x := (right if r else left).get_vector2("primary").x
+	if absf(x) < STICK_DEADZONE:
+		return 0.0
+	return signf(x) * (absf(x) - STICK_DEADZONE) / (1.0 - STICK_DEADZONE)
+
+
+## Circle the player around the ball by `angle` (radians; positive = stick
+## right, moving to your right with the ball kept in front). The distance to
+## the ball and the height stay the same.
+func orbit_ball(angle: float) -> void:
+	var pivot: Vector3 = game.ball.global_position
+	pivot.y = global_position.y
+	global_transform = Transform3D(Basis(Vector3.UP, angle), pivot) * Transform3D(Basis.IDENTITY, -pivot) * global_transform
 
 
 ## True when the putter-hand stick is pushed more sideways than forward/back.

@@ -73,6 +73,8 @@ func _run() -> void:
 
 	await _test_vr_swing()
 	await _test_shaft_tilt()
+	await _test_twist_locked()
+	await _test_vr_orbit()
 	_test_face_aim()
 	_test_swing_power_curve()
 	await _test_vr_closed_face_swing()
@@ -178,6 +180,89 @@ func _test_shaft_tilt() -> void:
 	var clear: Vector3 = touching + hb.y.normalized() * 0.02
 	_check(vr.head_sweep_touches(vr.head.global_position, vr.head.global_position, hb, touching), "hit box touches a ball at the tilted head's face")
 	_check(not vr.head_sweep_touches(vr.head.global_position, vr.head.global_position, hb, clear), "hit box misses a ball 2 cm off the tilted head's face")
+	main.queue_free()
+	await process_frame
+
+
+## Twisting the controller around its long axis does not turn the face or
+## move the head (LOCK_TWIST); turning the hand left or right still aims. The
+## longer blade's hit box reaches its toe.
+func _test_twist_locked() -> void:
+	var main := await _fresh_main()
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.game = main
+	main.add_child(vr)
+	await physics_frame
+	var hand: Node3D = vr.right
+	var pose := func(pitch_deg: float, twist_deg: float, yaw_deg: float) -> void:
+		var b := Basis(Vector3.UP, deg_to_rad(yaw_deg)) * Basis(Vector3.RIGHT, deg_to_rad(pitch_deg)) * Basis(Vector3.BACK, deg_to_rad(twist_deg))
+		hand.global_transform = Transform3D(vr.global_basis * b, vr.global_position + Vector3(0, 0.8, -0.2))
+		vr.snap_putter()
+	for pitch in [-30.0, -45.0, -60.0]:
+		pose.call(pitch, 0.0, 0.0)
+		var face0: Vector3 = vr.head.global_basis.y
+		var head0: Vector3 = vr.head.global_position
+		var worst := 0.0
+		var moved := 0.0
+		for twist in [-35.0, 35.0]:
+			pose.call(pitch, twist, 0.0)
+			worst = maxf(worst, rad_to_deg(face0.angle_to(vr.head.global_basis.y)))
+			moved = maxf(moved, head0.distance_to(vr.head.global_position))
+		_check(worst < 0.5 and moved < 0.002, "controller %d deg down, twisted 35 deg: face turns %.2f deg, head moves %.1f mm" % [-pitch, worst, moved * 1000.0])
+	pose.call(-45.0, 0.0, 0.0)
+	var f0: Vector3 = vr.face_direction()
+	pose.call(-45.0, 0.0, 10.0)
+	var turn := rad_to_deg(f0.signed_angle_to(vr.face_direction(), Vector3.UP))
+	_check(absf(turn - 10.0) < 0.5, "turning the hand 10 deg left turns the face %.1f deg" % turn)
+	# Steeper than 60 degrees twist can only be partly ignored, but it stays sane.
+	pose.call(-70.0, 0.0, 0.0)
+	var s0: Vector3 = vr.face_direction()
+	pose.call(-70.0, 20.0, 0.0)
+	var steep := rad_to_deg(s0.angle_to(vr.face_direction()))
+	_check(steep < 20.0, "controller 70 deg down, twisted 20 deg: face turns %.1f deg (under 20)" % steep)
+	# The longer blade: a ball in front of the face near the toe is hit.
+	var hb: Basis = vr.head.global_basis
+	var toe: Vector3 = vr.head.global_position + hb.x.normalized() * (vr.HEAD_SIZE.x * 0.5 - 0.003) + hb.y.normalized() * (vr.HEAD_SIZE.y * 0.5 + GolfBall.RADIUS)
+	_check(vr.HEAD_SIZE.x > 0.125 and vr.head_sweep_touches(vr.head.global_position, vr.head.global_position, hb, toe), "the %.1f cm blade's hit box reaches its toe" % (vr.HEAD_SIZE.x * 100.0))
+	main.queue_free()
+	await process_frame
+
+
+## Grip + stick near the ball circles the player around it, keeping distance
+## and the ball in front, and never counts as a swing.
+func _test_vr_orbit() -> void:
+	var main := await _fresh_main()
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.game = main
+	main.add_child(vr)
+	await physics_frame
+	await physics_frame
+	var ball: Vector3 = main.ball.global_position
+	vr.move_to_ball()
+	await physics_frame
+	_check(vr.near_ball(), "standing at the ball after a warp counts as near it")
+	_check(vr.orbit_stick() == 0.0, "no grip held: the stick does not circle the ball")
+	var cam0: Vector3 = vr.camera.global_position
+	var to0 := (ball - cam0) * Vector3(1, 0, 1)
+	var look0: Vector3 = -vr.camera.global_basis.z
+	var right0: Vector3 = vr.camera.global_basis.x
+	var strokes: int = main.strokes
+	var y0: float = vr.global_position.y
+	for i in 30:
+		vr.orbit_ball(deg_to_rad(vr.ORBIT_SPEED_DEG) / Engine.physics_ticks_per_second)
+		await physics_frame
+	var cam1: Vector3 = vr.camera.global_position
+	var to1 := (ball - cam1) * Vector3(1, 0, 1)
+	var turned := rad_to_deg(to0.signed_angle_to(to1, Vector3.UP))
+	_check(absf(to1.length() - to0.length()) < 0.01, "circling keeps the distance to the ball (%.2f -> %.2f m)" % [to0.length(), to1.length()])
+	var want: float = vr.ORBIT_SPEED_DEG * 30.0 / Engine.physics_ticks_per_second
+	_check(absf(turned - want) < 1.0, "30 ticks at full stick circle %.0f deg (want %.0f)" % [turned, want])
+	_check((cam1 - cam0).dot(right0) > 0.0, "stick right moves the player to their right")
+	var look1: Vector3 = -vr.camera.global_basis.z
+	_check(absf(rad_to_deg(look0.signed_angle_to(look1, Vector3.UP)) - turned) < 1.0, "the view turns with it, so the ball stays in front")
+	_check(main.strokes == strokes and absf(vr.global_position.y - y0) < 0.01, "circling the ball is not a swing and keeps the height")
+	main.ball.place(ball + Vector3(0, 0, -3.0))
+	_check(not vr.near_ball(), "3 m away is too far to circle the ball")
 	main.queue_free()
 	await process_frame
 
