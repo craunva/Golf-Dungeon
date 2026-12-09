@@ -27,6 +27,7 @@ const OBJECTS := {
 	"low_wall": {"size": [1.6, 0.08, 0.15]},
 	"torch": {},
 	"cup": {},
+	"tee_spot": {},   # a free tee: replaces the hole's tee (tile or object)
 	# Crypt props (2026-12-03, Casey: a wooden plank and other theme items).
 	# Plank: a board lying on the floor (roll over it; with free height it
 	# can bridge a gap). Barrel, crate, urn, coffin: bumpers that bounce like
@@ -254,9 +255,27 @@ func place_tile(t: String, x: int, y: int, z: int, r := 0) -> bool:
 		for i in range(hole.tiles.size() - 1, -1, -1):
 			if TileCatalog.get_def(hole.tiles[i].t).get("feature", "") == "tee":
 				_take_tile(i)
+		_drop_tee_objects()
 	hole.add_tile(t, x, y, z, r)
 	_done()
 	return true
+
+
+## A hole has one tee. A new tee object takes over: other tee objects go,
+## and a tee tile becomes the same floor without the tee (a dead end facing
+## the same way), so no floor disappears.
+func _clear_tees_for_object() -> void:
+	_drop_tee_objects()
+	for t in hole.tiles:
+		if TileCatalog.get_def(t.t).get("feature", "") == "tee":
+			t.t = "dead_end"
+			t.r = posmod(int(t.r) + 180, 360)
+
+
+func _drop_tee_objects() -> void:
+	for i in range(hole.objects.size() - 1, -1, -1):
+		if hole.objects[i].get("type", "") == "tee_spot":
+			hole.objects.remove_at(i)
 
 
 ## Remove the tile covering `cell`. Its neighbours keep their floors; the
@@ -424,6 +443,8 @@ func clip_from(sel: Dictionary, anchor: Vector2i, skip_tee := false) -> Dictiona
 			clip.square_rails.append(ce)
 	for i in sel.objects:
 		var o: Dictionary = (hole.objects[i] as Dictionary).duplicate(true)
+		if skip_tee and o.get("type", "") == "tee_spot":
+			continue
 		clip.objects.append({"o": o, "xz": object_xz(o) - Vector2(anchor) * TileCatalog.CELL})
 	return clip
 
@@ -723,6 +744,7 @@ func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:
 			for i in range(hole.tiles.size() - 1, -1, -1):
 				if TileCatalog.get_def(hole.tiles[i].t).get("feature", "") == "tee":
 					_take_tile(i)
+			_drop_tee_objects()
 		hole.add_tile(t.t, t.x + at.x, int(t.y) + dy, t.z + at.y, t.r)
 	for e in clip.edges:
 		if e.list == "rails":
@@ -756,6 +778,8 @@ func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:
 			hole.sculpt_rails.append(ne)
 	for item in clip.objects:
 		var o: Dictionary = (item.o as Dictionary).duplicate(true)
+		if o.get("type", "") == "tee_spot":
+			_clear_tees_for_object()
 		o.y = int(o.y) + dy
 		if (o.get("params", {}) as Dictionary).has("base"):
 			o.params.base = float(o.params.base) + dy * TileCatalog.STEP
@@ -1889,6 +1913,8 @@ func place_object(type: String, xz: Vector2, r: float, snap := true, hint := NAN
 		xz = snap_xz(xz)
 	var deg := snap_deg(r) if snap else posmod(roundi(r), 360)
 	_begin()
+	if type == "tee_spot":
+		_clear_tees_for_object()
 	var o := {"type": type, "x": 0, "y": level_at(xz), "z": 0, "r": 0, "params": (OBJECTS[type] as Dictionary).duplicate(true)}
 	_seat_object(o, xz, hint, free_y)
 	_set_object_xz(o, xz, deg)

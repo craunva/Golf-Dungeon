@@ -137,6 +137,12 @@ func refresh() -> void:
 			if not placed.is_empty():
 				cup = placed[0]
 			break
+	for o in objects:
+		if o.get("type", "") == "tee_spot":
+			var placed := HoleLayout.new(self).tee_objects()
+			if not placed.is_empty():
+				tee = placed[0]
+			break
 
 
 ## Lowest floor in the hole (metres); the kill zone sits below this.
@@ -154,8 +160,13 @@ static func cell_center(x: int, y: int, z: int) -> Vector3:
 	return Vector3(x * TileCatalog.CELL, y * TileCatalog.STEP, z * TileCatalog.CELL)
 
 
-## Facing of the tee tile's open edge, so cameras start looking down the fairway.
+## Facing of the tee tile's open edge (or the way a tee object is turned:
+## its local north), so cameras start looking down the fairway.
 func tee_direction() -> Vector3:
+	for o in objects:
+		if o.get("type", "") == "tee_spot":
+			var f := TileCatalog.rotate_point(Vector2(0, -1), int(o.get("r", 0)))
+			return Vector3(f.x, 0, f.y).normalized()
 	for tile in tiles:
 		if TileCatalog.get_def(tile.t).get("feature", "") == "tee":
 			var d := TileCatalog.rotate_dir("n", tile.r)

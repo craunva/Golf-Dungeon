@@ -478,7 +478,7 @@ func _gen_step(d: int) -> void:
 ## to the catalog later shows up at the end unless it is listed in HIDDEN_TILES.
 const PALETTE_ORDER := ["plaza", "fine", "deck", "tee", "room_cup", "corner", "curve", "ramp", "ledge"]
 const HIDDEN_TILES := ["straight", "t_junction", "cross", "dead_end", "cup"]
-const PALETTE_LABELS := {"plaza": "Floor", "fine": "Small floor", "deck": "Bridge", "room_cup": "Cup", "corner": "Corner bank", "room_mound": "Floor with mound"}
+const PALETTE_LABELS := {"plaza": "Floor", "fine": "Small floor", "deck": "Bridge", "room_cup": "Cup", "tee_spot": "Tee", "corner": "Corner bank", "room_mound": "Floor with mound"}
 
 
 static func palette_tiles() -> Array:
@@ -498,7 +498,7 @@ const TILE_GROUPS := {
 	"Hazards": ["gap", "half_gap", "pit", "side_pit", "crumble"],
 }
 const OBJECT_GROUPS := {
-	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "cup", "pipe", "plank", "barrel", "crate", "urn", "coffin"],
+	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "cup", "tee_spot", "pipe", "plank", "barrel", "crate", "urn", "coffin"],
 	"Moving": ["gate", "sliding_wall", "piston"],
 	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler"],
 	"Items": ["heal_spot", "mead_horn", "brazier"],

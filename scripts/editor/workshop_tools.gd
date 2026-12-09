@@ -1332,7 +1332,7 @@ func _show_slope_cursor(p: Vector3) -> void:
 
 ## The height an object of `type` goes at with free height on (NAN = on the floor).
 func free_y_at(p: Vector3, type: String) -> float:
-	if not free_height or type == "cup":
+	if not free_height or type == "cup" or type == "tee_spot":
 		return NAN
 	return snappedf(p.y, FREE_SNAP) if snap else p.y
 

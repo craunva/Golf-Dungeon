@@ -30,6 +30,7 @@ func _run() -> void:
 	await _test_slope_bench()
 	await _test_shape_bench()
 	await _test_cup_object()
+	await _test_tee_spot()
 	await _test_bridge_brush()
 	await _test_save_check()
 	await _test_object_heights()
@@ -781,6 +782,45 @@ func _test_cup_rules() -> void:
 	_check(sq.cup_spot_problem(Vector2(0.9, -5.0)) != "", "but not near its open edge")
 	sq.place_object("cup", Vector2(0.0, -5.0), 0, false)
 	_check(absf(HoleLayout.new(sq.hole).cup_objects()[0].y - 0.25) < 0.001, "a cup on raised small floor sits at its height")
+
+
+## A free tee (Casey, 2026-12-09: "add the Tee as an object so I don't
+## need the full tile"): it takes over from the tee tile (which keeps its
+## floor), the ball starts there, the hole checks pass, and the game faces
+## the way it is turned.
+func _test_tee_spot() -> void:
+	var ed := _cup_room()
+	ed.place_object("cup", Vector2(0.3, -3.1), 0, false)
+	var tiles0 := ed.hole.tiles.size()
+	var i := ed.place_object("tee_spot", Vector2(-1.4, -2.2), 90, false)
+	_check(i >= 0 and ed.hole.tiles.size() == tiles0 and _count(ed.hole, "tee") == 0, "a tee spot turns the tee tile into plain floor (tiles kept)")
+	var rep := HoleValidator.check(ed.hole, false)
+	_check(rep.ok and not ",".join(rep.warnings).contains("path"), "the hole is fine with a tee spot: one tee, joined to the cup %s %s" % [rep.errors, rep.warnings])
+	_check(ed.hole.tee.distance_to(Vector3(-1.4, 0, -2.2)) < 0.01, "the hole's tee is the spot (%s)" % ed.hole.tee)
+	_check(ed.hole.tee_direction().distance_to(Vector3(-1, 0, 0)) < 0.01, "turned 90 degrees it faces west (%s)" % ed.hole.tee_direction())
+	ed.place_object("tee_spot", Vector2(1.0, -2.0), 0, false)
+	_check(HoleLayout.new(ed.hole).tee_objects().size() == 1 and ed.hole.tee.distance_to(Vector3(1.0, 0, -2.0)) < 0.01, "a second tee spot moves the tee")
+	ed.place_tile("tee", 0, 0, 1)
+	_check(HoleLayout.new(ed.hole).tee_objects().is_empty() and _count(ed.hole, "tee") == 1, "a tee tile takes over again")
+	ed.place_object("tee_spot", Vector2(1.0, -2.0), 0, false)
+	var copy := ed.clip_from(ed.select_box(Vector2i(-1, -2), Vector2i(1, 1)), Vector2i(-1, -2), true)
+	_check(copy.objects.filter(func(it): return it.o.type == "tee_spot").is_empty(), "copies leave the tee spot out")
+	var main: Node = load("res://main.tscn").instantiate()
+	main.hole_data = ed.hole
+	root.add_child(main)
+	for k in 5:
+		await physics_frame
+	_check(main.ball.global_position.distance_to(Vector3(1.0, GolfBall.RADIUS, -2.0)) < 0.02, "the ball starts on the tee spot (%s)" % main.ball.global_position)
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	_check(space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(1.0, 1, -2.0), Vector3(1.0, -1, -2.0), HoleBuilder.FLOOR_LAYER)).size() > 0, "and it is solid floor under it (no hole cut)")
+	main.queue_free()
+	await process_frame
+	var ws: Node = await _ws_start(_cup_room().hole)
+	_check(ws._brush_buttons.has("tee_spot"), "Tee is on the Props palette")
+	ws.queue_free()
+	WorkshopBase.force_vr = false
+	WorkshopBase.session = null
+	await process_frame
 
 
 ## Real physics: a putt into a cup object holes the ball.

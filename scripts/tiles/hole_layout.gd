@@ -171,9 +171,20 @@ func floor_below(p: Vector2, y: float) -> float:
 
 ## Where the cup objects stand (top of the floor), in order.
 func cup_objects() -> Array[Vector3]:
+	return objects_of("cup")
+
+
+## Where tee spots ("tee_spot" objects) stand (top of the floor). A hole has at most one
+## (2026-12-09, Casey: a tee placed freely like the cup, without the tile).
+func tee_objects() -> Array[Vector3]:
+	return objects_of("tee_spot")
+
+
+## Where objects of a type stand on the floor (or at their saved base).
+func objects_of(type: String) -> Array[Vector3]:
 	var out: Array[Vector3] = []
 	for o in hole.objects:
-		if o.get("type", "") == "cup":
+		if o.get("type", "") == type:
 			var params: Dictionary = o.get("params", {})
 			var off: Array = params.get("offset", [0, 0])
 			var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO

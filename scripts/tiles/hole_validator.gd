@@ -23,8 +23,9 @@ static func check(h: HoleData, strict := true) -> Dictionary:
 			tees.append(i)
 		elif f == "cup":
 			cups.append(i)
-	if tees.size() != 1:
-		errors.append("A hole needs exactly one tee (found %d)" % tees.size())
+	var tee_objects := layout.tee_objects()
+	if tees.size() + tee_objects.size() != 1:
+		errors.append("A hole needs exactly one tee (found %d)" % (tees.size() + tee_objects.size()))
 	var cup_objects := layout.cup_objects()
 	var soft: PackedStringArray = []   # errors when strict, else warnings
 	if cups.is_empty() and cup_objects.is_empty():
@@ -32,16 +33,31 @@ static func check(h: HoleData, strict := true) -> Dictionary:
 	for c in layout.overlaps:
 		errors.append("Two tiles overlap at cell %s" % [c])
 
-	if tees.size() == 1 and not (cups.is_empty() and cup_objects.is_empty()):
-		var seen := layout.reachable_from(tees[0])
+	if tees.size() + tee_objects.size() == 1 and not (cups.is_empty() and cup_objects.is_empty()):
+		var groups := {}
+		if not h.sculpt.is_empty() and not (cup_objects.is_empty() and tee_objects.is_empty()):
+			groups = Sculpt.all_groups(h, layout)
+		var seen := {}
+		if not tees.is_empty():
+			seen = layout.reachable_from(tees[0])
+		else:
+			# A tee object starts from the tiles its floor joins: the tile it
+			# stands on, or those its small floor's joined squares touch.
+			var tp := Vector2(tee_objects[0].x, tee_objects[0].z)
+			var starts: Array = []
+			var t0 := layout.tile_at_point(tp)
+			if t0 >= 0 and absf(HoleLayout.floor_height(h.tiles[t0], tp) - tee_objects[0].y) < 0.02:
+				starts.append(t0)
+			var tsq := Sculpt.fine_of(tp)
+			for l in HoleData.MAX_LAYER + 1:
+				starts.append_array(groups.get(Vector3i(tsq.x, tsq.y, l), []))
+			for st in starts:
+				seen.merge(layout.reachable_from(st))
 		var any_cup := false
 		for c in cups:
 			any_cup = any_cup or seen.has(c)
 		# A cup object counts when the floor it stands on is reachable: its tile,
 		# or small floor whose joined squares touch a reachable tile.
-		var groups := {}
-		if not h.sculpt.is_empty() and not cup_objects.is_empty():
-			groups = Sculpt.all_groups(h, layout)
 		for cp in cup_objects:
 			var p := Vector2(cp.x, cp.z)
 			var t := layout.tile_at_point(p)

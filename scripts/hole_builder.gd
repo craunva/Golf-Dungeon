@@ -399,6 +399,18 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 								mxf.translated_local(Vector3(sx * (gw / 2 + 0.05), (MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05) / 2, 0)), theme.material("stone_light"))
 			"cup":
 				pass   # built with the cups above
+			"tee_spot":
+				# A free tee (no tile): the tee tile's gold plate, where it stands.
+				var tplate := MeshInstance3D.new()
+				tplate.name = "TeePlate"
+				var tpm := CylinderMesh.new()
+				tpm.top_radius = 0.13
+				tpm.bottom_radius = 0.13
+				tpm.height = 0.004
+				tplate.mesh = tpm
+				tplate.position = Vector3(xz.x, base_y + 0.0005, xz.y)
+				tplate.material_override = theme.material("gold")
+				root.add_child(tplate)
 			"floor_edge":
 				pass   # a round floor edge: it cuts the small floor (Sculpt)
 			"pipe":
