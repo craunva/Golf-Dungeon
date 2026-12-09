@@ -199,7 +199,7 @@ func _physics_process(delta: float) -> void:
 	if at_rest:
 		return
 	_update_cup()
-	if (_cup_mode == CupMode.DROP or _cup_mode == CupMode.RATTLE) and _cup in _mouths and global_position.y < _cup.y - RADIUS * 0.5:
+	if (_cup_mode == CupMode.DROP or _cup_mode == CupMode.RATTLE) and _cup in _mouths and global_position.y < pipe_hide_y(_cup):
 		_enter_pipe()
 		return
 	var v := linear_velocity
@@ -470,6 +470,13 @@ func _update_cup() -> void:
 				collision_mask = SOLID_MASK
 
 
+## A ball dropping into a pipe mouth falls on its own (plain physics, the
+## shaft's walls round it) and is hidden only once it is wholly below the
+## mouth's darkness, so it is seen to go all the way in.
+static func pipe_hide_y(mouth: Vector3) -> float:
+	return mouth.y - HoleBuilder.PIPE_DARK_DEPTH - RADIUS - 0.005
+
+
 func in_pipe() -> bool:
 	return not _pipe.is_empty()
 
@@ -489,7 +496,7 @@ func _enter_pipe() -> void:
 	var run: float = Vector2(to.x - _cup.x, to.z - _cup.z).length() + absf(drop)
 	_pipe = {"pp": pp, "t": 0.0, "time": maxf(0.4, run * 1.3 / BallPhysics.PIPE_TRAVEL_SPEED),
 			"speed": BallPhysics.pipe_exit_speed(speed_in, drop) * float(pp.get("speed", 1.0)),
-			"from": _cup - Vector3(0, RADIUS * 3, 0), "to": to}
+			"from": Vector3(_cup.x, pipe_hide_y(_cup), _cup.z), "to": to}
 	_cup_mode = CupMode.NONE
 	collision_mask = 0
 	freeze = true

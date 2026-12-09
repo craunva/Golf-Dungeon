@@ -15,6 +15,10 @@ const BALL_RADIUS := 0.02135   # regulation golf ball
 ## bigger opening is what makes holing out more forgiving.
 const CUP_RADIUS := 0.072
 const CUP_DEPTH := 0.10
+## How far down a pipe mouth's darkness sits. The ball falls freely past it
+## and is only hidden once it is wholly below (Casey, 2026-12-09: it should
+## visibly fall all the way in, not vanish at the rim).
+const PIPE_DARK_DEPTH := 0.12
 const BASE_THICKNESS := 0.35   # stone under the lowest tiles
 const WALL_HEIGHT := 0.15      # low stone rail, about 15 cm as in the style guide
 const WALL_THICKNESS := 0.2
@@ -808,7 +812,7 @@ static func _build_pipe_mouth(root: Node3D, mouth: Vector3, theme: HoleTheme, pr
 	dm.bottom_radius = CUP_RADIUS
 	dm.height = 0.004
 	dark.mesh = dm
-	dark.position = mouth + Vector3(0, 0.002 if preview else -0.12, 0)
+	dark.position = mouth + Vector3(0, 0.002 if preview else -PIPE_DARK_DEPTH, 0)
 	dark.material_override = theme.material("stone_dark", 1)
 	root.add_child(dark)
 

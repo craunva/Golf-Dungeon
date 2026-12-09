@@ -101,8 +101,11 @@ func _test_play(h: HoleData) -> void:
 	ball.putt(shot.dir, shot.speed)
 	var hidden := false
 	var out_at := Vector3.INF
+	var last_seen_y := INF
 	for i in 600:
 		await physics_frame
+		if not hidden and ball.visible and not ball.in_pipe():
+			last_seen_y = ball.global_position.y
 		if ball.in_pipe():
 			hidden = hidden or not ball.visible
 		elif hidden and out_at == Vector3.INF:
@@ -110,6 +113,8 @@ func _test_play(h: HoleData) -> void:
 		if out_at != Vector3.INF and ball.at_rest:
 			break
 	_check(hidden, "a gentle putt drops into the mouth and the ball is hidden")
+	_check(last_seen_y < 0.5 - GolfBall.RADIUS * 2.0 - 0.05,
+			"it is seen to fall all the way into the mouth before it vanishes (last seen at y %.3f, rim 0.5)" % last_seen_y)
 	_check(out_at != Vector3.INF and Vector2(out_at.x, out_at.z).distance_to(Vector2(4, -1.4)) < 0.15 and absf(out_at.y - GolfBall.RADIUS) < 0.03,
 			"it comes out at the exit on the floor below (%s)" % out_at)
 	var rest := ball.global_position
