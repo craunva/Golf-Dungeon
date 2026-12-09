@@ -688,6 +688,11 @@ func _remove_selection(sel: Dictionary) -> void:
 		var list: Array = pair[1]
 		for k in range(idx.size() - 1, -1, -1):
 			list.remove_at(idx[k])
+	# The square map is stale now: mirroring put the flipped copy back by
+	# looking squares up in it, and wrote heights into the wrong squares or
+	# off the end of the list (the builder stopped on that error: Casey,
+	# 2026-12-09, "the game froze when I ... tried to mirror free drawn floor").
+	_invalidate()
 
 
 func _put_clip(clip: Dictionary, at: Vector2i, dy: int) -> void:

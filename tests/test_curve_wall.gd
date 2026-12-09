@@ -30,6 +30,7 @@ func _run() -> void:
 	_test_round_fill()
 	await _test_round_edge_physics()
 	_test_round_planner()
+	_test_mirror_round_floor()
 	_test_raise()
 	_test_ramp()
 	await _test_raise_bench()
@@ -538,6 +539,35 @@ func _test_round_edge_physics() -> void:
 	print("round pad: left the floor %.3f m out, worst hop %.1f mm" % [left_at, hop * 1000])
 	_check(left_at > 1.15 and left_at < 1.32 and hop < 0.003, "the ball rolls over the cut squares and drops off at the curve")
 	world.queue_free()
+
+
+## Mirroring a selection of round-edged small floor in place, after the
+## edit's square lookup was used (the builder's cursor uses it all the time):
+## it used to look the copy up in the stale lookup and stop on an error.
+func _test_mirror_round_floor() -> void:
+	var ed := _room_edit()
+	ed.fill_shape(_circle(Vector2(0.2, -0.4), 0.7), 0.3, false, 0, true)
+	var before := {}
+	for q in ed.hole.sculpt:
+		before[Vector2i(q.x, q.z)] = true
+	var edge0 := CurveWall.control_points(ed.hole.objects.filter(func(o): return CurveWall.is_edge(o))[0])
+	ed.square_index(Vector2i(0, 0))   # builds the lookup
+	var sel := ed.select_box(Vector2i(0, -1), Vector2i(0, 0))
+	var n0 := ed.hole.sculpt.size()
+	_check(ed.mirror_selection(sel), "round floor mirrors in place")
+	# The selection spans cell x 0 (x -1..1 m), so x -> -x.
+	var same := ed.hole.sculpt.size() == n0
+	for q in ed.hole.sculpt:
+		if not before.has(Vector2i(-int(q.x) - 1, int(q.z))):
+			same = false
+	var edges := ed.hole.objects.filter(func(o): return CurveWall.is_edge(o))
+	var edge1 := CurveWall.control_points(edges[0]) if edges.size() == 1 else PackedVector2Array()
+	var flipped := edge1.size() == edge0.size()
+	for i in edge1.size():
+		flipped = flipped and edge1[i].distance_to(Vector2(-edge0[i].x, edge0[i].y)) < 0.01
+	_check(same, "every square lands flipped, none lost or doubled (%d -> %d)" % [n0, ed.hole.sculpt.size()])
+	_check(flipped, "the round edge flips with them")
+	_check(ed.undo() and ed.hole.sculpt.size() == n0, "one undo puts it back")
 
 
 func _test_round_planner() -> void:
