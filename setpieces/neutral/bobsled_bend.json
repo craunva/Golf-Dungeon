@@ -1,0 +1,146 @@
+{
+  "combat": false,
+  "difficulty": [
+    1,
+    5
+  ],
+  "format": "golfdungeon.setpiece",
+  "hole": {
+    "author": "Casey",
+    "catalog_version": 1,
+    "clear": "hole_out",
+    "enclosure": "indoor",
+    "format": "golfdungeon.hole",
+    "id": "free-bobsled_bend",
+    "name": "Bobsled Bend",
+    "objects": [
+      {
+        "params": {
+          "bank": 1,
+          "bank_height": 0.3,
+          "closed": false,
+          "height": 0.15,
+          "offset": [
+            0.94,
+            0.94
+          ],
+          "points": [
+            [
+              -1.76,
+              1.76
+            ],
+            [
+              -1.76,
+              0.06
+            ],
+            [
+              -1.698,
+              -0.411
+            ],
+            [
+              -1.516,
+              -0.85
+            ],
+            [
+              -1.227,
+              -1.227
+            ],
+            [
+              -0.85,
+              -1.516
+            ],
+            [
+              -0.411,
+              -1.698
+            ],
+            [
+              0.06,
+              -1.76
+            ],
+            [
+              1.76,
+              -1.76
+            ]
+          ],
+          "thickness": 0.08
+        },
+        "r": 0,
+        "type": "curve_wall",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      }
+    ],
+    "open_edges": [],
+    "par": 2,
+    "rails": [
+      {
+        "d": "n",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "w",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "e",
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "d": "w",
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "d": "n",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "s",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      }
+    ],
+    "sculpt": [],
+    "sculpt_rails": [],
+    "theme": "dungeon",
+    "tiles": [
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      }
+    ],
+    "version": 4
+  },
+  "name": "Bobsled Bend",
+  "random_ok": true,
+  "theme": "neutral",
+  "version": 2
+}

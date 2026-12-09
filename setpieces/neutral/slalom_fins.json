@@ -1,0 +1,143 @@
+{
+  "combat": false,
+  "difficulty": [
+    2,
+    5
+  ],
+  "format": "golfdungeon.setpiece",
+  "hole": {
+    "author": "Casey",
+    "catalog_version": 1,
+    "clear": "hole_out",
+    "enclosure": "indoor",
+    "format": "golfdungeon.hole",
+    "id": "free-slalom_fins",
+    "name": "Slalom Fins",
+    "objects": [
+      {
+        "params": {
+          "closed": false,
+          "height": 0.15,
+          "offset": [
+            -0.59,
+            0.2
+          ],
+          "points": [
+            [
+              -0.37,
+              0.3
+            ],
+            [
+              -0.01,
+              0.05
+            ],
+            [
+              0.37,
+              -0.3
+            ]
+          ],
+          "thickness": 0.1
+        },
+        "r": 0,
+        "type": "curve_wall",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "params": {
+          "closed": false,
+          "height": 0.15,
+          "offset": [
+            0.59,
+            0.2
+          ],
+          "points": [
+            [
+              0.37,
+              0.3
+            ],
+            [
+              0.01,
+              0.05
+            ],
+            [
+              -0.37,
+              -0.3
+            ]
+          ],
+          "thickness": 0.1
+        },
+        "r": 0,
+        "type": "curve_wall",
+        "x": 0,
+        "y": 0,
+        "z": -1
+      },
+      {
+        "params": {
+          "closed": false,
+          "height": 0.15,
+          "offset": [
+            -0.59,
+            0.2
+          ],
+          "points": [
+            [
+              -0.37,
+              0.3
+            ],
+            [
+              -0.01,
+              0.05
+            ],
+            [
+              0.37,
+              -0.3
+            ]
+          ],
+          "thickness": 0.1
+        },
+        "r": 0,
+        "type": "curve_wall",
+        "x": 0,
+        "y": 0,
+        "z": -2
+      }
+    ],
+    "open_edges": [],
+    "par": 2,
+    "rails": [],
+    "sculpt": [],
+    "sculpt_rails": [],
+    "theme": "dungeon",
+    "tiles": [
+      {
+        "r": 0,
+        "t": "straight",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "straight",
+        "x": 0,
+        "y": 0,
+        "z": -1
+      },
+      {
+        "r": 0,
+        "t": "straight",
+        "x": 0,
+        "y": 0,
+        "z": -2
+      }
+    ],
+    "version": 4
+  },
+  "name": "Slalom Fins",
+  "random_ok": true,
+  "theme": "neutral",
+  "version": 2
+}

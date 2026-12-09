@@ -1,6 +1,7 @@
 extends SceneTree
 ## Renders one hole file from above at an angle to a PNG (needs a window).
 ##   godot --path . -s res://tools/hole_render.gd -- --hole=res://holes/sculpt_sampler.json --out=res://docs/x.png [--pitch=-55] [--yaw=25] [--zoom=3 --focus=x,z]
+## --piece=res://setpieces/neutral/x.json renders a set piece instead of a hole.
 
 
 func _initialize() -> void:
@@ -13,7 +14,7 @@ func _run() -> void:
 		if a.begins_with("--") and a.contains("="):
 			var kv := a.trim_prefix("--").split("=", true, 1)
 			args[kv[0]] = kv[1]
-	var h := HoleData.load_json(args.hole)
+	var h: HoleData = SetPiece.load_file(args.piece).hole if args.has("piece") else HoleData.load_json(args.hole)
 	var world := Node3D.new()
 	root.add_child(world)
 	var theme := HoleTheme.get_theme(h.theme)

@@ -1,0 +1,201 @@
+{
+  "combat": false,
+  "difficulty": [
+    2,
+    5
+  ],
+  "format": "golfdungeon.setpiece",
+  "hole": {
+    "author": "Casey",
+    "catalog_version": 1,
+    "clear": "hole_out",
+    "enclosure": "indoor",
+    "format": "golfdungeon.hole",
+    "id": "free-hairpin",
+    "name": "Hairpin",
+    "objects": [
+      {
+        "params": {
+          "bank": 1,
+          "bank_height": 0.3,
+          "bank_width": 0.5,
+          "closed": false,
+          "height": 0.15,
+          "offset": [
+            0.0,
+            0.965
+          ],
+          "points": [
+            [
+              -2.82,
+              1.785
+            ],
+            [
+              -2.82,
+              0.185
+            ],
+            [
+              -2.682,
+              -0.424
+            ],
+            [
+              -2.281,
+              -0.973
+            ],
+            [
+              -1.658,
+              -1.409
+            ],
+            [
+              -0.871,
+              -1.689
+            ],
+            [
+              0.0,
+              -1.785
+            ],
+            [
+              0.871,
+              -1.689
+            ],
+            [
+              1.658,
+              -1.409
+            ],
+            [
+              2.281,
+              -0.973
+            ],
+            [
+              2.682,
+              -0.424
+            ],
+            [
+              2.82,
+              0.185
+            ],
+            [
+              2.82,
+              1.785
+            ]
+          ],
+          "thickness": 0.08
+        },
+        "r": 0,
+        "type": "curve_wall",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      }
+    ],
+    "open_edges": [],
+    "par": 2,
+    "rails": [
+      {
+        "d": "n",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "w",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "n",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "s",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "n",
+        "x": 2,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "e",
+        "x": 2,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "d": "e",
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "d": "w",
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "d": "e",
+        "x": 2,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "d": "w",
+        "x": 2,
+        "y": 0,
+        "z": 1
+      }
+    ],
+    "sculpt": [],
+    "sculpt_rails": [],
+    "theme": "dungeon",
+    "tiles": [
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 1,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 2,
+        "y": 0,
+        "z": 0
+      },
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "r": 0,
+        "t": "plaza",
+        "x": 2,
+        "y": 0,
+        "z": 1
+      }
+    ],
+    "version": 4
+  },
+  "name": "Hairpin",
+  "random_ok": true,
+  "theme": "neutral",
+  "version": 2
+}
