@@ -23,6 +23,7 @@ func _run() -> void:
 	_test_routes()
 	_test_walk_timer()
 	await _test_stage(layout)
+	await _test_arrangement()
 	await _test_solo_run()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -203,6 +204,125 @@ func _test_stage(layout: ChapterLayout) -> void:
 	_check(space.intersect_ray(q).is_empty(), "the ball cannot land on a walkway")
 	world.queue_free()
 	await process_frame
+
+
+## Hand-arranged handcrafted holes (the chapter map, 2026-12-10): turned
+## copies match turning the hole, walkways between arranged holes ramp when
+## the ends differ in height, a chapter run puts the block where the
+## arrangement says relative to its first hole, clients rebuild turned holes,
+## and saving the arrangement keeps the rest of the chapter file.
+func _test_arrangement() -> void:
+	var h := _sample(1)   # crypt sampler: tiles, objects, a ramp
+	var w := ChapterLayout.placed(h, Vector3i(3, 2, -4), 1)
+	var want_cup := TileCatalog.rotate_point(Vector2(h.cup.x, h.cup.z), 90) + Vector2(6, -8)
+	var want_tee := TileCatalog.rotate_point(Vector2(h.tee.x, h.tee.z), 90) + Vector2(6, -8)
+	_check(Vector2(w.cup.x, w.cup.z).distance_to(want_cup) < 0.01 and is_equal_approx(w.cup.y, h.cup.y + 1.0)
+			and Vector2(w.tee.x, w.tee.z).distance_to(want_tee) < 0.01, "a turned, moved copy has its cup and tee where turning the hole puts them")
+	var td := w.tee_direction()
+	var hd := h.tee_direction().rotated(Vector3.UP, PI / 2)
+	_check(td.distance_to(hd) < 0.01 and w.tiles.size() == h.tiles.size() and w.objects.size() == h.objects.size(),
+			"its tee faces the turned way and keeps every tile and object")
+	var back := ChapterLayout.placed(ChapterLayout.placed(h, Vector3i.ZERO, 1), Vector3i.ZERO, 3)
+	_check(back.cup.distance_to(h.cup) < 0.01 and ChapterLayout.footprint(back).size() == ChapterLayout.footprint(h).size(),
+			"four quarter turns bring it back")
+	# An auto arrangement of four holes, then hole 3 turned and raised.
+	var hs: Array = [_sample(0), _sample(1), _sample(2), _sample(4)]
+	var arr := ChapterArrangement.auto(hs)
+	var plan := arr.plan(hs)
+	var walks := 0
+	for e in plan.holes:
+		walks += 0 if (e.walk as Dictionary).is_empty() else 1
+	_check(arr.entries.size() == 4 and walks == 3 and plan.problems.is_empty(), "auto arrangement: four holes, three walkways, no problems")
+	arr.entries[2].offset += Vector3i(0, 2, 0)
+	arr.entries[2].rot = 1
+	plan = arr.plan(hs)
+	var w2: Dictionary = plan.holes[2].walk
+	_check(not w2.is_empty() and int(w2.level_to) == int(plan.holes[2].tee_level) and int(w2.level) == int(plan.holes[1].cup_level)
+			and int(w2.level_to) != int(w2.level), "a raised hole's walkway ramps from the last cup's height to its tee")
+	var ramp_ok := true
+	for k in (w2.cells as Array).size():
+		var y := ChapterLayout.walk_height(w2, k)
+		ramp_ok = ramp_ok and y > minf(ChapterLayout.level_y(w2.level), ChapterLayout.level_y(w2.level_to)) - 0.001 \
+				and y < maxf(ChapterLayout.level_y(w2.level), ChapterLayout.level_y(w2.level_to)) + 0.001
+	_check(ramp_ok, "walkway heights stay between its two ends")
+	# Overlap: hole 4 straight on top of hole 3 at the same height.
+	var clash := arr.copy()
+	clash.entries[3] = clash.entries[2].duplicate()
+	_check(clash.plan(hs).problems.any(func(p): return String(p.text).contains("overlap")), "two holes in the same place are flagged")
+	var over := arr.copy()
+	over.entries[3] = {"offset": arr.entries[2].offset + Vector3i(0, 8, 0), "rot": arr.entries[2].rot}
+	_check(not over.plan(hs).problems.any(func(p): return String(p.text).contains("overlap")), "a hole 4 m above another is not")
+	# In a run: two chained holes, then the arranged block.
+	var layout := ChapterLayout.new()
+	layout.set_arranged(2, plan.holes)
+	var ok := true
+	for i in 2:
+		ok = ok and layout.place_next(_sample(3 + i)) != null
+	for k in 4:
+		ok = ok and layout.place_next(hs[k]) != null
+	_check(ok and layout.size() == 6 and layout.block_set, "two chained holes then four arranged ones are placed")
+	var rel_ok := true
+	for k in 4:
+		var got: Vector3i = layout.placements[2 + k].offset - layout.placements[2].offset
+		var want: Vector3i = arr.entries[k].offset - arr.entries[0].offset
+		rel_ok = rel_ok and got == want and int(layout.placements[2 + k].rot) == int(arr.entries[k].rot)
+	_check(rel_ok, "arranged holes keep their places and turns relative to each other")
+	var con2: Dictionary = layout.connector_to(2)
+	_check(not con2.is_empty() and is_equal_approx(ChapterLayout.level_y(con2.level), layout.hole(1).cup.y)
+			and is_equal_approx(layout.hole(2).tee.y, layout.hole(1).cup.y), "the block is joined to the last random hole by a flat walk at its cup's height")
+	var con4: Dictionary = layout.connector_to(4)
+	_check(not con4.is_empty() and int(con4.level_to) - int(con4.level) == int(w2.level_to) - int(w2.level)
+			and con4.exit == layout.placements[4].tee_cell, "an arranged walkway goes with its block and still ramps")
+	var pts := layout.walk_points(4)
+	_check(pts.size() >= 3 and is_equal_approx(pts[-1].y, layout.hole(4).tee.y), "walk points end on the raised tee")
+	var block_clear := true
+	for a in range(2, 6):
+		for c in layout.placements[a].cells:
+			for b in 2:
+				for cb in layout.placements[b].cells:
+					if maxi(absi(c.x - cb.x), absi(c.y - cb.y)) <= ChapterLayout.HOLE_GAP:
+						block_clear = false
+	_check(block_clear, "the block keeps clear of the random holes")
+	# A client rebuilds the turned hole from its own JSON.
+	var client := ChapterLayout.from_dict(layout.to_dict())
+	for i in layout.size():
+		client.add_source(i, layout.sources[i])
+	_check(client.hole(4).cup.distance_to(layout.hole(4).cup) < 0.01 and int(client.connectors[3].get("level_to", -99)) == int(layout.connectors[3].level_to),
+			"a client's copy of a turned hole and a ramped walkway match the host's")
+	# A ramped walkway is walkable at its height.
+	var world := Node3D.new()
+	root.add_child(world)
+	var walk := ChapterStage.build_walkway(con4, HoleTheme.get_theme("dungeon"))
+	world.add_child(walk)
+	for i in 3:
+		await physics_frame
+	var mid: int = (con4.cells as Array).size() / 2
+	var p := ChapterLayout.cell_centre(con4.cells[mid], 0)
+	var want_y := ChapterLayout.walk_height(con4, mid)
+	var y := HoleBuilder.floor_below(world.get_world_3d().direct_space_state, p.x, p.z, want_y + 1.5, want_y - 1.5, ChapterStage.WALK_LAYER)
+	_check(absf(y - want_y) < 0.05, "a ramped walkway's floor is at the ramp's height (%.2f, want %.2f)" % [y, want_y])
+	world.queue_free()
+	await process_frame
+	# Saving keeps the rest of the chapter file.
+	var tmp := "user://test_chapter_arrangement.json"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	f.store_string(FileAccess.get_file_as_string("res://chapters/chapter_1.json"))
+	f.close()
+	var def := ChapterDef.load_file(tmp)
+	var arr9 := ChapterArrangement.new()
+	for k in 9:
+		arr9.entries.append({"offset": Vector3i(k * 8, k % 2, 0), "rot": k % 4})
+	_check(def.save_arrangement(arr9) == OK, "arrangement saved")
+	var again := ChapterDef.load_file(tmp)
+	var text := FileAccess.get_file_as_string(tmp)
+	_check(again.arrangement != null and again.arrangement.entries[5].offset == Vector3i(40, 1, 0) and again.arrangement.entries[3].rot == 3
+			and again.holes == def.holes and again.title == def.title and text.contains("\"difficulty\": [1, 4]")
+			and text.contains("{\"offset\": [40, 1, 0], \"rot\": 1}"),
+			"it loads back with the same holes and title, numbers still whole")
+	var sub := again.subset(6)
+	_check(sub.holes.size() == 3 and sub.random_holes == 0 and sub.arrangement.entries.size() == 3 and sub.id == "",
+			"a test play from hole 16 has three holes, no random half and saves nothing")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 
 
 func _hole(i: int) -> HoleData:

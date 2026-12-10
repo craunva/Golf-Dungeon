@@ -153,6 +153,8 @@ func _find_chapter() -> void:
 			hole_index = session.chapter_index
 		return
 	var director := RunDirector.current(get_tree())
+	if director and director.return_scene != "":
+		return_scene = director.return_scene   # the chapter map's test play
 	if director and director.session == null and director.chapter and director.chapter.hole(director.state.index):
 		chapter = director.chapter
 		hole_index = director.state.index

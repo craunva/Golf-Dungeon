@@ -1,0 +1,173 @@
+class_name ChapterArrangement
+extends RefCounted
+## Where a chapter's handcrafted holes sit relative to each other (Casey,
+## 2026-11-28 design doc, built 2026-12-10): the polished nine are one
+## connected course that Casey lays out by hand in the chapter map. Each hole
+## gets an offset (cells x and z, height steps y) and a turn (quarter turns,
+## the way a tile's r turns); holes may sit at other heights and pass over or
+## under each other. Walkways between them are found here, from each cup to
+## the next tee, and ramp when the two ends are at different heights.
+##
+## Saved in the chapter file as
+##   "arrangement": [{"offset": [x, y, z], "rot": r}, ...]   one per hole, in play order
+## Plain data, no nodes: the chapter map edits it, ChapterLayout plays it.
+
+## Two holes over each other need this much clear height between the top
+## of the lower one's floor and the bottom of the upper one's (m). GUESS:
+## room for a ball's hop and for walking underneath.
+const CLEARANCE := 2.0
+## A walkway steeper than this (degrees) is flagged (players can still walk it).
+const STEEP_DEG := 25.0
+## Stone under each hole's floor: the upper hole's base hangs this far below it.
+const BASE := HoleBuilder.BASE_THICKNESS
+
+## [{offset: Vector3i, rot: int}] in play order.
+var entries: Array[Dictionary] = []
+
+
+static func from_array(a: Array) -> ChapterArrangement:
+	var out := ChapterArrangement.new()
+	for e in a:
+		if not (e is Dictionary):
+			continue
+		var o: Array = e.get("offset", [0, 0, 0])
+		if o.size() != 3:
+			o = [0, 0, 0]
+		out.entries.append({"offset": Vector3i(clampi(int(o[0]), -200, 200), clampi(int(o[1]), -20, 20), clampi(int(o[2]), -200, 200)),
+				"rot": posmod(int(e.get("rot", 0)), 4)})
+	return out
+
+
+func to_array() -> Array:
+	var out: Array = []
+	for e in entries:
+		var o: Vector3i = e.offset
+		out.append({"offset": [o.x, o.y, o.z], "rot": int(e.rot)})
+	return out
+
+
+func copy() -> ChapterArrangement:
+	var c := ChapterArrangement.new()
+	for e in entries:
+		c.entries.append(e.duplicate())
+	return c
+
+
+## A first arrangement for holes that have none: chained like a random run
+## (each tee near the last cup, at its height), none turned.
+static func auto(holes: Array) -> ChapterArrangement:
+	var out := ChapterArrangement.new()
+	var layout := ChapterLayout.new()
+	for h in holes:
+		var r: Variant = layout.plan_next(h) if h else null
+		if r == null:
+			out.entries.append({"offset": Vector3i(0, 0, (out.entries.size() + 1) * 20), "rot": 0})
+			continue
+		layout.add(r)
+		out.entries.append({"offset": r.placement.offset, "rot": 0})
+	return out
+
+
+## Everything the chapter map and ChapterLayout need, in the arrangement's
+## own space: {holes: [{hole (placed copy), offset, rot, cells, cup_cell,
+## cup_level, tee_cell, tee_back, tee_level, ways, walk, low, high}],
+## problems: [{text, holes: [indices]}]}. `walk` is the walkway from the hole
+## before ({} for the first, or when none was found: the player warps).
+## `first`: the play number of the first hole, for the problem texts.
+func plan(holes: Array, first := 1) -> Dictionary:
+	var out: Array = []
+	var problems: Array = []
+	for k in mini(holes.size(), entries.size()):
+		var h: HoleData = holes[k]
+		var e: Dictionary = entries[k]
+		var w := ChapterLayout.placed(h, e.offset, int(e.rot))
+		var cells := ChapterLayout.footprint(w)
+		var td := w.tee_direction()
+		var fwd := Vector2i(roundi(td.x), roundi(td.z))
+		var t_cell := ChapterLayout._cell_of(w.tee)
+		var range_y := height_range(w)
+		out.append({"hole": w, "offset": e.offset, "rot": int(e.rot), "cells": cells,
+				"cup_cell": ChapterLayout._cell_of(w.cup), "cup_level": ChapterLayout._level_of(w.cup),
+				"tee_cell": t_cell, "tee_back": t_cell - fwd, "tee_level": ChapterLayout._level_of(w.tee),
+				"ways": ChapterLayout.tee_ways(t_cell, fwd, cells), "walk": {}, "low": range_y.x, "high": range_y.y})
+	# Holes too close over (or into) each other.
+	for a in out.size():
+		var ca := {}
+		for c in out[a].cells:
+			ca[c] = true
+		for b in range(a + 1, out.size()):
+			var shared := false
+			for c in out[b].cells:
+				if ca.has(c):
+					shared = true
+					break
+			if not shared:
+				continue
+			var lo: Dictionary = out[a] if out[a].low <= out[b].low else out[b]
+			var hi: Dictionary = out[b] if lo == out[a] else out[a]
+			if float(hi.low) - BASE - float(lo.high) < CLEARANCE:
+				problems.append({"text": "Holes %d and %d overlap" % [a + first, b + first], "holes": [a, b]})
+	# Walkways, in order: round every hole and earlier walkway; failing that,
+	# round only the two holes it joins (it then crosses another hole).
+	var walls := {}
+	for p in out:
+		for c in p.cells:
+			walls[c] = true
+	for k in range(1, out.size()):
+		var prev: Dictionary = out[k - 1]
+		var cur: Dictionary = out[k]
+		var walk := _walk(prev, cur, walls)
+		if walk.is_empty():
+			var only := {}
+			for c in prev.cells + cur.cells:
+				only[c] = true
+			walk = _walk(prev, cur, only)
+			if not walk.is_empty():
+				problems.append({"text": "Walk %d to %d crosses another hole" % [k + first - 1, k + first], "holes": [k - 1, k]})
+		if walk.is_empty():
+			problems.append({"text": "No walkway from %d to %d (players warp)" % [k + first - 1, k + first], "holes": [k - 1, k]})
+			continue
+		walk.from = k - 1
+		walk.to = k
+		cur.walk = walk
+		for c in walk.cells:
+			walls[c] = true
+		var rise := absf(ChapterLayout.level_y(int(walk.level_to)) - ChapterLayout.level_y(int(walk.level)))
+		var run := ((walk.cells as Array).size() + 1) * TileCatalog.CELL
+		if rad_to_deg(atan2(rise, run)) > STEEP_DEG:
+			problems.append({"text": "Walk %d to %d is steep" % [k + first - 1, k + first], "holes": [k - 1, k]})
+	return {"holes": out, "problems": problems}
+
+
+static func _walk(prev: Dictionary, cur: Dictionary, blocked: Dictionary) -> Dictionary:
+	var exits := ChapterLayout._exit_cells(prev, blocked)
+	if exits.is_empty():
+		return {}
+	var starts := {}
+	var enters := {}
+	for e in exits:
+		starts[e.cell] = e.cost
+		enters[e.cell] = e.enter
+	var found := ChapterLayout.find_path_to(starts, cur.ways, blocked)
+	var path: Array[Vector2i] = found.path
+	if path.is_empty():
+		return {}
+	return {"level": int(prev.cup_level), "level_to": int(cur.tee_level), "cells": path,
+			"enter": enters[path[0]], "exit": cur.tee_cell}
+
+
+## Lowest and highest floor of a hole (m): tiles (a ramp's top too) and small floor.
+static func height_range(h: HoleData) -> Vector2:
+	var lo := INF
+	var hi := -INF
+	for t in h.tiles:
+		var y := int(t.y) * TileCatalog.STEP
+		lo = minf(lo, y)
+		hi = maxf(hi, y + (TileCatalog.STEP if String(t.t).contains("ramp") else 0.0))
+	for q in h.sculpt:
+		for v in q.h:
+			lo = minf(lo, float(v))
+			hi = maxf(hi, float(v))
+	if lo == INF:
+		return Vector2.ZERO
+	return Vector2(lo, hi)

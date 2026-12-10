@@ -39,6 +39,9 @@ var busy := false
 ## it as they are made, in order, so the next one is always known (built and
 ## seen across the gap while the current one is played).
 var chapter: ChapterLayout
+## Scene to go back to when the run is left or over ("" = the hole menu);
+## the chapter map's test play comes back to the map.
+var return_scene := ""
 var _thread: Thread
 var _thread_index := -1
 
@@ -61,6 +64,11 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 	d.session = net
 	if walkable:
 		d.chapter = ChapterLayout.new()
+		if chapter_def:
+			# Handcrafted holes laid out in the chapter map go where Casey put them.
+			var plan := chapter_def.arranged_plan()
+			if not plan.is_empty():
+				d.chapter.set_arranged(chapter_def.random_holes, plan)
 	if net:
 		net.run = d.state
 		net.chapter = d.chapter

@@ -100,7 +100,9 @@ func built_indices() -> Array:
 
 ## A walkway as nodes: a stone slab path through its cells (from the edge of
 ## the hole cell it leaves to the edge of the tee cell it reaches) with a
-## gold guide line down the middle. Collision is on WALK_LAYER only.
+## gold guide line down the middle. Flat, or an even ramp when its ends are
+## at different heights (arranged holes, ChapterArrangement). Collision is on
+## WALK_LAYER only.
 static func build_walkway(con: Dictionary, theme: HoleTheme) -> Node3D:
 	var root := Node3D.new()
 	var body := StaticBody3D.new()
@@ -108,38 +110,66 @@ static func build_walkway(con: Dictionary, theme: HoleTheme) -> Node3D:
 	body.collision_layer = WALK_LAYER
 	body.collision_mask = 0
 	root.add_child(body)
-	var level := int(con.level)
-	var top := ChapterLayout.level_y(level)
 	var stone := theme.material("stone_light", 2)
 	var gold := theme.material("gold")
 	var cells: Array = con.cells
-	var chain: Array = [con.enter]
-	chain.append_array(cells)
-	chain.append(con.exit)
-	var half := TileCatalog.CELL * 0.5
-	for c in cells:
-		var p := ChapterLayout.cell_centre(c, level)
-		_slab(root, body, p, Vector3(WALK_WIDTH, WALK_THICKNESS, WALK_WIDTH), stone)
-	for k in chain.size() - 1:
-		var a: Vector2i = chain[k]
-		var b: Vector2i = chain[k + 1]
-		var pa := ChapterLayout.cell_centre(a, level)
-		var pb := ChapterLayout.cell_centre(b, level)
-		var mid := (pa + pb) * 0.5
-		var along := Vector3(b.x - a.x, 0, b.y - a.y)
-		# From each walkway cell's middle to the shared edge (none inside a hole cell).
-		for end in [[a, pa], [b, pb]]:
-			if not end[0] in cells:
-				continue
-			var from: Vector3 = end[1]
-			var centre := (from + mid) * 0.5
-			var size := Vector3(WALK_WIDTH, WALK_THICKNESS, half) if along.x == 0 else Vector3(half, WALK_THICKNESS, WALK_WIDTH)
-			_slab(root, body, centre, size, stone)
-			# The guide line runs the length of the walkway.
-			var line := Vector3(0.05, 0.006, half) if along.x == 0 else Vector3(half, 0.006, 0.05)
-			_box(root, centre + Vector3(0, 0.003, 0), line, gold)
+	if cells.is_empty():
+		return root
+	var y0 := ChapterLayout.level_y(int(con.level))
+	var y1 := ChapterLayout.level_y(int(con.get("level_to", con.level)))
+	# Points along the middle: the edge it leaves, each cell's middle, the
+	# edge of the tee cell.
+	var pts: Array[Vector3] = []
+	var first := ChapterLayout.cell_centre(cells[0], 0)
+	var last := ChapterLayout.cell_centre(cells[-1], 0)
+	var e0 := (ChapterLayout.cell_centre(con.enter, 0) + first) * 0.5
+	var e1 := (ChapterLayout.cell_centre(con.exit, 0) + last) * 0.5
+	pts.append(Vector3(e0.x, y0, e0.z))
+	for k in cells.size():
+		var p := ChapterLayout.cell_centre(cells[k], 0)
+		p.y = ChapterLayout.walk_height(con, k)
+		pts.append(p)
+	pts.append(Vector3(e1.x, y1, e1.z))
+	for k in pts.size() - 1:
+		var a := pts[k]
+		var b := pts[k + 1]
+		var along := b - a
+		if along.length() < 0.001:
+			continue
+		var z := along.normalized()
+		var x := Vector3.UP.cross(z).normalized()
+		var y := z.cross(x)
+		var basis := Basis(x, y, z)
+		var mid := (a + b) * 0.5
+		_slab_at(root, body, Transform3D(basis, mid - y * WALK_THICKNESS * 0.5), Vector3(WALK_WIDTH, WALK_THICKNESS, along.length()), stone)
+		_box_at(root, Transform3D(basis, mid + y * 0.003), Vector3(0.05, 0.006, along.length()), gold)
+		# A level square where the walkway turns, so the corner has no gap.
+		if k > 0:
+			var before := a - pts[k - 1]
+			if absf(before.normalized().dot(z)) < 0.99:
+				_slab(root, body, a, Vector3(WALK_WIDTH, WALK_THICKNESS, WALK_WIDTH), stone)
 	HoleBuilder.merge_static(root)
 	return root
+
+
+static func _slab_at(root: Node3D, body: StaticBody3D, xf: Transform3D, size: Vector3, mat: Material) -> void:
+	_box_at(root, xf, size, mat)
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	shape.transform = xf
+	body.add_child(shape)
+
+
+static func _box_at(root: Node3D, xf: Transform3D, size: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var m := BoxMesh.new()
+	m.size = size
+	mi.mesh = m
+	mi.material_override = mat
+	mi.transform = xf
+	root.add_child(mi)
 
 
 static func _slab(root: Node3D, body: StaticBody3D, top_centre: Vector3, size: Vector3, mat: Material) -> void:

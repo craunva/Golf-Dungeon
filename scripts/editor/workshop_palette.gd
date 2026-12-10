@@ -240,6 +240,7 @@ func _build_ui() -> void:
 	gen_row.add_child(_gen_label)
 	gen_row.add_child(_button("+", _gen_step.bind(1), 15, 36))
 	gen_row.add_child(_button("Generate", func(): generate(_gen_difficulty), 15, 36))
+	hole_page.add_child(_button("Chapter map (arrange a chapter's holes)", open_chapter_map, 15, 36))
 	hole_page.add_child(_button("Back to main menu", exit_to_menu, 15, 36))
 
 	# Name: an on-panel keyboard (VR has no other way to type).

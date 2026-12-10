@@ -97,14 +97,14 @@ func polished_path(i: int) -> String:
 ## (and their placeholders) count as the top of the range.
 func difficulty_for(i: int) -> int:
 	var span := difficulty_range.y - difficulty_range.x
-	var k := mini(i, random_count - 1)
+	var k := clampi(i, 0, maxi(0, random_count - 1))
 	return difficulty_range.x + (k * span) / maxi(1, random_count - 1)
 
 
 ## How far through the run, standing in for campaign progress (the generator
 ## uses it to decide the enemies: few at the start, more at the end).
 func progress_for(i: int) -> float:
-	var t := float(mini(i, random_count - 1)) / maxi(1, random_count - 1)
+	var t := float(clampi(i, 0, maxi(0, random_count - 1))) / maxi(1, random_count - 1)
 	return lerpf(progress_range.x, progress_range.y, t)
 
 

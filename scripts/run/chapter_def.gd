@@ -10,7 +10,10 @@ extends RefCounted
 ##   {"id": "chapter_1", "title": "The Barrow", "theme": "dungeon",
 ##    "difficulty": [1, 4],        generator difficulty, first to last random hole
 ##    "progress": [0.0, 0.3],      campaign progress for the generator's enemies
-##    "holes": ["res://holes/v_room.json", ...]}   the handcrafted holes, in order
+##    "holes": ["res://holes/v_room.json", ...],   the handcrafted holes, in order
+##    "arrangement": [{"offset": [x, y, z], "rot": r}, ...]}   optional: where
+##        each handcrafted hole sits in one walkable course (ChapterArrangement,
+##        set in the chapter map); without it they are chained like random holes
 ## A hole path that is empty or does not load becomes a generated placeholder
 ## (see RunState.make_polished), so a chapter is playable before all 9 exist.
 ## Handcrafted holes keep the par saved in their file (Casey sets it by hand).
@@ -31,6 +34,8 @@ var random_holes := RANDOM_HOLES
 ## Handcrafted hole paths ("" = placeholder), always POLISHED_HOLES long.
 var holes: Array[String] = []
 var path := ""
+## The handcrafted holes laid out by hand (null: chained as made).
+var arrangement: ChapterArrangement = null
 
 
 static func from_dict(d: Dictionary, file := "") -> ChapterDef:
@@ -52,6 +57,115 @@ static func from_dict(d: Dictionary, file := "") -> ChapterDef:
 			c.holes.append(String(p) if p is String else "")
 	while c.holes.size() < POLISHED_HOLES:
 		c.holes.append("")
+	var arr: Variant = d.get("arrangement", null)
+	if arr is Array and not (arr as Array).is_empty():
+		c.arrangement = ChapterArrangement.from_array(arr)
+		if c.arrangement.entries.size() != c.holes.size():
+			push_warning("Chapter %s: arrangement has %d holes, the chapter %d; ignored" % [c.id, c.arrangement.entries.size(), c.holes.size()])
+			c.arrangement = null
+	return c
+
+
+## The handcrafted holes as loaded for play (null where a slot is empty or
+## the file does not load or pass the builder's check).
+func load_holes() -> Array:
+	var out: Array = []
+	for p in holes:
+		var h: HoleData = null
+		if p != "" and FileAccess.file_exists(p):
+			h = HoleData.load_json(p)
+			if h and not HoleValidator.check(h, false).ok:
+				h = null
+		out.append(h)
+	return out
+
+
+## Where the handcrafted holes go, ready for ChapterLayout.set_arranged, or
+## [] when there is no arrangement or a hole is missing (then they chain).
+func arranged_plan() -> Array:
+	if arrangement == null:
+		return []
+	var hs := load_holes()
+	if hs.has(null):
+		push_warning("Chapter %s: a handcrafted hole is missing, so its arrangement is not used" % id)
+		return []
+	return arrangement.plan(hs).holes
+
+
+## Write `arr` into this chapter's file as its arrangement, leaving every
+## other key as it is in the file now (another session may have changed the
+## hole list since it was loaded).
+func save_arrangement(arr: ChapterArrangement) -> Error:
+	if path == "":
+		return ERR_FILE_BAD_PATH
+	var d: Variant = {}
+	if FileAccess.file_exists(path):
+		d = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (d is Dictionary):
+		return ERR_PARSE_ERROR
+	d.arrangement = arr.to_array()
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(_pretty(_ints(d), "") + "\n")
+	arrangement = arr.copy()
+	return OK
+
+
+## The chapter file's own layout: number lists on one line, other lists one
+## item per line (an arrangement entry is one line), keys in file order.
+static func _pretty(v: Variant, pad: String) -> String:
+	if v is Dictionary:
+		if (v as Dictionary).is_empty():
+			return "{}"
+		var parts: Array = []
+		for k in v:
+			parts.append(pad + "\t" + JSON.stringify(str(k)) + ": " + _pretty(v[k], pad + "\t"))
+		return "{\n" + ",\n".join(parts) + "\n" + pad + "}"
+	if v is Array:
+		var a: Array = v
+		if a.all(func(x): return x is int or x is float or x is bool):
+			return "[" + ", ".join(a.map(func(x): return JSON.stringify(x))) + "]"
+		var parts: Array = []
+		for x in a:
+			parts.append(pad + "\t" + (JSON.stringify(x).replace(",", ", ").replace("\":", "\": ") if x is Dictionary else _pretty(x, pad + "\t")))
+		return "[\n" + ",\n".join(parts) + "\n" + pad + "]"
+	return JSON.stringify(v)
+
+
+## JSON numbers come back as floats; whole ones are written as ints again
+## so a save does not turn 1 into 1.0 all through the file.
+static func _ints(v: Variant) -> Variant:
+	if v is float and is_equal_approx(v, roundf(v)) and absf(v) < 1e9:
+		return int(v)
+	if v is Array:
+		var a: Array = []
+		for x in v:
+			a.append(_ints(x))
+		return a
+	if v is Dictionary:
+		var o := {}
+		for k in v:
+			o[k] = _ints(v[k])
+		return o
+	return v
+
+
+## A copy that plays only handcrafted holes `from`.. (the chapter map's test
+## play): no random half, not a real chapter (clearing it saves nothing).
+func subset(from: int) -> ChapterDef:
+	var c := ChapterDef.new()
+	c.title = title + " (test)"
+	c.theme = theme
+	c.difficulty = difficulty
+	c.progress = progress
+	c.random_holes = 0
+	for k in range(from, holes.size()):
+		c.holes.append(holes[k])
+	if arrangement:
+		c.arrangement = ChapterArrangement.new()
+		for k in range(from, arrangement.entries.size()):
+			c.arrangement.entries.append(arrangement.entries[k].duplicate())
 	return c
 
 

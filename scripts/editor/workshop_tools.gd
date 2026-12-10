@@ -1525,6 +1525,14 @@ func _swap_to_game(tree: SceneTree, hole: HoleData, from: Vector3) -> Node:
 	return game
 
 
+## The chapter map (lay a chapter's handcrafted holes out as one course).
+func open_chapter_map() -> void:
+	cancel_carry()
+	session = edit
+	_autosave()
+	get_tree().change_scene_to_file("res://chapter_map.tscn")
+
+
 func exit_to_menu() -> void:
 	cancel_carry()
 	session = edit

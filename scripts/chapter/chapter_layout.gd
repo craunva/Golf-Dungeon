@@ -6,11 +6,17 @@ extends RefCounted
 ## like RunState, no nodes: ChapterStage builds the part near the party.
 ##
 ## Placing a hole copies it into world space by whole cells and height steps
-## (`shifted`), so a placed hole is still an ordinary HoleData and the ball,
-## combat, planner and builder all keep working in world coordinates. A copy
-## never turns (generated holes all start facing north); `rot` is in the data
-## for a later dungeon generator that turns rooms (it would rotate the hole
-## data the way HoleEdit.rotate_clip turns a selection).
+## (`shifted`), turned first by quarter turns where a chapter's hand
+## arrangement says so (`placed`), so a placed hole is still an ordinary
+## HoleData and the ball, combat, planner and builder all keep working in
+## world coordinates. Generated holes are never turned.
+##
+## A chapter's handcrafted holes can be arranged by hand in the chapter map
+## (2026-12-10, ChapterArrangement): `arranged` then holds where each sits in
+## the arrangement's own space plus the walkways between them. The first
+## arranged hole places the whole block (searched like any next hole, so the
+## walk from the last random hole stays short), and every later arranged hole
+## goes exactly where Casey put it, relative to the block.
 ##
 ## Today's planner chains the holes: the next tee goes near the last cup,
 ## at the cup's height, with a flat walkway between (plan_next). A dungeon
@@ -45,9 +51,18 @@ var theme := "dungeon"
 ##  cells: Array[Vector2i] (world footprint), cup_cell, cup_level, tee_cell, tee_back}
 var placements: Array[Dictionary] = []
 ## One per walkway, joining hole `from` to hole `to`:
-## {from, to, level (height step), cells: Array[Vector2i] (walkway cells in
-##  order), enter: Vector2i (the hole cell it leaves), exit: Vector2i (the tee cell it reaches)}
+## {from, to, level (height step where it starts), level_to (where it ends;
+##  arranged holes can sit at other heights, the walkway then ramps), cells:
+##  Array[Vector2i] (walkway cells in order), enter: Vector2i (the hole cell it
+##  leaves), exit: Vector2i (the tee cell it reaches)}
 var connectors: Array[Dictionary] = []
+## Hand-arranged holes by play index (ChapterArrangement.plan entries, in the
+## arrangement's own space): {offset, rot, cells, cup_cell, cup_level,
+## tee_cell, tee_back, tee_level, ways, walk}. Empty: holes are chained.
+var arranged := {}
+## Where the arranged block went in the world (set when its first hole is placed).
+var block := Vector3i.ZERO
+var block_set := false
 ## Placed holes by index, in world space (host: as made; clients: rebuilt
 ## from `sources`). Not in to_dict.
 var holes := {}
@@ -89,10 +104,22 @@ func walk_points(i: int) -> Array[Vector3]:
 	if c.is_empty() or hole(i - 1) == null or hole(i) == null:
 		return pts
 	pts.append(hole(i - 1).cup)
-	for cell in c.cells:
-		pts.append(cell_centre(cell, int(c.level)))
+	var cells: Array = c.cells
+	for k in cells.size():
+		var p := cell_centre(cells[k], 0)
+		p.y = walk_height(c, k)
+		pts.append(p)
 	pts.append(hole(i).tee)
 	return pts
+
+
+## Floor height (m) of walkway cell `k` of connector `c`: flat at `level`, or
+## an even ramp from `level` at the hole it leaves to `level_to` at the tee.
+static func walk_height(c: Dictionary, k: int) -> float:
+	var y0 := level_y(int(c.level))
+	var y1 := level_y(int(c.get("level_to", c.level)))
+	var n: int = (c.cells as Array).size()
+	return lerpf(y0, y1, float(k + 1) / float(n + 1))
 
 
 # ---------------------------------------------------------------- placing
@@ -126,6 +153,33 @@ static func shifted(h: HoleData, o: Vector3i) -> HoleData:
 	return w
 
 
+## A copy of `h` turned by `rot` quarter turns about its own origin (the
+## same way a tile's r turns: north to west, like HoleEdit.rotate_clip), then
+## moved by `o`. rot 0 is plain `shifted`.
+static func placed(h: HoleData, o: Vector3i, rot: int) -> HoleData:
+	var r := posmod(rot, 4)
+	if r == 0:
+		if o == Vector3i.ZERO:
+			var same := h.duplicate_hole()
+			same.id = h.id
+			return same
+		return shifted(h, o)
+	var ed := HoleEdit.new(h.duplicate_hole())
+	var big := Vector2i(1 << 12, 1 << 12)
+	var clip := HoleEdit.rotate_clip(ed.clip_from(ed.select_box(-big, big), Vector2i.ZERO), r)
+	var turned := HoleEdit.clip_hole(clip)
+	var w := h.duplicate_hole()
+	w.id = h.id
+	w.tiles = turned.tiles
+	w.objects = turned.objects
+	w.open_edges = turned.open_edges
+	w.rails = turned.rails
+	w.sculpt = turned.sculpt
+	w.sculpt_rails = turned.sculpt_rails
+	w.refresh()
+	return shifted(w, o) if o != Vector3i.ZERO else w
+
+
 ## The cells a hole covers (tiles and small floor), xz only.
 static func footprint(h: HoleData) -> Array[Vector2i]:
 	var seen := {}
@@ -157,6 +211,8 @@ static func _level_of(p: Vector3) -> int:
 ## hole when its tee faced the last cup). The walkway may reach the tee cell
 ## from behind (preferred) or from either side, never across the fairway.
 func plan_next(h: HoleData) -> Variant:
+	if arranged.has(placements.size()):
+		return _plan_arranged(h, placements.size())
 	var local_cells := footprint(h)
 	var tee_dir := h.tee_direction()
 	var t_cell := _cell_of(h.tee)
@@ -164,6 +220,42 @@ func plan_next(h: HoleData) -> Variant:
 	var t_back := t_cell - fwd
 	if placements.is_empty():
 		return _result(h, Vector3i.ZERO, local_cells, t_cell, t_back, {})
+	var prev: Dictionary = placements[-1]
+	var dy: int = int(prev.cup_level) - _level_of(h.tee)
+	var ways := tee_ways(t_cell, fwd, local_cells)
+	if ways.is_empty():
+		return null
+	var found: Variant = _search_spot(local_cells, local_cells, ways, t_cell)
+	if found == null:
+		return null
+	var o: Vector2i = found.o
+	var con := {"from": placements.size() - 1, "to": placements.size(), "level": int(prev.cup_level),
+			"cells": found.path, "enter": found.enter, "exit": t_cell + o}
+	return _result(h, Vector3i(o.x, dy, o.y), local_cells, t_cell, t_back, con)
+
+
+## Ways onto a tee cell (cells not in the hole) and what each costs on top of
+## the walk: from behind is free, from a side a little, never across the
+## fairway in front.
+static func tee_ways(t_cell: Vector2i, fwd: Vector2i, cells: Array) -> Dictionary:
+	var side := Vector2i(-fwd.y, fwd.x)
+	var own := {}
+	for c in cells:
+		own[c] = true
+	var ways := {}
+	for w in [[t_cell - fwd, 0.0], [t_cell + side, SIDE_COST], [t_cell - side, SIDE_COST]]:
+		if not own.has(w[0]):
+			ways[w[0]] = w[1]
+	return ways
+
+
+## Where something (a hole, or a whole arranged block) goes next to the last
+## placed hole: {o: its shift in cells, path: walkway cells, enter: the last
+## hole's cell it leaves} or null. `fit` must keep HOLE_GAP from every placed
+## hole, `solid` is what the walkway goes round, `ways` the cells it may end
+## on (with their extra cost), `t_cell` the tee it leads to; all in the
+## thing's own cells.
+func _search_spot(fit: Array, solid: Array, ways: Dictionary, t_cell: Vector2i) -> Variant:
 	var prev: Dictionary = placements[-1]
 	var walls := {}       # every placed hole's cells: walkways go round them
 	var near := {}        # ... grown by HOLE_GAP: no new hole cell may go here
@@ -187,26 +279,13 @@ func plan_next(h: HoleData) -> Variant:
 		starts[e.cell] = e.cost
 		enters[e.cell] = e.enter
 	var s: Vector2i = exits[0].cell
-	var dy: int = int(prev.cup_level) - _level_of(h.tee)
-	# Ways onto the tee cell (in the hole's own cells) and what each costs on
-	# top of the walk: from behind is free, from a side a little.
-	var side := Vector2i(-fwd.y, fwd.x)
-	var own := {}
-	for c in local_cells:
-		own[c] = true
-	var ways := {}
-	for w in [[t_back, 0.0], [t_cell + side, SIDE_COST], [t_cell - side, SIDE_COST]]:
-		if not own.has(w[0]):
-			ways[w[0]] = w[1]
-	if ways.is_empty():
-		return null
 	for radius in SEARCH_RADII:
 		var tried := 0
 		var spots: Array = []
 		for tx in range(s.x - radius, s.x + radius + 1):
 			for tz in range(s.y - radius, s.y + radius + 1):
 				var o := Vector2i(tx, tz) - t_cell
-				if _fits(local_cells, o, near):
+				if _fits(fit, o, near):
 					# No walk can be shorter than this (the tee is one step past it).
 					var lb := INF
 					for e in exits:
@@ -220,7 +299,7 @@ func plan_next(h: HoleData) -> Variant:
 				break
 			var o := Vector2i(sp[1], sp[2]) - t_cell
 			var blocked := walls.duplicate()
-			for c in local_cells:
+			for c in solid:
 				blocked[c + o] = true
 			var targets := {}
 			for w in ways:
@@ -231,13 +310,85 @@ func plan_next(h: HoleData) -> Variant:
 			if path.size() < MIN_WALK or found.cost >= best_cost:
 				continue
 			best_cost = found.cost
-			best = [o, path]
+			best = {"o": o, "path": path, "enter": enters[path[0]]}
 		if best != null:
-			var o: Vector2i = best[0]
-			var con := {"from": placements.size() - 1, "to": placements.size(), "level": int(prev.cup_level),
-					"cells": best[1], "enter": enters[(best[1] as Array)[0]], "exit": t_cell + o}
-			return _result(h, Vector3i(o.x, dy, o.y), local_cells, t_cell, t_back, con)
+			return best
 	return null
+
+
+## Arranged hole `i`: the first one places the whole block next to the last
+## hole (or at the origin), later ones go where the arrangement puts them,
+## with its own walkway from the hole before.
+func _plan_arranged(h: HoleData, i: int) -> Variant:
+	var a: Dictionary = arranged[i]
+	var b := block
+	var con := {}
+	var new_block := false
+	if not block_set:
+		new_block = true
+		b = Vector3i.ZERO
+		if not placements.is_empty():
+			var prev: Dictionary = placements[-1]
+			var fit: Array = []
+			var seen := {}
+			for k in arranged:
+				if k < i:
+					continue
+				var e: Dictionary = arranged[k]
+				for c in e.cells:
+					if not seen.has(c):
+						seen[c] = true
+						fit.append(c)
+				if not (e.walk as Dictionary).is_empty():
+					for c in e.walk.cells:
+						if not seen.has(c):
+							seen[c] = true
+							fit.append(c)
+			var found: Variant = _search_spot(fit, fit, a.ways, a.tee_cell)
+			if found == null:
+				return null
+			var o: Vector2i = found.o
+			b = Vector3i(o.x, int(prev.cup_level) - int(a.tee_level), o.y)
+			con = {"from": i - 1, "to": i, "level": int(prev.cup_level), "level_to": int(prev.cup_level),
+					"cells": found.path, "enter": found.enter, "exit": (a.tee_cell as Vector2i) + o}
+	elif not (a.walk as Dictionary).is_empty() and i > 0:
+		con = shift_walk(a.walk, b)
+		con.from = i - 1
+		con.to = i
+	var off: Vector3i = (a.offset as Vector3i) + b
+	var w := placed(h, off, int(a.rot))
+	w.id = h.id
+	var b2 := Vector2i(b.x, b.z)
+	var cells: Array[Vector2i] = []
+	for c in a.cells:
+		cells.append(c + b2)
+	var place := {"offset": off, "rot": int(a.rot), "cells": cells, "cup_cell": _cell_of(w.cup),
+			"cup_level": _level_of(w.cup), "tee_cell": (a.tee_cell as Vector2i) + b2, "tee_back": (a.tee_back as Vector2i) + b2}
+	var out := {"hole": w, "placement": place, "connector": con, "source": h.to_json()}
+	if new_block:
+		out.block = b
+	return out
+
+
+## A walkway moved by `b` (cells x/z, height steps y).
+static func shift_walk(walk: Dictionary, b: Vector3i) -> Dictionary:
+	var b2 := Vector2i(b.x, b.z)
+	var cells: Array[Vector2i] = []
+	for c in walk.cells:
+		cells.append(c + b2)
+	return {"from": int(walk.get("from", 0)), "to": int(walk.get("to", 0)), "level": int(walk.level) + b.y,
+			"level_to": int(walk.get("level_to", walk.level)) + b.y, "cells": cells,
+			"enter": (walk.enter as Vector2i) + b2, "exit": (walk.exit as Vector2i) + b2}
+
+
+## Use a chapter's arrangement (ChapterArrangement.plan's `holes`) for the
+## holes from play index `first` on.
+func set_arranged(first: int, plan: Array) -> void:
+	arranged.clear()
+	for k in plan.size():
+		arranged[first + k] = plan[k]
+	block_set = false
+	block = Vector3i.ZERO
 
 
 func _result(h: HoleData, o: Vector3i, local_cells: Array[Vector2i], t_cell: Vector2i, t_back: Vector2i, con: Dictionary) -> Dictionary:
@@ -255,6 +406,9 @@ func _result(h: HoleData, o: Vector3i, local_cells: Array[Vector2i], t_cell: Vec
 ## Keep a plan_next result (in order).
 func add(result: Dictionary) -> void:
 	var i := placements.size()
+	if result.has("block"):
+		block = result.block
+		block_set = true
 	placements.append(result.placement)
 	if not (result.connector as Dictionary).is_empty():
 		connectors.append(result.connector)
@@ -271,7 +425,7 @@ func place_next(h: HoleData) -> HoleData:
 	return r.hole
 
 
-func _fits(local_cells: Array[Vector2i], o: Vector2i, near: Dictionary) -> bool:
+func _fits(local_cells: Array, o: Vector2i, near: Dictionary) -> bool:
 	for c in local_cells:
 		if near.has(c + o):
 			return false
@@ -388,6 +542,9 @@ func copy() -> ChapterLayout:
 	c.theme = theme
 	c.placements = placements.duplicate(true)
 	c.connectors = connectors.duplicate(true)
+	c.arranged = arranged.duplicate(true)
+	c.block = block
+	c.block_set = block_set
 	return c
 
 
@@ -401,7 +558,7 @@ func to_dict() -> Dictionary:
 		var cells: Array = []
 		for v in c.cells:
 			cells.append([v.x, v.y])
-		cs.append({"from": c.from, "to": c.to, "level": c.level, "cells": cells,
+		cs.append({"from": c.from, "to": c.to, "level": c.level, "level_to": int(c.get("level_to", c.level)), "cells": cells,
 				"enter": [c.enter.x, c.enter.y], "exit": [c.exit.x, c.exit.y]})
 	return {"theme": theme, "placements": ps, "connectors": cs}
 
@@ -418,7 +575,8 @@ func merge_dict(d: Dictionary) -> void:
 		var cells: Array[Vector2i] = []
 		for v in c.cells:
 			cells.append(Vector2i(int(v[0]), int(v[1])))
-		connectors.append({"from": int(c.from), "to": int(c.to), "level": int(c.level), "cells": cells,
+		connectors.append({"from": int(c.from), "to": int(c.to), "level": int(c.level),
+				"level_to": int(c.get("level_to", c.level)), "cells": cells,
 				"enter": Vector2i(int(c.enter[0]), int(c.enter[1])), "exit": Vector2i(int(c.exit[0]), int(c.exit[1]))})
 
 
@@ -430,7 +588,7 @@ func add_source(i: int, json: String) -> bool:
 	if h == null:
 		return false
 	var o: Vector3i = placements[i].offset
-	var w := shifted(h, o) if o != Vector3i.ZERO else h
+	var w := placed(h, o, int(placements[i].get("rot", 0)))
 	w.id = h.id
 	holes[i] = w
 	sources[i] = json
