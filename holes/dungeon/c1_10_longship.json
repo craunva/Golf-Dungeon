@@ -1,0 +1,37 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 4,
+  "id": "c1-10-longship",
+  "name": "The Longship",
+  "author": "Claude for Casey",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 2,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "scenery": "barrow",
+  "tiles": [
+    {"t":"tee","x":-1,"y":0,"z":0,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-2,"r":0},
+    {"t":"room_cup","x":1,"y":0,"z":-1,"r":0}
+  ],
+  "objects": [
+    {"type":"rail","x":0,"y":0,"z":-2,"r":0,"params":{"a":[0.0,3.0],"b":[0.0,-1.0]}},
+    {"type":"curve_wall","x":0,"y":0,"z":-2,"r":0,"params":{"closed":false,"height":0.15,"thickness":0.08,"offset":[0.0,-0.975],"points":[[-2.75,1.975],[-2.75,0.775],[-2.656,0.063],[-2.382,-0.6],[-1.945,-1.17],[-1.375,-1.607],[-0.712,-1.881],[0.0,-1.975],[0.712,-1.881],[1.375,-1.607],[1.945,-1.17],[2.382,-0.6],[2.656,0.063],[2.75,0.775],[2.75,1.975]],"bank":1,"bank_height":0.25,"bank_width":0.5}},
+    {"type":"torch","x":-1,"y":0,"z":-3,"r":0,"params":{"offset":[-0.9,-0.9]}},
+    {"type":"torch","x":1,"y":0,"z":-3,"r":0,"params":{"offset":[0.9,-0.9]}},
+    {"type":"candles","x":0,"y":0,"z":-1,"r":0,"params":{"offset":[0.25,0.7]}},
+    {"type":"skull","x":0,"y":0,"z":-1,"r":30,"params":{"offset":[-0.635,0.5]}}
+  ],
+  "open_edges": [],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

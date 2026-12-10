@@ -1,0 +1,43 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 4,
+  "id": "c1-12-rune-pipes",
+  "name": "Rune Pipes",
+  "author": "Claude for Casey",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 3,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "scenery": "barrow",
+  "tiles": [
+    {"t":"plaza","x":0,"y":1,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":1,"z":0,"r":0},
+    {"t":"plaza","x":1,"y":1,"z":-1,"r":0},
+    {"t":"plaza","x":1,"y":1,"z":0,"r":0},
+    {"t":"ramp","x":0,"y":0,"z":-3,"r":180},
+    {"t":"curve","x":0,"y":0,"z":-4,"r":0},
+    {"t":"straight","x":1,"y":0,"z":-4,"r":90},
+    {"t":"straight","x":2,"y":0,"z":-4,"r":90},
+    {"t":"curve","x":3,"y":0,"z":-4,"r":270},
+    {"t":"straight","x":3,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":2,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":3,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":3,"y":0,"z":-1,"r":0},
+    {"t":"room_cup","x":2,"y":0,"z":-1,"r":0}
+  ],
+  "objects": [
+    {"type":"tee_spot","x":0,"y":1,"z":0,"r":0,"params":{"offset":[0.0,0.4]}},
+    {"type":"pipe","x":1,"y":1,"z":-1,"r":135,"params":{"to":[3.9,-1.9],"speed":1.8,"spread":0.0,"offset":[0.0,0.424]}},
+    {"type":"pipe","x":0,"y":1,"z":-1,"r":270,"params":{"to":[0.0,-5.4],"speed":1.0,"spread":0.0,"offset":[-0.6,0.4]}},
+    {"type":"candles","x":1,"y":1,"z":-1,"r":0,"params":{"offset":[0.75,0.55]}},
+    {"type":"skull","x":0,"y":1,"z":-1,"r":200,"params":{"offset":[0.474,1.183]}},
+    {"type":"torch","x":0,"y":1,"z":0,"r":0,"params":{"offset":[-0.9,0.9]}},
+    {"type":"torch","x":3,"y":0,"z":-1,"r":0,"params":{"offset":[0.9,0.9]}},
+    {"type":"urn","x":1,"y":1,"z":0,"r":0,"params":{"radius":0.1,"offset":[0.7,0.7]}}
+  ],
+  "open_edges": [],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

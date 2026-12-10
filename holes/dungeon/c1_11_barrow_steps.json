@@ -1,0 +1,42 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 4,
+  "id": "c1-11-barrow-steps",
+  "name": "Barrow Steps",
+  "author": "Claude for Casey",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 3,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "scenery": "barrow",
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-1,"r":0},
+    {"t":"ramp","x":0,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":0,"y":1,"z":-4,"r":0},
+    {"t":"plaza","x":1,"y":1,"z":-4,"r":0},
+    {"t":"ledge","x":2,"y":0,"z":-4,"r":270},
+    {"t":"plaza","x":3,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":3,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":3,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":4,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":4,"y":0,"z":-3,"r":0},
+    {"t":"bowl","x":4,"y":0,"z":-4,"r":0}
+  ],
+  "objects": [
+    {"type":"cup","x":4,"y":0,"z":-4,"r":0,"params":{}},
+    {"type":"rock","x":3,"y":0,"z":-4,"r":0,"params":{"radius":0.2,"offset":[0.3,0.0]}},
+    {"type":"torch","x":0,"y":1,"z":-4,"r":0,"params":{"offset":[-0.9,-0.9]}},
+    {"type":"torch","x":4,"y":0,"z":-3,"r":0,"params":{"offset":[0.9,0.9]}},
+    {"type":"urn","x":4,"y":0,"z":-5,"r":0,"params":{"radius":0.1,"offset":[0.65,-0.65]}},
+    {"type":"urn","x":3,"y":0,"z":-5,"r":0,"params":{"radius":0.1,"offset":[-0.65,-0.65]}},
+    {"type":"bones","x":0,"y":0,"z":-1,"r":40,"params":{"offset":[0.138,0.769]}}
+  ],
+  "open_edges": [
+    {"x":1,"y":1,"z":-4,"d":"n"}
+  ],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

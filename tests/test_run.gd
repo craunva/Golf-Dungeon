@@ -135,6 +135,10 @@ func _test_chapter() -> void:
 	var list := ChapterDef.all()
 	_check(not list.is_empty() and list[0].holes.size() == 9 and list[0].placeholder_count() == 0,
 			"chapter 1 lists 9 handcrafted holes that all exist")
+	var bad := (list[0].holes as Array).filter(func(p):
+		var hh := HoleData.load_json(p)
+		return hh == null or not HoleValidator.check(hh, false).ok)
+	_check(bad.is_empty(), "and each of them loads and passes the builder's check %s" % [bad])
 	var c := ChapterDef.from_dict({"id": "t", "title": "Test Crypt", "difficulty": [2, 3], "progress": [0.1, 0.3],
 			"holes": ["res://holes/test_hole.json", "res://holes/nope.json"]})
 	var run := RunState.new()

@@ -5,14 +5,14 @@
 	"difficulty": [1, 4],
 	"progress": [0.0, 0.3],
 	"holes": [
-		"res://holes/v_room.json",
-		"res://holes/bounce_lab.json",
-		"res://holes/pipe_sampler.json",
-		"res://holes/curve_sampler.json",
-		"res://holes/moving_sampler.json",
-		"res://holes/crypt_sampler.json",
-		"res://holes/physics_lab.json",
-		"res://holes/barrow.json",
-		"res://holes/combat_puzzle.json"
+		"res://holes/dungeon/c1_10_longship.json",
+		"res://holes/dungeon/c1_11_barrow_steps.json",
+		"res://holes/dungeon/c1_12_rune_pipes.json",
+		"res://holes/dungeon/c1_13_portcullis.json",
+		"res://holes/dungeon/c1_14_troll_bridge.json",
+		"res://holes/dungeon/c1_15_serpent.json",
+		"res://holes/dungeon/c1_16_valkyrie_leap.json",
+		"res://holes/dungeon/c1_17_draugr_crypt.json",
+		"res://holes/dungeon/c1_18_golfhalla.json"
 	]
 }
