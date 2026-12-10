@@ -223,6 +223,14 @@ static func hole_choices() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for mode in RunState.MODES:
 		out.append({"label": "9-hole run: %s (%d hearts each)" % [RunState.MODE_NAMES[mode], RunState.MODES[mode]], "run": mode})
+	# Campaign chapters (18 holes: 9 random, 9 handcrafted). The host's own
+	# progress decides which are open.
+	var chapters := ChapterDef.all()
+	for i in chapters.size():
+		if ChapterDef.is_unlocked(chapters, i):
+			for mode in RunState.MODES:
+				out.append({"label": "%s, 18 holes: %s" % [chapters[i].label(i + 1), RunState.MODE_NAMES[mode]],
+						"run": mode, "chapter": chapters[i].path})
 	for d in range(HoleGenerator.MIN_DIFFICULTY, HoleGenerator.MAX_DIFFICULTY + 1):
 		out.append({"label": "Random hole, difficulty %d" % d, "difficulty": d})
 	for e in preload("res://scripts/hole_menu.gd").list_holes():
@@ -319,7 +327,8 @@ func start_game() -> void:
 		var entries: Array = []
 		for id in session.join_order:
 			entries.append({"id": id, "name": session.player_name(id)})
-		await RunDirector.begin(get_tree(), e.run, entries, session).start()
+		var c: ChapterDef = ChapterDef.load_file(e.chapter) if e.has("chapter") else null
+		await RunDirector.begin(get_tree(), e.run, entries, session, -1, RunState.LENGTH, c).start()
 		_starting = false
 		return
 	var h: HoleData = null

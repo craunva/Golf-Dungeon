@@ -45,13 +45,19 @@ var _thread_index := -1
 
 ## Start a new run (replacing any old one) and return its director. Call
 ## `start()` on it to make the first hole and go there.
+## With `chapter_def` it is a campaign chapter: its random holes, then its
+## handcrafted ones (`length` is ignored).
 static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession = null,
-		run_seed := -1, length := RunState.LENGTH) -> RunDirector:
+		run_seed := -1, length := RunState.LENGTH, chapter_def: ChapterDef = null) -> RunDirector:
 	stop(tree)
 	var d := RunDirector.new()
 	d.name = NODE_NAME
 	d.state = RunState.new()
-	d.state.setup(mode, entries, run_seed if run_seed >= 0 else randi(), length)
+	var s := run_seed if run_seed >= 0 else randi()
+	if chapter_def:
+		d.state.setup_chapter(chapter_def, mode, entries, s)
+	else:
+		d.state.setup(mode, entries, s, length)
 	d.session = net
 	if walkable:
 		d.chapter = ChapterLayout.new()
@@ -94,6 +100,8 @@ func hole_finished(rules: CombatRules) -> void:
 	if not state.record_hole(rules):
 		return
 	next_in = -1.0 if state.over else next_delay
+	if state.over and not state.wiped and state.is_chapter():
+		ChapterDef.mark_cleared(state.chapter_id)   # cleansed: open for quick play
 	changed.emit()
 	if session:
 		session.broadcast_state()
@@ -184,11 +192,13 @@ func _start_thread(i: int) -> void:
 	var d := state.difficulty_for(i)
 	var p := state.progress_for(i)
 	var n := state.length
+	var polished := state.is_polished(i)
+	var path := state.polished_path(i)
 	var plan := chapter.copy() if chapter else null   # the thread places it on a copy
 	_thread = Thread.new()
 	_thread_index = i
 	_thread.start(func() -> Variant:
-		var h := RunState.make_hole(s, i, d, p, n)
+		var h := RunState.make_polished(path, s, i, d, p, n) if polished else RunState.make_hole(s, i, d, p, n)
 		if h == null:
 			return null
 		var placed: Variant = null

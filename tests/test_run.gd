@@ -22,6 +22,7 @@ func _run() -> void:
 	HoleGenerator.set_pool([])   # built-in features only: set pieces are test_set_pieces
 	_test_state()
 	await _test_director_thread()
+	await _test_chapter()
 	# The scene-per-hole path (RunDirector.walkable off); connected runs are test_chapter.
 	RunDirector.walkable = false
 	await _test_solo_run()
@@ -126,6 +127,83 @@ func _test_director_thread() -> void:
 	RunDirector.stop(self)
 	await process_frame
 	_check(RunDirector.current(self) == null, "stopping the run removes the director")
+
+
+## Chapters (2026-12-10): 9 random holes then 9 handcrafted ones from the
+## chapter file, an 18-hole card, cleared chapters unlock the next.
+func _test_chapter() -> void:
+	var list := ChapterDef.all()
+	_check(not list.is_empty() and list[0].holes.size() == 9 and list[0].placeholder_count() == 0,
+			"chapter 1 lists 9 handcrafted holes that all exist")
+	var c := ChapterDef.from_dict({"id": "t", "title": "Test Crypt", "difficulty": [2, 3], "progress": [0.1, 0.3],
+			"holes": ["res://holes/test_hole.json", "res://holes/nope.json"]})
+	var run := RunState.new()
+	run.setup_chapter(c, "normal", [{"id": 1, "name": "A"}], 5)
+	_check(run.length == 18 and run.random_count == 9 and not run.is_polished(8) and run.is_polished(9)
+			and run.polished_path(9) == "res://holes/test_hole.json" and run.polished_path(11) == "",
+			"a chapter is 9 random holes then 9 handcrafted (empty slots padded)")
+	_check(run.difficulty_for(0) == 2 and run.difficulty_for(8) == 3 and is_equal_approx(run.progress_for(8), 0.3)
+			and run.difficulty_for(15) == 3, "random holes ramp over the chapter's own range")
+	var own := RunState.make_polished("res://holes/test_hole.json", 5, 9, 3, 0.3, 18)
+	var ph := RunState.make_polished("res://holes/nope.json", 5, 10, 3, 0.3, 18)
+	_check(own and own.hole_name == "Test Hole" and own.par == 2, "a handcrafted hole keeps its name and hand-set par")
+	_check(ph and ph.hole_name.begins_with("Placeholder"), "a missing hole becomes a generated placeholder")
+	run.title = "Test Crypt"
+	_check(run.header().begins_with("Test Crypt") and "of 18" in run.header(), "the HUD header names the chapter")
+	# Finish all 18 by plain rules: the card, the title, the round trip.
+	for i in 18:
+		var r := _hole_rules(run)
+		r.shot_done(1, 1, CUP, true)
+		run.record_hole(r)
+		run.next()
+	_check(run.over and not run.wiped and run.result_title() == "Test Crypt cleansed!", "finishing the chapter cleanses it")
+	_check(run.results[9].polished and not run.results[8].polished, "results mark the handcrafted holes")
+	var copy := RunState.from_dict(run.to_dict())
+	_check(copy.is_chapter() and copy.random_count == 9 and copy.title == "Test Crypt", "chapter fields survive the round trip")
+	var text := run.scoreboard_text()
+	_check(text.count("\n") < 8 and "|" in text, "the 18-hole text card stays a few lines (Out | In)")
+	var panel := RunScoreboard.build(run, "footer")
+	_check(panel.find_child("CardOut", true, false) != null and panel.find_child("CardIn", true, false) != null,
+			"the scoreboard panel is a golf card with Out and In")
+	panel.free()
+	# Cleared chapters (own file, not the player's).
+	var old_path := ChapterDef.progress_path
+	ChapterDef.progress_path = "user://test_progress.cfg"
+	DirAccess.remove_absolute(ChapterDef.progress_path)
+	var two: Array[ChapterDef] = [c, ChapterDef.from_dict({"id": "t2"})]
+	_check(ChapterDef.is_unlocked(two, 0) and not ChapterDef.is_unlocked(two, 1), "the second chapter is locked at first")
+	# The menu's run row steps from the 9-hole run to chapter 1.
+	var menu: Node = load("res://menu.tscn").instantiate()
+	root.add_child(menu)
+	await process_frame
+	menu.step_run_kind(1)
+	_check(menu.run_kinds.size() >= 2 and menu._run_label.text.begins_with("Chapter 1"),
+			"the menu's run row steps to Chapter 1 (%s)" % menu._run_label.text)
+	menu.queue_free()
+	await process_frame
+	# The director plays random hole 1 into handcrafted hole 2 in one connected space.
+	var c2 := ChapterDef.from_dict({"id": "t", "title": "Test Crypt", "random_holes": 1, "difficulty": [1, 1],
+			"holes": ["res://holes/test_hole.json"]})
+	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "A"}], null, 3, 9, c2)
+	d.advance = func(_h): pass
+	await d.start()
+	_check(d.state.holes[0] != null and d.state.holes[0].hole_name.begins_with("Hole 1")
+			and d.state.holes[1] != null and d.state.holes[1].hole_name == "Test Hole" and d.chapter.size() >= 2,
+			"the director makes the random hole, then places the handcrafted one beside it")
+	d.state.length = 2   # finish after the handcrafted hole
+	for i in 2:
+		var r := _hole_rules(d.state)
+		r.shot_done(1, 1, CUP, true)
+		d.hole_finished(r)
+		if i == 0:
+			d.next_in = -1.0
+			await d.next_hole()
+	_check(d.state.over and ChapterDef.is_unlocked(two, 1) and ChapterDef.is_cleared("t"),
+			"clearing the chapter is saved and unlocks the next")
+	RunDirector.stop(self)
+	DirAccess.remove_absolute(ChapterDef.progress_path)
+	ChapterDef.progress_path = old_path
+	await process_frame
 
 
 func _test_hole(_i: int) -> HoleData:

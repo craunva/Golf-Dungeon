@@ -358,23 +358,84 @@ func _build_generator_row() -> Control:
 	return row
 
 
-## "9-hole run" row: pick Easy (5 hearts), Normal (3) or Hard (1) and go.
-## Plain buttons, so the VR pointer works.
+## Run row: "< 9-hole run >" or "< Chapter 1: The Barrow >" (the arrows step
+## through them; 2026-12-10, one row so the hole list keeps its room), then
+## Easy (5 hearts), Normal (3) or Hard (1) to go. Locked chapters (the one
+## before not cleared yet) are skipped; cleared ones say so. Plain buttons, so
+## the VR pointer works.
 func _build_run_row() -> Control:
 	var row := HBoxContainer.new()
 	row.name = "RunRow"
 	row.add_theme_constant_override("separation", 6)
-	var l := UIStyle.label("9-hole run:", 16, UIStyle.TEXT)
-	l.custom_minimum_size = Vector2(100, 0)
-	row.add_child(l)
+	var prev := UIStyle.button("<", 17)
+	prev.name = "RunPrev"
+	prev.pressed.connect(step_run_kind.bind(-1), CONNECT_DEFERRED)
+	row.add_child(prev)
+	_run_label = UIStyle.label("", 16, UIStyle.TEXT)
+	_run_label.name = "RunKind"
+	_run_label.custom_minimum_size = Vector2(120, 0)
+	_run_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_run_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(_run_label)
+	var next := UIStyle.button(">", 17)
+	next.name = "RunNext"
+	next.pressed.connect(step_run_kind.bind(1), CONNECT_DEFERRED)
+	row.add_child(next)
 	for mode in RunState.MODES:
 		var b := UIStyle.button("%s %d%s" % [RunState.MODE_NAMES[mode], RunState.MODES[mode], CombatPlay.HEART], 17)
 		b.name = "Run_" + mode
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.pressed.connect(start_run.bind(mode), CONNECT_DEFERRED)
+		b.pressed.connect(_start_picked_run.bind(mode), CONNECT_DEFERRED)
 		row.add_child(b)
+	run_kinds = [null]
+	var chapters := ChapterDef.all()
+	for i in chapters.size():
+		if ChapterDef.is_unlocked(chapters, i):
+			run_kinds.append(chapters[i])
+	step_run_kind(0)
 	return row
+
+
+## What the run row starts: null = a plain 9-hole run, else a ChapterDef.
+var run_kinds: Array = [null]
+var run_kind := 0
+var _run_label: Label
+
+
+func step_run_kind(d: int) -> void:
+	run_kind = posmod(run_kind + d, run_kinds.size())
+	var c: ChapterDef = run_kinds[run_kind]
+	if _run_label == null:
+		return
+	if c == null:
+		_run_label.text = "9-hole run"
+		_run_label.tooltip_text = "9 random holes, hearts carry over."
+	else:
+		var number := ChapterDef.all().map(func(x): return x.id).find(c.id) + 1
+		_run_label.text = c.label(number) + ("  ✓" if ChapterDef.is_cleared(c.id) else "")
+		_run_label.tooltip_text = "18 holes: 9 random, then 9 handcrafted. Hearts carry over.%s" % (
+				"  Cleansed: quick play gives fresh random holes each time." if ChapterDef.is_cleared(c.id) else "")
+
+
+func _start_picked_run(mode: String) -> void:
+	var c: ChapterDef = run_kinds[run_kind]
+	if c:
+		start_chapter(c, mode)
+	else:
+		start_run(mode)
+
+
+
+## Start a chapter: 9 random connected holes, then its 9 handcrafted ones.
+func start_chapter(c: ChapterDef, mode: String) -> RunDirector:
+	if _generating:
+		return null
+	_generating = true
+	_status.text = "Building hole 1 of %s..." % c.title
+	var director := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, c)
+	director.start()
+	return director
 
 
 ## Start a 9-hole run (hearts carry from hole to hole, holes get harder).

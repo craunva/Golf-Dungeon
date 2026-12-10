@@ -1232,7 +1232,7 @@ func run_next_line() -> String:
 		return ""
 	var host := session == null or session.is_host()
 	if run.over and run_hole_done():
-		var head := "The run is over." if run.wiped else "Run complete!"
+		var head := "The run is over." if run.wiped else run.result_title()
 		if session == null:
 			return head + ("  A: back to the hole menu" if _vr() else "  Enter or M: back to the hole menu")
 		return head + ("  %s: back to the lobby" % go_key() if host else "  Waiting for the host.")

@@ -1,0 +1,18 @@
+{
+	"id": "chapter_1",
+	"title": "The Barrow",
+	"theme": "dungeon",
+	"difficulty": [1, 4],
+	"progress": [0.0, 0.3],
+	"holes": [
+		"res://holes/v_room.json",
+		"res://holes/bounce_lab.json",
+		"res://holes/pipe_sampler.json",
+		"res://holes/curve_sampler.json",
+		"res://holes/moving_sampler.json",
+		"res://holes/crypt_sampler.json",
+		"res://holes/physics_lab.json",
+		"res://holes/barrow.json",
+		"res://holes/combat_puzzle.json"
+	]
+}
