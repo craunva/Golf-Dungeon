@@ -49,7 +49,13 @@ var _difficulty_label: Label
 var _generate_button: Button
 var _status: Label
 
-var entries: Array[Dictionary] = []   # {path, hole, report}
+var entries: Array[Dictionary] = []   # {path, hole, report, folder}
+## One button per entry, in the same order (the list also holds section headers).
+var hole_buttons: Array[Button] = []
+## Section header buttons by section title.
+var section_headers := {}
+## Folded sections (title -> true). Static so it holds while you play and come back.
+static var collapsed := {}
 var is_vr := false
 var _preview_root: Node3D
 var _camera: Camera3D
@@ -79,7 +85,9 @@ func _ready() -> void:
 			# adding the game right now fails and leaves a black screen in VR.
 			start_game.call_deferred(_cmdline_hole())
 			return
-	entries = list_holes()
+	entries = []
+	for sec in group_holes(list_holes()):
+		entries.append_array(sec.entries)
 	if last_generated:
 		entries.push_front(_generated_entry(last_generated))
 	is_vr = force_vr or _xr_available()
@@ -124,6 +132,39 @@ static func list_holes() -> Array[Dictionary]:
 				if hole == null:
 					continue
 				out.append({"path": path, "hole": hole, "report": HoleValidator.check(hole, false), "folder": folder})
+	return out
+
+
+## Section a hole entry goes under: each theme folder gets its own (ready
+## for more themes), loose files in res://holes are the built-in and test
+## holes, loose files in user://holes are the player's.
+static func section_of(e: Dictionary) -> String:
+	var folder: String = e.get("folder", "")
+	if folder != "":
+		return folder.capitalize() + " holes"
+	return "Your holes" if (e.path as String).begins_with("user://") else "Built-in and test holes"
+
+
+## Entries grouped for the list: [{title, entries}], built-in first, then each
+## theme folder in SetPiece.FOLDERS order, then the player's loose files.
+## Empty sections are left out.
+static func group_holes(list: Array) -> Array[Dictionary]:
+	var order: Array[String] = ["Built-in and test holes"]
+	for f in SetPiece.FOLDERS:
+		order.append((f as String).capitalize() + " holes")
+	order.append("Your holes")
+	var by := {}
+	for e in list:
+		var t := section_of(e)
+		if not t in order:
+			order.append(t)
+		if not by.has(t):
+			by[t] = []
+		by[t].append(e)
+	var out: Array[Dictionary] = []
+	for t in order:
+		if by.has(t):
+			out.append({"title": t, "entries": by[t]})
 	return out
 
 
@@ -209,8 +250,7 @@ func _build_list_panel() -> PanelContainer:
 	_list.add_theme_constant_override("separation", 6)
 	scroll.add_child(_list)
 
-	for e in entries:
-		_list.add_child(_entry_button(e))
+	_fill_list()
 
 	_details = UIStyle.label("", 15, UIStyle.TEXT, true)
 	col.add_child(_details)
@@ -218,6 +258,60 @@ func _build_list_panel() -> PanelContainer:
 		else "Arrows + Enter, mouse or gamepad.  In a hole, press M to come back here."
 	col.add_child(UIStyle.label(hint, 13, UIStyle.MUTED, true))
 	return panel
+
+
+## Hole buttons under a foldable header per section. A generated hole sits
+## on top with no header.
+func _fill_list() -> void:
+	hole_buttons.clear()
+	section_headers.clear()
+	var current := ""
+	var body: VBoxContainer = null
+	for e in entries:
+		var b := _entry_button(e)
+		hole_buttons.append(b)
+		if e.get("generated", false):
+			_list.add_child(b)
+			continue
+		var title := section_of(e)
+		if title != current:
+			current = title
+			body = VBoxContainer.new()
+			body.name = "Section_" + title.replace(" ", "_")
+			body.add_theme_constant_override("separation", 6)
+			var count := entries.filter(func(x): return not x.get("generated", false) and section_of(x) == title).size()
+			var header := UIStyle.button("", 17, 34)
+			header.add_theme_color_override("font_color", UIStyle.GOLD)
+			header.set_meta("title", title)
+			header.set_meta("count", count)
+			header.pressed.connect(toggle_section.bind(title))
+			section_headers[title] = header
+			_list.add_child(header)
+			var indent := MarginContainer.new()
+			indent.add_theme_constant_override("margin_left", 14)
+			indent.add_child(body)
+			_list.add_child(indent)
+			header.set_meta("body", indent)
+			_show_section(title)
+		body.add_child(b)
+
+
+## Fold or unfold a section of the list.
+func toggle_section(title: String) -> void:
+	if collapsed.get(title, false):
+		collapsed.erase(title)
+	else:
+		collapsed[title] = true
+	_show_section(title)
+
+
+func _show_section(title: String) -> void:
+	var header: Button = section_headers.get(title)
+	if header == null:
+		return
+	var folded: bool = collapsed.get(title, false)
+	header.text = "%s  %s   (%d)" % ["▶" if folded else "▼", title, header.get_meta("count")]
+	(header.get_meta("body") as Control).visible = not folded
 
 
 func _entry_button(e: Dictionary) -> Button:
@@ -344,13 +438,14 @@ func generate_hole() -> HoleData:
 	_status.text = "New hole ready: par %d. The test bot holed it in %d." % [found.par, found.get_meta("generator").bot_strokes]
 	if not entries.is_empty() and entries[0].get("generated", false):
 		entries.remove_at(0)
-		var old_button := _list.get_child(0)
+		var old_button := hole_buttons.pop_front() as Button
 		_list.remove_child(old_button)
 		old_button.queue_free()
 	last_generated = found
 	var e := _generated_entry(found)
 	entries.push_front(e)
 	var b := _entry_button(e)
+	hole_buttons.push_front(b)
 	_list.add_child(b)
 	_list.move_child(b, 0)
 	b.grab_focus()
@@ -361,9 +456,9 @@ func generate_hole() -> HoleData:
 func _focus_first() -> void:
 	if _list == null:
 		return
-	for child in _list.get_children():
-		if not (child as Button).disabled:
-			(child as Button).grab_focus.call_deferred()
+	for b in hole_buttons:
+		if not b.disabled and b.is_visible_in_tree():
+			b.grab_focus.call_deferred()
 			break
 
 

@@ -702,19 +702,26 @@ func _fill_piece_list() -> void:
 func _fill_open_list() -> void:
 	for c in _open_list.get_children():
 		c.queue_free()
-	for e in preload("res://scripts/hole_menu.gd").list_holes():
-		var row := HBoxContainer.new()
-		var name := UIStyle.label((e.hole as HoleData).hole_name, 14)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name.clip_text = true
-		row.add_child(name)
-		var path: String = e.path
-		row.add_child(_button("Edit", func(): open_hole(path, false), 14, 32))
-		row.add_child(_button("Copy", func(): open_hole(path, true), 14, 32))
-		var del := _button("Delete", Callable(), 14, 32)
-		del.pressed.connect(delete_hole_file.bind(path, del), CONNECT_DEFERRED)
-		row.add_child(del)
-		_open_list.add_child(row)
+	var menu_script := preload("res://scripts/hole_menu.gd")
+	for sec in menu_script.group_holes(menu_script.list_holes()):
+		_open_list.add_child(UIStyle.label(sec.title, 15, UIStyle.GOLD))
+		for e in sec.entries:
+			_add_open_row(e)
+
+
+func _add_open_row(e: Dictionary) -> void:
+	var row := HBoxContainer.new()
+	var name := UIStyle.label((e.hole as HoleData).hole_name, 14)
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name.clip_text = true
+	row.add_child(name)
+	var path: String = e.path
+	row.add_child(_button("Edit", func(): open_hole(path, false), 14, 32))
+	row.add_child(_button("Copy", func(): open_hole(path, true), 14, 32))
+	var del := _button("Delete", Callable(), 14, 32)
+	del.pressed.connect(delete_hole_file.bind(path, del), CONNECT_DEFERRED)
+	row.add_child(del)
+	_open_list.add_child(row)
 
 
 func _set_status(text: String) -> void:

@@ -301,8 +301,18 @@ func _test_menu() -> void:
 	root.add_child(menu)
 	current_scene = menu
 	await process_frame
-	var buttons: Array = menu._list.get_children()
+	var buttons: Array = menu.hole_buttons
 	_check(buttons.size() == listed.size(), "menu shows one button per hole (%d)" % buttons.size())
+	# Sections by folder: built-in holes first, each header folds its holes.
+	var first: Control = menu._list.get_child(0)
+	_check(menu.section_headers.has("Built-in and test holes") and first == menu.section_headers["Built-in and test holes"], "list opens with the built-in holes section")
+	var fake := {"path": "user://holes/neutral/x.json", "folder": "neutral"}
+	_check(menu.section_of(fake) == "Neutral holes" and menu.section_of({"path": "user://holes/x.json"}) == "Your holes", "theme folders and your own holes get their own sections")
+	var test_button: Button = buttons[listed.map(func(e): return e.hole.hole_name).find("Test Hole")]
+	menu.toggle_section("Built-in and test holes")
+	_check(not test_button.is_visible_in_tree() and first.text.begins_with("▶"), "folding a section hides its holes")
+	menu.toggle_section("Built-in and test holes")
+	_check(test_button.is_visible_in_tree(), "and unfolding shows them again")
 	var game: Node = menu.start_game("res://holes/crypt_sampler.json")
 	for i in 5:
 		await physics_frame
