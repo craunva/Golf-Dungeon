@@ -3,13 +3,15 @@ extends SceneTree
 ## with draw calls and triangles for each view, plus side-by-side pairs
 ## (A left, B right) for showing Casey.
 ##   godot --path . -s res://tools/style_shots.gd -- --out=<path prefix> [--size=1280x720]
+## With --barrow it shoots chapter 1 holes in the chapter 1 barrow
+## (tools/make_barrow.gd) from views for its 22 x 26 m room instead.
 ## Needs a window (not --headless).
 
 const DP := preload("res://scripts/desktop_player.gd")
 const HOLES := [["a", "res://holes/style_test/style_a_palette.json"], ["b", "res://holes/style_test/style_b_painted.json"],
 		["c", "res://holes/style_test/style_c_diorama.json"]]
 ## [name, eye, look-at], room space (origin mid-floor, -z north).
-const VIEWS := [
+var VIEWS := [
 	["tee_eye", Vector3(-5.0, 1.65, 6.2), Vector3(1.0, 0.6, -4.0)],
 	["hero_corner", Vector3(2.2, 1.7, -2.4), Vector3(7.0, 1.0, -7.2)],
 	["longship", Vector3(-2.6, 1.6, -2.2), Vector3(-3.4, 0.7, -7.6)],
@@ -18,6 +20,16 @@ const VIEWS := [
 	["to_door", Vector3(5.0, 1.7, -3.5), Vector3(-0.5, 1.1, 8.0)],
 	["overview", Vector3(-8.0, 9.5, 10.5), Vector3(0.5, 0.0, -1.0)],
 	["model", Vector3(13.0, 3.0, 15.0), Vector3(0.0, -0.8, -0.5)],
+]
+
+const BARROW_HOLES := [["h10", "res://holes/dungeon/c1_10_longship.json"], ["h14", "res://holes/dungeon/c1_14_troll_bridge.json"],
+		["h18", "res://holes/dungeon/c1_18_golfhalla.json"]]
+const BARROW_VIEWS := [
+	["south_in", Vector3(-3.0, 1.7, 12.0), Vector3(0.5, 0.6, -2.0)],
+	["north_end", Vector3(-2.0, 1.7, -4.5), Vector3(0.0, 0.8, -11.5)],
+	["west_store", Vector3(-4.0, 1.7, -3.0), Vector3(-10.0, 0.7, -7.0)],
+	["east_brazier", Vector3(4.0, 1.7, -1.5), Vector3(9.0, 0.9, -6.5)],
+	["overview", Vector3(-10.0, 10.0, 15.0), Vector3(0.0, 0.0, -1.0)],
 ]
 
 var out := "user://style_"
@@ -38,6 +50,15 @@ func _run() -> void:
 			size = Vector2i(int(p[0]), int(p[1]))
 	DisplayServer.window_set_size(size)
 	DP.settings_path = "user://style_shots_settings.cfg"
+	if "--barrow" in OS.get_cmdline_user_args():
+		VIEWS = BARROW_VIEWS
+		for h in BARROW_HOLES:
+			await _shoot(h[0], h[1])
+		for k in stats:
+			print("%-18s %4d draws %7d triangles" % [k, stats[k][0], stats[k][1]])
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(DP.settings_path))
+		quit(0)
+		return
 	for h in HOLES:
 		await _shoot(h[0], h[1])
 	# Side by side pairs.

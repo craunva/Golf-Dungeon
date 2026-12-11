@@ -19,7 +19,9 @@ extends RefCounted
 ##   `collide` = "floor" or "wall" (a box round the node's meshes), and
 ##   `collide_only` for invisible boxes that are dropped once read;
 ## - every mesh is merged per material (all kit pieces share one material,
-##   so the whole room is one or two draw calls) and casts no shadow;
+##   so the whole room is one or two draw calls) and casts no shadow; meshes
+##   with meta `no_merge` were merged by the tool that made them and stay as
+##   they are (the generated barrow keeps its UV2);
 ## - at most `MAX_LIGHTS` OmniLights are kept, without shadows (Quest 2).
 ## - optional mood on the room root, applied to main's environment: metas
 ##   `ambient_color`, `ambient_energy`, `background_color`, `fog_color`,
@@ -279,6 +281,8 @@ static func _collect(n: Node, xf: Transform3D, groups: Dictionary, taken: Array[
 		if not (c is Node3D) or not (c as Node3D).visible:
 			continue
 		var cxf: Transform3D = xf * (c as Node3D).transform
+		if c.has_meta("no_merge"):
+			continue   # already merged by the tool that made it (keeps UV2)
 		if c is MeshInstance3D and (c as MeshInstance3D).mesh and _uniform(cxf):
 			var mi := c as MeshInstance3D
 			for i in mi.mesh.get_surface_count():

@@ -27,16 +27,26 @@ extends SceneTree
 ## Running it again overwrites hand edits to those files.
 
 const OUT := "res://assets/style_test/"
-const W := 19.0          # inside width (x)
-const L := 17.0          # inside length (z), entrance in the south (+z) wall
+# Room size and timber spacing are vars so tools/make_barrow.gd (which
+# extends this script) can build the 22 x 26 m chapter 1 barrow with them.
+var W := 19.0            # inside width (x)
+var L := 17.0            # inside length (z), entrance in the south (+z) wall
 const FOOT_H := 0.9      # dry-stone footing
 const WALL_H := 3.3      # where the earth bank meets the plates
 const LEAN := 0.9
-const POST_X := 8.75     # wall posts (|x|)
+var POST_X := 8.75       # wall posts (|x|)
 const PLATE_Y := 3.05
 const BEAM_Y := 3.2
 const CEIL_Y := 3.45
-const POST_Z := [-6.0, -2.0, 2.0, 6.0]
+var POST_Z := [-6.0, -2.0, 2.0, 6.0]
+## A: also write the painted atlas coordinates into UV2, so the palette room
+## can later take a painted texture by a material swap (Casey, 2026-12-11).
+var dual_uv := false
+## Flagstones from the doorway in.
+var door_path := [Vector3(0, 0, 8.6), Vector3(0.1, 0, 7.4), Vector3(-0.6, 0, 6.3), Vector3(-1.8, 0, 5.6), Vector3(-3.0, 0, 5.6)]
+## Where the room's mesh and scene go.
+var mesh_path := ""
+var scene_path := ""
 const GRID := 0.4        # floor and bank grid (m); painted texture repeats every 4 cells
 const TEX_M := 1.6       # metres per painted texture repeat on floors and walls
 
@@ -116,6 +126,11 @@ var occluders: Array = []
 
 func _init() -> void:
 	keys = COLS.keys()
+	_run_tool()
+
+
+## The command line entry point; make_barrow.gd overrides it.
+func _run_tool() -> void:
 	var args := OS.get_cmdline_user_args()
 	DirAccess.make_dir_recursive_absolute(OUT)
 	if "--textures" in args:
@@ -143,6 +158,18 @@ func _init() -> void:
 
 func _build_room(s: String) -> bool:
 	style = s
+	mesh_path = OUT + "room_%s.res" % style
+	scene_path = "res://scenery/%s.tscn" % {"a": "style_a_palette", "b": "style_b_painted", "c": "style_c_diorama"}[style]
+	_begin_room()
+	_mood()
+	_light_sources()
+	_hole_shadow()
+	_layout()
+	return _finish_room()
+
+
+## Fresh random state, surface tools and materials, an empty room node.
+func _begin_room() -> void:
 	rng.seed = 793
 	uv_rng.seed = 5
 	noise.seed = 21
@@ -161,6 +188,10 @@ func _build_room(s: String) -> bool:
 	room = Node3D.new()
 	room.name = {"a": "StyleA", "b": "StyleB", "c": "StyleC"}[style]
 	muted = false
+
+
+## The room's mood metas (Scenery.apply_mood reads them).
+func _mood() -> void:
 	if style == "c":
 		# A model on a table: brighter, little fog, a dusky backdrop.
 		room.set_meta("ambient_color", Color("#9a8cb0"))
@@ -184,9 +215,10 @@ func _build_room(s: String) -> bool:
 		room.set_meta("fog_density", 0.028)
 		room.set_meta("moon_energy", 0.25)
 
-	_light_sources()
-	_hole_shadow()
-	# Props first (they register floor shadows), the floor last.
+
+## What stands in the room. Props first (they register floor shadows), the
+## floor last.
+func _layout() -> void:
 	_walls()
 	_timber()
 	_entrance()
@@ -202,6 +234,10 @@ func _build_room(s: String) -> bool:
 	if style == "c":
 		_diorama_base()
 
+
+## Commits the surfaces into one mesh (one surface per material), adds the
+## lights and collision, saves the scene.
+func _finish_room() -> bool:
 	var mesh := ArrayMesh.new()
 	var arrays := main_st.commit_to_arrays()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -214,13 +250,13 @@ func _build_room(s: String) -> bool:
 	if not (g[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, g)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, glow_mat)
-	var mesh_path := OUT + "room_%s.res" % style
 	ResourceSaver.save(mesh, mesh_path)
 	mesh.take_over_path(mesh_path)
 	var mi := MeshInstance3D.new()
 	mi.name = "Room"
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("no_merge", true)   # already one mesh per material (and UV2 must survive)
 	room.add_child(mi)
 	_real_lights()
 	_colliders()
@@ -229,7 +265,7 @@ func _build_room(s: String) -> bool:
 		_own(c)
 	var packed := PackedScene.new()
 	var err := packed.pack(room)
-	var path := "res://scenery/%s.tscn" % {"a": "style_a_palette", "b": "style_b_painted", "c": "style_c_diorama"}[style]
+	var path := scene_path
 	if err == OK:
 		err = ResourceSaver.save(packed, path)
 	var gtris := (g[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
@@ -340,6 +376,11 @@ func face(pts: Array, n: Vector3, key: String, tone := 1, uv_axis := "", vary :=
 			var v := 1.0 + vary * (noise.get_noise_3d(p.x * 0.55, p.y * 0.8, p.z * 0.55) * 1.3 + noise.get_noise_3d(p.x * 2.1, p.y * 2.1, p.z * 2.1 + 60.0) * 0.5)
 			col = Color(minf(1.0, col.r * v), minf(1.0, col.g * v), minf(1.0, col.b * v))
 		cols.append(col)
+	var uv2 := []
+	if dual_uv and style == "a" and not (key in EMISSIVE):
+		style = "b"
+		uv2 = _uvs(pts, n, key, tone, uv_axis) if uv01.is_empty() else _region_uvs(key, tone, uv01)
+		style = "a"
 	var st := main_st
 	if style == "b" and key == "earth" and uv_axis == "world":
 		st = terrain_st
@@ -357,6 +398,8 @@ func face(pts: Array, n: Vector3, key: String, tone := 1, uv_axis := "", vary :=
 		st.set_color(cols[i])
 		st.set_normal(n)
 		st.set_uv(uvs[i])
+		if dual_uv:
+			st.set_uv2(uv2[i] if not uv2.is_empty() else Vector2.ZERO)
 		st.add_vertex(pts[i])
 	tris += 1 if pts.size() == 3 else 2
 
@@ -750,7 +793,7 @@ func _floor() -> void:
 			continue
 		_moss_patch(p, rng.randf_range(0.4, 0.8))
 	# Flagstone path from the doorway to the tee.
-	var path := [Vector3(0, 0, 8.6), Vector3(0.1, 0, 7.4), Vector3(-0.6, 0, 6.3), Vector3(-1.8, 0, 5.6), Vector3(-3.0, 0, 5.6)]
+	var path := door_path
 	for k in path.size() - 1:
 		var a: Vector3 = path[k]
 		var b: Vector3 = path[k + 1]
@@ -1032,7 +1075,7 @@ func _entrance() -> void:
 		face([Vector3(-1.0, 0, z + 0.3), Vector3(1.0, 0, z + 0.3), Vector3(1.0, 2.3, z + 0.3), Vector3(-1.0, 2.3, z + 0.3)], Vector3.FORWARD, "dark", 2)
 	# Standing torch poles either side of the door.
 	for sx: float in [-1.9, 1.9]:
-		var base := Vector3(sx, 0, 7.7)
+		var base := Vector3(sx, 0, L / 2.0 - 0.8)
 		rock(Transform3D(Basis.IDENTITY, base), 0.12, 0.22, "stone", 1.0, 0.7, 6, 1)
 		lathe(Transform3D(Basis.IDENTITY, base), [Vector2(0.05, 0.0), Vector2(0.04, 1.35), Vector2(0.0, 1.36)], "wood_dark", 5, [], false)
 		lathe(Transform3D(Basis.IDENTITY, base + Vector3(0, 1.3, 0)), [Vector2(0.04, 0.0), Vector2(0.13, 0.22), Vector2(0.15, 0.27), Vector2(0.0, 0.27)], "iron", 6)
@@ -1294,6 +1337,20 @@ func _crate(xf: Transform3D, s: float) -> void:
 		box(xf * Transform3D(Basis.IDENTITY, Vector3(0, y * s, 0)), Vector3(s * 1.0, 0.05, s * 1.0), "wood_dark", 2, ["-y"] if y < 0 else [])
 
 
+## A torch on a post: bracket, stick, iron cup, coals, flame (`p` the flame's
+## foot, `f` the way it faces).
+func _wall_torch(p: Vector3, f: Vector3) -> void:
+	var b := Basis.looking_at(-f, Vector3.UP)   # +z faces the room
+	var post_face := p - f * 0.12 - Vector3(0, 0.55, 0)
+	box(Transform3D(b, post_face), Vector3(0.1, 0.08, 0.16), "iron", 1)
+	var tilt := b * Basis(Vector3.RIGHT, 0.32)
+	box(Transform3D(tilt, post_face + f * 0.06 + Vector3(0, 0.24, 0)), Vector3(0.06, 0.5, 0.06), "wood_dark", 1)
+	lathe(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.12, 0)), [Vector2(0.03, 0.0), Vector2(0.11, 0.12), Vector2(0.12, 0.14), Vector2(0.0, 0.14)], "iron", 6)
+	_coals(p + Vector3(0, 0.02, 0), 0.08)
+	flame(p, 0.4, 0.22, 0.8)
+	pool(Vector3(p.x, 0, p.z) + f * 1.0, 3.2, Color(1.0, 0.5, 0.2, 0.28))
+
+
 ## West wall: shields on the posts, a weapon rack, a bench with a fur.
 func _west_wall() -> void:
 	var cols := [["paint_blue", "paint_cream"], ["paint_red", "paint_black"], ["paint_cream", "paint_red"], ["paint_black", "paint_cream"]]
@@ -1301,22 +1358,9 @@ func _west_wall() -> void:
 		var z: float = POST_Z[i]
 		var ks: Array = cols[i]
 		_shield(Transform3D(Basis(Vector3.UP, PI / 2.0).rotated(Vector3.FORWARD, 0.0), Vector3(-POST_X + 0.22, 2.5, z)), 0.34, ks[0], ks[1])
-	for side: int in [-1, 1]:
-		for t in _torch_spots():
-			pass
 	# Torch brackets on the posts (the ones in _torch_spots).
 	for t in _torch_spots().slice(0, 4):
-		var p: Vector3 = t[0]
-		var f: Vector3 = t[1]
-		var b := Basis.looking_at(-f, Vector3.UP)   # +z faces the room
-		var post_face := p - f * 0.12 - Vector3(0, 0.55, 0)
-		box(Transform3D(b, post_face), Vector3(0.1, 0.08, 0.16), "iron", 1)
-		var tilt := b * Basis(Vector3.RIGHT, 0.32)
-		box(Transform3D(tilt, post_face + f * 0.06 + Vector3(0, 0.24, 0)), Vector3(0.06, 0.5, 0.06), "wood_dark", 1)
-		lathe(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.12, 0)), [Vector2(0.03, 0.0), Vector2(0.11, 0.12), Vector2(0.12, 0.14), Vector2(0.0, 0.14)], "iron", 6)
-		_coals(p + Vector3(0, 0.02, 0), 0.08)
-		flame(p, 0.4, 0.22, 0.8)
-		pool(Vector3(p.x, 0, p.z) + f * 1.0, 3.2, Color(1.0, 0.5, 0.2, 0.28))
+		_wall_torch(t[0], t[1])
 	# Weapon rack: two uprights, a rail, spears and an axe.
 	var rk := Vector3(-8.7, 0, 0.0)
 	for dz: float in [-0.7, 0.7]:

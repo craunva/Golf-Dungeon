@@ -57,6 +57,7 @@ func _test_data() -> void:
 	var painted := HoleTheme.get_theme("dungeon_painted")
 	_check(pal.id == "dungeon_palette" and painted.id == "dungeon_painted" and HoleTheme.get_theme("dungeon").id == "dungeon", "style test themes resolve by id")
 	_check(pal.palette.keys().size() == HoleTheme.get_theme("dungeon").palette.keys().size(), "and keep every dungeon palette role")
+	_check(HoleTheme.get_theme("dungeon").palette.felt == pal.palette.felt, "the dungeon wears the chosen palette style's colours")
 	var pm := painted.material("stone_light")
 	_check(painted.textures.is_empty() or (pm.albedo_texture != null and pm.uv1_world_triplanar), "painted stone tiles a texture in world space")
 
@@ -134,6 +135,9 @@ func _test_shape_room() -> void:
 	_check(room.find_children("*", "", true, false).all(func(n): return not n.has_meta("collide_only")), "collision-only boxes are dropped")
 	var meshes := room.find_children("*", "MeshInstance3D", true, false)
 	_check(meshes.size() <= 3, "merged into %d meshes (ground, wood, glow)" % meshes.size())
+	var rm := room.get_node_or_null("Room") as MeshInstance3D
+	_check(rm != null and rm.mesh.get_surface_count() > 0 and (rm.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_TEX_UV2) != 0,
+			"the barrow keeps painted-atlas UV2 for a later texture swap")
 	_check(room.find_children("*", "Light3D", true, false).size() <= Scenery.MAX_LIGHTS, "light budget kept")
 	_check(we.environment.fog_light_color == room.get_meta("fog_color") and is_equal_approx(moon.light_energy, room.get_meta("moon_energy")), "the room's mood reaches the environment")
 	for i in 3:

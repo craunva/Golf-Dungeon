@@ -33,20 +33,11 @@ static func get_theme(theme_id: String) -> HoleTheme:
 	return _dungeon()
 
 
-## Art style test A (2026-12-11, Casey choosing a look): the dungeon in the
-## flat swatch colours of the palette-texture props (res://assets/style_test).
+## Art style test A (2026-12-11): the palette colours, which Casey picked, so
+## since then the same as the dungeon itself.
 static func _palette_style() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "dungeon_palette"
-	t.palette.merge({
-		"felt": Color("#5E8F3E"),
-		"stone_light": Color("#A39684"),
-		"stone_dark": Color("#4A4148"),
-		"shadow": Color("#1A1420"),
-		"gold": Color("#E8B83C"),
-		"wood": Color("#8A5D38"),
-		"wood_dark": Color("#553923"),
-	}, true)
 	return t
 
 
@@ -86,18 +77,20 @@ static func _painted_style() -> HoleTheme:
 static func _dungeon() -> HoleTheme:
 	var t := HoleTheme.new()
 	t.id = "dungeon"
+	# Palette low-poly colours (Casey picked art style A, 2026-12-11), matched
+	# to the swatches of the generated barrow (tools/make_barrow.gd).
 	t.palette = {
-		"felt": Color("#4F7A3A"),
-		"stone_light": Color("#8C8478"),
-		"stone_dark": Color("#3E3A40"),
+		"felt": Color("#5E8F3E"),
+		"stone_light": Color("#A39684"),
+		"stone_dark": Color("#4A4148"),
 		"torch": Color("#F2A541"),
-		"shadow": Color("#1E1B2E"),
-		"gold": Color("#D4AF37"),
+		"shadow": Color("#1A1420"),
+		"gold": Color("#E8B83C"),
 		"danger": Color("#C8402E"),
 		"accent": Color("#3FC1B0"),
 		# Props (2026-12-03): planks, barrels, crates, coffins, candles, bones.
-		"wood": Color("#7A5434"),
-		"wood_dark": Color("#4B3221"),
+		"wood": Color("#8A5D38"),
+		"wood_dark": Color("#553923"),
 		"iron": Color("#4A4850"),
 		"clay": Color("#A0603E"),
 		"bone": Color("#D8CDB2"),
