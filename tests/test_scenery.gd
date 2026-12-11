@@ -52,6 +52,14 @@ func _test_data() -> void:
 	edit.undo()
 	_check(edit.hole.scenery == "", "and undo takes it off")
 
+	# Art style test themes (2026-12-11): looks only, the dungeon underneath.
+	var pal := HoleTheme.get_theme("dungeon_palette")
+	var painted := HoleTheme.get_theme("dungeon_painted")
+	_check(pal.id == "dungeon_palette" and painted.id == "dungeon_painted" and HoleTheme.get_theme("dungeon").id == "dungeon", "style test themes resolve by id")
+	_check(pal.palette.keys().size() == HoleTheme.get_theme("dungeon").palette.keys().size(), "and keep every dungeon palette role")
+	var pm := painted.material("stone_light")
+	_check(painted.textures.is_empty() or (pm.albedo_texture != null and pm.uv1_world_triplanar), "painted stone tiles a texture in world space")
+
 
 func _test_room() -> void:
 	DP.settings_path = "user://test_scenery_settings.cfg"

@@ -8,6 +8,10 @@ extends RefCounted
 var id := "dungeon"
 var palette := {}
 var _mats := {}
+## Art style test themes (2026-12-11, tools/make_style_tests.gd): roles whose
+## material gets a tiling painted texture (world triplanar), role -> path.
+var textures := {}
+var texture_scale := 0.6
 
 ## Project setting for the key light's shadow splits. 4 on PC; project.godot
 ## overrides it to 2 for Android (Quest) with `.android`, because 4 splits
@@ -16,10 +20,50 @@ const SHADOW_SPLITS_SETTING := "golf/quality/shadow_splits"
 
 
 static func get_theme(theme_id: String) -> HoleTheme:
-	# Only the dungeon exists so far; unknown ids fall back to it so maps still load.
+	match theme_id:
+		"dungeon_palette":
+			return _palette_style()
+		"dungeon_painted":
+			return _painted_style()
+	# Unknown ids fall back to the dungeon so maps still load.
 	if theme_id != "dungeon":
 		push_warning("Unknown theme '%s', using dungeon" % theme_id)
 	return _dungeon()
+
+
+## Art style test A (2026-12-11, Casey choosing a look): the dungeon in the
+## flat swatch colours of the palette-texture props (res://assets/style_test).
+static func _palette_style() -> HoleTheme:
+	var t := _dungeon()
+	t.id = "dungeon_palette"
+	t.palette.merge({
+		"felt": Color("#5E8F3E"),
+		"stone_light": Color("#A39684"),
+		"stone_dark": Color("#4A4148"),
+		"shadow": Color("#1A1420"),
+		"gold": Color("#E8B83C"),
+		"wood": Color("#8A5D38"),
+		"wood_dark": Color("#553923"),
+	}, true)
+	return t
+
+
+## Art style test B (2026-12-11): stone and felt get tiling hand-painted
+## textures made by tools/make_style_tests.gd; colours stay the dungeon's.
+static func _painted_style() -> HoleTheme:
+	var t := _dungeon()
+	t.id = "dungeon_painted"
+	t.palette.merge({
+		"felt": Color("#55813A"),
+		"stone_light": Color("#B0A493"),
+		"stone_dark": Color("#5A5058"),
+		"shadow": Color("#1C1512"),
+	}, true)
+	var dir := "res://assets/style_test/"
+	if ResourceLoader.exists(dir + "hole_stone.png"):
+		t.textures = {"stone_light": dir + "hole_stone.png", "stone_dark": dir + "hole_stone.png",
+				"felt": dir + "hole_felt.png", "wood": dir + "hole_wood.png", "wood_dark": dir + "hole_wood.png"}
+	return t
 
 
 ## "Cozy crypt": chunky toy stone, warm torchlight, moss felt, gold for goals.
@@ -59,6 +103,12 @@ func material(role: String, shade := 0) -> StandardMaterial3D:
 		2: c = c.lightened(0.07)
 	m.albedo_color = c
 	m.roughness = 0.95 if role == "felt" else 0.8
+	if textures.has(role):
+		m.albedo_texture = load(textures[role])
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE * texture_scale
+		m.roughness = 1.0
 	if role == "gold":
 		m.metallic = 0.6
 		m.roughness = 0.35

@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). Keep it short: one bullet per fact, the current state only. Measurements, history and the reasons behind old numbers live in `HANDOVER_HISTORY.md` (frozen 2026-12-11, about 240 KB): Grep it for a system or constant when you need the detail, don't read it whole. `README.md` is the player-facing guide.
 
-Last updated: 2026-12-11 (handover split into this guide plus the history file, at Casey's request).
+Last updated: 2026-12-11 (art style test rooms A and B; before that the handover split).
 
 ## State of the game
 
@@ -13,7 +13,8 @@ A playable prototype for desktop and PC VR (Casey tests on Quest 3 over Virtual 
 - play LAN co-op with VR and desktop together;
 - build holes in a hole workshop (VR tabletop, plus full mouse and keyboard on desktop) with free-shape tools;
 - arrange a chapter's holes in a chapter map;
-- play in backdrop rooms (the barrow for chapter 1).
+- play in backdrop rooms (the barrow for chapter 1);
+- compare two candidate art styles in the "Style Test holes" menu section (see Art style test).
 
 Not built yet: Steam transport, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, scenery in connected runs, a Quest build.
 
@@ -171,6 +172,15 @@ Each bullet says where the system lives and what you need to know before changin
   - `crypt_hall` (KayKit Dungeon Remastered, CC0, `assets/kaykit_dungeon/` with one shared material; a new kit piece needs the same three import edits);
   - `barrow` (generated shapes, `tools/make_barrow.gd`; running it again overwrites hand edits).
 - Connected runs build no scenery yet. Rooms are a fixed size centred on the hole.
+- `scripts/scenery/flicker_light.gd`: optional slow flicker on a room's OmniLight (meta `flicker`).
+
+### Art style test (2026-12-11, `tools/make_style_tests.gd`, `tools/style_shots.gd`)
+- Casey is choosing a look before lots of decor gets made. One barrow chamber (19 x 17 m: longhouse hearth, burial ship with shields, runestone corner with altar, candles, corruption mushrooms and wisps, store corner, weapon rack, banners, torches) round the Barrow Mound hole, built twice from the same layout:
+  - A `style_a_palette`: palette-texture low-poly. One 128 x 16 swatch texture (32 colours x 4 tones) plus a matching emission swatch, flat-shaded faces, lit live by the room's 2 real lights; floor light pools fake the other torches; vertex colours carry soft AO. Hole theme `dungeon_palette` (flat colours).
+  - B `style_b_painted`: hand-painted. Props sample one 1024 px atlas of 16 painted regions (`assets/style_test/painted_atlas.png`, paintable by hand), floor and earth walls a tiling `painted_earth.png` (an atlas bleeds between regions on big surfaces). Unshaded: every light (12 sources) is baked into vertex colours, so lights are free; the 2 real lights only light the hole and ball. Hole theme `dungeon_painted` (world-triplanar painted fieldstone, felt and wood textures).
+- Room cost: A 27.5k triangles in 2 draws (swatch + glow), B 29.7k in 3 (atlas, terrain, glow). Whole scene at the tee, PC / Quest settings: A 31 / 35 draws, 67k / 54k primitives; B 32 / 36 draws, 69k / 56k (barrow finale 94 / 98 draws). `perf_probe --only=style_a,style_b`.
+- Rebuild: `--textures`, `godot --headless --import`, `--textures` again (fixes import settings: mipmaps, VRAM compression), then `--build`. Running it overwrites hand edits. Shots: `style_shots.gd --out=<prefix>` writes A/B pairs from the same angles with draws per view.
+- Kept out of the test suites (only the theme ids are checked in test_scenery). The menu lists `holes/style_test` via `HoleMenu.EXTRA_FOLDERS` (not a save folder). When Casey picks a style, the chosen one becomes the chapter 1 room approach and the other can be deleted.
 
 ### Performance (`tools/perf_probe.gd`, `tests/test_perf.gd`)
 - Probe (needs a window): `godot --path . -s res://tools/perf_probe.gd -- --desktop [--only=busy,moving,vr,run,coop,chapter,barrow] [--quest] [--from=N] [--out=user://x.json]`. `--quest` applies the Quest settings, `chapter` plays all 18 holes of chapter 1 (`--from=N` only handcrafted N..9). Compare draw calls, primitives, script and physics step times; GPU and frame times on Casey's PC are noisy (other games running).

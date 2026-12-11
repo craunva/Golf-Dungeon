@@ -1,0 +1,118 @@
+{
+  "author": "Claude",
+  "catalog_version": 1,
+  "enclosure": "indoor",
+  "format": "golfdungeon.hole",
+  "id": "style_a_palette",
+  "name": "Style A: Palette low-poly",
+  "objects": [
+    {
+      "params": {
+        "offset": [
+          0.6,
+          0.0
+        ],
+        "size": [
+          0.5,
+          0.12,
+          0.5
+        ]
+      },
+      "r": 45,
+      "type": "block",
+      "x": 4,
+      "y": 1,
+      "z": -3
+    }
+  ],
+  "open_edges": [
+    {
+      "d": "e",
+      "x": 5,
+      "y": 1,
+      "z": -3
+    },
+    {
+      "d": "e",
+      "x": 4,
+      "y": 1,
+      "z": -1
+    }
+  ],
+  "par": 4,
+  "scenery": "style_a_palette",
+  "theme": "dungeon_palette",
+  "tiles": [
+    {
+      "r": 0,
+      "t": "tee",
+      "x": 0,
+      "y": 0,
+      "z": 0
+    },
+    {
+      "r": 0,
+      "t": "straight",
+      "x": 0,
+      "y": 0,
+      "z": -1
+    },
+    {
+      "r": 0,
+      "t": "corner",
+      "x": 0,
+      "y": 0,
+      "z": -2
+    },
+    {
+      "r": 90,
+      "t": "straight",
+      "x": 1,
+      "y": 0,
+      "z": -2
+    },
+    {
+      "r": 270,
+      "t": "ramp",
+      "x": 2,
+      "y": 0,
+      "z": -2
+    },
+    {
+      "r": 270,
+      "t": "t_junction",
+      "x": 4,
+      "y": 1,
+      "z": -2
+    },
+    {
+      "r": 180,
+      "t": "dead_end",
+      "x": 4,
+      "y": 1,
+      "z": -1
+    },
+    {
+      "r": 0,
+      "t": "plaza",
+      "x": 4,
+      "y": 1,
+      "z": -3
+    },
+    {
+      "r": 0,
+      "t": "plaza",
+      "x": 5,
+      "y": 1,
+      "z": -3
+    },
+    {
+      "r": 0,
+      "t": "cup",
+      "x": 5,
+      "y": 1,
+      "z": -4
+    }
+  ],
+  "version": 1
+}

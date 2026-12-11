@@ -112,13 +112,18 @@ func _ready() -> void:
 	_focus_first()
 
 
+## Hole folders shown in the menu that are not theme folders (no saving
+## there): the art style test rooms (tools/make_style_tests.gd, 2026-12-11).
+const EXTRA_FOLDERS := ["style_test"]
+
+
 ## Every readable hole file, shipped ones first, sorted by name within each folder.
 static func list_holes() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	# Each holes folder and its theme subfolders (Casey's polished holes:
 	# holes/dungeon, holes/neutral).
 	for base in HOLE_DIRS:
-		for folder in [""] + SetPiece.FOLDERS:
+		for folder in [""] + SetPiece.FOLDERS + EXTRA_FOLDERS:
 			var dir: String = base if folder == "" else base + "/" + folder
 			if not DirAccess.dir_exists_absolute(dir):
 				continue

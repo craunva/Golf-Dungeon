@@ -30,6 +30,8 @@ extends SceneTree
 ##         handcrafted holes N..9
 ##  barrow chapter 1's finale (Gates of Golfhalla) played alone in its barrow
 ##         room: the heaviest single hole with scenery
+##  style_a, style_b  the art style test rooms (palette / hand-painted) round
+##         the Barrow Mound hole; only run when named in --only
 
 var out_path := "user://perf_probe.json"
 var only: Array = []
@@ -157,6 +159,11 @@ func _run() -> void:
 	if _want("barrow"):
 		var bh := HoleData.load_json("res://holes/dungeon/c1_18_golfhalla.json")
 		await _hole_scenario("barrow", bh, false)
+	# Art style test rooms (tools/make_style_tests.gd); only when asked for.
+	for st in ["style_a", "style_b"]:
+		if only.has(st):
+			var sh := HoleData.load_json("res://holes/style_test/%s.json" % ("style_a_palette" if st == "style_a" else "style_b_painted"))
+			await _hole_scenario(st, sh, false)
 	if _want("run"):
 		await _run_scenario("run", null)
 	if _want("chapter"):
@@ -531,7 +538,7 @@ func _wait(seconds: float) -> void:
 static func report_text(r: Dictionary) -> String:
 	var lines := ["machine: %s" % [r.get("machine", {})]]
 	lines.append("%-18s %7s %7s %7s %6s %8s %7s %7s %7s" % ["scenario", "frame", "p95", "gpu", "draws", "prims", "step", "pscript", "script"])
-	for name in ["busy", "moving", "barrow", "vr", "coop"]:
+	for name in ["busy", "moving", "barrow", "style_a", "style_b", "vr", "coop"]:
 		if not r.has(name):
 			continue
 		for part in ["idle", "play", "overview"]:

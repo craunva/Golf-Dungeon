@@ -1,0 +1,15 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/style_test/palette.png" id="1_lvl31"]
+[ext_resource type="Texture2D" path="res://assets/style_test/palette_emission.png" id="2_pmtcr"]
+
+[resource]
+resource_name = "style_a_palette"
+vertex_color_use_as_albedo = true
+albedo_texture = ExtResource("1_lvl31")
+metallic_specular = 0.25
+roughness = 0.92
+emission_enabled = true
+emission_energy_multiplier = 2.2
+emission_texture = ExtResource("2_pmtcr")
+texture_filter = 0
