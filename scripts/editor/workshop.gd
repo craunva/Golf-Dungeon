@@ -90,13 +90,7 @@ func tip_of(hand: XRController3D) -> Vector3:
 
 
 func _read(hand: XRController3D) -> Dictionary:
-	if fake_input.has(hand.name):
-		var f: Dictionary = fake_input[hand.name]
-		return {"grip": f.get("grip", 0.0), "trigger": f.get("trigger", 0.0), "stick": f.get("stick", Vector2.ZERO),
-				"ax": f.get("ax", false), "by": f.get("by", false)}
-	return {"grip": hand.get_float("grip"), "trigger": hand.get_float("trigger"),
-			"stick": hand.get_vector2("primary"), "ax": hand.is_button_pressed("ax_button"),
-			"by": hand.is_button_pressed("by_button")}
+	return VRPointer.read_hand(hand, fake_input)
 
 
 func _physics_process(delta: float) -> void:

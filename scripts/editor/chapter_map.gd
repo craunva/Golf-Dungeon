@@ -514,6 +514,7 @@ func _build_room() -> void:
 	key.rotation_degrees = Vector3(-60, 25, 0)
 	key.light_color = Color("#F2D7A8")
 	key.shadow_enabled = true
+	HoleTheme.apply_shadow_quality(key)
 	add_child(key)
 
 
@@ -874,13 +875,7 @@ func _make_hand(tracker: String, node_name: String) -> XRController3D:
 
 
 func _read(hand: XRController3D) -> Dictionary:
-	if fake_input.has(hand.name):
-		var f: Dictionary = fake_input[hand.name]
-		return {"grip": f.get("grip", 0.0), "trigger": f.get("trigger", 0.0), "stick": f.get("stick", Vector2.ZERO),
-				"ax": f.get("ax", false), "by": f.get("by", false)}
-	return {"grip": hand.get_float("grip"), "trigger": hand.get_float("trigger"),
-			"stick": hand.get_vector2("primary"), "ax": hand.is_button_pressed("ax_button"),
-			"by": hand.is_button_pressed("by_button")}
+	return VRPointer.read_hand(hand, fake_input)
 
 
 func _physics_process(delta: float) -> void:

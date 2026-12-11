@@ -233,6 +233,12 @@ static func _local_aabb(n: Node, xf: Transform3D) -> AABB:
 	return out
 
 
+## Merged meshes per room file, so a room is merged once a session (about
+## 40 ms for the barrow with a window open; Quest pass 3, 2026-12-10). The
+## merge is in the room's own space, so every hole reuses it.
+static var _merged := {}
+
+
 ## Merges every visible mesh under `room` per material (uniform scale only).
 static func _merge(room: Node3D) -> void:
 	var groups := {}
@@ -240,12 +246,20 @@ static func _merge(room: Node3D) -> void:
 	_collect(room, Transform3D.IDENTITY, groups, taken)
 	var keys := groups.keys()
 	keys.sort()
-	for k in keys.size():
-		var g: Dictionary = groups[keys[k]]
+	var cache_key := room.scene_file_path
+	var made: Array = _merged.get(cache_key, []) if not cache_key.is_empty() else []
+	if made.size() != keys.size():
+		made = []
+		for k in keys:
+			var g: Dictionary = groups[k]
+			made.append([HoleBuilder._merge_parts(g.parts), g.mat])
+		if not cache_key.is_empty():
+			_merged[cache_key] = made
+	for k in made.size():
 		var mi := MeshInstance3D.new()
 		mi.name = "SceneryMesh%d" % k
-		mi.mesh = HoleBuilder._merge_parts(g.parts)
-		mi.material_override = g.mat
+		mi.mesh = made[k][0]
+		mi.material_override = made[k][1]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		room.add_child(mi)
 	for m in taken:

@@ -9,6 +9,11 @@ var id := "dungeon"
 var palette := {}
 var _mats := {}
 
+## Project setting for the key light's shadow splits. 4 on PC; project.godot
+## overrides it to 2 for Android (Quest) with `.android`, because 4 splits
+## roughly double the draw calls and triangles (HANDOVER, Performance).
+const SHADOW_SPLITS_SETTING := "golf/quality/shadow_splits"
+
 
 static func get_theme(theme_id: String) -> HoleTheme:
 	# Only the dungeon exists so far; unknown ids fall back to it so maps still load.
@@ -110,7 +115,23 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 	moon.light_energy = 0.7 if hole.enclosure == "indoor" else 0.9
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 25.0
+	apply_shadow_quality(moon)
 	parent.add_child(moon)
+
+
+## Shadow splits for this platform (see SHADOW_SPLITS_SETTING). Every scene's
+## key light goes through here: holes, workshop, chapter map, VR menus.
+static func shadow_mode() -> DirectionalLight3D.ShadowMode:
+	match int(ProjectSettings.get_setting(SHADOW_SPLITS_SETTING, 4)):
+		1:
+			return DirectionalLight3D.SHADOW_ORTHOGONAL
+		2:
+			return DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	return DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+
+
+static func apply_shadow_quality(light: DirectionalLight3D) -> void:
+	light.directional_shadow_mode = shadow_mode()
 
 
 ## Wall torch: iron bracket, flame and a warm light. Decor only, no collision.
@@ -129,6 +150,8 @@ func make_torch(with_light: bool) -> Node3D:
 	bm.top_radius = 0.11
 	bm.bottom_radius = 0.06
 	bm.height = 0.08
+	bm.radial_segments = 16   # the default 64 is about 1k triangles for an 11 cm bowl
+	bm.rings = 1
 	bowl.mesh = bm
 	bowl.position = Vector3(0, 0.74, 0)
 	bowl.material_override = material("stone_dark", 1)
@@ -137,9 +160,12 @@ func make_torch(with_light: bool) -> Node3D:
 	var fm := SphereMesh.new()
 	fm.radius = 0.07
 	fm.height = 0.2
+	fm.radial_segments = 12   # the default 64 x 32 is 4k triangles for a 7 cm glow
+	fm.rings = 6
 	flame.mesh = fm
 	flame.position = Vector3(0, 0.84, 0)
 	flame.material_override = material("torch")
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # it is the light
 	root.add_child(flame)
 	if with_light:
 		var light := OmniLight3D.new()

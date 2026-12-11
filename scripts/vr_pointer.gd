@@ -151,3 +151,16 @@ func _draw(length: float, on_target: bool) -> void:
 	_ray.position = Vector3(0, 0, -length * 0.5)
 	_dot.visible = on_target
 	_dot.position = Vector3(0, 0, -length)
+
+
+## A controller's grip, trigger, stick and A/X, B/Y as one dictionary; tests
+## stand in for a headset with `fake[hand.name]` (the workshop and the
+## chapter map read their hands this way).
+static func read_hand(hand: XRController3D, fake: Dictionary) -> Dictionary:
+	if fake.has(hand.name):
+		var f: Dictionary = fake[hand.name]
+		return {"grip": f.get("grip", 0.0), "trigger": f.get("trigger", 0.0), "stick": f.get("stick", Vector2.ZERO),
+				"ax": f.get("ax", false), "by": f.get("by", false)}
+	return {"grip": hand.get_float("grip"), "trigger": hand.get_float("trigger"),
+			"stick": hand.get_vector2("primary"), "ax": hand.is_button_pressed("ax_button"),
+			"by": hand.is_button_pressed("by_button")}

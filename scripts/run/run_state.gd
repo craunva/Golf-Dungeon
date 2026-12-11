@@ -194,10 +194,6 @@ func next() -> bool:
 	return true
 
 
-func is_last() -> bool:
-	return index >= length - 1
-
-
 ## {strokes, par, holes} over the finished holes for golfer `id`.
 func totals(id: int) -> Dictionary:
 	var t := {"strokes": 0, "par": 0, "holes": 0}

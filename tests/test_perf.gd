@@ -30,6 +30,8 @@ func _run() -> void:
 		await _test_floor_matches_live_csg(HoleData.load_json(path))
 	_test_floor_baked_ahead()
 	await _test_zone_reuse()
+	_test_shadow_quality()
+	_test_pictures_ahead()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -38,6 +40,41 @@ func _check(ok: bool, what: String) -> void:
 	print(("  ok   " if ok else "  FAIL ") + what)
 	if not ok:
 		failures += 1
+
+
+## Enemy pictures are painted ahead on a thread (the run director does it
+## for the next hole), and the main thread then only uploads them.
+func _test_pictures_ahead() -> void:
+	var kind := CombatRules.BOWLER
+	var t := Thread.new()
+	t.start(func(): Cutout.prepare([kind]))
+	t.wait_to_finish()
+	Cutout._images_lock.lock()
+	var ready: bool = Cutout._images.has(kind)
+	Cutout._images_lock.unlock()
+	_check(ready, "a kind's pictures can be painted on a thread")
+	Cutout._textures.erase(kind)
+	var t0 := Time.get_ticks_usec()
+	var tex: Array = Cutout.textures(kind)
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var img: Image = Cutout._images[kind][0]
+	_check(tex.size() == 2 and (tex[0] as Texture2D).get_size() == Vector2(img.get_size()) and ms < 10.0,
+			"textures() uses the painted pictures (%.1f ms)" % ms)
+
+
+## Quest pass 3 (2026-12-10): the key light uses 4 shadow splits on PC and
+## 2 on Android (Quest), set by a project setting with an `.android` override.
+func _test_shadow_quality() -> void:
+	_check(int(ProjectSettings.get_setting(HoleTheme.SHADOW_SPLITS_SETTING, 0)) == 4
+			and HoleTheme.shadow_mode() == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "4 shadow splits on PC")
+	var text := FileAccess.get_file_as_string("res://project.godot")
+	_check(text.contains("quality/shadow_splits.android=2"), "project.godot keeps the Android override to 2 splits (the open editor can drop it on save)")
+	var holder := Node3D.new()
+	root.add_child(holder)
+	HoleTheme.get_theme("dungeon").build_environment(holder, HoleData.load_json("res://holes/crypt_sampler.json"))
+	var moon := holder.get_node("Moonlight") as DirectionalLight3D
+	_check(moon.directional_shadow_mode == HoleTheme.shadow_mode(), "the hole's key light follows the setting")
+	holder.free()
 
 
 var _theme: HoleTheme

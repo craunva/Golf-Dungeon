@@ -139,24 +139,30 @@ func _build_visual() -> void:
 		q.position = Vector3(0, lift + size.y / 2, -0.004 if side == 1 else 0.004)
 		if side == 1:
 			q.rotation.y = PI
+			# The front casts for both (double sided, same outline): one shadow draw.
+			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 		_tipper.add_child(q)
-	# The stand: a small wooden foot and a strut behind the picture.
-	var wood := _wood_material()
-	var foot := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(body_width(kind), 0.04, THICKNESS)
-	foot.mesh = fm
-	foot.material_override = wood
-	foot.position = Vector3(0, 0.02, 0)
-	_tipper.add_child(foot)
-	var strut := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(0.03, size.y * 0.55, 0.02)
-	strut.mesh = sm
-	strut.material_override = wood
-	strut.position = Vector3(0, lift + size.y * 0.27, -0.05)
-	strut.rotation.x = deg_to_rad(-12)
-	_tipper.add_child(strut)
+	# The stand: a small wooden foot and a strut behind the picture, one mesh
+	# (one draw; Quest pass 3, 2026-12-10).
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var foot_xf := Transform3D(Basis(), Vector3(0, 0.02, 0))
+	var strut_xf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12)), Vector3(0, lift + size.y * 0.27, -0.05))
+	for part in [[Vector3(body_width(kind), 0.04, THICKNESS), foot_xf], [Vector3(0.03, size.y * 0.55, 0.02), strut_xf]]:
+		var a: Array = HoleBuilder._box_arrays(part[0])
+		var xf: Transform3D = part[1]
+		var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		for i in a[Mesh.ARRAY_INDEX]:
+			st.set_normal(xf.basis * normals[i])
+			st.add_vertex(xf * verts[i])
+	var stand := MeshInstance3D.new()
+	stand.name = "Stand"
+	stand.mesh = st.commit()
+	stand.material_override = _wood_material()
+	_tipper.add_child(stand)
 
 
 func _on_body(body: Node) -> void:
@@ -235,10 +241,6 @@ func attack() -> void:
 	tw.tween_property(_tipper, "position:y", 0.0, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 
-func is_gone() -> bool:
-	return knocked
-
-
 ## A one-shot burst of cardboard scraps.
 func _puff() -> void:
 	var p := CPUParticles3D.new()
@@ -279,6 +281,42 @@ const CARD_DARK := Color(0.6, 0.46, 0.3)
 static func textures(enemy_kind: String) -> Array:
 	if _textures.has(enemy_kind):
 		return _textures[enemy_kind]
+	_images_lock.lock()
+	var images: Array = _images.get(enemy_kind, [])
+	_images_lock.unlock()
+	if images.is_empty():
+		images = paint_images(enemy_kind)
+	var out := [ImageTexture.create_from_image(images[0]), ImageTexture.create_from_image(images[1])]
+	_textures[enemy_kind] = out
+	return out
+
+
+## Painted pictures ready for `textures` (kind -> [front, back] Images),
+## made ahead on the run director's thread by `prepare` (Quest pass 2,
+## 2026-12-10: painting is per-pixel script, 20+ ms a kind on first use, a
+## visible hitch when a later hole of a connected run brings a new enemy).
+static var _images := {}
+static var _images_lock := Mutex.new()
+
+
+## Paint the pictures for these enemy kinds now (any thread), so the first
+## cutout of a kind costs nothing extra on the main thread.
+static func prepare(kinds: Array) -> void:
+	for k in kinds:
+		_images_lock.lock()
+		var have: bool = _images.has(k)
+		_images_lock.unlock()
+		if have:
+			continue
+		var images := paint_images(k)
+		_images_lock.lock()
+		_images[k] = images
+		_images_lock.unlock()
+
+
+## The front picture and the cardboard back of a kind (pure image work,
+## safe on any thread).
+static func paint_images(enemy_kind: String) -> Array:
 	var shapes := _shapes(enemy_kind)
 	var w := 128 * PAINT_SCALE
 	var h := int(GRID_HEIGHT.get(enemy_kind, 128)) * PAINT_SCALE
@@ -304,9 +342,7 @@ static func textures(enemy_kind: String) -> Array:
 				back.set_pixel(w - 1 - x, y, Color(0, 0, 0, 0))
 	front.generate_mipmaps()
 	back.generate_mipmaps()
-	var out := [ImageTexture.create_from_image(front), ImageTexture.create_from_image(back)]
-	_textures[enemy_kind] = out
-	return out
+	return [front, back]
 
 
 static func _shapes(enemy_kind: String) -> Array:

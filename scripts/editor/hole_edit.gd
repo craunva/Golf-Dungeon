@@ -1983,21 +1983,6 @@ func add_curve_wall(points: PackedVector2Array, closed := false, hint := NAN, he
 	return hole.objects.size() - 1
 
 
-## A round floor edge (CurveWall.EDGE_TYPE) round `points`: it cuts the
-## small floor on `layer` that it crosses down to the part inside it.
-func add_floor_edge(points: PackedVector2Array, layer := 0) -> int:
-	if points.size() < 3:
-		return -1
-	var c := CurveWall.middle(points)
-	_begin()
-	var o := {"type": CurveWall.EDGE_TYPE, "x": 0, "y": level_at(points[0]), "z": 0, "r": 0, "params": {"layer": layer}}
-	_set_object_xz(o, c, 0)
-	o.params.points = CurveWall.relative(points, CurveWall.centre(o))
-	hole.objects.append(o)
-	_done()
-	return hole.objects.size() - 1
-
-
 ## Move control point k of curved wall i to xz (hole metres).
 func set_curve_point(i: int, k: int, xz: Vector2) -> bool:
 	if i < 0 or i >= hole.objects.size() or not CurveWall.is_curve(hole.objects[i]):

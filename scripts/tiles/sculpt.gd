@@ -360,15 +360,6 @@ func bilinear(c: Vector2i, p: Vector2) -> float:
 	return lerpf(top, bottom, v)
 
 
-## Is the square under a point flat (all corners level)?
-func flat_at(p: Vector2) -> bool:
-	var c := fine_of(p)
-	if not has(c):
-		return false
-	var h := heights(c)
-	return absf(float(h.max()) - float(h.min())) < 1e-4
-
-
 ## For every square on every layer, the tiles its joined group of squares
 ## touches: {Vector3i(x, z, layer): [tile indices]}. Groups join through
 ## same-layer joins and cross-layer joins (bridge ends).
@@ -677,7 +668,9 @@ func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material, only_c
 	for r in reg.list.size():
 		if not only_cells.is_empty():
 			break
-		out.append(_region_mesh(reg.list[r], reg.of, r, bottom_y, top_mat, side_mat))
+		var rm := _region_mesh(reg.list[r], reg.of, r, bottom_y, top_mat, side_mat)
+		if rm:
+			out.append(rm)
 	if not only_cells.is_empty():
 		# Just the squares in these tile cells (the workshop's model pieces),
 		# grouped by region.
@@ -685,7 +678,9 @@ func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material, only_c
 		for c in squares_in(only_cells):
 			(by_region.get_or_add(reg.of[c], []) as Array).append(c)
 		for r in by_region:
-			out.append(_region_mesh(by_region[r], reg.of, r, bottom_y, top_mat, side_mat))
+			var rm := _region_mesh(by_region[r], reg.of, r, bottom_y, top_mat, side_mat)
+			if rm:
+				out.append(rm)
 	return out
 
 
@@ -732,7 +727,7 @@ func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> M
 			var clip := clip_of(c)
 			if not clip.is_empty():
 				for poly in clip:
-					var ti := Geometry2D.triangulate_polygon(poly)
+					var ti := _triangulate(poly)
 					for k in ti:
 						st.add_vertex(Vector3(poly[k].x, bilinear(c, poly[k]) + 0.002, poly[k].y))
 				continue
@@ -841,6 +836,8 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 			HoleBuilder._quad(sides, a, b, down.call(b), down.call(a), inside)
 	var mesh := ArrayMesh.new()
 	HoleBuilder.add_kept_surface(mesh, top, top_mat)
+	if mesh.get_surface_count() == 0:
+		return null   # nothing left of it (a sliver that would not triangulate)
 	HoleBuilder.add_kept_surface(mesh, sides, side_mat)
 	return mesh
 
@@ -849,7 +846,7 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 ## following the square's corner heights, a wall on every side).
 func _clip_column(c: Vector2i, clip: Array, top: SurfaceTool, sides: SurfaceTool, down: Callable, deck: bool, bottom_y: float) -> void:
 	for poly in clip:
-		var tri := Geometry2D.triangulate_polygon(poly)
+		var tri := _triangulate(poly)
 		if tri.is_empty():
 			continue
 		var p3: Array[Vector3] = []
@@ -876,6 +873,35 @@ func _clip_column(c: Vector2i, clip: Array, top: SurfaceTool, sides: SurfaceTool
 				n2 = -n2
 			var iy := (a.y + b.y) / 2 - DECK_THICKNESS * 0.5 if deck else ((a.y + b.y) / 2 + bottom_y) / 2
 			HoleBuilder._quad(sides, a, b, down.call(b), down.call(a), Vector3(m2.x + n2.x, iy, m2.y + n2.y))
+
+
+## Triangles for a clipped square's polygon. Geometry2D gives up on a sliver
+## with a nearly straight corner (seen on Serpent's Back once a chapter run
+## moved it 200 m from the origin, 2026-12-10), so retry without such corners,
+## then fall back to a fan (the polygons are cut from one square: near convex).
+static func _triangulate(poly: PackedVector2Array) -> PackedInt32Array:
+	var tri := Geometry2D.triangulate_polygon(poly)
+	if not tri.is_empty() or poly.size() < 3:
+		return tri
+	var keep: Array[int] = []
+	for i in poly.size():
+		var a := poly[(i + poly.size() - 1) % poly.size()]
+		var b := poly[(i + 1) % poly.size()]
+		if absf((b - a).cross(poly[i] - a)) > 1e-7:
+			keep.append(i)
+	if keep.size() >= 3 and keep.size() < poly.size():
+		var slim := PackedVector2Array()
+		for i in keep:
+			slim.append(poly[i])
+		var t2 := Geometry2D.triangulate_polygon(slim)
+		if not t2.is_empty():
+			for k in t2.size():
+				tri.append(keep[t2[k]])
+			return tri
+	var cw := Geometry2D.is_polygon_clockwise(poly)
+	for i in range(1, poly.size() - 1):
+		tri.append_array([0, i + 1, i] if cw else [0, i, i + 1])
+	return tri
 
 
 ## The cut (round) part of a clipped square's outline: polygon sides that do

@@ -216,6 +216,11 @@ func _start_thread(i: int) -> void:
 				return null
 			h = placed.hole
 		HoleBuilder.bake_floor(h)   # its floor too, off the main thread (load hitch)
+		var kinds := []
+		for o in h.objects:
+			if HoleBuilder.ENEMY_TYPES.has(o.type) and not kinds.has(o.type):
+				kinds.append(o.type)
+		Cutout.prepare(kinds)   # and its enemies' pictures
 		return placed if placed != null else h)
 
 

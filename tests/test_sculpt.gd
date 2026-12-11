@@ -20,6 +20,7 @@ func _run() -> void:
 	_test_free_smooth()
 	_test_shapes()
 	_test_half_squares()
+	_test_sliver()
 	await _test_build_and_roll()
 	await _test_hump_roll()
 	await _test_half_square_roll()
@@ -32,6 +33,17 @@ func _check(ok: bool, what: String) -> void:
 	print(("  ok   " if ok else "  FAIL ") + what)
 	if not ok:
 		failures += 1
+
+
+## A round-edge sliver with a nearly straight corner, 200 m out (Serpent's
+## Back in a chapter run, 2026-12-10): Geometry2D alone gives no triangles,
+## which left an empty mesh surface and broke the build's merge.
+func _test_sliver() -> void:
+	var poly := PackedVector2Array([Vector2(42.0037, -210.9739), Vector2(42.0, -210.9703), Vector2(42.0, -211.0), Vector2(42.02968, -211.0)])
+	var tri := Sculpt._triangulate(poly)
+	_check(tri.size() >= 3 and tri.size() % 3 == 0, "a near-degenerate clipped square still gets triangles (%d indices)" % tri.size())
+	var sq := Sculpt._triangulate(PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]))
+	_check(sq.size() == 6, "a plain square is two triangles")
 
 
 func _socket(h: HoleData, cell: Vector2i, d: String) -> Dictionary:

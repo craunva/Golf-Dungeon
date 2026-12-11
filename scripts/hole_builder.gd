@@ -115,7 +115,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		pieces.assign(baked.meshes)
 		for m in pieces:
 			m.surface_set_material(0, theme.material("felt"))
-			m.surface_set_material(1, theme.material("stone_light", 1))
+			if m.get_surface_count() > 1:
+				m.surface_set_material(1, theme.material("stone_light", 1))
 	var piece_nodes: Array[MeshInstance3D] = []
 	for m in pieces:
 		var mi := MeshInstance3D.new()
@@ -556,6 +557,8 @@ static func kept_mesh(st: SurfaceTool) -> ArrayMesh:
 ## kept_mesh (surfaces in order).
 static func add_kept_surface(mesh: ArrayMesh, st: SurfaceTool, mat: Material) -> void:
 	var arrays := st.commit_to_arrays()
+	if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null or (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+		return   # nothing to draw (an empty surface errors in the renderer, the CSG and the merge)
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 	var kept: Array = mesh.get_meta(ARRAYS_META, [])
@@ -1211,6 +1214,8 @@ static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys:
 	pm.top_radius = 0.006
 	pm.bottom_radius = 0.006
 	pm.height = 1.2
+	pm.radial_segments = 12   # a 12 mm pole: the default 64 sides cannot be seen
+	pm.rings = 1
 	pole.mesh = pm
 	pole.position = Vector3(0, 0.6 - CUP_DEPTH, 0)
 	pole.material_override = theme.material("gold")

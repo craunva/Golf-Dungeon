@@ -1081,10 +1081,6 @@ func _sync_cairns() -> void:
 			_cairns[id] = c
 
 
-func cairn_count() -> int:
-	return _cairns.size()
-
-
 static func make_cairn(who: String, at := Vector3.ZERO, reach: Array = [], space: PhysicsDirectSpaceState3D = null) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cairn"

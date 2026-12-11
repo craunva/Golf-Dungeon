@@ -90,6 +90,7 @@ static func build_room(parent: Node) -> void:
 	key.light_color = Color("#F2D7A8")
 	key.light_energy = 0.9
 	key.shadow_enabled = true
+	HoleTheme.apply_shadow_quality(key)
 	key.directional_shadow_max_distance = 10.0
 	parent.add_child(key)
 	var ground := MeshInstance3D.new()

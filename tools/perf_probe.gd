@@ -4,7 +4,10 @@ extends SceneTree
 ## scenario, so optimisation passes can compare against a baseline (see
 ## HANDOVER.md "Performance").
 ##
-##   godot --path . -s res://tools/perf_probe.gd -- --desktop [--only=busy,moving,vr,run,coop] [--out=<file.json>] [--size=1832x1920]
+##   godot --path . -s res://tools/perf_probe.gd -- --desktop [--only=busy,moving,vr,run,coop,chapter,barrow] [--out=<file.json>] [--size=1832x1920] [--quest]
+##
+## --quest applies the Quest (Android) quality overrides from project.godot
+## (2 shadow splits), so their cost shows on the PC.
 ##
 ## Needs a window (not --headless): rendering is half of what it measures.
 ## Vsync is turned off so frame times show the real cost, not the monitor.
@@ -22,6 +25,11 @@ extends SceneTree
 ##         load hitches, per-hole draw calls, memory and node counts (leaks)
 ##  coop   a 1-hole LAN co-op run (the busy hole) against a headless guest
 ##         (tests/net_peer.gd) on 127.0.0.1: the host's frame while both putt
+##  chapter chapter 1 as a solo Normal run (9 random + 9 handcrafted holes,
+##         18 in all), finished by reports like `run`; `--from=N` plays only
+##         handcrafted holes N..9
+##  barrow chapter 1's finale (Gates of Golfhalla) played alone in its barrow
+##         room: the heaviest single hole with scenery
 
 var out_path := "user://perf_probe.json"
 var only: Array = []
@@ -117,6 +125,11 @@ func _run() -> void:
 			out_path = a.trim_prefix("--out=")
 		elif a.begins_with("--only="):
 			only = Array(a.trim_prefix("--only=").split(","))
+		elif a == "--quest":
+			# Quest (Android) quality settings on this PC: what project.godot's
+			# `.android` overrides give a Quest build.
+			ProjectSettings.set_setting(HoleTheme.SHADOW_SPLITS_SETTING, 2)
+			results["quest_settings"] = true
 		elif a.begins_with("--maxfps="):
 			Engine.max_fps = int(a.trim_prefix("--maxfps="))
 		elif a.begins_with("--size="):
@@ -141,8 +154,20 @@ func _run() -> void:
 			await _hole_scenario("vr", h, true)
 	if _want("moving"):
 		await _hole_scenario("moving", moving_hole(), false)
+	if _want("barrow"):
+		var bh := HoleData.load_json("res://holes/dungeon/c1_18_golfhalla.json")
+		await _hole_scenario("barrow", bh, false)
 	if _want("run"):
-		await _run_scenario()
+		await _run_scenario("run", null)
+	if _want("chapter"):
+		var old_progress := ChapterDef.progress_path
+		ChapterDef.progress_path = "user://perf_progress.cfg"   # never mark Casey's chapter cleared
+		var def: ChapterDef = ChapterDef.all()[0]
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--from="):   # only the handcrafted holes from this one (1-9)
+				def = def.subset(int(a.trim_prefix("--from=")) - 1)
+		await _run_scenario("chapter", def)
+		ChapterDef.progress_path = old_progress
 	if _want("coop"):
 		await _coop_scenario()
 	var f := FileAccess.open(out_path, FileAccess.WRITE)
@@ -296,11 +321,12 @@ func _experiments(main: Node) -> void:
 
 # ------------------------------------------------------------------ run
 
-func _run_scenario() -> void:
-	print("scenario run")
+func _run_scenario(key: String, def: ChapterDef) -> void:
+	print("scenario ", key)
 	var old_delay := RunDirector.next_delay
 	RunDirector.next_delay = 60.0
-	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "You"}], null, 42, 9)
+	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "You"}], null, 42, 9, def)
+	var count: int = d.state.length
 	var holes := []
 	var t_start := Time.get_ticks_usec()
 	var mem0 := Performance.get_monitor(Performance.MEMORY_STATIC)
@@ -308,8 +334,10 @@ func _run_scenario() -> void:
 	var t := Time.get_ticks_usec()
 	_begin()
 	d.start()
-	for i in 9:
+	for i in count:
 		var game: Node = await _game()
+		if game == null:
+			break
 		var ready_ms := (Time.get_ticks_usec() - t) / 1000.0
 		await _wait(0.6)
 		_rec = false
@@ -332,18 +360,23 @@ func _run_scenario() -> void:
 		# Finish the hole by reports (par each), then go on at once.
 		var cp: CombatPlay = game.combat
 		var n := 0
+		var t_fin := Time.get_ticks_msec()
 		while not cp.rules.is_finished():
 			await process_frame
+			if Time.get_ticks_msec() - t_fin > 20000:
+				print("  hole %d did not finish by reports: %s" % [i + 1, cp.rules.to_dict()])
+				break
 			if cp.referee.rules.can_shoot(1):
 				n += 1
-				var done: bool = n >= game.hole.par
+				# Chapter holes are holed at once: 18 holes of enemy phases at par can wipe the golfer.
+				var done: bool = n >= game.hole.par or key == "chapter"
 				cp.referee.shot_done(1, cp.referee.rules.round, game.hole.cup if done else game.ball.global_position, done)
 		await _wait(0.3)
-		if i < 8:
+		if i < count - 1:
 			t = Time.get_ticks_usec()
 			_begin()
 			d.next_hole()
-	results["run"] = {"holes": holes, "total_s": (Time.get_ticks_usec() - t_start) / 1e6,
+	results[key] = {"holes": holes, "total_s": (Time.get_ticks_usec() - t_start) / 1e6,
 			"mem_growth_mb": snappedf((Performance.get_monitor(Performance.MEMORY_STATIC) - mem0) / 1048576.0, 0.1)}
 	RunDirector.stop(self)
 	RunDirector.next_delay = old_delay
@@ -354,9 +387,14 @@ func _run_scenario() -> void:
 
 
 func _game() -> Node:
+	var t := Time.get_ticks_msec()
 	while true:
 		await process_frame
 		var g := current_scene
+		if Time.get_ticks_msec() - t > 20000:
+			var rules = g.combat.rules if g and g.get("combat") != null else null
+			print("  no hole to play after 20 s: scene ", g, ", phase ", rules.phase if rules else "none")
+			return null
 		if g and not g.is_queued_for_deletion() and g.is_inside_tree() and g.get("combat") != null and g.combat.rules != null and g.combat.rules.phase == CombatRules.PHASE_PLAYER:
 			return g
 	return null
@@ -493,7 +531,7 @@ func _wait(seconds: float) -> void:
 static func report_text(r: Dictionary) -> String:
 	var lines := ["machine: %s" % [r.get("machine", {})]]
 	lines.append("%-18s %7s %7s %7s %6s %8s %7s %7s %7s" % ["scenario", "frame", "p95", "gpu", "draws", "prims", "step", "pscript", "script"])
-	for name in ["busy", "moving", "vr", "coop"]:
+	for name in ["busy", "moving", "barrow", "vr", "coop"]:
 		if not r.has(name):
 			continue
 		for part in ["idle", "play", "overview"]:
@@ -502,9 +540,11 @@ static func report_text(r: Dictionary) -> String:
 				continue
 			lines.append("%-18s %7.2f %7.2f %7.2f %6d %8d %7.3f %7.3f %7.3f" % ["%s/%s" % [name, part], s.frame_mean, s.frame_p95,
 					s.gpu_mean, s.draws_mean, s.prims_mean, s.get("step_mean", -1.0), s.get("phys_script_mean", 0.0), s.proc_script_mean])
-	if r.has("run"):
-		for hr in r.run.holes:
-			lines.append("run hole %d (d%d, %d enemies): ready %.0f ms, worst %.1f ms, frame %.2f ms, %d draws, %d nodes, %d orphans, %.1f MB" % [
-					hr.hole, hr.difficulty, hr.enemies, hr.ready_ms, hr.worst_frame_ms, hr.frame_ms, hr.draws, hr.nodes, hr.orphans, hr.mem_mb])
-		lines.append("run memory growth over 9 holes: %.1f MB" % r.run.mem_growth_mb)
+	for key in ["run", "chapter"]:
+		if not r.has(key):
+			continue
+		for hr in r[key].holes:
+			lines.append("%s hole %d (d%d, %d enemies): ready %.0f ms, worst %.1f ms, frame %.2f ms, %d draws, %d prims, %d nodes, %d orphans, %.1f MB" % [
+					key, hr.hole, hr.difficulty, hr.enemies, hr.ready_ms, hr.worst_frame_ms, hr.frame_ms, hr.draws, hr.prims, hr.nodes, hr.orphans, hr.mem_mb])
+		lines.append("%s memory growth over %d holes: %.1f MB" % [key, r[key].holes.size(), r[key].mem_growth_mb])
 	return "\n".join(lines)
