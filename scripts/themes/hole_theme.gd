@@ -25,6 +25,8 @@ static func get_theme(theme_id: String) -> HoleTheme:
 			return _palette_style()
 		"dungeon_painted":
 			return _painted_style()
+		"dungeon_diorama":
+			return _diorama_style()
 	# Unknown ids fall back to the dungeon so maps still load.
 	if theme_id != "dungeon":
 		push_warning("Unknown theme '%s', using dungeon" % theme_id)
@@ -44,6 +46,20 @@ static func _palette_style() -> HoleTheme:
 		"gold": Color("#E8B83C"),
 		"wood": Color("#8A5D38"),
 		"wood_dark": Color("#553923"),
+	}, true)
+	return t
+
+
+## Art style test C (2026-12-11): the diorama, bright toy paint.
+static func _diorama_style() -> HoleTheme:
+	var t := _dungeon()
+	t.id = "dungeon_diorama"
+	t.palette.merge({
+		"felt": Color("#6DAE48"),
+		"stone_light": Color("#C4B49A"),
+		"stone_dark": Color("#5E5068"),
+		"shadow": Color("#2A2338"),
+		"gold": Color("#F2C440"),
 	}, true)
 	return t
 

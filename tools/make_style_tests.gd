@@ -88,6 +88,10 @@ const REGION := {
 const REGION_M := {0: TEX_M, 1: 1.2, 2: 1.6, 3: 1.4, 4: 1.4, 6: 0.8, 7: 0.6, 8: 0.9, 10: 1.5, 11: 1.6, 12: 0.5, 14: 1.0}
 
 var style := "a"
+## C (diorama) leaves the front walls, ceiling and beams out: while muted,
+## shapes still run (so the random layout stays the same as A and B) but
+## add no faces.
+var muted := false
 var rng := RandomNumberGenerator.new()
 ## Texture placement only (B), so both styles keep the same layout from `rng`.
 var uv_rng := RandomNumberGenerator.new()
@@ -117,6 +121,7 @@ func _init() -> void:
 	if "--textures" in args:
 		var t0 := Time.get_ticks_msec()
 		_write_palette()
+		_write_palette("diorama")
 		_write_atlas()
 		_write_hole_textures()
 		_fix_imports()
@@ -126,7 +131,7 @@ func _init() -> void:
 	if "--build" in args:
 		_write_holes()
 		var ok := true
-		for s in ["a", "b"]:
+		for s in ["a", "b", "c"]:
 			ok = _build_room(s) and ok
 		quit(0 if ok else 1)
 		return
@@ -154,8 +159,17 @@ func _build_room(s: String) -> bool:
 	terrain_tris = 0
 	_materials()
 	room = Node3D.new()
-	room.name = "StyleA" if style == "a" else "StyleB"
-	if style == "a":
+	room.name = {"a": "StyleA", "b": "StyleB", "c": "StyleC"}[style]
+	muted = false
+	if style == "c":
+		# A model on a table: brighter, little fog, a dusky backdrop.
+		room.set_meta("ambient_color", Color("#9a8cb0"))
+		room.set_meta("ambient_energy", 0.85)
+		room.set_meta("background_color", Color("#3a3150"))
+		room.set_meta("fog_color", Color("#2a2338"))
+		room.set_meta("fog_density", 0.008)
+		room.set_meta("moon_energy", 0.7)
+	elif style == "a":
 		room.set_meta("ambient_color", Color("#6a5a70"))
 		room.set_meta("ambient_energy", 0.55)
 		room.set_meta("background_color", Color("#0e0a0c"))
@@ -185,6 +199,8 @@ func _build_room(s: String) -> bool:
 	_south_corner()
 	_wisps()
 	_floor()
+	if style == "c":
+		_diorama_base()
 
 	var mesh := ArrayMesh.new()
 	var arrays := main_st.commit_to_arrays()
@@ -213,7 +229,7 @@ func _build_room(s: String) -> bool:
 		_own(c)
 	var packed := PackedScene.new()
 	var err := packed.pack(room)
-	var path := "res://scenery/%s.tscn" % ("style_a_palette" if style == "a" else "style_b_painted")
+	var path := "res://scenery/%s.tscn" % {"a": "style_a_palette", "b": "style_b_painted", "c": "style_c_diorama"}[style]
 	if err == OK:
 		err = ResourceSaver.save(packed, path)
 	var gtris := (g[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
@@ -229,19 +245,20 @@ func _own(n: Node) -> void:
 
 
 func _materials() -> void:
-	if style == "a":
+	if style != "b":
+		var pre := "palette" if style == "a" else "diorama"
 		var m := StandardMaterial3D.new()
-		m.resource_name = "style_a_palette"
-		m.albedo_texture = load(OUT + "palette.png")
+		m.resource_name = "style_%s_%s" % [style, pre]
+		m.albedo_texture = load(OUT + pre + ".png")
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		m.vertex_color_use_as_albedo = true
 		m.emission_enabled = true
-		m.emission_texture = load(OUT + "palette_emission.png")
+		m.emission_texture = load(OUT + pre + "_emission.png")
 		m.emission_energy_multiplier = 2.2
 		m.roughness = 0.92
 		m.metallic_specular = 0.25
-		ResourceSaver.save(m, OUT + "palette_mat.tres")
-		m.take_over_path(OUT + "palette_mat.tres")
+		ResourceSaver.save(m, OUT + pre + "_mat.tres")
+		m.take_over_path(OUT + pre + "_mat.tres")
 		room_mat = m
 	else:
 		var m := StandardMaterial3D.new()
@@ -298,6 +315,8 @@ func _materials() -> void:
 ## (wood grain), "world" = world-aligned (floors, banks: seamless across faces).
 func face(pts: Array, n: Vector3, key: String, tone := 1, uv_axis := "", vary := 0.0, uv01: Array = [],
 		light_n: Array = []) -> void:
+	if muted:
+		return
 	if pts.size() == 4:
 		var a: Vector3 = pts[0]
 		var b: Vector3 = pts[1]
@@ -344,12 +363,12 @@ func face(pts: Array, n: Vector3, key: String, tone := 1, uv_axis := "", vary :=
 
 func _vertex_colour(p: Vector3, n: Vector3, key: String, tone: int) -> Color:
 	if key in EMISSIVE:
-		if style == "a":
+		if style != "b":
 			return Color.WHITE
 		var t: Color = Color(REGION[key][1]).srgb_to_linear()
 		return Color(t.r * 0.5, t.g * 0.5, t.b * 0.5)
 	var ao := _ao(p, n)
-	if style == "a":
+	if style != "b":
 		var k := lerpf(0.35, 1.0, ao)
 		return Color(k, k, k)
 	var tint: Color = Color(REGION[key][1]).srgb_to_linear()
@@ -377,10 +396,14 @@ func _light(p: Vector3, n: Vector3) -> Color:
 ## Soft ambient occlusion from where a point is: low on walls and props, near
 ## the walls on the floor, under props and the hole, up in the rafters.
 func _ao(p: Vector3, n: Vector3) -> float:
+	if style == "c" and p.y < -0.05:
+		return lerpf(1.0, 0.75, clampf(-p.y / 2.3, 0.0, 1.0))   # the block's cut sides stay readable
 	var a := 1.0
 	if n.y < 0.7:
 		a *= lerpf(0.5, 1.0, smoothstep(0.0, 0.7, p.y))
 	var dw := minf(W / 2.0 - absf(p.x), L / 2.0 - absf(p.z))
+	if style == "c":   # only the back walls (north, west) stand
+		dw = minf(W / 2.0 + p.x, L / 2.0 + p.z)
 	a *= lerpf(0.55, 1.0, smoothstep(-0.2, 1.6, dw + p.y * 0.4))
 	if p.y < 1.2:
 		for o in occluders:
@@ -401,7 +424,7 @@ func _ao(p: Vector3, n: Vector3) -> float:
 
 func _uvs(pts: Array, n: Vector3, key: String, tone: int, uv_axis: String) -> Array:
 	var out := []
-	if style == "a":
+	if style != "b":
 		var col := keys.find(key)
 		var uv := Vector2((col + 0.5) / 32.0, (clampi(tone, 0, 3) + 0.5) / 4.0)
 		for p in pts:
@@ -473,7 +496,7 @@ func _uvs(pts: Array, n: Vector3, key: String, tone: int, uv_axis: String) -> Ar
 ## Region UVs from 0-1 coordinates (y down) given by the caller (A: the swatch).
 func _region_uvs(key: String, tone: int, uv01: Array) -> Array:
 	var out := []
-	if style == "a":
+	if style != "b":
 		var col := keys.find(key)
 		for q in uv01:
 			out.append(Vector2((col + 0.5) / 32.0, (clampi(tone, 0, 3) + 0.5) / 4.0))
@@ -503,7 +526,7 @@ func halo(p: Vector3, size: float, col: Color, planes := 3) -> void:
 ## A pool of light on the floor (style A fakes the torches it has no real
 ## light for; B has them baked).
 func pool(p: Vector3, size: float, col: Color) -> void:
-	if style != "a":
+	if style == "b":
 		return
 	var x := Vector3(size / 2.0, 0, 0)
 	var z := Vector3(0, 0, size / 2.0)
@@ -512,6 +535,8 @@ func pool(p: Vector3, size: float, col: Color) -> void:
 
 
 func _glow_quad(pts: Array, col: Color) -> void:
+	if muted:
+		return
 	var uvs := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
 	for i in [0, 1, 2, 0, 2, 3]:
 		glow_st.set_color(col)
@@ -559,7 +584,7 @@ func _box(xf: Transform3D, size: Vector3, key: String, tone: int, skip: Array, u
 		var hu := u * h
 		var hv := v * h
 		var t := tone
-		if style == "a" and nn.y < 0.5 and nn.y > -0.5:
+		if style != "b" and nn.y < 0.5 and nn.y > -0.5:
 			t = mini(tone + 1, 3)   # sides a step darker than tops: crisp low-poly read
 		face([xf * (c - hu - hv), xf * (c + hu - hv), xf * (c + hu + hv), xf * (c - hu + hv)],
 				(xf.basis * nn).normalized(), key, t, uv_axis)
@@ -771,6 +796,61 @@ func _moss_patch(c: Vector3, r: float) -> void:
 			face([mid, ring[k], ring[(k + 1) % n]], Vector3.UP, "moss" if layer == 0 else "leaf", 1 if layer == 0 else 0, "world", 0.2)
 
 
+## C: the room sits on a cut block of earth, like a model on a table: layered
+## sides (turf lip, soil, dark soil, stone, bedrock) with lumpy faces,
+## tapering to a rocky underside, and a grass lip round the open edges.
+func _diorama_base() -> void:
+	var hx := W / 2.0 + 0.4
+	var hz := L / 2.0 + 0.4
+	var layers := [[0.0, "moss"], [-0.12, "earth"], [-0.7, "clay"], [-1.25, "stone"], [-1.75, "flag"], [-2.3, ""]]
+	# Corners of the block, walked round: N edge, E edge, S edge, W edge.
+	var corners := [Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz), Vector3(hx, 0, hz), Vector3(-hx, 0, hz)]
+	for e in 4:
+		var a: Vector3 = corners[e]
+		var b: Vector3 = corners[(e + 1) % 4]
+		var out := (b - a).cross(Vector3.UP).normalized() * -1.0
+		if out.dot((a + b) / 2.0) < 0:
+			out = -out
+		var len := a.distance_to(b)
+		var steps := int(ceil(len / 0.6))
+		for li in layers.size() - 1:
+			var y0: float = layers[li][0]
+			var y1: float = layers[li + 1][0]
+			var key: String = layers[li][1]
+			# Each band a little further in as it goes down (a rounded underside).
+			var in0 := maxf(0.0, -y0 - 1.2) * 0.9
+			var in1 := maxf(0.0, -y1 - 1.2) * 0.9
+			for k in steps:
+				var t0 := float(k) / steps
+				var t1 := float(k + 1) / steps
+				var p0 := a.lerp(b, t0)
+				var p1 := a.lerp(b, t1)
+				var j0 := noise.get_noise_2d(p0.x * 1.7 + li * 9.0, p0.z * 1.7) * 0.12
+				var j1 := noise.get_noise_2d(p1.x * 1.7 + li * 9.0, p1.z * 1.7) * 0.12
+				var q := [p0 + out * (j0 - in0) + Vector3(0, y0, 0), p1 + out * (j1 - in0) + Vector3(0, y0, 0),
+						p1 + out * (j1 * 0.5 - in1) + Vector3(0, y1, 0), p0 + out * (j0 * 0.5 - in1) + Vector3(0, y1, 0)]
+				var nn: Vector3 = ((q[2] as Vector3) - (q[0] as Vector3)).cross((q[1] as Vector3) - (q[0] as Vector3)).normalized()
+				if nn.dot(out) < 0:
+					nn = -nn
+				face(q, nn, key, (k % 2) if key in ["stone", "flag"] else (2 if key == "clay" else 1))
+		# Stones and roots poking out of the cut face.
+		for k in int(len * 0.8):
+			var p := a.lerp(b, rng.randf()) + Vector3(0, rng.randf_range(-1.1, -0.3), 0)
+			var depth := maxf(0.0, -p.y - 1.2) * 0.9
+			rock(Transform3D(Basis(Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(), rng.randf_range(0, TAU)), p - out * depth + out * 0.05),
+					rng.randf_range(0.12, 0.25), rng.randf_range(0.1, 0.2), "stone", 1.0, 0.6, 5, 1)
+		# Grass lip along the open (south, east) edges.
+		if e == 1 or e == 2:
+			for k in steps * 2:
+				var p := a.lerp(b, (k + 0.5) / (steps * 2.0)) - out * 0.12
+				_tuft(p)
+	# Underside: a rough rock plug so it reads as a chunk from any angle.
+	var bot := -2.3
+	var inset := (2.3 - 1.2) * 0.9
+	face([Vector3(-hx + inset, bot, -hz + inset), Vector3(hx - inset, bot, -hz + inset), Vector3(hx - inset, bot, hz - inset),
+			Vector3(-hx + inset, bot, hz - inset)], Vector3.DOWN, "stone", 2)
+
+
 func _tuft(p: Vector3) -> void:
 	var n := rng.randi_range(4, 6)
 	for k in n:
@@ -807,7 +887,8 @@ func _walls() -> void:
 		var out: Vector3 = s[2]
 		var along := Vector3.UP.cross(out)
 		var door: bool = s[3] == "S"
-		_bank(d, ceilf((half + 0.5) / TEX_M) * TEX_M, out, along, door)
+		muted = style == "c" and s[3] in ["S", "E"]
+		_bank(d, half + 0.4 if style == "c" else ceilf((half + 0.5) / TEX_M) * TEX_M, out, along, door)
 		for k in int(half * 1.4):
 			var u := rng.randf_range(-half + 0.4, half - 0.4)
 			if door and absf(u) < 1.9:
@@ -817,6 +898,7 @@ func _walls() -> void:
 			var b := Basis(Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(), rng.randf_range(0, TAU))
 			rock(Transform3D(b, p), rng.randf_range(0.18, 0.32), rng.randf_range(0.14, 0.26), "stone", 1.0, 0.6, 6, 2)
 		_footing(d, half, out, along, door)
+		muted = false
 
 
 func _bump(u: float, y: float, d: float, out: Vector3) -> float:
@@ -861,7 +943,7 @@ func _bank(d: float, half: float, out: Vector3, along: Vector3, door: bool) -> v
 			var n2 := (e - a).cross(c - a).normalized()
 			if n2.dot(-out) < 0:
 				n2 = -n2
-			if style == "a":
+			if style != "b":
 				face([a, b, c], n1, key, tone, "world", 0.3)
 				face([a, c, e], n2, key, tone, "world", 0.3)
 			else:
@@ -912,6 +994,7 @@ func _timber() -> void:
 			rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p - Vector3(0, 0.05, 0)), 0.14, 0.3, "stone", 1.0, 0.8, 6, 1)
 			shadow_round(p, 0.3, 0.35)
 		box(Transform3D(Basis.IDENTITY, Vector3(side * POST_X, PLATE_Y + 0.12, 0)), Vector3(0.28, 0.24, L + 0.6), "wood_dark", 1)
+	muted = style == "c"   # the diorama is open above: no beams, ceiling or roots
 	for z: float in [-8.0] + POST_Z + [8.0]:
 		var sag := Basis(Vector3.BACK, rng.randf_range(-0.012, 0.012))
 		box(Transform3D(sag, Vector3(0, BEAM_Y + 0.11, z)), Vector3(W - 0.4, 0.24, 0.3), "wood_dark", rng.randi_range(0, 1))
@@ -936,6 +1019,7 @@ func _timber() -> void:
 		var rz := rng.randf_range(-L / 2.0 + 0.8, L / 2.0 - 0.8)
 		var b := Basis(Vector3.RIGHT, PI + rng.randf_range(-0.35, 0.35)).rotated(Vector3.UP, rng.randf_range(0, TAU))
 		rock(Transform3D(b, Vector3(rx, CEIL_Y + 0.02, rz)), rng.randf_range(0.3, 1.0), rng.randf_range(0.025, 0.05), "root", 1.0, 0.15, 4, 2, "long")
+	muted = false
 
 
 ## The doorway: two uprights and a lintel, dark passage beyond, torch poles.
@@ -944,7 +1028,8 @@ func _entrance() -> void:
 	rock(Transform3D(Basis.IDENTITY, Vector3(-1.25, 0, z)), 2.3, 0.42, "stone", 0.7, 0.8, 6)
 	rock(Transform3D(Basis.IDENTITY, Vector3(1.25, 0, z)), 2.25, 0.42, "stone", 0.7, 0.8, 6)
 	box(Transform3D(Basis(Vector3.BACK, 0.03), Vector3(0, 2.45, z)), Vector3(3.4, 0.45, 0.7), "stone", 1, [], "")
-	face([Vector3(-1.0, 0, z + 0.3), Vector3(1.0, 0, z + 0.3), Vector3(1.0, 2.3, z + 0.3), Vector3(-1.0, 2.3, z + 0.3)], Vector3.FORWARD, "dark", 2)
+	if style != "c":
+		face([Vector3(-1.0, 0, z + 0.3), Vector3(1.0, 0, z + 0.3), Vector3(1.0, 2.3, z + 0.3), Vector3(-1.0, 2.3, z + 0.3)], Vector3.FORWARD, "dark", 2)
 	# Standing torch poles either side of the door.
 	for sx: float in [-1.9, 1.9]:
 		var base := Vector3(sx, 0, 7.7)
@@ -1290,7 +1375,9 @@ func _east_wall() -> void:
 		lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), barrel, "wood", 8, ["iron", "wood", "wood", "iron"])
 		shadow_round(p, 0.36, 0.5)
 	# A lantern hanging from the beam over the hole's middle.
+	muted = style == "c"
 	_hanging_lantern(Vector3(1.0, BEAM_Y, 2.0))
+	muted = false
 
 
 ## A cloth banner under `xf` (hangs down from its origin, faces +z).
@@ -1455,7 +1542,8 @@ func _col(parent: Node3D, kind: String, centre: Vector3, size: Vector3) -> void:
 func _write_holes() -> void:
 	DirAccess.make_dir_recursive_absolute("res://holes/style_test")
 	for s in [["a", "style_a_palette", "Style A: Palette low-poly", "dungeon_palette"],
-			["b", "style_b_painted", "Style B: Hand-painted", "dungeon_painted"]]:
+			["b", "style_b_painted", "Style B: Hand-painted", "dungeon_painted"],
+			["c", "style_c_diorama", "Style C: Diorama", "dungeon_diorama"]]:
 		var d := {
 			"format": "golfdungeon.hole", "version": 1, "id": s[1], "name": s[2], "author": "Claude",
 			"theme": s[3], "enclosure": "indoor", "par": 4, "catalog_version": 1, "scenery": s[1],
@@ -1471,7 +1559,7 @@ func _write_holes() -> void:
 # ============================================================ textures
 
 ## A: 32 swatches x 4 tones (light to dark, shadows cooler), 4 px each.
-func _write_palette() -> void:
+func _write_palette(kind := "palette") -> void:
 	var img := Image.create(128, 16, false, Image.FORMAT_RGBA8)
 	var em := Image.create(128, 16, false, Image.FORMAT_RGBA8)
 	em.fill(Color.BLACK)
@@ -1479,13 +1567,16 @@ func _write_palette() -> void:
 	var cool := Color("#2a2440")
 	for i in keys.size():
 		var base := Color(COLS[keys[i]])
+		if kind == "diorama":
+			# Toy paint: brighter and a bit more saturated.
+			base = Color.from_hsv(base.h, minf(1.0, base.s * 1.18), minf(1.0, base.v * 1.18 + 0.04))
 		var tones := [base.lerp(warm, 0.14).lightened(0.06), base, base.lerp(cool, 0.16), base.lerp(cool, 0.34)]
 		for t in 4:
 			img.fill_rect(Rect2i(i * 4, t * 4, 4, 4), tones[t])
 			if keys[i] in EMISSIVE:
 				em.fill_rect(Rect2i(i * 4, t * 4, 4, 4), tones[t])
-	img.save_png(OUT + "palette.png")
-	em.save_png(OUT + "palette_emission.png")
+	img.save_png(OUT + kind + ".png")
+	em.save_png(OUT + kind + "_emission.png")
 
 
 var _nz := {}

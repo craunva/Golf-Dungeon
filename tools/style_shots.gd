@@ -6,7 +6,8 @@ extends SceneTree
 ## Needs a window (not --headless).
 
 const DP := preload("res://scripts/desktop_player.gd")
-const HOLES := [["a", "res://holes/style_test/style_a_palette.json"], ["b", "res://holes/style_test/style_b_painted.json"]]
+const HOLES := [["a", "res://holes/style_test/style_a_palette.json"], ["b", "res://holes/style_test/style_b_painted.json"],
+		["c", "res://holes/style_test/style_c_diorama.json"]]
 ## [name, eye, look-at], room space (origin mid-floor, -z north).
 const VIEWS := [
 	["tee_eye", Vector3(-5.0, 1.65, 6.2), Vector3(1.0, 0.6, -4.0)],
@@ -16,6 +17,7 @@ const VIEWS := [
 	["hearth", Vector3(1.4, 1.5, -0.4), Vector3(-1.0, 0.4, -3.0)],
 	["to_door", Vector3(5.0, 1.7, -3.5), Vector3(-0.5, 1.1, 8.0)],
 	["overview", Vector3(-8.0, 9.5, 10.5), Vector3(0.5, 0.0, -1.0)],
+	["model", Vector3(13.0, 3.0, 15.0), Vector3(0.0, -0.8, -0.5)],
 ]
 
 var out := "user://style_"
@@ -42,19 +44,22 @@ func _run() -> void:
 	for v in [["putt_view"]] + VIEWS:
 		var a := Image.load_from_file(out + "a_" + v[0] + ".png")
 		var b := Image.load_from_file(out + "b_" + v[0] + ".png")
-		if a == null or b == null:
+		var cc := Image.load_from_file(out + "c_" + v[0] + ".png")
+		if a == null or b == null or cc == null:
 			continue
 		var w := a.get_width()
-		var pair := Image.create(w * 2 + 8, a.get_height(), false, a.get_format())
+		var pair := Image.create(w * 3 + 16, a.get_height(), false, a.get_format())
 		pair.fill(Color.BLACK)
 		pair.blit_rect(a, Rect2i(Vector2i.ZERO, a.get_size()), Vector2i.ZERO)
 		pair.blit_rect(b, Rect2i(Vector2i.ZERO, b.get_size()), Vector2i(w + 8, 0))
-		pair.save_png(out + "pair_" + v[0] + ".png")
-	var lines := ["%-12s %16s %16s" % ["view", "A draws/tris", "B draws/tris"]]
+		pair.blit_rect(cc, Rect2i(Vector2i.ZERO, cc.get_size()), Vector2i(w * 2 + 16, 0))
+		pair.save_png(out + "trio_" + v[0] + ".png")
+	var lines := ["%-12s %16s %16s %16s" % ["view", "A draws/tris", "B draws/tris", "C draws/tris"]]
 	for v in [["putt_view"]] + VIEWS:
 		var sa: Array = stats.get("a:" + v[0], [0, 0])
 		var sb: Array = stats.get("b:" + v[0], [0, 0])
-		lines.append("%-12s %7d / %6d %7d / %6d" % [v[0], sa[0], sa[1], sb[0], sb[1]])
+		var sc: Array = stats.get("c:" + v[0], [0, 0])
+		lines.append("%-12s %7d / %6d %7d / %6d %7d / %6d" % [v[0], sa[0], sa[1], sb[0], sb[1], sc[0], sc[1]])
 	print("\n".join(lines))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(DP.settings_path))
 	quit(0)
