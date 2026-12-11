@@ -1,0 +1,174 @@
+extends SceneTree
+## Generated mound scenery (prototype, 2026-12-11; MoundPlan, MoundBuilder):
+##   godot --headless --fixed-fps 90 --path . -s res://tests/test_mound.gd
+## Four fixed sample holes in a chapter layout with a mound round the first
+## three: the room holds every hole with a cell of floor round it, the fourth
+## hole goes outside the mound on the surface, its walkway leaves through the
+## door only and climbs to the ground, props keep out of play areas and
+## walkways, the build stays under its triangle cap in two draw calls, the
+## plan survives the trip to a co-op guest, and the stage builds the mound
+## and its one light only near its holes.
+
+var failures := 0
+const SAMPLES := ["test_hole", "crypt_sampler", "v_room", "test_hole"]
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var layout := ChapterLayout.new()
+	layout.mound_groups = [[0, 1, 2]]
+	for i in SAMPLES.size():
+		_check(layout.place_next(HoleData.load_json("res://holes/%s.json" % SAMPLES[i])) != null, "hole %d placed" % (i + 1))
+	if layout.size() < 4:
+		quit(1)
+		return
+	_test_plan(layout)
+	_test_build(layout)
+	_test_copy(layout)
+	await _test_stage(layout)
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _cellset(a: Array) -> Dictionary:
+	var d := {}
+	for c in a:
+		d[c] = true
+	return d
+
+
+func _test_plan(layout: ChapterLayout) -> void:
+	_check(layout.scenery.size() == 2 and layout.scenery[0].kind == "mound" and layout.scenery[1].kind == "surface",
+			"a mound round holes 1-3 and the surface round hole 4 are planned")
+	var m: Dictionary = layout.scenery[0]
+	var room := _cellset(m.room)
+	var shell := _cellset(m.shell)
+	var margin_ok := true
+	for k in 3:
+		for c in layout.placements[k].cells:
+			for dx in range(-1, 2):
+				for dz in range(-1, 2):
+					if not room.has(c + Vector2i(dx, dz)):
+						margin_ok = false
+	_check(margin_ok, "every cell of holes 1-3 has a cell of room floor all round it")
+	var outside := true
+	for c in layout.placements[3].cells:
+		if room.has(c) or shell.has(c):
+			outside = false
+	_check(outside, "hole 4 is outside the mound")
+	_check(not (m.door as Dictionary).is_empty(), "the mound has a door")
+	var door := _cellset(m.door.get("cells", []))
+	var con := layout.connector_to(3)
+	var through := false
+	var no_wall := true
+	for c in con.cells:
+		if door.has(c):
+			through = true
+		elif shell.has(c):
+			no_wall = false
+	_check(through and no_wall, "the walk to hole 4 leaves through the door and crosses no wall")
+	var dome := _cellset(m.get("dome", []))
+	var dome_clear := not dome.is_empty()
+	for k in layout.size():
+		for c in layout.placements[k].cells:
+			dome_clear = dome_clear and not dome.has(c)
+	for c in con.cells:
+		dome_clear = dome_clear and not dome.has(c)
+	_check(dome_clear, "the dome's skirt (%d cells) keeps off every hole and the walk out" % dome.size())
+	var ys: Array = con.get("ys", [])
+	var cup_y: float = layout.hole(2).cup.y
+	_check(ys.size() == (con.cells as Array).size() and absf(float(ys[0]) - ChapterLayout.level_y(int(con.level))) < 0.01
+			and absf(ChapterLayout.level_y(int(con.level)) - cup_y) < 0.3,
+			"the walk out starts level with the last cup")
+	var ground := float(m.ground_y)
+	_check(absf(layout.hole(3).min_floor_y() - HoleBuilder.BASE_THICKNESS - ground) < 0.01 and ground > float(m.floor_y) + 0.5,
+			"hole 4 stands on the surface, %.1f m above the mound floor" % (ground - float(m.floor_y)))
+	var ceil_ok: bool = float(m.ceil_y) >= MoundPlan.max_floor_y(layout.hole(0)) + 3.0
+	_check(ceil_ok, "headroom over the holes")
+
+
+func _test_build(layout: ChapterLayout) -> void:
+	var m: Dictionary = layout.scenery[0]
+	var t0 := Time.get_ticks_msec()
+	var b := MoundBuilder.build(m)
+	var ms := Time.get_ticks_msec() - t0
+	_check(b.tris > 5000 and b.tris + b.glow_tris < MoundBuilder.TRI_CAP, "mound built: %d + %d glow triangles in %d ms (theme %s)" % [b.tris, b.glow_tris, ms, m.theme])
+	_check(b.set_pieces >= 1 and b.set_pieces <= MoundBuilder.MAX_SET_PIECES, "%d set pieces, %d clutter" % [b.set_pieces, b.clutter])
+	# No prop in a hole's play area or on a walkway.
+	var holes := {}
+	for e in m.plinths:
+		holes[e[0]] = true
+	var walks := {}
+	for w in m.walks:
+		for c in w.cells:
+			walks[c] = true
+	var clear := true
+	for pc in b.pieces:
+		var p: Vector3 = pc[0]
+		var c := Vector2i(roundi(p.x / 2.0), roundi(p.z / 2.0))
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				var q := c + Vector2i(dx, dz)
+				var q2 := Vector2(absf(p.x - q.x * 2.0), absf(p.z - q.y * 2.0)) - Vector2(1, 1)
+				var d := Vector2(maxf(q2.x, 0.0), maxf(q2.y, 0.0)).length()
+				if holes.has(q) and d < MoundBuilder.PLAY_PAD:
+					clear = false
+				if walks.has(q) and d < MoundBuilder.WALK_PAD:
+					clear = false
+	_check(clear, "no prop stands in a hole's play area or on a walkway (%d props)" % b.pieces.size())
+	var n := MoundBuilder.make_node(b)
+	var mi := n.get_node("Mesh") as MeshInstance3D
+	_check(mi.mesh.get_surface_count() == 2 and n.get_node_or_null("MoundLight") != null,
+			"one mesh in two draws (swatch, glow), one real light")
+	var floors := 0
+	for s in n.get_node("SceneryFloor").get_children():
+		floors += 1
+	_check(floors > 0 and n.get_node("SceneryWalls").get_child_count() > 0, "walk floor and wall collision")
+	n.free()
+	var s := MoundBuilder.build(layout.scenery[1])
+	_check(s.tris > 2000 and s.tris < MoundBuilder.TRI_CAP, "surface built: %d triangles" % s.tris)
+
+
+func _test_copy(layout: ChapterLayout) -> void:
+	var d := layout.to_dict()
+	var guest := ChapterLayout.from_dict(JSON.parse_string(JSON.stringify(d)))
+	var same := guest.scenery.size() == layout.scenery.size()
+	if same:
+		var a: Dictionary = layout.scenery[0]
+		var b: Dictionary = guest.scenery[0]
+		same = a.room == b.room and a.door.cells == b.door.cells and a.theme == b.theme and absf(float(a.floor_y) - float(b.floor_y)) < 1e-4 \
+				and b.mids.has(1)
+	var con: Dictionary = guest.connector_to(3)
+	_check(same and con.has("ys"), "a co-op guest gets the same mound and the walk out's heights")
+
+
+func _test_stage(layout: ChapterLayout) -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var st := ChapterStage.new()
+	st.layout = layout
+	st.theme = HoleTheme.get_theme("dungeon")
+	root.add_child(st)
+	st.show_hole(0)
+	_check(st.scenery_nodes.has("mound0") and not st.scenery_nodes.has("surface3"), "on hole 1 the mound is built, not the surface")
+	var l := st.scenery_nodes["mound0"].get_node("MoundLight") as OmniLight3D
+	var mid: Vector3 = layout.scenery[0].mids[0]
+	_check(l.visible and Vector2(l.position.x - mid.x, l.position.z - mid.z).length() < 0.01, "the mound's light hangs over hole 1")
+	_check(is_equal_approx(st.scenery_floor_y(1), float(layout.scenery[0].floor_y)), "the ball's kill floor is the mound floor")
+	st.show_hole(2)
+	_check(st.scenery_nodes.has("surface3"), "on hole 3 the surface is built too")
+	st.show_hole(3)
+	st.drop_behind()
+	await process_frame
+	_check(not st.scenery_nodes.has("mound0") and st.scenery_nodes.has("surface3"), "once out on hole 4 the mound goes")
+	root.queue_free()
+	await process_frame

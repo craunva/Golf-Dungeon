@@ -69,6 +69,22 @@ var holes := {}
 ## Each placed hole's own JSON before shifting, by index (what the host sends:
 ## the strict loader refuses coordinates far from the origin).
 var sources := {}
+## Generated scenery (prototype 2026-12-11, MoundPlan): play indices of holes
+## that share one burial mound, e.g. [[0, 1, 2]]. When a group's last hole is
+## placed, its mound is planned round the group; the hole after it goes
+## outside on the surface, its walkway out through the mound's door.
+var mound_groups: Array = []
+## The planned scenery, in order: MoundPlan entries ("mound", "surface").
+var scenery: Array[Dictionary] = []
+## Cells walkways may not cross (mound walls, the door left open) and cells
+## no later hole may cover (a mound and round it), from the scenery.
+var blocked_extra := {}
+var near_extra := {}
+## Play index -> height step its lowest floor must sit at (the surface).
+var ground_levels := {}
+## Built scenery per entry id (MoundBuilder.build results), kept while the
+## run lasts so a mound is built once. Not in to_dict or copy.
+var scenery_built := {}
 
 
 func size() -> int:
@@ -116,6 +132,8 @@ func walk_points(i: int) -> Array[Vector3]:
 ## Floor height (m) of walkway cell `k` of connector `c`: flat at `level`, or
 ## an even ramp from `level` at the hole it leaves to `level_to` at the tee.
 static func walk_height(c: Dictionary, k: int) -> float:
+	if c.has("ys") and k < (c.ys as Array).size():
+		return float(c.ys[k])   # a walk out of a mound: set per cell (out_of_mound)
 	var y0 := level_y(int(c.level))
 	var y1 := level_y(int(c.get("level_to", c.level)))
 	var n: int = (c.cells as Array).size()
@@ -222,6 +240,8 @@ func plan_next(h: HoleData) -> Variant:
 		return _result(h, Vector3i.ZERO, local_cells, t_cell, t_back, {})
 	var prev: Dictionary = placements[-1]
 	var dy: int = int(prev.cup_level) - _level_of(h.tee)
+	if ground_levels.has(placements.size()):
+		dy = int(ground_levels[placements.size()]) - _level_of(Vector3(0, h.min_floor_y(), 0))
 	var ways := tee_ways(t_cell, fwd, local_cells)
 	if ways.is_empty():
 		return null
@@ -230,7 +250,9 @@ func plan_next(h: HoleData) -> Variant:
 		return null
 	var o: Vector2i = found.o
 	var con := {"from": placements.size() - 1, "to": placements.size(), "level": int(prev.cup_level),
-			"cells": found.path, "enter": found.enter, "exit": t_cell + o}
+			"level_to": _level_of(h.tee) + dy, "cells": found.path, "enter": found.enter, "exit": t_cell + o}
+	if ground_levels.has(placements.size()):
+		_out_of_mound(con, int(ground_levels[placements.size()]))
 	return _result(h, Vector3i(o.x, dy, o.y), local_cells, t_cell, t_back, con)
 
 
@@ -269,6 +291,8 @@ func _search_spot(fit: Array, solid: Array, ways: Dictionary, t_cell: Vector2i) 
 		for c in k.cells:
 			walls[c] = true
 			near[c] = true
+	walls.merge(blocked_extra)
+	near.merge(near_extra)
 	# Where the walk may start: free cells beside the last hole near its cup.
 	var exits := _exit_cells(prev, walls)
 	if exits.is_empty():
@@ -314,6 +338,40 @@ func _search_spot(fit: Array, solid: Array, ways: Dictionary, t_cell: Vector2i) 
 		if best != null:
 			return best
 	return null
+
+
+## A walkway out of a mound to the surface: level with the cup inside, a
+## ramp through the door passage up (or down) to the ground, then an even
+## ramp to the tee (an even ramp from end to end ran into the passage floor).
+func _out_of_mound(con: Dictionary, ground: int) -> void:
+	var door := {}
+	for e in scenery:
+		if e.kind == "mound" and not (e.door as Dictionary).is_empty():
+			for c in e.door.cells:
+				door[c] = true
+	var cells: Array = con.cells
+	var a := -1
+	var b := -1
+	for k in cells.size():
+		if door.has(cells[k]):
+			if a < 0:
+				a = k
+			b = k
+	if a < 0:
+		return
+	var y0 := level_y(int(con.level))
+	var ym := level_y(ground)
+	var y1 := level_y(int(con.level_to))
+	var n := cells.size()
+	var ys: Array = []
+	for k in n:
+		if k < a:
+			ys.append(y0)
+		elif k <= b:
+			ys.append(lerpf(y0, ym, float(k - a + 1) / float(b - a + 1)))
+		else:
+			ys.append(lerpf(ym, y1, float(k - b) / float(n - b)))
+	con.ys = ys
 
 
 ## Arranged hole `i`: the first one places the whole block next to the last
@@ -414,6 +472,36 @@ func add(result: Dictionary) -> void:
 		connectors.append(result.connector)
 	holes[i] = result.hole
 	sources[i] = result.source
+	_plan_scenery(i)
+
+
+## After hole `i` is kept: a mound round its group when it ends one, the
+## surface when it is the hole after a mound.
+func _plan_scenery(i: int) -> void:
+	for g in mound_groups:
+		if not g.is_empty() and int(g[-1]) == i:
+			var m := MoundPlan.plan_mound(self, g, hash([sources.get(g[0], ""), i]))
+			scenery.append(m)
+			var b := MoundPlan.blocking(m)
+			blocked_extra.merge(b.blocked)
+			near_extra.merge(b.near)
+			ground_levels[i + 1] = int(m.ground_level)
+	for m in scenery:
+		if m.kind == "mound" and int(m.holes[-1]) == i - 1:
+			scenery.append(MoundPlan.plan_surface(self, m, i, hash([m.seed, i])))
+			return
+
+
+## Scenery entries to show while hole `i` is played (any of their holes is
+## built: i - 1 .. i + 1).
+func scenery_near(i: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e in scenery:
+		for k in e.holes:
+			if int(k) >= i - 1 and int(k) <= i + 1:
+				out.append(e)
+				break
+	return out
 
 
 ## Plan and keep `h` as the next hole; returns its world copy (or null).
@@ -545,6 +633,11 @@ func copy() -> ChapterLayout:
 	c.arranged = arranged.duplicate(true)
 	c.block = block
 	c.block_set = block_set
+	c.mound_groups = mound_groups.duplicate(true)
+	c.blocked_extra = blocked_extra.duplicate()
+	c.near_extra = near_extra.duplicate()
+	c.ground_levels = ground_levels.duplicate()
+	c.scenery = scenery.duplicate(true)
 	return c
 
 
@@ -558,9 +651,12 @@ func to_dict() -> Dictionary:
 		var cells: Array = []
 		for v in c.cells:
 			cells.append([v.x, v.y])
-		cs.append({"from": c.from, "to": c.to, "level": c.level, "level_to": int(c.get("level_to", c.level)), "cells": cells,
-				"enter": [c.enter.x, c.enter.y], "exit": [c.exit.x, c.exit.y]})
-	return {"theme": theme, "placements": ps, "connectors": cs}
+		var cd := {"from": c.from, "to": c.to, "level": c.level, "level_to": int(c.get("level_to", c.level)), "cells": cells,
+				"enter": [c.enter.x, c.enter.y], "exit": [c.exit.x, c.exit.y]}
+		if c.has("ys"):
+			cd.ys = c.ys
+		cs.append(cd)
+	return {"theme": theme, "placements": ps, "connectors": cs, "scenery": MoundPlan.to_plain(scenery)}
 
 
 ## Rebuild from to_dict(), keeping holes this copy already had.
@@ -575,9 +671,15 @@ func merge_dict(d: Dictionary) -> void:
 		var cells: Array[Vector2i] = []
 		for v in c.cells:
 			cells.append(Vector2i(int(v[0]), int(v[1])))
-		connectors.append({"from": int(c.from), "to": int(c.to), "level": int(c.level),
+		var cd := {"from": int(c.from), "to": int(c.to), "level": int(c.level),
 				"level_to": int(c.get("level_to", c.level)), "cells": cells,
-				"enter": Vector2i(int(c.enter[0]), int(c.enter[1])), "exit": Vector2i(int(c.exit[0]), int(c.exit[1]))})
+				"enter": Vector2i(int(c.enter[0]), int(c.enter[1])), "exit": Vector2i(int(c.exit[0]), int(c.exit[1]))}
+		if c.has("ys"):
+			cd.ys = (c.ys as Array).map(func(v): return float(v))
+		connectors.append(cd)
+	scenery.clear()
+	for e in MoundPlan.from_plain(d.get("scenery", [])):
+		scenery.append(e)
 
 
 ## Client: a hole's own JSON arrived; place it with its offset.

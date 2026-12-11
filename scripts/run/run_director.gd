@@ -44,14 +44,23 @@ var chapter: ChapterLayout
 var return_scene := ""
 var _thread: Thread
 var _thread_index := -1
+## Generated scenery (ChapterLayout.scenery) is built on its own thread, one
+## plan at a time, as soon as its holes are placed.
+var _scenery_thread: Thread
+var _scenery_id := ""
+## Holes per mound in the scenery prototype (begin's `mound`).
+const MOUND_HOLES := 3
 
 
 ## Start a new run (replacing any old one) and return its director. Call
 ## `start()` on it to make the first hole and go there.
 ## With `chapter_def` it is a campaign chapter: its random holes, then its
 ## handcrafted ones (`length` is ignored).
+##
+## `mound` (scenery prototype, 2026-12-11): 3 random holes in a generated
+## burial mound, then a 4th outside on the surface (MoundPlan).
 static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession = null,
-		run_seed := -1, length := RunState.LENGTH, chapter_def: ChapterDef = null) -> RunDirector:
+		run_seed := -1, length := RunState.LENGTH, chapter_def: ChapterDef = null, mound := false) -> RunDirector:
 	stop(tree)
 	var d := RunDirector.new()
 	d.name = NODE_NAME
@@ -59,6 +68,11 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 	var s := run_seed if run_seed >= 0 else randi()
 	if chapter_def:
 		d.state.setup_chapter(chapter_def, mode, entries, s)
+	elif mound:
+		d.state.setup(mode, entries, s, MOUND_HOLES + 1)
+		d.state.title = "Barrow mound (prototype)"
+		d.state.difficulty_range = Vector2i(1, 3)   # GUESS: small holes so the room stays small
+		d.state.progress_range = Vector2(0.0, 0.3)
 	else:
 		d.state.setup(mode, entries, s, length)
 	d.session = net
@@ -69,6 +83,11 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 			var plan := chapter_def.arranged_plan()
 			if not plan.is_empty():
 				d.chapter.set_arranged(chapter_def.random_holes, plan)
+		if mound:
+			var g: Array = []
+			for k in MOUND_HOLES:
+				g.append(k)
+			d.chapter.mound_groups = [g]
 	if net:
 		net.run = d.state
 		net.chapter = d.chapter
@@ -86,6 +105,7 @@ static func stop(tree: SceneTree) -> void:
 	var d := current(tree)
 	if d:
 		d._wait_thread()
+		d._wait_scenery()
 		if d.session and d.session.run == d.state:
 			d.session.run = null
 			d.session.chapter = null
@@ -126,16 +146,23 @@ func next_hole() -> void:
 func _go_to(i: int) -> void:
 	busy = true
 	changed.emit()
-	# A connected run also needs the next hole: it is built beside this one.
-	for k in ([i, i + 1] if chapter else [i]):
+	# A connected run also needs the next hole: it is built beside this one,
+	# and a mound needs every hole of its group before it can stand.
+	for k in _needed(i):
 		if k < state.length and state.holes[k] == null:
 			state.holes[k] = await _make(k)
+	if chapter:
+		await _scenery_ready(i)
 	busy = false
 	if state.holes[i] == null:
 		push_error("Run: could not make hole %d" % (i + 1))
 		return
 	advance.call(state.holes[i])
-	_prefetch(i + (2 if chapter else 1))
+	# The next hole not made yet (a mound's group may have made several).
+	var nxt := i + 1
+	while nxt < state.length and state.holes[nxt] != null:
+		nxt += 1
+	_prefetch(nxt)
 
 
 ## Connected run's `advance`: the first hole loads main.tscn (in co-op the
@@ -170,6 +197,54 @@ func load_hole_scene(_h: HoleData) -> void:
 	else:
 		var tree := get_tree()
 		VRFade.change(tree, func(): tree.change_scene_to_file.call_deferred(GAME_SCENE))   # black in VR
+
+
+## Holes that must be made (in order) before hole `i` is played.
+func _needed(i: int) -> Array:
+	if not chapter:
+		return [i]
+	var last := i + 1
+	for g in chapter.mound_groups:
+		if g.has(i) or g.has(i + 1):
+			last = maxi(last, int(g[-1]))
+	return range(i, last + 1)
+
+
+## Waits until the scenery round holes i - 1 .. i + 1 is built (normally it
+## was built on its thread while an earlier hole was played).
+func _scenery_ready(i: int) -> void:
+	while true:
+		var missing := false
+		for e in chapter.scenery_near(i):
+			if not chapter.scenery_built.has(e.id):
+				missing = true
+		if not missing:
+			return
+		_pump_scenery()
+		await get_tree().process_frame
+
+
+## Collects a finished scenery build and starts the next one needed.
+func _pump_scenery() -> void:
+	if _scenery_thread and not _scenery_thread.is_alive():
+		_wait_scenery()
+	if _scenery_thread or chapter == null:
+		return
+	for e in chapter.scenery:
+		if not chapter.scenery_built.has(e.id):
+			_scenery_id = e.id
+			_scenery_thread = Thread.new()
+			_scenery_thread.start(MoundBuilder.build.bind(e.duplicate(true)))
+			return
+
+
+func _wait_scenery() -> void:
+	if _scenery_thread:
+		var got: Variant = _scenery_thread.wait_to_finish()
+		_scenery_thread = null
+		if got is Dictionary and chapter:
+			chapter.scenery_built[_scenery_id] = got
+		_scenery_id = ""
 
 
 func _make(i: int) -> HoleData:
@@ -250,6 +325,8 @@ func _wait_thread() -> void:
 func _process(delta: float) -> void:
 	if _thread and not _thread.is_alive() and _thread_index >= 0:
 		_wait_thread()   # the prefetched hole is ready: keep it
+	if chapter and not chapter.scenery.is_empty():
+		_pump_scenery()
 	if next_in >= 0.0:
 		next_in -= delta
 		if next_in < 0.0:
@@ -258,3 +335,4 @@ func _process(delta: float) -> void:
 
 func _exit_tree() -> void:
 	_wait_thread()
+	_wait_scenery()

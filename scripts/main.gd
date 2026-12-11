@@ -88,6 +88,7 @@ func _ready() -> void:
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
 	if scenery:
 		ball.out_of_bounds_y = Scenery.floor_y(hole) + HoleBuilder.BALL_RADIUS
+	_scenery_kill_height()
 	ball.cups = built.cups
 	ball.pipes = built.pipes
 	ball.place(start_point())
@@ -175,6 +176,7 @@ func move_to_hole(i: int) -> void:
 	ball.set_puppet(false)
 	ball.visible = true
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0
+	_scenery_kill_height()
 	ball.cups = built.cups
 	ball.pipes = built.pipes
 	ball.place(hole.tee)
@@ -195,6 +197,16 @@ func move_to_hole(i: int) -> void:
 	if player and player.has_method("walk_to_hole"):
 		player.walk_to_hole(chapter.walk_points(i))
 	_refresh_hud()
+
+
+## Generated scenery (a mound or the surface) round a chapter hole: the ball
+## is out as it reaches that floor, so it never sinks through it.
+func _scenery_kill_height() -> void:
+	if stage == null:
+		return
+	var fy := stage.scenery_floor_y(hole_index)
+	if not is_nan(fy):
+		ball.out_of_bounds_y = maxf(ball.out_of_bounds_y, fy + HoleBuilder.BALL_RADIUS)
 
 
 func _load_hole() -> HoleData:

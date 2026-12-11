@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). Keep it short: one bullet per fact, the current state only. Measurements, history and the reasons behind old numbers live in `HANDOVER_HISTORY.md` (frozen 2026-12-11, about 240 KB): Grep it for a system or constant when you need the detail, don't read it whole. `README.md` is the player-facing guide.
 
-Last updated: 2026-12-11 (art style test rooms A and B; before that the handover split).
+Last updated: 2026-12-11 (generated barrow mound prototype; before that art style A picked and the chapter 1 barrow rebuilt).
 
 ## State of the game
 
@@ -14,9 +14,10 @@ A playable prototype for desktop and PC VR (Casey tests on Quest 3 over Virtual 
 - build holes in a hole workshop (VR tabletop, plus full mouse and keyboard on desktop) with free-shape tools;
 - arrange a chapter's holes in a chapter map;
 - play in backdrop rooms (the barrow for chapter 1);
+- walk a generated burial mound round 3 random holes and out its door to a 4th hole on the surface (menu run row: "Barrow mound (prototype)");
 - compare two candidate art styles in the "Style Test holes" menu section (see Art style test).
 
-Not built yet: Steam transport, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, scenery in connected runs, a Quest build.
+Not built yet: Steam transport, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, generated scenery beyond the one-mound prototype, a Quest build.
 
 Design docs (Casey's decisions are in these):
 - Hole generator: https://claude.ai/artifact/TGMxJFN7ptxiPFRQkLMghV
@@ -24,6 +25,7 @@ Design docs (Casey's decisions are in these):
 - Hole building tools (VR builder phases 1-5): https://claude.ai/artifact/WTR5mFyWLLKLAKN2gXy9Xk
 - Desktop putting feel (milestones 1-4): https://claude.ai/artifact/8DAgLMLJpCkaUqkVLFUdgZ
 - Dungeon combat and co-op: https://claude.ai/artifact/UvAv55abxBQVSdAMtFKA1u
+- Scenery generation for the random chapter holes (mounds of 3 holes, outdoor links; Casey will mark it up after walking the prototype): https://claude.ai/artifact/1TAaAJJBQkqWw1dM3gTjrW
 
 Engine: Godot 4.7.2 standard (GDScript, not .NET), Jolt physics at 90 ticks/s, mobile renderer, OpenXR.
 
@@ -174,6 +176,14 @@ Each bullet says where the system lives and what you need to know before changin
 - Connected runs build no scenery yet. Rooms are a fixed size centred on the hole.
 - `scripts/scenery/flicker_light.gd`: optional slow flicker on a room's OmniLight (meta `flicker`).
 
+### Generated mounds (2026-12-11 prototype, `scripts/scenery/mound_plan.gd`, `mound_builder.gd`, `palette_mesher.gd`)
+- Plan in the design doc above (3 mounds of 3 holes joined by outdoor links). Built so far: one mound round holes 1-3 and the surface round hole 4, as the menu run kind "Barrow mound (prototype)" (`RunDirector.begin(..., mound = true)`: 4 holes, difficulty 1-3, `chapter.mound_groups = [[0, 1, 2]]`).
+- Holes first, room grown round them: `ChapterLayout.add` calls `_plan_scenery`; when a group's last hole is placed `MoundPlan.plan_mound` makes the entry (room = hole and walk cells grown 1 with notches filled, 2-cell shell, door on the edge nearest the last cup with a clear path out, sealed entrance behind the first tee, theme from warrior / hoard / roots, floor, ceiling = highest floor + 3.2 m, ground 2 steps above the lowest hole, `dome` skirt cells). `blocking()` merges into `blocked_extra` (walks keep off shell and dome except the door) and `near_extra` (holes keep a cell further off). The next hole sits on the ground level (`ground_levels`); its walk gets per-cell `ys` (flat to the door, ramp up the passage, ramp to the tee). `plan_surface` makes the entry for the hole after a mound. Entries live in `layout.scenery` (plain data, sent to co-op guests via `to_dict`).
+- `MoundBuilder.build(entry)` is thread-safe (mesh arrays + collider boxes); `make_node` makes the node on the main thread. RunDirector builds a group's scenery on a thread before its first hole is shown; ChapterStage `_sync_scenery` adds / frees scenery nodes for holes i-1..i+1, hangs `MoundLight` over the active hole and `NextLight` over the next, and blends the mood (ambient, sky, fog, moon) by whether the camera is inside a mound. `main.gd` raises the ball's kill height to the mound floor.
+- Look: style A palette low-poly through `PaletteMesher` (its `KEYS` must stay in step with `make_style_tests.gd`'s `COLS`); every face carries painted-atlas UV2. Mound: earth banks on dry-stone footings with world-noise lumps, root pillars at corners, a wall torch every 4th edge, plank ceiling with beams and roots, hole plinths, walkway causeways, themed set pieces (at most 6) and clutter kept 0.6 m off play and 0.1 m off walks, door passage with lintels and a cool halo, earth dome outside with kerb stones. Surface: flat round play, low hills, trees, rocks, runestones and a far barrow beyond hole 4.
+- Cost (seed 21, PC settings): mound 35-38k triangles in 2 draws; whole views 31-96 draws, 40-114k primitives (door from outside is the worst at 88-96). Build about 0.4 s on a thread; first hole ready about 1.5 s. Not probed on Quest settings yet. Two real lights per mound (the doc said one).
+- Tests: `test_mound` (plan, dome clear of play, build, co-op copy, stage) is kept out of the default run like the content suites; run it by name. Shots: `tools/mound_shots.gd -- --desktop --seed=N --out=<prefix>`.
+
 ### Art style test (2026-12-11, `tools/make_style_tests.gd`, `tools/style_shots.gd`)
 - **Casey picked A, palette low-poly (2026-12-11), "for now".** The dungeon theme now uses A's colours and the chapter 1 barrow is built in it. B and C stay in the menu as references.
 - The test: one look before lots of decor gets made. One barrow chamber (19 x 17 m: longhouse hearth, burial ship with shields, runestone corner with altar, candles, corruption mushrooms and wisps, store corner, weapon rack, banners, torches) round the Barrow Mound hole, built twice from the same layout:
@@ -208,7 +218,7 @@ Each bullet says where the system lives and what you need to know before changin
 powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Quick
 powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 ```
-- Quick: 24 suites, about 75 s. Full: adds `test_generator` and `test_sculpt_bot`, about 100 s. `-Content` adds `test_new_tiles`, `test_set_pieces` and `test_pipes` (run it when tile, set piece or sculpt code changes; 29 suites, about 125 s). A word runs only matching suites (`run_tests.ps1 physics`). `-Import` refreshes the class cache. Logs go to `.godot/test_logs/`. Override the Godot path with `$env:GODOT`.
+- Quick: 24 suites, about 75 s. Full: adds `test_generator` and `test_sculpt_bot`, about 100 s. `-Content` adds `test_new_tiles`, `test_set_pieces`, `test_pipes` and `test_mound` (run it when tile, set piece or sculpt code changes; 29 suites, about 125 s). A word runs only matching suites (`run_tests.ps1 physics`). `-Import` refreshes the class cache. Logs go to `.godot/test_logs/`. Override the Godot path with `$env:GODOT`.
 - The runner runs every `tests/test_*.gd` headless at `--fixed-fps 90`. A suite fails on any FAIL check, a `SCRIPT ERROR` or a `String formatting error`. A new suite prints `  ok   ` / `  FAIL ` per check and ends with `PASS (0 failures)` / `FAIL (...)` and `quit(1 if failures else 0)`.
 - Fixed hole set: the default suites only play Test Hole, Crypt Sampler, The V, Moving Sampler, Physics Lab, Bounce Lab, Tile Showroom, Sculpt Sampler and Bridge Sampler, plus built-in generated holes. New content is never picked up automatically; put new tiles in the New Tiles Showroom (content suite).
 - Suites by system: game / desktop / vr_menu / vr_fade / trail (players), physics / cup / lab / tiles / holes / rooms (ball and kit), workshop / workshop_desktop / curve_wall / sculpt / moving_parts (builder), generator / sculpt_bot (slow), combat / enemies, net (two real headless copies), run / chapter / chapter_map, scenery, perf (merge, baked floor, Quest settings).
@@ -230,6 +240,7 @@ Everything built since 2026-11-28 is still waiting on Casey's playtest or headse
 - VR: hard swings over about 1.65 m/s launch the ball slower than the head, so the club can visibly pass through (fixes were offered: fade the club briefly, or start the ball in front of the blade). Remote clubs don't show the VR head's levelling. The VR name can't be typed in the headset.
 - Multiplayer: no Steam, no rejoin or late join, "farthest" uses straight-line distance, the shooter is trusted, bandwidth isn't measured.
 - Scenery: a hole bigger than the room pokes through its walls. Orbit cameras can end up behind a wall. Barrow stones can look loose.
+- Mound prototype: waiting on Casey's walk-through and doc markup. The dome outside reads as lumpy earthworks round concave rooms; bank stones can look like they float; only one mound and one link (no second mound, no outdoor walk link, no difficulty ramp, no flooded crypt theme); no Quest probe; the dome skirt is visual only (no collider).
 - Builder: tee spots aren't known to the generator or set piece checks. Paste's clipboard is lost when leaving the workshop. Curved walls fold on very tight bends. Round edges aren't used by the generator.
 - Pipes: no sound in the pipe. Two pipes can feed each other.
 - The editor sometimes shows stale "Could not find script for class" errors after pulls: restart it.

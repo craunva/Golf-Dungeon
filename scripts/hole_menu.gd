@@ -398,21 +398,28 @@ func _build_run_row() -> Control:
 	for i in chapters.size():
 		if ChapterDef.is_unlocked(chapters, i):
 			run_kinds.append(chapters[i])
+	run_kinds.append(MOUND_KIND)
 	step_run_kind(0)
 	return row
 
 
-## What the run row starts: null = a plain 9-hole run, else a ChapterDef.
+## What the run row starts: null = a plain 9-hole run, a ChapterDef, or
+## MOUND_KIND (the generated scenery prototype).
 var run_kinds: Array = [null]
+const MOUND_KIND := "mound"
 var run_kind := 0
 var _run_label: Label
 
 
 func step_run_kind(d: int) -> void:
 	run_kind = posmod(run_kind + d, run_kinds.size())
-	var c: ChapterDef = run_kinds[run_kind]
 	if _run_label == null:
 		return
+	if run_kinds[run_kind] is String:
+		_run_label.text = "Barrow mound (prototype)"
+		_run_label.tooltip_text = "Generated scenery test: 3 random holes in a burial mound, then one outside."
+		return
+	var c: ChapterDef = run_kinds[run_kind]
 	if c == null:
 		_run_label.text = "9-hole run"
 		_run_label.tooltip_text = "9 random holes, hearts carry over."
@@ -424,6 +431,9 @@ func step_run_kind(d: int) -> void:
 
 
 func _start_picked_run(mode: String) -> void:
+	if run_kinds[run_kind] is String:
+		start_mound(mode)
+		return
 	var c: ChapterDef = run_kinds[run_kind]
 	if c:
 		start_chapter(c, mode)
@@ -439,6 +449,18 @@ func start_chapter(c: ChapterDef, mode: String) -> RunDirector:
 	_generating = true
 	_status.text = "Building hole 1 of %s..." % c.title
 	var director := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, c)
+	director.start()
+	return director
+
+
+## Scenery prototype (2026-12-11): 3 random holes in a generated burial
+## mound, then one outside (RunDirector.begin's `mound`).
+func start_mound(mode: String) -> RunDirector:
+	if _generating:
+		return null
+	_generating = true
+	_status.text = "Digging the barrow..."
+	var director := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, null, true)
 	director.start()
 	return director
 

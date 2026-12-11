@@ -29,6 +29,10 @@ var active := -1
 var built := {}
 ## index of the hole a walkway leads to -> its Node3D
 var walks := {}
+## Generated scenery in the tree (MoundBuilder nodes), by plan id.
+var scenery_nodes := {}
+## Inside (0) or outside (1) a mound, eased (the room mood blends).
+var _outside := -1.0
 
 
 ## Make hole `i` the one being played: build it and the next one (and the
@@ -50,6 +54,7 @@ func show_hole(i: int) -> Dictionary:
 			w.name = "Walk%d" % k
 			add_child(w)
 			walks[k] = w
+	_sync_scenery(i - 1)
 	_set_lights()
 	return built.get(i, {})
 
@@ -62,6 +67,7 @@ func drop_behind() -> void:
 	for k in walks.keys():
 		if k <= active:
 			_free_walk(k)
+	_sync_scenery(active)
 
 
 func _build_hole(k: int) -> void:
@@ -89,6 +95,107 @@ func _set_lights() -> void:
 	for k in built:
 		for l in (built[k].holder as Node).find_children("*", "OmniLight3D", true, false):
 			(l as Light3D).visible = k == active or not LIGHT_ONLY_ACTIVE
+	# A mound's two real lights hang over the hole being played and the next.
+	for id in scenery_nodes:
+		var b: Dictionary = layout.scenery_built.get(id, {})
+		var mids: Dictionary = b.get("mids", {})
+		for pair in [["MoundLight", active], ["NextLight", active + 1]]:
+			var l := (scenery_nodes[id] as Node).get_node_or_null(pair[0]) as OmniLight3D
+			if l == null:
+				continue
+			l.visible = mids.has(pair[1])
+			if l.visible:
+				var m: Vector3 = mids[pair[1]]
+				l.position = Vector3(m.x, float(b.ceil_y) - 0.9, m.z)
+
+
+## Generated scenery (ChapterLayout.scenery): build what holes `from`..active
+## + 1 need (once a run: the build is kept in layout.scenery_built), free the rest.
+func _sync_scenery(from: int) -> void:
+	var want := {}
+	for e in layout.scenery:
+		for k in e.holes:
+			if int(k) >= from and int(k) <= active + 1:
+				want[e.id] = e
+				break
+	for id in scenery_nodes.keys():
+		if not want.has(id):
+			if is_instance_valid(scenery_nodes[id]):
+				(scenery_nodes[id] as Node).queue_free()
+			scenery_nodes.erase(id)
+	for id in want:
+		if scenery_nodes.has(id):
+			continue
+		if not layout.scenery_built.has(id):
+			layout.scenery_built[id] = MoundBuilder.build(want[id])   # not built ahead (co-op guest, tests)
+		var n := MoundBuilder.make_node(layout.scenery_built[id])
+		add_child(n)
+		scenery_nodes[id] = n
+	if _outside < 0.0 and not scenery_nodes.is_empty():
+		_outside = 1.0 if _camera_outside() else 0.0
+		_apply_mood()
+
+
+## The floor under hole `i` when generated scenery stands round it (the
+## ball is out as it reaches it), else NAN.
+func scenery_floor_y(i: int) -> float:
+	for e in layout.scenery:
+		if (e.holes as Array).any(func(k): return int(k) == i):
+			return float(e.floor_y) if e.kind == "mound" else float(e.ground_y)
+	return NAN
+
+
+func _process(delta: float) -> void:
+	if scenery_nodes.is_empty() or _outside < 0.0:
+		return
+	var target := 1.0 if _camera_outside() else 0.0
+	if absf(target - _outside) < 0.001:
+		return
+	_outside = move_toward(_outside, target, delta * 0.8)
+	_apply_mood()
+
+
+## Is the viewer outside every built mound?
+func _camera_outside() -> bool:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var p := cam.global_position if cam else (layout.hole(active).tee if layout.hole(active) else Vector3.ZERO)
+	var c := Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.z / TileCatalog.CELL))
+	var any_surface := false
+	for id in scenery_nodes:
+		var b: Dictionary = layout.scenery_built.get(id, {})
+		if b.get("kind", "") == "surface":
+			any_surface = true
+		elif (b.get("room", {}) as Dictionary).has(c) and p.y < float(b.ceil_y) + 0.5:
+			return false
+	return any_surface
+
+
+## Blend the inside mood (the nearest mound's theme) and the dusk outside
+## onto main's environment (Scenery.apply_mood's keys).
+func _apply_mood() -> void:
+	var theme_id := ""
+	for id in scenery_nodes:
+		var b: Dictionary = layout.scenery_built.get(id, {})
+		if b.get("kind", "") == "mound":
+			theme_id = b.theme
+	var a := MoundBuilder.mood(theme_id)
+	var o := MoundBuilder.mood("outdoor")
+	var t := clampf(_outside, 0.0, 1.0)
+	var parent := get_parent()
+	if parent == null:
+		return
+	var we := parent.get_node_or_null("Environment") as WorldEnvironment
+	if we and we.environment:
+		var e := we.environment
+		e.ambient_light_color = (a.ambient_color as Color).lerp(o.ambient_color, t)
+		e.ambient_light_energy = lerpf(a.ambient_energy, o.ambient_energy, t)
+		if e.background_mode == Environment.BG_COLOR:
+			e.background_color = (a.background_color as Color).lerp(o.background_color, t)
+		e.fog_light_color = (a.fog_color as Color).lerp(o.fog_color, t)
+		e.fog_density = lerpf(a.fog_density, o.fog_density, t)
+	var moon := parent.get_node_or_null("Moonlight") as DirectionalLight3D
+	if moon:
+		moon.light_energy = lerpf(a.moon_energy, o.moon_energy, t)
 
 
 ## Holes in the tree now (tests, perf probe).
