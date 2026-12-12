@@ -22,9 +22,11 @@ const _Z0 := -0.055                             # wall line relative to the foot
 
 ## A faceted ellipsoid: `rings` bands from crown to foot, `sides` round.
 ## `thetas` / `phis` (radians, crown to foot / round from +x towards +z)
-## replace the even spacing where given; `warp` moves each point (frame space).
+## replace the even spacing where given; `warp` moves each point (frame space);
+## `cut` (point -> bool, before the warp) leaves out faces with 3 or 4 corners cut.
 static func ellipsoid(pm: PaletteMesher, xf: Transform3D, c: Vector3, r: Vector3, key: String, tone := 1,
-		rings := 4, sides := 8, thetas: Array = [], phis: Array = [], warp := Callable()) -> void:
+		rings := 4, sides := 8, thetas: Array = [], phis: Array = [], warp := Callable(), inward := false,
+		cut := Callable()) -> void:
 	if thetas.is_empty():
 		for i in rings + 1:
 			thetas.append(PI * i / rings)
@@ -34,24 +36,30 @@ static func ellipsoid(pm: PaletteMesher, xf: Transform3D, c: Vector3, r: Vector3
 	rings = thetas.size() - 1
 	sides = phis.size()
 	var grid := []
+	var gone := []
 	for th in thetas:
 		var row := []
+		var grow := []
 		for ph in phis:
 			var q := c + Vector3(sin(th) * cos(ph) * r.x, cos(th) * r.y, sin(th) * sin(ph) * r.z)
+			grow.append(cut.is_valid() and cut.call(q))
 			row.append(warp.call(q) if warp.is_valid() else q)
 		grid.append(row)
+		gone.append(grow)
 	for i in rings:
 		for s in sides:
 			var a: Vector3 = grid[i][s]
 			var b: Vector3 = grid[i][(s + 1) % sides]
 			var cc: Vector3 = grid[i + 1][(s + 1) % sides]
 			var d: Vector3 = grid[i + 1][s]
+			if int(gone[i][s]) + int(gone[i][(s + 1) % sides]) + int(gone[i + 1][(s + 1) % sides]) + int(gone[i + 1][s]) >= 3:
+				continue
 			var pts := [a, b, cc, d]
 			if i == 0:
 				pts = [a, cc, d]
 			elif i == rings - 1:
 				pts = [a, b, cc]
-			_face(pm, xf, pts, c, key, tone)
+			_face(pm, xf, pts, c, key, tone, inward)
 
 
 ## A tube through `pts` (radius per point, one key or a key per segment),
@@ -110,7 +118,7 @@ static func _dense(lo: float, hi: float, coarse: float, fine: float, flo: float,
 
 
 ## One flat face, its normal pointing away from `inside` (in xf's frame).
-static func _face(pm: PaletteMesher, xf: Transform3D, pts: Array, inside: Vector3, key: String, tone: int) -> void:
+static func _face(pm: PaletteMesher, xf: Transform3D, pts: Array, inside: Vector3, key: String, tone: int, flip := false) -> void:
 	var a: Vector3 = pts[0]
 	var nn := ((pts[2] as Vector3) - a).cross((pts[1] as Vector3) - a)
 	if nn.length_squared() < 1e-14:
@@ -123,7 +131,7 @@ static func _face(pm: PaletteMesher, xf: Transform3D, pts: Array, inside: Vector
 	for p in pts:
 		mid += p
 	mid /= pts.size()
-	if nn.dot(mid - inside) < 0.0:
+	if (nn.dot(mid - inside) < 0.0) != flip:
 		nn = -nn
 	var w := []
 	for p in pts:
@@ -203,32 +211,34 @@ static func skull(pm: PaletteMesher, xf: Transform3D, jaw := true, open := 0.0) 
 		return z
 	var on := func(x: float, y: float, lift := 0.0025) -> Vector3:
 		return Vector3(x, y, front.call(x, y) + lift)
-	# Eye sockets: real hollows (Casey, 2026-12-12), big and round for charm.
-	# Both shells are drawn finely over the face and every point inside a
-	# socket is pushed back out of the way; a clean round bowl, dark at the
-	# bottom, lines the hole and a thin lip hides the shells' ragged edge.
+	# Eye sockets: real holes into a hollow skull (Casey, 2026-12-12; no
+	# shading tricks, no rims). Both shells are drawn finely over the eyes;
+	# every point inside a socket is moved out onto the socket's round wall,
+	# deeper the nearer the middle it was, so the shells themselves form the
+	# tunnel, which opens into a dark hollow inside the head.
 	var sockets := [Vector2(-0.039, 0.002), Vector2(0.039, 0.002)]
-	var srad := Vector2(0.028, 0.03)
-	const DEPTH := 0.034
-	var socket_d := func(x: float, y: float) -> float:
-		var d := 9.0
+	var srad := Vector2(0.027, 0.029)
+	const DEPTH := 0.05
+	var inside := func(q: Vector3) -> bool:
+		if q.z <= 0.0:
+			return false
 		for e: Vector2 in sockets:
-			d = minf(d, Vector2((x - e.x) / srad.x, (y - e.y) / srad.y).length())
-		return d
+			if Vector2((q.x - e.x) / srad.x, (q.y - e.y) / srad.y).length() < 1.0:
+				return true
+		return false
 	var dent := func(q: Vector3, eps: float) -> Vector3:
 		if q.z <= 0.0:
 			return q
-		var d: float = socket_d.call(q.x, q.y)
-		if d >= 1.0:
-			return q
-		var bottom: float = front.call(q.x, q.y) - DEPTH * 1.25 * sqrt(1.0 - d * d) - 0.004 - eps
-		return Vector3(q.x, q.y, minf(q.z, bottom))
-	var inv := xf.affine_inverse()
-	pm.shade = func(p: Vector3) -> float:
-		var l: Vector3 = inv * p
-		if l.z <= 0.0:
-			return 1.0
-		return 0.05 if socket_d.call(l.x, l.y) < 1.0 else 1.0
+		for e: Vector2 in sockets:
+			var v := Vector2((q.x - e.x) / srad.x, (q.y - e.y) / srad.y)
+			var d := v.length()
+			if d >= 1.0:
+				continue
+			var dir := v / d if d > 0.0001 else Vector2.RIGHT
+			var x := e.x + dir.x * srad.x
+			var y := e.y + dir.y * srad.y
+			return Vector3(x, y, front.call(x, y) - (1.0 - d) * DEPTH - eps)
+		return q
 	for e in [[cran_c, cran_r, 0, 0.0], [face_c, face_r, 1, 0.0015]]:
 		var c: Vector3 = e[0]
 		var r: Vector3 = e[1]
@@ -238,36 +248,26 @@ static func skull(pm: PaletteMesher, xf: Transform3D, jaw := true, open := 0.0) 
 		var thetas := _dense(0.0, PI, PI / 6.0, PI / 28.0, acos(y_hi), acos(y_lo))
 		var phis := _dense(0.0, TAU, PI / 6.0, PI / 28.0, PI * 0.22, PI * 0.78)
 		phis.pop_back()
-		ellipsoid(pm, xf, c, r, "bone", e[2], 0, 0, thetas, phis, dent.bind(e[3]))
-	const FR := [1.0, 0.82, 0.6, 0.35, 0.0]
+		ellipsoid(pm, xf, c, r, "bone", e[2], 0, 0, thetas, phis, dent.bind(e[3]), false, inside)
+	# The socket walls: a short round tunnel from the rim into the head.
 	for e: Vector2 in sockets:
 		var rings := []
-		for f in FR:
+		for k in 3:
 			var ring := []
-			for i in 14:
-				var a := TAU * i / 14.0
-				var x: float = e.x + cos(a) * srad.x * f
-				var y: float = e.y + sin(a) * srad.y * f
-				ring.append(Vector3(x, y, front.call(x, y) - DEPTH * sqrt(1.0 - f * f)))
+			for i in 16:
+				var a := TAU * i / 16.0
+				var x := e.x + cos(a) * srad.x
+				var y := e.y + sin(a) * srad.y
+				ring.append(Vector3(x, y, front.call(x, y) - DEPTH * k / 2.0 - 0.0005))
 			rings.append(ring)
-		var behind := Vector3(e.x, e.y, front.call(e.x, e.y) - 0.3)
-		pm.shade = func(p: Vector3) -> float:
-			var l: Vector3 = inv * p
-			return lerpf(0.03, 0.55, pow(smoothstep(0.0, 1.0, socket_d.call(l.x, l.y)), 2.0))
-		for k in FR.size() - 1:
-			for i in 14:
-				var j := (i + 1) % 14
-				if k == FR.size() - 2:
-					_face(pm, xf, [rings[k][i], rings[k][j], rings[k + 1][0]], behind, "bone", 2)
-				else:
-					_face(pm, xf, [rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]], behind, "bone", 2)
-		pm.shade = Callable()
-		var lip := []
-		for i in 15:
-			var a := TAU * i / 14.0
-			lip.append(on.call(e.x + cos(a) * srad.x * 1.03, e.y + sin(a) * srad.y * 1.03, 0.0005))
-		tube(pm, xf, lip, [0.003], "bone", 4, 1, false)
-	pm.shade = Callable()
+		for k in 2:
+			for i in 16:
+				var j := (i + 1) % 16
+				var q := [rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i]]
+				var mid: Vector3 = ((q[0] as Vector3) + (q[2] as Vector3)) / 2.0
+				_face(pm, xf, q, Vector3(e.x, e.y, mid.z), "bone", 2, true)
+	# The inside of the head, seen through the sockets.
+	ellipsoid(pm, xf, Vector3(0, 0.025, -0.035), Vector3(0.072, 0.068, 0.075), "dark", 1, 5, 10, [], [], Callable(), true)
 	# A brow ridge over the sockets (catches the light). No cheekbones (Casey, 2026-12-12).
 	for sx in [-1.0, 1.0]:
 		tube(pm, xf, [on.call(sx * 0.014, 0.031, 0.001), on.call(sx * 0.04, 0.036, 0.003), on.call(sx * 0.066, 0.022, 0.001)],
