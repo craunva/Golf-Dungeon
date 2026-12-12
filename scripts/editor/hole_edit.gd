@@ -40,6 +40,11 @@ const OBJECTS := {
 	"candles": {},
 	"skull": {},
 	"bones": {},
+	# Palette low-poly crypt pieces (2026-12-12): a skeleton asleep in a
+	# nightcap (decoration), and the crypt wall niche it sleeps in (a solid
+	# stone block 1.94 m wide, its opening facing the way it is turned).
+	"skeleton": {},
+	"crypt_niche": {},
 	# Hidden pipe: a mouth in the floor here, the ball comes out at `to`
 	# (metres from the mouth) facing r. Placed in two steps in the workshop.
 	"pipe": {"to": [0.0, -2.0], "speed": 1.0, "spread": 0.0},   # speed: x exit speed; spread: +- degrees of random aim

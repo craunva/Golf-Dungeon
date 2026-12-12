@@ -838,6 +838,8 @@ func _collect_obstacles() -> void:
 			"crate", "coffin":
 				var bs: Array = params.get("size", [0.3, 0.3, 0.3] if o.type == "crate" else [0.6, 0.14, 0.26])
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(bs[0]), float(bs[2])) / 2, "rot": rot})
+			"crypt_niche":
+				obstacles.append({"kind": "rect", "c": c, "half": Vector2(CryptProps.NICHE_SIZE.x, CryptProps.NICHE_SIZE.z) / 2, "rot": rot})
 			"block":
 				var sz: Array = params.get("size", [0.4, 0.12, 0.3])
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(sz[0]), float(sz[2])) / 2, "rot": rot})

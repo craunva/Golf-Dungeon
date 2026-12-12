@@ -39,7 +39,7 @@ if ($Quick) { $suites = $suites | Where-Object { $slow -notcontains $_.BaseName 
 # and must not keep growing every test run) only run with -Content or when
 # the filter names them. test_mound (the barrow prototype, 2026-12-11) is
 # kept out the same way until the scenery generator settles.
-$contentSuites = @("test_new_tiles", "test_set_pieces", "test_pipes", "test_mound")
+$contentSuites = @("test_new_tiles", "test_set_pieces", "test_pipes", "test_mound", "test_crypt_props")
 if (-not $Content -and $Filter -eq "") { $suites = $suites | Where-Object { $contentSuites -notcontains $_.BaseName } }
 # The other suites ignore the set piece library, so it can grow freely.
 $env:GOLF_TEST_NO_LIBRARY = "1"

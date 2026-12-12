@@ -24,7 +24,7 @@ const VERSION := 2
 const FOLDERS := ["dungeon", "neutral"]
 ## Props that belong to the crypt theme only (a neutral piece should not use
 ## them; the workshop warns). Everything else is skinned by each theme.
-const THEMED_OBJECTS := ["coffin", "skull", "bones", "candles", "urn", "torch", "slime", "caster", "patroller", "shield_wall", "troll_bowler", "mead_horn", "brazier"]
+const THEMED_OBJECTS := ["coffin", "skull", "bones", "skeleton", "crypt_niche", "candles", "urn", "torch", "slime", "caster", "patroller", "shield_wall", "troll_bowler", "mead_horn", "brazier"]
 ## Size classes by the cells a piece covers (for the generator's weights).
 const SIZE_SMALL := 2
 const SIZE_MEDIUM := 6

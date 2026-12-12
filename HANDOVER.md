@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). Keep it short: one bullet per fact, the current state only. Measurements, history and the reasons behind old numbers live in `HANDOVER_HISTORY.md` (frozen 2026-12-11, about 240 KB): Grep it for a system or constant when you need the detail, don't read it whole. `README.md` is the player-facing guide.
 
-Last updated: 2026-12-11 (generated barrow mound prototype; before that art style A picked and the chapter 1 barrow rebuilt).
+Last updated: 2026-12-12 (palette bone props: sleeping skeleton in a crypt wall niche, new skull and bones; before that the generated barrow mound prototype).
 
 ## State of the game
 
@@ -103,7 +103,7 @@ Each bullet says where the system lives and what you need to know before changin
 - Saves go to `res://holes` (editor) or `user://holes` (build), into a theme folder (`dungeon`, `neutral`). Autosave is `user://workshop_autosave.json`; tests redirect it.
 - Moving parts (`scripts/moving_part.gd`): gate, sliding wall, piston on one shared clock (`MovingPart.now()`, restarted per hole). They wake a resting ball before moving, and use the rail material.
 - Set pieces (`scripts/editor/set_piece.gd`, format `golfdungeon.setpiece` v2: difficulty, combat, theme folder). There's "Try in generator" and Play 1-3. Small tiles (`SmallTiles`) are half-size tiles made of small floor.
-- Objects of note: `cup` and `tee_spot` (place the cup or tee anywhere), freestanding `rail`, `curve_wall` (handles, `bank`), `floor_edge` (round edge cutting small floor), crypt props (plank, barrel, crate, urn, coffin, candles, skull, bones), `torch` (at most `MAX_TORCH_LIGHTS` 3 lit per hole).
+- Objects of note: `cup` and `tee_spot` (place the cup or tee anywhere), freestanding `rail`, `curve_wall` (handles, `bank`), `floor_edge` (round edge cutting small floor), crypt props (plank, barrel, crate, urn, coffin, candles, skull, bones, `skeleton`, `crypt_niche`), `torch` (at most `MAX_TORCH_LIGHTS` 3 lit per hole).
 
 ### Small floor / sculpt layer (`scripts/tiles/sculpt.gd`)
 - Format v3 `sculpt`: 0.25 m squares (`Sculpt.Q`) with four corner heights, an optional `cut` (half square) and `layer` (0 = ground, 1-3 = bridge decks with `HEADROOM` 0.25). `sculpt_rails` are placed by hand; squares get no rails by default (Casey).
@@ -182,8 +182,15 @@ Each bullet says where the system lives and what you need to know before changin
 - `MoundBuilder.build(entry)` is thread-safe (mesh arrays + collider boxes); `make_node` makes the node on the main thread. RunDirector builds a group's scenery on a thread before its first hole is shown; ChapterStage `_sync_scenery` adds / frees scenery nodes for holes i-1..i+1, hangs `MoundLight` over the active hole and `NextLight` over the next, and blends the mood (ambient, sky, fog, moon) by whether the camera is inside a mound. `main.gd` raises the ball's kill height to the mound floor.
 - Look: style A palette low-poly through `PaletteMesher` (its `KEYS` must stay in step with `make_style_tests.gd`'s `COLS`); every face carries painted-atlas UV2. Mound: earth banks on dry-stone footings with world-noise lumps, root pillars at corners, a wall torch every 4th edge, plank ceiling with beams and roots, hole plinths, walkway causeways, themed set pieces (at most 6) and clutter kept 0.6 m off play and 0.1 m off walks, door passage with lintels and a cool halo, earth dome outside with kerb stones. Surface: flat round play, low hills, trees, rocks, runestones and a far barrow beyond hole 4.
 - Cost (seed 21, PC settings): mound 35-38k triangles in 2 draws; whole views 31-96 draws, 40-114k primitives (door from outside is the worst at 88-96). Build about 0.4 s on a thread; first hole ready about 1.5 s. Not probed on Quest settings yet. Two real lights per mound (the doc said one).
+- Crypt niches: up to `MAX_NICHES` 2 a mound (chance per theme in `NICHE_CHANCE`), on every 4th plain wall edge (offset from the torches) with a straight run either side and a plain floor cell in front. The bank is pushed back 0.55 m behind a niche and its footing and bank stones are left out, so nothing pokes into the recess. The candle gets a halo there (`glow`).
 - Tests: `test_mound` (plan, dome clear of play, build, co-op copy, stage) is kept out of the default run like the content suites; run it by name. Shots: `tools/mound_shots.gd -- --desktop --seed=N --out=<prefix>`.
 
+
+### Palette bone props (2026-12-12, `scripts/scenery/crypt_props.gd`)
+- `CryptProps` draws into a `PaletteMesher` (style A palette, painted-atlas UV2): `skull` (big round sockets, heart nose, teeth, jaw), `long_bone`, `floor_bone`, `bone_pile`, `floor_skull`, `nightcap`, `sleeping_skeleton` (on its back on a pillow, hands folded, blue and cream nightcap flopping towards the viewer, about 1.44 m) and `wall_niche` (dressed stone block 1.94 x 1.8 x 0.62 m with the skeleton in a dark slot, rune plaque, candle stub, floating Zs). `PaletteMesher.dim` darkens the recess.
+- Hole objects `skull`, `bones` (rebuilt with these), `skeleton` (decoration) and `crypt_niche` (solid wall block, a planner obstacle, opening faces +z at r = 0) each make one palette mesh that `merge_static` folds into the hole's one palette surface; the merge now keeps UV2. Decor tab in the builder; the niche icon frames the whole block.
+- Cost: skeleton 4.4k triangles, niche with skeleton 5.0k, skull 0.6k. Shots: `tools/prop_shots.gd -- --out=<prefix>` (window needed); `mound_shots.gd` also shoots each niche. Test: `test_crypt_props` (a content suite, run with `-Content` or by name).
+- Casey asked for these to be higher quality than the old skull and bones (2026-12-12); not yet approved by him.
 ### Art style test (2026-12-11, `tools/make_style_tests.gd`, `tools/style_shots.gd`)
 - **Casey picked A, palette low-poly (2026-12-11), "for now".** The dungeon theme now uses A's colours and the chapter 1 barrow is built in it. B and C stay in the menu as references.
 - The test: one look before lots of decor gets made. One barrow chamber (19 x 17 m: longhouse hearth, burial ship with shields, runestone corner with altar, candles, corruption mushrooms and wisps, store corner, weapon rack, banners, torches) round the Barrow Mound hole, built twice from the same layout:
@@ -218,7 +225,7 @@ Each bullet says where the system lives and what you need to know before changin
 powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1 -Quick
 powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 ```
-- Quick: 24 suites, about 75 s. Full: adds `test_generator` and `test_sculpt_bot`, about 100 s. `-Content` adds `test_new_tiles`, `test_set_pieces`, `test_pipes` and `test_mound` (run it when tile, set piece or sculpt code changes; 29 suites, about 125 s). A word runs only matching suites (`run_tests.ps1 physics`). `-Import` refreshes the class cache. Logs go to `.godot/test_logs/`. Override the Godot path with `$env:GODOT`.
+- Quick: 24 suites, about 75 s. Full: adds `test_generator` and `test_sculpt_bot`, about 100 s. `-Content` adds `test_new_tiles`, `test_set_pieces`, `test_pipes`, `test_mound` and `test_crypt_props` (run it when tile, set piece or sculpt code changes; 29 suites, about 125 s). A word runs only matching suites (`run_tests.ps1 physics`). `-Import` refreshes the class cache. Logs go to `.godot/test_logs/`. Override the Godot path with `$env:GODOT`.
 - The runner runs every `tests/test_*.gd` headless at `--fixed-fps 90`. A suite fails on any FAIL check, a `SCRIPT ERROR` or a `String formatting error`. A new suite prints `  ok   ` / `  FAIL ` per check and ends with `PASS (0 failures)` / `FAIL (...)` and `quit(1 if failures else 0)`.
 - Fixed hole set: the default suites only play Test Hole, Crypt Sampler, The V, Moving Sampler, Physics Lab, Bounce Lab, Tile Showroom, Sculpt Sampler and Bridge Sampler, plus built-in generated holes. New content is never picked up automatically; put new tiles in the New Tiles Showroom (content suite).
 - Suites by system: game / desktop / vr_menu / vr_fade / trail (players), physics / cup / lab / tiles / holes / rooms (ball and kit), workshop / workshop_desktop / curve_wall / sculpt / moving_parts (builder), generator / sculpt_bot (slow), combat / enemies, net (two real headless copies), run / chapter / chapter_map, scenery, perf (merge, baked floor, Quest settings).

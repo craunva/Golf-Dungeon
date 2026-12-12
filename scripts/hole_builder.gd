@@ -447,7 +447,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				pk.position = Vector3(xz.x, base_y, xz.y)
 				root.add_child(pk)
 				pickups[oi] = pk
-			"plank", "barrel", "crate", "urn", "coffin", "candles", "skull", "bones":
+			"plank", "barrel", "crate", "urn", "coffin", "candles", "skull", "bones", "skeleton", "crypt_niche":
 				_add_prop(o.type, walls, root, Vector3(xz.x, base_y, xz.y), o.r, params, theme, floor_phys)
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
@@ -634,13 +634,16 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var colors := PackedColorArray()
+	var uv2s := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var all_arrays := []
 	var any_color := false
+	var any_uv2 := false   # palette props carry painted-atlas UV2 (CryptProps)
 	for p in parts:
 		var a := _surface_arrays(p[0], p[1])
 		all_arrays.append(a)
 		any_color = any_color or (a[Mesh.ARRAY_COLOR] != null and (a[Mesh.ARRAY_COLOR] as PackedColorArray).size() > 0)
+		any_uv2 = any_uv2 or (a[Mesh.ARRAY_TEX_UV2] != null and (a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array).size() > 0)
 	for i in parts.size():
 		var a: Array = all_arrays[i]
 		var xf: Transform3D = parts[i][2]
@@ -670,6 +673,12 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 				white.resize(n)
 				white.fill(Color.WHITE)
 				colors.append_array(white)
+		if any_uv2:
+			var uv2 = a[Mesh.ARRAY_TEX_UV2]
+			if uv2 != null and (uv2 as PackedVector2Array).size() == n:
+				uv2s.append_array(uv2)
+			else:
+				uv2s.resize(base + n)
 		var idx = a[Mesh.ARRAY_INDEX]
 		if idx != null and (idx as PackedInt32Array).size() > 0:
 			if base == 0:
@@ -691,6 +700,8 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	if any_color:
 		arrays[Mesh.ARRAY_COLOR] = colors
+	if any_uv2:
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -1506,7 +1517,8 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 
 ## Crypt props (2026-12-03). Bumpers go on the rails' body, so they bounce
 ## like rails (70%); the plank is its own solid body with the felt's
-## friction, so the ball rolls up over its edge and along it; candles, skull and bones are decoration only.
+## friction, so the ball rolls up over its edge and along it; candles, skull, bones and
+## the sleeping skeleton are decoration only; the crypt niche is a solid wall block.
 const PLANK_SINK := 0.025   # a plank on the floor sits this far into it (1.5 cm proud)
 static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vector3, r: int, params: Dictionary, theme: HoleTheme, floor_phys: PhysicsMaterial) -> void:
 	var turn := Basis(Vector3.UP, deg_to_rad(r))
@@ -1643,37 +1655,44 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 				flame.radial_segments = 8
 				flame.rings = 4
 				mesh_at.call(root, flame, Transform3D(Basis.IDENTITY, at + Vector3.UP * (hh + 0.018)), "torch")
-		"skull":
-			# Bigger than a golf ball and tilted back with dark sockets, so it
-			# never reads as one.
-			var tilt := turn * Basis(Vector3.RIGHT, deg_to_rad(-25))
-			var head := SphereMesh.new()
-			head.radius = 0.07
-			head.height = 0.12
-			head.radial_segments = 12
-			head.rings = 6
-			mesh_at.call(root, head, Transform3D(tilt, pos + Vector3.UP * 0.06), "bone")
-			mesh_at.call(root, box.call(Vector3(0.07, 0.035, 0.05)), Transform3D(tilt, pos + Vector3.UP * 0.02 + turn * Vector3(0, 0, 0.04)), "bone", 1)
-			for sx in [-1.0, 1.0]:
-				var eye := SphereMesh.new()
-				eye.radius = 0.02
-				eye.height = 0.03
-				mesh_at.call(root, eye, Transform3D(tilt, pos + Vector3.UP * 0.075 + turn * Vector3(sx * 0.026, 0, 0.055)), "stone_dark", 1)
-			var nose := SphereMesh.new()
-			nose.radius = 0.01
-			nose.height = 0.02
-			mesh_at.call(root, nose, Transform3D(tilt, pos + Vector3.UP * 0.05 + turn * Vector3(0, 0, 0.066)), "stone_dark", 1)
-		"bones":
-			for b in [[Vector3(0, 0, 0), 30.0, 0.22], [Vector3(0.03, 0, 0.05), -50.0, 0.16], [Vector3(-0.06, 0, -0.03), 100.0, 0.12]]:
-				var basis := turn * Basis(Vector3.UP, deg_to_rad(b[1])) * Basis(Vector3.BACK, PI / 2)
-				var at: Vector3 = pos + turn * (b[0] as Vector3) + Vector3.UP * 0.012
-				var ln: float = b[2]
-				mesh_at.call(root, cyl.call(0.01, ln, -1.0, 8), Transform3D(basis, at), "bone")
-				for e in [-0.5, 0.5]:
-					var knob := SphereMesh.new()
-					knob.radius = 0.017
-					knob.height = 0.03
-					mesh_at.call(root, knob, Transform3D(Basis.IDENTITY, at + basis.y * ln * e), "bone", 1)
+		"skull", "bones", "skeleton", "crypt_niche":
+			# Palette low-poly bone props (CryptProps, 2026-12-12): one palette
+			# mesh each, folded into the hole's palette surface by merge_static.
+			var pm := PaletteMesher.new(hash(Vector3i((pos * 100.0).round())))
+			var at := Transform3D.IDENTITY
+			match type:
+				"skull":
+					CryptProps.floor_skull(pm, at, 0.15)
+				"bones":
+					for b in [[Vector3(0, 0, 0), 30.0, 0.22], [Vector3(0.03, 0, 0.05), -50.0, 0.16], [Vector3(-0.06, 0.02, -0.03), 100.0, 0.12]]:
+						CryptProps.floor_bone(pm, Transform3D(Basis(Vector3.UP, deg_to_rad(b[1])), b[0]), b[2])
+				"skeleton":
+					CryptProps.sleeping_skeleton(pm, at)
+				"crypt_niche":
+					# Faces +z at r = 0 (towards a tee south of it); solid like a wall.
+					at = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+					CryptProps.wall_niche(pm, at, true, true)
+					var cs := CollisionShape3D.new()
+					var bs := BoxShape3D.new()
+					bs.size = CryptProps.NICHE_SIZE
+					cs.shape = bs
+					cs.transform = Transform3D(turn, pos + Vector3.UP * CryptProps.NICHE_SIZE.y / 2)
+					walls.add_child(cs)
+			var arrays := pm.commit()
+			var mesh := ArrayMesh.new()
+			var kept := []
+			for surf in [["main", PaletteMesher.MAT_PATH], ["glow", PaletteMesher.GLOW_PATH]]:
+				if (arrays[surf[0]] as Array).is_empty():
+					continue
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays[surf[0]])
+				mesh.surface_set_material(mesh.get_surface_count() - 1, load(surf[1]))
+				kept.append(arrays[surf[0]])
+			mesh.set_meta(ARRAYS_META, kept)
+			var mi := MeshInstance3D.new()
+			mi.name = type.capitalize().replace(" ", "")
+			mi.mesh = mesh
+			mi.transform = Transform3D(turn, pos)
+			(walls if type == "crypt_niche" else root).add_child(mi)
 
 
 static func _add_pillar(body: StaticBody3D, pos: Vector3, radius: float, height: float, theme: HoleTheme) -> void:

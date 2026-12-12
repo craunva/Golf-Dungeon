@@ -56,6 +56,18 @@ func _run() -> void:
 	cam.look_at(mid)
 	await _wait(0.5)
 	await _shot(out + "inside_b.png", "inside, from the other end")
+	# Crypt wall niches (CryptProps), from a couple of metres in front.
+	var built: Dictionary = layout.scenery_built.get(String(m.id), {})
+	report.append("niches: %d" % int(built.get("niches", 0)))
+	var ni := 0
+	for spot in built.get("niche_spots", []):
+		var e: Vector3 = spot[0]
+		var o: Vector3 = spot[1]
+		cam.global_position = e - o * 2.2 + Vector3(0, 1.5, 0) + Vector3(o.z, 0, -o.x) * 0.5
+		cam.look_at(e + Vector3(0, 0.95, 0))
+		await _wait(0.5)
+		await _shot(out + "niche%d.png" % ni, "crypt niche %d" % ni)
+		ni += 1
 	# High inside (as the overhead camera might be).
 	cam.global_position = mid + Vector3(0, float(m.ceil_y) - fy - 1.6, 6.0)
 	cam.look_at(mid)

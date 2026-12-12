@@ -23,6 +23,10 @@ const LEAN := 0.5
 const FOOT_H := 0.9
 const TRI_CAP := 60000
 const MAX_SET_PIECES := 6
+## Crypt wall niches with a sleeping skeleton (CryptProps), at most this many
+## a mound, on straight wall runs; chance per theme.
+const MAX_NICHES := 2
+const NICHE_CHANCE := {"warrior": 0.5, "hoard": 0.3, "roots": 0.7}
 ## Room around a hole kept clear of props (m past the hole's cells).
 const PLAY_PAD := 0.6
 ## And round a walkway cell.
@@ -48,6 +52,9 @@ var boxes: Array = []
 var pieces: Array = []
 var set_pieces := 0
 var clutter := 0
+var niches := 0
+var niche_spots: Array = []   # [wall point on the floor, direction out of the room]
+var niche_edges := {}     # [cell, dir] -> true
 
 
 ## Plan entry in, {main, glow, tris, glow_tris, boxes, kind, id, room, ceil_y,
@@ -66,6 +73,8 @@ static func build(p: Dictionary) -> Dictionary:
 	out.holes = p.holes
 	out.set_pieces = b.set_pieces
 	out.clutter = b.clutter
+	out.niches = b.niches
+	out.niche_spots = b.niche_spots
 	out.pieces = b.pieces
 	if p.kind == "mound":
 		out.room = b.room
@@ -258,16 +267,58 @@ func _opening(c: Vector2i, d: Vector2i) -> float:
 
 
 func _walls() -> void:
+	var k := 0
+	var chance: float = NICHE_CHANCE.get(plan.theme, 0.4)
 	for c: Vector2i in plan.room:
 		for d in DIRS:
 			if room.has(c + d):
 				continue
-			_wall_piece(c, d, _opening(c, d))
+			var open_h := _opening(c, d)
+			var niche := false
+			if open_h <= 0.0:
+				k += 1
+				niche = k % 4 == 2 and niches < MAX_NICHES and _niche_ok(c, d) and rng.randf() < chance
+			_wall_piece(c, d, open_h, niche)
+			if niche:
+				_niche(c, d)
+
+
+## A niche needs a straight wall run (no pillar at either end), a free
+## floor cell in front of it and nothing of play nearby.
+func _niche_ok(c: Vector2i, d: Vector2i) -> bool:
+	if hole_cells.has(c) or walk_cells.has(c) or door_cells.has(c) or tris > TRI_CAP - 20000:
+		return false
+	var along := Vector2i(d.y, -d.x)
+	for s in [-1, 1]:
+		var n: Vector2i = c + along * s
+		if not room.has(n) or room.has(n + d) or _opening(n, d) > 0.0:
+			return false
+	var p := Vector3(c.x * 2.0, floor_y, c.y * 2.0) + Vector3(d.x, 0, d.y) * 0.55
+	return _free_spot(p, 0.25)
+
+
+## A crypt wall niche set into the bank on edge (c, d), a skeleton asleep in it.
+func _niche(c: Vector2i, d: Vector2i) -> void:
+	var out := Vector3(d.x, 0, d.y)
+	var along := Vector3(d.y, 0, -d.x)
+	var e := Vector3(c.x * 2.0 + d.x, floor_y, c.y * 2.0 + d.y)
+	var xf := Transform3D(Basis(along, Vector3.UP, out), e + out * CryptProps._Z0)
+	CryptProps.wall_niche(self, xf, true, true, true)
+	niche_edges[[c, d]] = true
+	niches += 1
+	niche_spots.append([e, out])
+	var size := CryptProps.NICHE_SIZE
+	var w := Vector3(absf(along.x) * size.x + absf(out.x) * size.z, size.y, absf(along.z) * size.x + absf(out.z) * size.z)
+	boxes.append(["wall", xf.origin + Vector3(0, size.y / 2.0, 0), w])
+	pieces.append([e - out * 0.6, 1.1])
+	_shadow_box(e - out * 0.45, Vector2(w.x, w.z) * 0.5, 0.35)
 
 
 ## One 2 m wall piece on the edge of cell `c` facing out `d`; `open_h` > 0
-## leaves a doorway that high.
-func _wall_piece(c: Vector2i, d: Vector2i, open_h: float) -> void:
+## leaves a doorway that high; `niche` pushes the bank back behind a crypt
+## niche (its middle, below the niche's top) and leaves the footing and
+## bank stones out.
+func _wall_piece(c: Vector2i, d: Vector2i, open_h: float, niche := false) -> void:
 	var out := Vector3(d.x, 0, d.y)
 	var along := Vector3(d.y, 0, -d.x)
 	var e := Vector3(c.x * 2.0 + d.x, floor_y, c.y * 2.0 + d.y)
@@ -282,7 +333,8 @@ func _wall_piece(c: Vector2i, d: Vector2i, open_h: float) -> void:
 			var y := minf(y0 + j * 0.4, hgt)
 			var w := e + along * u
 			var bump := _bump(w, y) * (0.4 if y < FOOT_H + 0.1 else 1.0)
-			col.append(w + out * (0.1 - _lean(y) + bump) + Vector3(0, y, 0))
+			var back := 0.55 if niche and i > 0 and i < 5 and y <= CryptProps.NICHE_SIZE.y + 0.01 else 0.0
+			col.append(w + out * (0.1 - _lean(y) + bump + back) + Vector3(0, y, 0))
 		grid.append(col)
 	for i in 5:
 		for j in rows:
@@ -298,6 +350,8 @@ func _wall_piece(c: Vector2i, d: Vector2i, open_h: float) -> void:
 				n2 = -n2
 			face([a, b, cc], n1, "earth", 1, 0.3)
 			face([a, cc, ee], n2, "earth", 1, 0.3)
+	if niche:
+		return
 	# Stones set in the bank.
 	for k in 2:
 		var u := rng.randf_range(-0.8, 0.8)
@@ -362,7 +416,7 @@ func _wall_torches() -> void:
 			if room.has(c + d) or _opening(c, d) > 0.0:
 				continue
 			n += 1
-			if n % 4 != 0:
+			if n % 4 != 0 or niche_edges.has([c, d]):
 				continue
 			var out := Vector3(d.x, 0, d.y)
 			var e := Vector3(c.x * 2.0 + d.x, floor_y, c.y * 2.0 + d.y)
@@ -917,12 +971,12 @@ func _clutter(kind: String, p: Vector3, out: Vector3) -> void:
 			for i in rng.randi_range(3, 6):
 				_mushroom(p + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), rng.randf_range(0.6, 1.3))
 		"skull":
-			blob(Transform3D(b, p + Vector3(0, 0.08, 0)), 0.09, "bone", 0.9, 6)
-			box(Transform3D(b, p + Vector3(0.2, 0.02, 0)), Vector3(0.35, 0.04, 0.04), "bone", 0)
+			CryptProps.floor_skull(self, Transform3D(b, p), rng.randf_range(0.17, 0.21))
+			CryptProps.floor_bone(self, Transform3D(b.rotated(Vector3.UP, rng.randf_range(1.0, 2.0)), p + b * Vector3(0.22, 0, 0.05)), rng.randf_range(0.3, 0.4))
+			_shadow_round(p, 0.2, 0.35)
 		"bones":
-			for i in 4:
-				box(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p + Vector3(rng.randf_range(-0.25, 0.25), 0.02, rng.randf_range(-0.25, 0.25))),
-						Vector3(rng.randf_range(0.2, 0.4), 0.04, 0.04), "bone", 0)
+			CryptProps.bone_pile(self, Transform3D(b, p), rng.randf_range(0.45, 0.65), rng.randi_range(0, 1))
+			_shadow_round(p, 0.3, 0.35)
 
 
 ## Earth floor on a 0.5 m grid (not under holes), moss along the walls.

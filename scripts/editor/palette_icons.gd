@@ -84,7 +84,7 @@ static func _render(host: Node, keys: Array, done: Callable) -> void:
 		HoleBuilder.build(h, piece, theme, {"preview": true})
 		for n in piece.find_children("*", "OmniLight3D", true, false):
 			n.free()   # torch lights would blow out the picture
-		var box := _bounds(piece)
+		var box := _bounds(piece, keys[i] != "crypt_niche")   # the niche is tall: show all of it
 		var cam := Camera3D.new()
 		cam.fov = 28.0
 		var centre := box.get_center()
@@ -115,7 +115,7 @@ static func _next() -> void:
 
 
 ## World-space bounds of everything visible under `n`.
-static func _bounds(n: Node3D) -> AABB:
+static func _bounds(n: Node3D, top_only := true) -> AABB:
 	var out := AABB()
 	var first := true
 	for v in n.find_children("*", "VisualInstance3D", true, false):
@@ -127,6 +127,8 @@ static func _bounds(n: Node3D) -> AABB:
 		first = false
 	if first:
 		return AABB(n.global_position - Vector3.ONE * 0.5, Vector3.ONE)
+	if not top_only:
+		return out
 	# The stone base under a tile reaches far down: frame the top part.
 	var top := out.end.y
 	out.position.y = maxf(out.position.y, top - 0.6)
