@@ -109,7 +109,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		baked = {}   # changed since (an edit), or not released yet
 	var pieces: Array[Mesh] = []
 	if baked.is_empty():
-		pieces = _floor_meshes(data, bottom, sculpt_layers, felt_material(theme), theme.material("stone_light", 1), only)
+		pieces = _floor_meshes(data, bottom, sculpt_layers, felt_material(theme), theme.material("stone_light", 1), only, layout)
 	else:
 		# Made without materials: felt on top, stone on the sides and below.
 		pieces.assign(baked.meshes)
@@ -150,7 +150,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		if shape:
 			root.add_child(shape)
 		# Visual dressing: stone trim on open edges, posts under bridges.
-		var trim := sculpt.trim_mesh(theme.material("stone_light", 2), only)
+		var trim := sculpt.trim_mesh(theme.material("stone_light", 2), only, layout)
 		if trim:
 			root.add_child(trim)
 		var posts_under := sculpt.support_mesh(layout, bottom, theme.material("stone_dark"), only)
@@ -745,7 +745,7 @@ static func bake_floor(data: HoleData) -> void:
 	var sculpt_layers: Array[Sculpt] = []
 	if not data.sculpt.is_empty():
 		sculpt_layers.assign(Sculpt.all(data))
-	var meshes := _floor_meshes(data, data.min_floor_y() - BASE_THICKNESS, sculpt_layers, null, null, {})
+	var meshes := _floor_meshes(data, data.min_floor_y() - BASE_THICKNESS, sculpt_layers, null, null, {}, layout)
 	var comb := _union(meshes, _cut_spots(data, layout))
 	var shape := comb.bake_collision_shape()
 	data.set_meta(FLOOR_META, {"key": floor_key(data), "meshes": meshes, "csg": comb,
@@ -761,7 +761,7 @@ static func release_bake(data: HoleData) -> void:
 
 
 ## Every floor piece: one slab per tile cell, one closed mesh per sculpted region.
-static func _floor_meshes(data: HoleData, bottom: float, sculpt_layers: Array[Sculpt], top_mat: Material, side_mat: Material, only: Dictionary) -> Array[Mesh]:
+static func _floor_meshes(data: HoleData, bottom: float, sculpt_layers: Array[Sculpt], top_mat: Material, side_mat: Material, only: Dictionary, layout: HoleLayout = null) -> Array[Mesh]:
 	var out: Array[Mesh] = []
 	for tile in data.tiles:
 		var def := TileCatalog.get_def(tile.t)
@@ -782,7 +782,7 @@ static func _floor_meshes(data: HoleData, bottom: float, sculpt_layers: Array[Sc
 				out.append(_slab_mesh(corners, heights, bottom, top_mat, side_mat))
 				out[-1].resource_name = "Slab"
 	for sculpt in sculpt_layers:
-		for m in sculpt.floor_meshes(bottom, top_mat, side_mat, only):
+		for m in sculpt.floor_meshes(bottom, top_mat, side_mat, only, layout):
 			m.resource_name = "Sculpt" if sculpt.layer == 0 else "Deck"
 			out.append(m)
 	return out

@@ -17,6 +17,7 @@ func _run() -> void:
 	_test_planner()
 	_test_brushes()
 	_test_dressing()
+	_test_seams()
 	_test_free_smooth()
 	_test_shapes()
 	_test_half_squares()
@@ -618,6 +619,46 @@ func _test_dressing() -> void:
 		sup.free()
 	_check(not in_lane, "but none in the lane that runs under it")
 	_check(Sculpt.new(b.hole, 0).support_mesh(layout, -0.35, null) == null, "ground floor gets no posts")
+
+
+## No seams where small floor meets the floor around it (Casey, 2026-12-12):
+## no stone trim and no stone wall face along an edge the floor carries on
+## across (they stood a hair proud as light lines), and a curved patch gets
+## a smooth felt overlay whose stripes follow the smooth surface (UV2).
+func _test_seams() -> void:
+	var ed := HoleEdit.new(HoleData.new())
+	ed.place_tile("plaza", 0, 0, 0)
+	ed.paint_squares(_rect(4, -2, 7, 1), 0.0)   # just east of the tile, same height
+	var sc := Sculpt.new(ed.hole)
+	var lay := HoleLayout.new(ed.hole)
+	var trim := sc.trim_mesh(StandardMaterial3D.new(), {}, lay)
+	_check(trim != null and trim.mesh.get_faces().size() == 12 * 2 * 6, "no trim along the 4 edges joined to the tile, trim on the other 12 (%d verts)" % (trim.mesh.get_faces().size() if trim else 0))
+	if trim:
+		trim.free()
+	var plain: ArrayMesh = sc.floor_meshes(-0.5, null, null)[0]
+	var joined: ArrayMesh = sc.floor_meshes(-0.5, null, null, {}, lay)[0]
+	var top_plain := (plain.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	var top_joined := (joined.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	_check(top_joined == top_plain + 4 * 6, "the 4 wall faces against the tile go in the felt surface (%d -> %d verts)" % [top_plain, top_joined])
+	# A round bump on its own: the overlay is smooth and carries the smooth height.
+	var bump := HoleEdit.new(HoleData.new())
+	bump.paint_squares(_rect(0, 0, 7, 7), 0.0)
+	for sq in bump.hole.sculpt:
+		var hs := []
+		for k in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+			var p: Vector2 = Vector2(sq.x, sq.z) + k - Vector2(4, 4)
+			hs.append(snappedf(maxf(0.0, 0.12 - 0.008 * p.length_squared()), 0.001))
+		sq.h = hs
+	var ov := Sculpt.new(bump.hole).felt_overlay(Color.GREEN)
+	var uv2 = ov.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] if ov else null
+	var smooth := 0
+	if uv2 != null:
+		for u in uv2 as PackedVector2Array:
+			if u.x > 0.5:
+				smooth += 1
+	_check(smooth > 0, "a curved patch gets the smooth overlay, its stripe heights in UV2 (%d verts)" % smooth)
+	if ov:
+		ov.free()
 
 
 ## The freer Smooth brush: melts steps, keeps tile joins, rounds outlines.

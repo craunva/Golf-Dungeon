@@ -662,13 +662,18 @@ static func _rail_record(d: String, line: int, r: Dictionary) -> Dictionary:
 ## meshes (a wall between them would leave T-junctions, which the CSG floor
 ## rejects), and the CSG union merges them with the tiles into one seamless
 ## floor, so the ball rolls from tiles onto squares with no seam.
-func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material, only_cells := {}) -> Array[ArrayMesh]:
+##
+## With a layout, a wall along an edge the floor carries on across (a joined
+## square, a tile at the same height, a bridge end) goes in the felt surface:
+## it can stand up to a few mm proud of the floor beyond, and in stone it
+## showed as a light hairline along the square edges (Casey, 2026-12-12).
+func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material, only_cells := {}, layout: HoleLayout = null) -> Array[ArrayMesh]:
 	var reg := _regions()
 	var out: Array[ArrayMesh] = []
 	for r in reg.list.size():
 		if not only_cells.is_empty():
 			break
-		var rm := _region_mesh(reg.list[r], reg.of, r, bottom_y, top_mat, side_mat)
+		var rm := _region_mesh(reg.list[r], reg.of, r, bottom_y, top_mat, side_mat, layout)
 		if rm:
 			out.append(rm)
 	if not only_cells.is_empty():
@@ -678,7 +683,7 @@ func floor_meshes(bottom_y: float, top_mat: Material, side_mat: Material, only_c
 		for c in squares_in(only_cells):
 			(by_region.get_or_add(reg.of[c], []) as Array).append(c)
 		for r in by_region:
-			var rm := _region_mesh(by_region[r], reg.of, r, bottom_y, top_mat, side_mat)
+			var rm := _region_mesh(by_region[r], reg.of, r, bottom_y, top_mat, side_mat, layout)
 			if rm:
 				out.append(rm)
 	return out
@@ -728,24 +733,168 @@ func felt_overlay(felt: Color, cups: Array[Vector3] = [], only_cells := {}) -> M
 			if not clip.is_empty():
 				for poly in clip:
 					var ti := _triangulate(poly)
-					for k in ti:
-						st.add_vertex(Vector3(poly[k].x, bilinear(c, poly[k]) + 0.002, poly[k].y))
+					for k0 in range(0, ti.size(), 3):
+						var tri: Array[Vector3] = []
+						for k in 3:
+							var q2: Vector2 = poly[ti[k0 + k]]
+							tri.append(Vector3(q2.x, bilinear(c, q2) + 0.002, q2.y))
+						_overlay_tri(st, tri)
 				continue
 			var cs := corners(c)
 			var h := heights(c)
 			var fc := floor_corners(c)
-			var tris: Array = [fc[0], fc[1], fc[2]] if fc.size() == 3 else [0, 1, 2, 0, 2, 3]
-			for k in tris:
-				st.add_vertex(Vector3(cs[k].x, float(h[k]) + 0.002, cs[k].y))
+			if fc.size() == 3:
+				var tri3: Array[Vector3] = []
+				for k in fc:
+					tri3.append(Vector3(cs[k].x, float(h[k]) + 0.002, cs[k].y))
+				_overlay_tri(st, tri3)
+				continue
+			# A smooth patch through the region's corner heights (Catmull-Rom).
+			# The slab's flat triangles bend along each square's diagonal and
+			# at its edges, so slope stripes drawn from them zigzagged square
+			# by square (Casey, 2026-12-12). The stripes and their slope come
+			# from the smooth surface (UV2 carries its height); the patch itself
+			# never dips below the slab, which would hide it.
+			var vals := _neighbourhood(_corner_grid(reg.of[c]), c)
+			if _flat_around(vals):
+				# The floor is one plane here: the slab's own two triangles.
+				var tri_a: Array[Vector3] = []
+				var tri_b: Array[Vector3] = []
+				for k in [0, 1, 2]:
+					tri_a.append(Vector3(cs[k].x, float(h[k]) + 0.002, cs[k].y))
+				for k in [0, 2, 3]:
+					tri_b.append(Vector3(cs[k].x, float(h[k]) + 0.002, cs[k].y))
+				_overlay_tri(st, tri_a)
+				_overlay_tri(st, tri_b)
+				continue
+			var o := Vector2(c) * Q
+			var pts := []
+			var nrm := []
+			var hs := []
+			var lo := minf(minf(vals[5], vals[6]), minf(vals[9], vals[10]))
+			var hi := maxf(maxf(vals[5], vals[6]), maxf(vals[9], vals[10]))
+			# A near-flat square is kept within its own corner heights: an
+			# overshoot would put wobbles (and stray stripes) on a plateau.
+			# Sloped squares are left free, as a clamp there bends the slope
+			# and the stripe width jumps.
+			var clamp_it := hi - lo < 0.015
+			for j in OVERLAY_SUB + 1:
+				var v := float(j) / OVERLAY_SUB
+				for i in OVERLAY_SUB + 1:
+					var u := float(i) / OVERLAY_SUB
+					var rows: Array[float] = [0.0, 0.0, 0.0, 0.0]
+					var ders: Array[float] = [0.0, 0.0, 0.0, 0.0]
+					for r in 4:
+						var row: Array[float] = [vals[r * 4], vals[r * 4 + 1], vals[r * 4 + 2], vals[r * 4 + 3]]
+						rows[r] = _catmull(row, u)
+						ders[r] = _catmull_d(row, u)
+					var sh := _catmull(rows, v)
+					var dx := _catmull(ders, v) / Q
+					var dz := _catmull_d(rows, v) / Q
+					if clamp_it:
+						sh = clampf(sh, lo, hi)
+					var p := o + Vector2(u, v) * Q
+					pts.append(Vector3(p.x, maxf(sh, _planar(h, u, v)) + 0.002, p.y))
+					nrm.append(Vector3(-dx, 1.0, -dz).normalized())
+					hs.append(sh + 0.002)
+			for j in OVERLAY_SUB:
+				for i in OVERLAY_SUB:
+					var a0: int = j * (OVERLAY_SUB + 1) + i
+					var q: Array = [a0, a0 + 1, a0 + OVERLAY_SUB + 2, a0 + OVERLAY_SUB + 1]
+					for k in [0, 1, 2, 0, 2, 3]:
+						st.set_normal(nrm[q[k]])
+						st.set_uv2(Vector2(1.0, hs[q[k]]))
+						st.add_vertex(pts[q[k]])
 	if not any:
 		return null
-	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.name = "SculptFeltShape"
 	mi.mesh = HoleBuilder.kept_mesh(st)
 	mi.material_override = HoleBuilder.grain_material(felt)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # the slab under it casts
 	return mi
+
+
+## Sub-squares a side of the smooth felt over a square (18 triangles a square).
+const OVERLAY_SUB := 3
+
+
+## One flat triangle of the felt overlay, facing up, stripes from its own height.
+static func _overlay_tri(st: SurfaceTool, tri: Array[Vector3]) -> void:
+	# Front faces wind clockwise seen from above (cross product pointing down).
+	var n := (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalized()
+	if n.y > 0.0:
+		tri = [tri[0], tri[2], tri[1]]
+	else:
+		n = -n
+	for v in tri:
+		st.set_normal(n)
+		st.set_uv2(Vector2.ZERO)
+		st.add_vertex(v)
+
+
+## Corner heights of one region's squares: {fine corner: height}, cached.
+func _corner_grid(r: int) -> Dictionary:
+	var key := "grid%d" % r
+	var reg := _regions()
+	if reg.has(key):
+		return reg[key]
+	var grid := {}
+	for c in reg.list[r]:
+		if is_clipped(c) or cut_corner(c) >= 0:
+			continue
+		var h := heights(c)
+		grid[c] = h[NW]
+		grid[c + Vector2i(1, 0)] = h[NE]
+		grid[c + Vector2i(1, 1)] = h[SE]
+		grid[c + Vector2i(0, 1)] = h[SW]
+	reg[key] = grid
+	return grid
+
+
+## The 4 x 4 corner heights round square c (row by row from its north-west
+## neighbour); a corner beyond the region is extended in a straight line.
+static func _neighbourhood(grid: Dictionary, c: Vector2i) -> Array[float]:
+	var out: Array[float] = []
+	for j in range(-1, 3):
+		for i in range(-1, 3):
+			var k := c + Vector2i(i, j)
+			if grid.has(k):
+				out.append(float(grid[k]))
+				continue
+			var ci := clampi(i, 0, 1)
+			var cj := clampi(j, 0, 1)
+			var h0 := float(grid.get(c + Vector2i(ci, cj), 0.0))
+			out.append(2.0 * h0 - float(grid.get(c + Vector2i(ci - (i - ci), cj - (j - cj)), h0)))
+	return out
+
+
+## True when the 4 x 4 corner heights lie in one plane (no curve to smooth).
+static func _flat_around(v: Array[float]) -> bool:
+	for j in 4:
+		for i in 4:
+			var plane := v[0] + (v[1] - v[0]) * i + (v[4] - v[0]) * j
+			if absf(v[j * 4 + i] - plane) > 2e-4:
+				return false
+	return true
+
+
+static func _catmull(p: Array[float], t: float) -> float:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * (2.0 * p[1] + (p[2] - p[0]) * t + (2.0 * p[0] - 5.0 * p[1] + 4.0 * p[2] - p[3]) * t2 + (3.0 * p[1] - p[0] - 3.0 * p[2] + p[3]) * t3)
+
+
+## The slope of _catmull along t.
+static func _catmull_d(p: Array[float], t: float) -> float:
+	return 0.5 * ((p[2] - p[0]) + 2.0 * (2.0 * p[0] - 5.0 * p[1] + 4.0 * p[2] - p[3]) * t + 3.0 * (3.0 * p[1] - p[0] - 3.0 * p[2] + p[3]) * t * t)
+
+
+## Height of the slab's own two triangles (NW-NE-SE and NW-SE-SW) at (u, v).
+static func _planar(h: Array, u: float, v: float) -> float:
+	if u >= v:
+		return float(h[NW]) + u * (float(h[NE]) - float(h[NW])) + v * (float(h[SE]) - float(h[NE]))
+	return float(h[NW]) + v * (float(h[SW]) - float(h[NW])) + u * (float(h[SE]) - float(h[SW]))
 
 
 ## Regions of squares whose shared edges match exactly: {list: [[cells]], of: {cell: region}}.
@@ -783,7 +932,7 @@ func _exact(c: Vector2i, n: Vector2i, d: String) -> bool:
 	return absf(a[0] - b[0]) < 1e-5 and absf(a[1] - b[1]) < 1e-5
 
 
-func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_mat: Material, side_mat: Material) -> ArrayMesh:
+func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_mat: Material, side_mat: Material, layout: HoleLayout = null) -> ArrayMesh:
 	var top := SurfaceTool.new()
 	top.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sides := SurfaceTool.new()
@@ -833,7 +982,8 @@ func _region_mesh(list: Array, region: Dictionary, r: int, bottom_y: float, top_
 			var ec: Array = EDGE_CORNERS[d]
 			var a: Vector3 = p[ec[0]]
 			var b: Vector3 = p[ec[1]]
-			HoleBuilder._quad(sides, a, b, down.call(b), down.call(a), inside)
+			var joined := layout != null and edge_kind(c, d, layout) in ["square", "tile", "cross"]
+			HoleBuilder._quad(top if joined else sides, a, b, down.call(b), down.call(a), inside)
 	var mesh := ArrayMesh.new()
 	HoleBuilder.add_kept_surface(mesh, top, top_mat)
 	if mesh.get_surface_count() == 0:
@@ -950,7 +1100,7 @@ static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, centre: Ve
 const TRIM_OUT := 0.012
 const TRIM_BEVEL := 0.012
 const TRIM_DEPTH := 0.045
-func trim_mesh(mat: Material, only_cells := {}) -> MeshInstance3D:
+func trim_mesh(mat: Material, only_cells := {}, layout: HoleLayout = null) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var any := false
@@ -994,6 +1144,8 @@ func trim_mesh(mat: Material, only_cells := {}) -> MeshInstance3D:
 				var n: Vector2i = c + TileCatalog.DIR_VEC[d]
 				if has(n) and _exact(c, n, d):
 					continue   # joined to the next square: no edge to trim
+				if layout != null and edge_kind(c, d, layout) in ["square", "tile", "cross"]:
+					continue   # the floor carries on (a tile at the same height): a trim here stood proud as a light hairline
 				var ec: Array = EDGE_CORNERS[d]
 				ia = ec[0]
 				ib = ec[1]

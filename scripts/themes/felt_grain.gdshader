@@ -18,8 +18,8 @@ uniform vec4 line_color : source_color = vec4(0.55, 0.68, 0.38, 1.0);
 uniform float line_strength = 0.55;
 uniform float height_step = 0.06;   // a stripe every this much height (m)
 uniform float line_width = 0.025;   // stripe thickness (m)
-uniform float slope_start = 0.03;   // sin(slope) where stripes begin to show
-uniform float slope_full = 0.08;    // and where they are at full strength
+uniform float slope_start = 0.05;   // sin(slope) where stripes begin to show (0.03 until 2026-12-12: stray stripes on near-flat crests)
+uniform float slope_full = 0.10;    // and where they are at full strength
 uniform float fade_far = 10.0;      // stripes fade out by this distance (m)
 uniform bool level_light = true;    // light as if level, so slopes keep the felt colour
 
@@ -28,6 +28,11 @@ varying vec3 local_normal;
 
 void vertex() {
 	local_pos = VERTEX;
+	// Small floor's smooth felt carries the smooth surface's height in UV2
+	// (UV2.x = 1): stripes follow it, not the flat triangles drawn.
+	if (UV2.x > 0.5) {
+		local_pos.y = UV2.y;
+	}
 	local_normal = NORMAL;
 }
 
