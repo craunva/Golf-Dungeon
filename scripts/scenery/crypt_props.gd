@@ -267,7 +267,10 @@ static func skull(pm: PaletteMesher, xf: Transform3D, jaw := true, open := 0.0) 
 				var mid: Vector3 = ((q[0] as Vector3) + (q[2] as Vector3)) / 2.0
 				_face(pm, xf, q, Vector3(e.x, e.y, mid.z), "bone", 2, true)
 	# The inside of the head, seen through the sockets.
-	ellipsoid(pm, xf, Vector3(0, 0.025, -0.035), Vector3(0.072, 0.068, 0.075), "dark", 1, 5, 10, [], [], Callable(), true)
+	var was := pm.dim
+	pm.dim = was * 0.5
+	ellipsoid(pm, xf, Vector3(0, 0.025, -0.035), Vector3(0.072, 0.068, 0.075), "bone", 3, 5, 10, [], [], Callable(), true)
+	pm.dim = was
 	# A brow ridge over the sockets (catches the light). No cheekbones (Casey, 2026-12-12).
 	for sx in [-1.0, 1.0]:
 		tube(pm, xf, [on.call(sx * 0.014, 0.031, 0.001), on.call(sx * 0.04, 0.036, 0.003), on.call(sx * 0.066, 0.022, 0.001)],
