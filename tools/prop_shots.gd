@@ -65,6 +65,7 @@ func _run() -> void:
 		["head_side.png", Vector3(0.95, 1.05, -0.45), Vector3(0.5, 0.85, -0.05)],
 		["skeleton.png", Vector3(-1.6, 1.2, -2.6), Vector3(-2.2, 0.1, -1.6)],
 		["skull_front.png", Vector3(1.6 - 0.48 * 0.55, 0.2, -1.4 - 0.88 * 0.55), Vector3(1.6, 0.1, -1.4)],
+		["skull_macro.png", Vector3(1.6 - 0.48 * 0.3 + 0.08, 0.16, -1.4 - 0.88 * 0.3), Vector3(1.6, 0.13, -1.4)],
 		["skull_bones.png", Vector3(1.6, 0.75, -2.4), Vector3(1.9, 0.08, -1.5)],
 	]
 	for s in shots:
