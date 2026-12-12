@@ -188,16 +188,35 @@ static func skull(pm: PaletteMesher, xf: Transform3D, jaw := true, open := 0.0) 
 	for sx in [-1.0, 1.0]:
 		tube(pm, xf, [on.call(sx * 0.014, 0.031, 0.001), on.call(sx * 0.04, 0.036, 0.003), on.call(sx * 0.066, 0.022, 0.001)],
 				[0.006, 0.0085, 0.006], "bone", 4, 0)
-	# Eye sockets: big and round (charm over anatomy).
+	# Eye sockets: big and round (charm over anatomy), shaded from the bone
+	# at the rim to near black in the middle (Casey, 2026-12-12: a gradient,
+	# not solid black). Rings of vertices carry the shade.
+	var inv := xf.affine_inverse()
 	for sx in [-1.0, 1.0]:
 		var cx: float = sx * 0.039
 		var cy := 0.002
-		var rim := []
-		for i in 9:
-			var a := TAU * i / 9.0
-			rim.append(on.call(cx + cos(a) * 0.027, cy + sin(a) * 0.029))
-		var cpt: Vector3 = on.call(cx, cy)
-		_decal(pm, xf, cpt, rim, Vector3(sx * 0.35, 0.1, 1.0).normalized(), "dark", 3)
+		var rad := Vector2(0.027, 0.029)
+		var n := (xf.basis * Vector3(sx * 0.35, 0.1, 1.0)).normalized()
+		pm.shade = func(p: Vector3) -> float:
+			var l: Vector3 = inv * p
+			var d := Vector2((l.x - cx) / rad.x, (l.y - cy) / rad.y).length()
+			return lerpf(0.03, 0.75, pow(smoothstep(0.2, 1.0, d), 1.6))
+		var fr := [1.0, 0.78, 0.55, 0.3]
+		var rings := []
+		for f in fr:
+			var ring := []
+			for i in 12:
+				var a := TAU * i / 12.0
+				ring.append(xf * (on.call(cx + cos(a) * rad.x * f, cy + sin(a) * rad.y * f) as Vector3))
+			rings.append(ring)
+		for r in fr.size() - 1:
+			for i in 12:
+				var j := (i + 1) % 12
+				pm.face([rings[r][i], rings[r][j], rings[r + 1][j], rings[r + 1][i]], n, "bone", 3)
+		var c: Vector3 = xf * (on.call(cx, cy) as Vector3)
+		for i in 12:
+			pm.face([c, rings[fr.size() - 1][i], rings[fr.size() - 1][(i + 1) % 12]], n, "bone", 3)
+		pm.shade = Callable()
 	# The nose: an upside-down heart.
 	var nose := [Vector2(0, -0.022), Vector2(0.007, -0.03), Vector2(0.015, -0.05), Vector2(0.008, -0.058), Vector2(0, -0.053),
 			Vector2(-0.008, -0.058), Vector2(-0.015, -0.05), Vector2(-0.007, -0.03)]

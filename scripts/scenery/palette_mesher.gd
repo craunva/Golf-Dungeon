@@ -35,6 +35,9 @@ var noise := FastNoiseLite.new()
 var ao: Callable
 ## Extra shade on every face drawn while set (1 = none): recesses (CryptProps).
 var dim := 1.0
+## func(p: Vector3) -> float, a per-vertex brightness while set (gradients
+## such as eye sockets, CryptProps). Unset: none.
+var shade: Callable
 var main_st := SurfaceTool.new()
 var glow_st := SurfaceTool.new()
 var tris := 0
@@ -67,6 +70,8 @@ func face(pts: Array, n: Vector3, key: String, tone := 1, vary := 0.0) -> void:
 		var c := Color.WHITE
 		if not glow:
 			var k := lerpf(0.35, 1.0, ao.call(p, n) if ao.is_valid() else 1.0) * dim
+			if shade.is_valid():
+				k *= shade.call(p)
 			if vary > 0.0:
 				k *= 1.0 + vary * (noise.get_noise_3d(p.x * 0.55, p.y * 0.8, p.z * 0.55) * 1.3
 						+ noise.get_noise_3d(p.x * 2.1, p.y * 2.1, p.z * 2.1 + 60.0) * 0.5)
