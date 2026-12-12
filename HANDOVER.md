@@ -116,6 +116,7 @@ Each bullet says where the system lives and what you need to know before changin
 - `TileCatalog` defines footprints, floors (`mesh` grids for shaped floors, `holes`, `walls`) and sockets. `HoleLayout` joins sockets and decides rails and open drops. `HoleValidator.check(h, strict)` is strict for the generator and lax for custom holes.
 - `HoleBuilder.build(data, parent, theme, opts)` builds everything procedurally and finishes with `merge_static` (anything moving, transparent or meta `no_merge` stays separate). `opts.preview` is the quick workshop model. `bake_floor` / `release_bake` make the floor collision ahead of time (run director thread).
 - Slope lines: contour stripes from `felt_grain.gdshader` on shaped felt, small floor and ramps (always on, VR too).
+- One felt colour (Casey, 2026-12-12): every felt surface (slab tops, slope overlays, small floor, curved banks) uses `HoleBuilder.felt_material(theme)`, the grain shader lit as if level (`level_light`), so slopes never shade differently and tiles never show as squares; only the stripes show a slope. A theme with a felt texture (style test B) keeps its own material. `test_perf` checks it.
 
 ### Combat (`scripts/combat/*`)
 - `CombatRules` (plain data, host-only changes, `to_dict`): a round is a player phase (everyone putts at once), then an enemy phase (marked zones fire on resting balls), then new marks.

@@ -109,12 +109,12 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		baked = {}   # changed since (an edit), or not released yet
 	var pieces: Array[Mesh] = []
 	if baked.is_empty():
-		pieces = _floor_meshes(data, bottom, sculpt_layers, theme.material("felt"), theme.material("stone_light", 1), only)
+		pieces = _floor_meshes(data, bottom, sculpt_layers, felt_material(theme), theme.material("stone_light", 1), only)
 	else:
 		# Made without materials: felt on top, stone on the sides and below.
 		pieces.assign(baked.meshes)
 		for m in pieces:
-			m.surface_set_material(0, theme.material("felt"))
+			m.surface_set_material(0, felt_material(theme))
 			if m.get_surface_count() > 1:
 				m.surface_set_material(1, theme.material("stone_light", 1))
 	var piece_nodes: Array[MeshInstance3D] = []
@@ -1006,6 +1006,16 @@ static func grain_material(felt: Color) -> ShaderMaterial:
 	return m
 
 
+## The one material for every felt surface of a hole: flat slabs, slope
+## overlays, small floor and curved banks all share it, so tiles never differ
+## in colour (Casey, 2026-12-12). A theme with a felt texture (style test B)
+## keeps its textured material.
+static func felt_material(theme: HoleTheme) -> Material:
+	if theme.textures.has("felt"):
+		return theme.material("felt")
+	return grain_material(theme.palette.felt)
+
+
 static func _felt_overlay(tile: Dictionary, wc: Vector3i, n: int, theme: HoleTheme) -> MeshInstance3D:
 	var c := Vector2(wc.x, wc.z) * TileCatalog.CELL
 	var half := TileCatalog.CELL / 2
@@ -1031,7 +1041,7 @@ static func _felt_overlay(tile: Dictionary, wc: Vector3i, n: int, theme: HoleThe
 	var mi := MeshInstance3D.new()
 	mi.name = "FeltShape"
 	mi.mesh = kept_mesh(st)
-	mi.material_override = grain_material(theme.palette.felt)
+	mi.material_override = felt_material(theme)
 	# 2 mm over the slab, which casts the same shadow: no extra shadow pass.
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -1063,7 +1073,7 @@ static func _slope_overlay(corners: Array, heights: Array[float], theme: HoleThe
 	var mi := MeshInstance3D.new()
 	mi.name = "FeltSlope"
 	mi.mesh = kept_mesh(st)
-	mi.material_override = grain_material(theme.palette.felt)
+	mi.material_override = felt_material(theme)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 

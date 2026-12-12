@@ -32,6 +32,8 @@ func _run() -> void:
 	await _test_zone_reuse()
 	_test_shadow_quality()
 	_test_pictures_ahead()
+	for path in ["res://holes/tile_showroom.json", "res://holes/sculpt_sampler.json", "res://holes/curve_sampler.json"]:
+		_test_one_felt(HoleData.load_json(path))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -147,13 +149,38 @@ func _test_merge_keeps_everything(h: HoleData) -> void:
 		var m: Material = (n as MeshInstance3D).material_override
 		if m is ShaderMaterial and (m as ShaderMaterial).shader == HoleBuilder.GRAIN_SHADER:
 			grain_seen = true
-			grain_ok = grain_ok and (n as MeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
-					and (n as Node3D).transform == Transform3D.IDENTITY
+			grain_ok = grain_ok and (n as Node3D).transform == Transform3D.IDENTITY
 	var had_grain := plain.find_children("*", "MeshInstance3D", true, false).any(func(m): return m.material_override is ShaderMaterial 			and m.material_override.shader == HoleBuilder.GRAIN_SHADER)
 	if had_grain:
-		_check(grain_seen and grain_ok, "%s: the slope-line overlays merge in hole space and cast no shadow" % h.hole_name)
+		_check(grain_seen and grain_ok, "%s: the felt (slope-line shader) merges in hole space" % h.hole_name)
 	plain.free()
 	merged.free()
+
+
+## Casey (2026-12-12): every floor tile the same colour, only the slope
+## stripes differ. Every felt surface (slab tops, slope overlays, small floor,
+## curved banks) uses the one felt material, lit as if level.
+func _test_one_felt(h: HoleData) -> void:
+	var holder := _build(h, false)
+	var felt := HoleBuilder.felt_material(_theme)
+	var seen := 0
+	var odd: Array[String] = []
+	for n in holder.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var nm := String(mi.name)
+		var mat: Material = null
+		if mi.mesh != null and mi.mesh.resource_name in ["Slab", "Sculpt", "Deck"]:
+			mat = mi.get_active_material(0)   # felt on top, stone on the sides
+		elif nm in ["FeltShape", "FeltSlope", "SculptFeltShape", "BankFelt"]:
+			mat = mi.material_override
+		else:
+			continue
+		seen += 1
+		if mat != felt:
+			odd.append(nm)
+	_check(seen > 0 and odd.is_empty(), "%s: all %d felt surfaces share one material %s" % [h.hole_name, seen, odd])
+	_check(felt is ShaderMaterial and (felt as ShaderMaterial).get_shader_parameter("level_light") != false, "%s: the felt is lit as if level (slopes keep its colour)" % h.hole_name)
+	holder.free()
 
 
 func _test_moving_parts_still_move() -> void:

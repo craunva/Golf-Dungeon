@@ -6,6 +6,10 @@
 // small floor (design doc "Desktop putting feel": slope hints are part of the
 // map, the same for desktop and VR). Works in the mesh's own space, so the
 // workshop's scaled tabletop model shows the same lines as life size.
+// Since 2026-12-12 this is the one felt material for every floor surface,
+// flat slabs included, and it is lit as if level everywhere (Casey: every
+// tile the same colour, only the stripes show a slope). Lit by the real
+// normal, each 2 m tile's slope gave it its own shade and the grid showed.
 shader_type spatial;
 render_mode cull_back;
 
@@ -17,6 +21,7 @@ uniform float line_width = 0.025;   // stripe thickness (m)
 uniform float slope_start = 0.03;   // sin(slope) where stripes begin to show
 uniform float slope_full = 0.08;    // and where they are at full strength
 uniform float fade_far = 10.0;      // stripes fade out by this distance (m)
+uniform bool level_light = true;    // light as if level, so slopes keep the felt colour
 
 varying vec3 local_pos;
 varying vec3 local_normal;
@@ -57,5 +62,8 @@ void fragment() {
 		a *= 1.0 - smoothstep(fade_far * 0.6, fade_far, length(VERTEX));
 	}
 	ALBEDO = mix(felt_color.rgb, line_color.rgb, a * line_strength);
+	if (level_light) {
+		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	}
 	ROUGHNESS = 0.95;
 }

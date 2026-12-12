@@ -650,5 +650,5 @@ static func _build_bank(walls: StaticBody3D, o: Dictionary, s: PackedVector2Arra
 	var mi := MeshInstance3D.new()
 	mi.name = "BankFelt"
 	mi.mesh = HoleBuilder.kept_mesh(st)
-	mi.material_override = theme.material("felt", 2)   # a touch lighter, so the bank reads
+	mi.material_override = HoleBuilder.felt_material(theme)   # same felt as the floor (Casey, 2026-12-12)
 	bank.add_child(mi)
