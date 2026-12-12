@@ -303,7 +303,7 @@ func _niche(c: Vector2i, d: Vector2i) -> void:
 	var along := Vector3(d.y, 0, -d.x)
 	var e := Vector3(c.x * 2.0 + d.x, floor_y, c.y * 2.0 + d.y)
 	var xf := Transform3D(Basis(along, Vector3.UP, out), e + out * CryptProps._Z0)
-	CryptProps.wall_niche(self, xf, true, true, true)
+	CryptProps.wall_niche(self, xf, true, true)
 	niche_edges[[c, d]] = true
 	niches += 1
 	niche_spots.append([e, out])

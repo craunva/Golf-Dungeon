@@ -184,9 +184,8 @@ static func skull(pm: PaletteMesher, xf: Transform3D, jaw := true, open := 0.0) 
 		return z
 	var on := func(x: float, y: float, lift := 0.0025) -> Vector3:
 		return Vector3(x, y, front.call(x, y) + lift)
-	# Cheekbones and a brow ridge round the sockets (they catch the light).
+	# A brow ridge over the sockets (catches the light). No cheekbones (Casey, 2026-12-12).
 	for sx in [-1.0, 1.0]:
-		ellipsoid(pm, xf, Vector3(sx * 0.064, -0.03, 0.058), Vector3(0.024, 0.017, 0.03), "bone", 0, 3, 6)
 		tube(pm, xf, [on.call(sx * 0.014, 0.031, 0.001), on.call(sx * 0.04, 0.036, 0.003), on.call(sx * 0.066, 0.022, 0.001)],
 				[0.006, 0.0085, 0.006], "bone", 4, 0)
 	# Eye sockets: big and round (charm over anatomy).
@@ -344,23 +343,12 @@ static func sleeping_skeleton(pm: PaletteMesher, xf: Transform3D, pillow := true
 			ellipsoid(pm, xf, tip, Vector3.ONE * 0.008, "bone", 0, 2, 5)
 
 
-## Three floating Zs (warm glow) rising from (0,0,0) up and to +x.
-static func snore(pm: PaletteMesher, xf: Transform3D, s := 1.0) -> void:
-	for i in 3:
-		var k: float = s * (0.6 + i * 0.25)
-		var o := Vector3(i * 0.05, i * 0.09, 0) * s
-		var zx := xf * Transform3D(Basis(Vector3.BACK, 0.18 * (i - 1)).scaled(Vector3.ONE * k), o)
-		for bar in [[Vector3(0, 0.03, 0), Vector3(0.05, 0.008, 0.008), 0.0], [Vector3(0, -0.03, 0), Vector3(0.05, 0.008, 0.008), 0.0],
-				[Vector3(0, 0, 0), Vector3(0.07, 0.008, 0.008), 0.876]]:
-			pm.box(zx * Transform3D(Basis(Vector3.BACK, bar[2]), bar[0]), bar[1], "flame_core", 0)
-
-
 ## The crypt wall niche (see the frame at the top): dressed stone courses, a
 ## projecting sill, a lintel with a little rune plaque, a dark recess with
 ## rounded top corners, and the skeleton asleep in it. `candle` adds a stub
-## at its feet, `zzz` its snore, `glow` a soft halo round the candle (the
+## at its feet, `glow` a soft halo round the candle (the
 ## glow surface: a second, transparent draw).
-static func wall_niche(pm: PaletteMesher, xf: Transform3D, candle := true, zzz := true, glow := false) -> void:
+static func wall_niche(pm: PaletteMesher, xf: Transform3D, candle := true, glow := false) -> void:
 	var rng := pm.rng
 	var f := xf * Transform3D(Basis.IDENTITY, Vector3(0, 0, -_Z0))   # wall line frame
 	var hx := NICHE_SIZE.x / 2.0
@@ -432,5 +420,3 @@ static func wall_niche(pm: PaletteMesher, xf: Transform3D, candle := true, zzz :
 		pm.lathe(Transform3D(f.basis, cp), [Vector2(0.03, 0.0), Vector2(0.026, 0.05), Vector2(0.024, 0.065), Vector2(0.0, 0.07)], "wax", 6)
 		pm.lathe(Transform3D(f.basis, cp), [Vector2(0.05, 0.0), Vector2(0.05, 0.008), Vector2(0.0, 0.01)], "wax", 6)
 		pm.flame(cp + f.basis * Vector3(0, 0.07, 0), 0.07, 0.035, 0.45 if glow else 0.0)
-	if zzz:
-		snore(pm, f * Transform3D(Basis.IDENTITY, Vector3(0.4, y0 + 0.33, -0.12)), 1.0)

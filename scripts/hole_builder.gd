@@ -1671,7 +1671,7 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 				"crypt_niche":
 					# Faces +z at r = 0 (towards a tee south of it); solid like a wall.
 					at = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
-					CryptProps.wall_niche(pm, at, true, true)
+					CryptProps.wall_niche(pm, at, true)
 					var cs := CollisionShape3D.new()
 					var bs := BoxShape3D.new()
 					bs.size = CryptProps.NICHE_SIZE

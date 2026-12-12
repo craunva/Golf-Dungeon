@@ -39,7 +39,7 @@ func _test_budget() -> void:
 	var niche := _tris(func(pm): CryptProps.wall_niche(pm, Transform3D.IDENTITY))
 	var skull := _tris(func(pm): CryptProps.floor_skull(pm, Transform3D.IDENTITY))
 	_check(skel < 5000 and niche < 6500 and skull < 900, "triangles: skeleton %d, niche with skeleton %d, skull %d" % [skel, niche, skull])
-	# The niche (with its candle and snore) draws nothing on the glow surface
+	# The niche (with its candle) draws nothing on the glow surface
 	# unless asked, so in a hole it costs no transparent draw.
 	var pm := PaletteMesher.new(3)
 	CryptProps.wall_niche(pm, Transform3D.IDENTITY)
