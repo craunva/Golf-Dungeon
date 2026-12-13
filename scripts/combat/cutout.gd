@@ -7,8 +7,11 @@ extends StaticBody3D
 ## the whole node by the object's `r`.
 ##
 ## For the ball it is a thin flat board with rail bounce (70%,
-## `BallPhysics.wall_material`) as wide as the picture's foot, so a ball
-## glancing off its face or edge goes where a rail would send it.
+## `BallPhysics.wall_material`) cut to the picture's outline (the convex hull
+## of the painted silhouette, `outline`), so a ball glancing off its face or
+## edge goes where a rail would send it, and a ball in the air meets it as
+## high as the picture stands (Casey, 2026-12-13: it used to be a 0.3 m box
+## under pictures 0.5-0.8 m tall, so a jumping ball flew through the top).
 ##
 ## A ball hitting it tips it over away from the ball; it crumbles into
 ## cardboard scraps and is gone, so it never becomes a bump for later shots
@@ -19,10 +22,15 @@ extends StaticBody3D
 ## Our own ball (not a puppet) touched it. CombatPlay records the knockdown.
 signal hit(cutout: Cutout, ball: GolfBall)
 
-## The board the ball bounces off: height and thickness (width per kind).
-const HEIGHT := 0.3
+## The board's thickness (its outline follows the picture, `outline`).
 const THICKNESS := 0.04
-## Board width per kind (the picture's silhouette near the floor).
+## The touch sensor reaches this much past the board on every side.
+const TOUCH_GROW := 0.015
+## The picture's bottom edge sits this far above the floor, on the foot.
+const LIFT := 0.035
+## The wooden foot's height.
+const FOOT_HEIGHT := 0.04
+## Foot width per kind (the picture's silhouette near the floor).
 const BODY_WIDTH := {CombatRules.SLIME: 0.44, CombatRules.CASTER: 0.42, CombatRules.PATROLLER: 0.4,
 		CombatRules.SHIELD: 0.9, CombatRules.BOWLER: 0.5}
 ## Picture width in metres (0.5 unless listed); height follows the picture's aspect.
@@ -59,16 +67,102 @@ static func make(id: int, enemy_kind: String) -> Cutout:
 	c.physics_material_override = BallPhysics.wall_material()
 	var cs := CollisionShape3D.new()
 	cs.name = "Board"
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(body_width(enemy_kind), HEIGHT, THICKNESS)
-	cs.shape = shape
-	cs.position.y = HEIGHT / 2
+	cs.shape = board_shape(enemy_kind)
 	c.add_child(cs)
 	return c
 
 
 static func body_width(enemy_kind: String) -> float:
 	return float(BODY_WIDTH.get(enemy_kind, 0.44))
+
+
+## Picture size in metres (width, height) for a kind.
+static func picture_size(enemy_kind: String) -> Vector2:
+	var wide := float(WIDTHS.get(enemy_kind, WIDTH))
+	return Vector2(wide, wide * float(GRID_HEIGHT.get(enemy_kind, 128)) / 128.0)
+
+
+## How tall the cutout stands (m): the top of its painted silhouette.
+static func height_of(enemy_kind: String) -> float:
+	var top := 0.0
+	for p in outline(enemy_kind):
+		top = maxf(top, p.y)
+	return top
+
+
+static var _outlines := {}   # kind -> PackedVector2Array
+static var _outlines_lock := Mutex.new()
+
+
+## The board's outline in the cutout's local x (across) and y (up), metres:
+## the convex hull of the painted picture's opaque pixels and the foot.
+## Worked out once per kind from the same paint (any thread).
+static func outline(enemy_kind: String) -> PackedVector2Array:
+	_outlines_lock.lock()
+	var have: bool = _outlines.has(enemy_kind)
+	var out: PackedVector2Array = _outlines.get(enemy_kind, PackedVector2Array())
+	_outlines_lock.unlock()
+	if have:
+		return out
+	_images_lock.lock()
+	var images: Array = _images.get(enemy_kind, [])
+	_images_lock.unlock()
+	if images.is_empty():
+		images = paint_images(enemy_kind)
+		_images_lock.lock()
+		_images[enemy_kind] = images
+		_images_lock.unlock()
+	var img: Image = images[0]
+	var size := picture_size(enemy_kind)
+	var w := img.get_width()
+	var h := img.get_height()
+	var pts := PackedVector2Array()
+	var half_foot := body_width(enemy_kind) / 2
+	pts.append(Vector2(-half_foot, 0.0))
+	pts.append(Vector2(half_foot, 0.0))
+	pts.append(Vector2(-half_foot, FOOT_HEIGHT))
+	pts.append(Vector2(half_foot, FOOT_HEIGHT))
+	# Leftmost and rightmost opaque pixel of each row (both pixel edges).
+	for y in range(0, h, PAINT_SCALE):
+		var left := -1
+		for x in w:
+			if img.get_pixel(x, y).a > 0.5:
+				left = x
+				break
+		if left < 0:
+			continue
+		var right := left
+		for x in range(w - 1, left, -1):
+			if img.get_pixel(x, y).a > 0.5:
+				right = x
+				break
+		for yy in [y, mini(h, y + PAINT_SCALE)]:
+			var py := LIFT + size.y * (1.0 - float(yy) / h)
+			pts.append(Vector2((float(left) / w - 0.5) * size.x, py))
+			pts.append(Vector2((float(right + 1) / w - 0.5) * size.x, py))
+	out = Geometry2D.convex_hull(pts)
+	if out.size() > 1 and out[0] == out[out.size() - 1]:
+		out.remove_at(out.size() - 1)   # convex_hull closes the loop
+	_outlines_lock.lock()
+	_outlines[enemy_kind] = out
+	_outlines_lock.unlock()
+	return out
+
+
+## The board's collision: the outline as a thin slab. `grow` widens it on
+## every side (the touch sensor).
+static func board_shape(enemy_kind: String, grow := 0.0) -> ConvexPolygonShape3D:
+	var pts := PackedVector3Array()
+	var half_z := THICKNESS / 2 + grow
+	for p in outline(enemy_kind):
+		for g in ([Vector2.ZERO] if grow == 0.0 else [Vector2(-grow, -grow), Vector2(grow, -grow), Vector2(-grow, grow), Vector2(grow, grow)]):
+			var q: Vector2 = p + g
+			q.y = maxf(q.y, 0.0)
+			pts.append(Vector3(q.x, q.y, -half_z))
+			pts.append(Vector3(q.x, q.y, half_z))
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = pts
+	return shape
 
 
 func _ready() -> void:
@@ -78,10 +172,7 @@ func _ready() -> void:
 	area.collision_mask = 2 if collision_layer != 0 else 0   # the ball (not on a stripped model)
 	area.monitorable = false
 	var acs := CollisionShape3D.new()
-	var ashape := BoxShape3D.new()
-	ashape.size = Vector3(body_width(kind) + 0.03, HEIGHT, THICKNESS + 0.03)
-	acs.shape = ashape
-	acs.position.y = HEIGHT / 2
+	acs.shape = board_shape(kind, TOUCH_GROW)
 	area.add_child(acs)
 	area.body_entered.connect(_on_body)
 	add_child(area)
@@ -126,9 +217,8 @@ static func _wood_material() -> StandardMaterial3D:
 func _build_visual() -> void:
 	var tex: Array = textures(kind)
 	var front: ImageTexture = tex[0]
-	var wide := float(WIDTHS.get(kind, WIDTH))
-	var size := Vector2(wide, wide * front.get_height() / float(front.get_width()))
-	var lift := 0.035
+	var size := picture_size(kind)
+	var lift := LIFT
 	for side in 2:
 		var q := MeshInstance3D.new()
 		q.name = "Front" if side == 0 else "Back"
@@ -148,9 +238,9 @@ func _build_visual() -> void:
 	# (one draw; Quest pass 3, 2026-12-10).
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var foot_xf := Transform3D(Basis(), Vector3(0, 0.02, 0))
+	var foot_xf := Transform3D(Basis(), Vector3(0, FOOT_HEIGHT / 2, 0))
 	var strut_xf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12)), Vector3(0, lift + size.y * 0.27, -0.05))
-	for part in [[Vector3(body_width(kind), 0.04, THICKNESS), foot_xf], [Vector3(0.03, size.y * 0.55, 0.02), strut_xf]]:
+	for part in [[Vector3(body_width(kind), FOOT_HEIGHT, THICKNESS), foot_xf], [Vector3(0.03, size.y * 0.55, 0.02), strut_xf]]:
 		var a: Array = HoleBuilder._box_arrays(part[0])
 		var xf: Transform3D = part[1]
 		var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
@@ -312,6 +402,7 @@ static func prepare(kinds: Array) -> void:
 		_images_lock.lock()
 		_images[k] = images
 		_images_lock.unlock()
+		outline(k)   # the board's collision outline, from the same paint
 
 
 ## The front picture and the cardboard back of a kind (pure image work,

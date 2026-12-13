@@ -138,6 +138,7 @@ Each bullet says where the system lives and what you need to know before changin
   Zones hug the floor and stop at rails (`reach`, 48 spokes).
 - Heal spot (green, charges), Mead Horn (heals the collector), Brazier (heals everyone; handcrafted holes only). They only heal.
 - `Cutout` (StaticBody3D): a thin board with rail bounce, pictures painted in code (`paint_images`; `prepare(kinds)` paints ahead on the director's thread). Knocked down by a ball, then it crumbles. Two pictures plus a one-mesh stand; only the front casts a shadow.
+  - Its collision (and touch sensor, 1.5 cm bigger) is the convex hull of the painted silhouette plus the foot (`outline`, cached per kind, warmed in `prepare`), 4 cm thick, so it is as tall as the picture: slime 0.46 m, caster 0.71, patroller 0.72, shield 0.63, bowler 0.78 (Casey, 2026-12-13: it was a 0.3 m box, so balls in the air flew through the top half). The hull fills gaps such as between the patroller's spear and head. Fast rolling balls (up to 12 m/s) do not tunnel. The planner's height is `Cutout.height_of`.
 - `CombatReferee` runs the rules over time: settle 0.4 s, `enemy_phase_time` 1.1 s, last-golfer timer 30 s (90 s walk allowance in connected runs).
 - `CombatPlay` is the glue on every hole: cutouts, zones, cairns, the HUD lines, streaming balls in co-op, R restarts a solo hole.
 - Troll Hall (`holes/combat_puzzle.json`, `tools/make_combat_puzzle.gd --play`): a combat puzzle hole where the order you knock enemies over matters.

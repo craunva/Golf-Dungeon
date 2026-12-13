@@ -26,6 +26,7 @@ func _run() -> void:
 	_test_hole_objects()
 	_test_generator()
 	_test_pictures()
+	await _test_board_height()
 	await _test_live()
 	await _test_seam_lane()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -216,6 +217,55 @@ func _test_pictures() -> void:
 				foot += 1
 		_check(img.get_pixel(0, 0).a < 0.1 and foot > img.get_width() / 8,
 				"%s picture: clear corner, painted down to its foot" % kind)
+
+
+## The board the ball meets is as tall as the picture (Casey, 2026-12-13: a
+## jumping ball flew through the top half of a cutout): a ball in the air
+## just under the picture's top bounces back, one just over it flies past.
+func _test_board_height() -> void:
+	var floor := StaticBody3D.new()
+	var fcs := CollisionShape3D.new()
+	var fbox := BoxShape3D.new()
+	fbox.size = Vector3(6, 0.1, 6)
+	fcs.shape = fbox
+	floor.add_child(fcs)
+	floor.position = Vector3(40, -0.05, 0)
+	root.add_child(floor)
+	for kind in HoleBuilder.ENEMY_TYPES:
+		var top := Cutout.height_of(kind)
+		var pic := Cutout.picture_size(kind)
+		_check(top > 0.45 and top <= Cutout.LIFT + pic.y + 0.001,
+				"%s board stands %.2f m, up to its picture's top (picture %.2f m)" % [kind, top, Cutout.LIFT + pic.y])
+		var c := Cutout.make(0, kind)
+		c.position = Vector3(40, 0, 0)
+		root.add_child(c)
+		var under := await _air_shot(top - 0.06)
+		var over := await _air_shot(top + 0.03)
+		_check(not under and over, "%s: a flying ball just under its top bounces off, just over flies past" % kind)
+		c.queue_free()
+	floor.queue_free()
+	await physics_frame
+
+
+## Fires a ball level at a cutout at (40, 0, 0) from in front at height
+## `h` (6 m/s): true when it got through to the far side.
+func _air_shot(h: float) -> bool:
+	var ball := GolfBall.new()
+	ball.out_of_bounds_y = -5.0
+	root.add_child(ball)
+	ball.place(Vector3(40, 0, 0.35))
+	for i in 3:
+		await physics_frame
+	ball.putt(Vector3(0, 0, -1), 6.0, 20.0)
+	ball.global_position.y = h + 0.0125 + GolfBall.RADIUS   # it falls ~1 cm on the way
+	for i in 40:
+		await physics_frame
+		if ball.global_position.z < -0.3 or ball.linear_velocity.z > 0.5:
+			break
+	var through := ball.global_position.z < -0.1
+	ball.queue_free()
+	await physics_frame
+	return through
 
 
 func _test_live() -> void:

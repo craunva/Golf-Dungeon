@@ -778,7 +778,7 @@ static func _object_height(o: Dictionary) -> float:
 		"gate":
 			return MovingPart.GATE_HEIGHT + float(params.get("lift", 0.35))
 		"slime", "caster", "patroller", "shield_wall", "troll_bowler":
-			return Cutout.HEIGHT
+			return Cutout.height_of(o.type)
 		"curve_wall":
 			return CurveWall.height_of(o)
 	return 1.0
