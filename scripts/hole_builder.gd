@@ -235,6 +235,12 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				_add_wall(walls, data.tiles[s.tile], seg[0], seg[1], theme)
 			continue
 		var tile: Dictionary = data.tiles[s.tile]
+		var tdef := TileCatalog.get_def(tile.t)
+		var beyond := layout.cells2.has(Vector2i(s.cell.x, s.cell.z) + TileCatalog.DIR_VEC[s.d])
+		# A curved tile's outer sides behind its arc: no straight rail unless
+		# floor carries on beyond (then the rail keeps it off the cut corner).
+		if TileCatalog.curve_side(tdef, TileCatalog.rotate_dir(s.d, -int(tile.r))) and not beyond:
+			continue
 		var center := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL
 		var dv: Vector2i = TileCatalog.DIR_VEC[s.d]
 		var n := Vector2(dv)
@@ -243,8 +249,30 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		var mid := center + n * (half - t / 2)
 		var a := mid + tan * half
 		var b := mid - tan * half
+		var ends := [a - tan * (t / 2), b + tan * (t / 2)]
+		# A tile whose floor is cut off by a straight bank (corner, diagonal):
+		# its rails stop where they meet the cut, none behind it.
+		var cut := floor_cut(tdef)
+		if not cut.is_empty() and not beyond:
+			var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
+			var ca: Vector2 = origin + TileCatalog.rotate_point(cut.a, tile.r)
+			var cb: Vector2 = origin + TileCatalog.rotate_point(cut.b, tile.r)
+			var keep: Vector2 = origin + TileCatalog.rotate_point(cut.keep, tile.r)
+			var cn := (cb - ca).orthogonal().normalized()
+			if cn.dot(keep - ca) < 0.0:
+				cn = -cn
+			var fa := cn.dot(a - ca)
+			var fb := cn.dot(b - ca)
+			if fa <= 0.001 and fb <= 0.001:
+				continue
+			if fa < 0.0:
+				a = a.lerp(b, fa / (fa - fb))
+				ends = [ends[1]]
+			elif fb < 0.0:
+				b = b.lerp(a, fb / (fb - fa))
+				ends = [ends[0]]
 		_add_wall(walls, tile, a, b, theme)
-		for p in [a - tan * (t / 2), b + tan * (t / 2)]:
+		for p in ends:
 			var key := Vector2i(roundi(p.x * 100), roundi(p.y * 100))
 			if not posts.has(key):
 				posts[key] = true
@@ -780,6 +808,11 @@ static func _floor_meshes(data: HoleData, bottom: float, sculpt_layers: Array[Sc
 			if def.get("mesh", 1) > 1:
 				out.append(_shaped_slab_mesh(tile, wc, def.mesh, bottom, top_mat, side_mat))
 				out[-1].resource_name = "Slab"
+			elif def.has("curve") or not floor_cut(def).is_empty():
+				var cm := _curve_slab_mesh(tile, wc, bottom, top_mat, side_mat)
+				if cm:
+					cm.resource_name = "Slab"
+					out.append(cm)
 			else:
 				var corners := _cell_corners(wc)
 				var heights: Array[float] = []
@@ -910,6 +943,110 @@ static func _cell_corners(wc: Vector3i) -> Array[Vector2]:
 	var h := TileCatalog.CELL / 2
 	# Clockwise seen from above (-Y looks down): nw, ne, se, sw.
 	return [c + Vector2(-h, -h), c + Vector2(h, -h), c + Vector2(h, h), c + Vector2(-h, h)]
+
+
+## A curved tile's cell, its floor ending at the arc: the cell square cut to
+## the disc round the tile's inner corner (out to the rail's outer face), as
+## a flat prism. Null if nothing of the cell is inside.
+const CURVE_FLOOR_SEGMENTS := 96
+
+static func _curve_slab_mesh(tile: Dictionary, wc: Vector3i, bottom_y: float, top_mat: Material, side_mat: Material) -> ArrayMesh:
+	var def := TileCatalog.get_def(tile.t)
+	var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
+	var disc := PackedVector2Array()
+	var arc := TileCatalog.curve_arc(def)
+	if not arc.is_empty():
+		var centre: Vector2 = origin + TileCatalog.rotate_point(arc.centre, tile.r)
+		var radius: float = float(arc.radius) / cos(PI / CURVE_FLOOR_SEGMENTS)   # chords reach the true circle
+		for i in CURVE_FLOOR_SEGMENTS:
+			var a := TAU * i / CURVE_FLOOR_SEGMENTS
+			disc.append(centre + Vector2(cos(a), sin(a)) * radius)
+	else:
+		# A straight cut: the big square on the keep side of the line.
+		var cut := floor_cut(def)
+		var ca: Vector2 = origin + TileCatalog.rotate_point(cut.a, tile.r)
+		var cb: Vector2 = origin + TileCatalog.rotate_point(cut.b, tile.r)
+		var keep: Vector2 = origin + TileCatalog.rotate_point(cut.keep, tile.r)
+		var along := (cb - ca).normalized()
+		var cn := along.orthogonal()
+		if cn.dot(keep - ca) < 0.0:
+			cn = -cn
+		var big := TileCatalog.CELL * 4
+		disc = PackedVector2Array([ca - along * big, ca + along * big, ca + along * big + cn * big, ca - along * big + cn * big])
+	var square := PackedVector2Array(_cell_corners(wc))
+	var cut := Geometry2D.intersect_polygons(square, disc)
+	if cut.is_empty():
+		return null
+	var poly: PackedVector2Array = cut[0]
+	if Geometry2D.is_polygon_clockwise(poly):
+		poly.reverse()
+	var y: float = tile.y * TileCatalog.STEP
+	var tris := Geometry2D.triangulate_polygon(poly)
+	var mid := Vector3.ZERO
+	for p in poly:
+		mid += Vector3(p.x, (y + bottom_y) / 2, p.y) / poly.size()
+	var mesh := ArrayMesh.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, tris.size(), 3):
+		_tri(st, Vector3(poly[tris[i]].x, y, poly[tris[i]].y), Vector3(poly[tris[i + 1]].x, y, poly[tris[i + 1]].y),
+				Vector3(poly[tris[i + 2]].x, y, poly[tris[i + 2]].y), mid, true)
+	add_kept_surface(mesh, st, top_mat)
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, tris.size(), 3):
+		_tri(st, Vector3(poly[tris[i]].x, bottom_y, poly[tris[i]].y), Vector3(poly[tris[i + 1]].x, bottom_y, poly[tris[i + 1]].y),
+				Vector3(poly[tris[i + 2]].x, bottom_y, poly[tris[i + 2]].y), mid, false)
+	for i in poly.size():
+		var a := poly[i]
+		var b := poly[(i + 1) % poly.size()]
+		_quad(st, Vector3(a.x, y, a.y), Vector3(a.x, bottom_y, a.y), Vector3(b.x, bottom_y, b.y), Vector3(b.x, y, b.y), mid)
+	add_kept_surface(mesh, st, side_mat)
+	return mesh
+
+
+## Tiles whose floor ends at a straight bank rail: the line of the rail's
+## back face, local metres, and a point on the floor side. {} for others.
+## The corner tile's bank block (def `bank`) and the diagonal bank (def
+## `cut`: which of its `walls`; `keep`) (Casey, 2026-12-13: no floor or
+## corner left behind a bank).
+static func floor_cut(def: Dictionary) -> Dictionary:
+	var a := Vector2.ZERO
+	var b := Vector2.ZERO
+	var keep := Vector2.ZERO
+	var bank: String = def.get("bank", "")
+	if bank != "":
+		var sx := -1.0 if bank.contains("w") else 1.0
+		var sz := -1.0 if bank.contains("n") else 1.0
+		var half := TileCatalog.CELL / 2
+		var t := WALL_THICKNESS
+		a = Vector2(sx * (half - BANK_LEG - t / 2), sz * (half - t))
+		b = Vector2(sx * (half - t), sz * (half - BANK_LEG - t / 2))
+	elif def.has("cut"):
+		var w: Array = def.walls[int(def.cut)]
+		a = w[0]
+		b = w[1]
+		keep = def.get("keep", Vector2.ZERO)
+	else:
+		return {}
+	var n := (b - a).orthogonal().normalized()
+	if n.dot(keep - a) > 0.0:
+		n = -n   # away from the floor
+	return {"a": a + n * WALL_THICKNESS / 2, "b": b + n * WALL_THICKNESS / 2, "keep": keep}
+
+
+## One triangle facing up (`up`) or down, whatever order its points come in.
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, _mid: Vector3, up: bool) -> void:
+	# Same winding as _quad: the cross product points into the solid, the
+	# normal out of it.
+	var n := (b - a).cross(c - a)
+	if (n.y < 0.0) != up:
+		var t := b
+		b = c
+		c = t
+	st.set_normal(Vector3.UP if up else Vector3.DOWN)
+	for v in [a, b, c]:
+		st.add_vertex(v)
 
 
 ## Closed slab with a free top (one height per corner) and a flat bottom at
@@ -1347,12 +1484,13 @@ static func _add_box(body: Node3D, size: Vector3, xf: Transform3D, mat: Material
 const CURVE_SEGMENTS := 32
 
 static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: String, theme: HoleTheme) -> void:
-	var half := TileCatalog.CELL / 2
 	var sx := -1.0 if corner.contains("w") else 1.0
 	var sz := -1.0 if corner.contains("n") else 1.0
-	var centre := Vector2(-sx * half, -sz * half)   # inner corner, local
-	var r_in := TileCatalog.CELL - WALL_THICKNESS
-	var r_out := TileCatalog.CELL
+	var arc := TileCatalog.curve_arc(TileCatalog.get_def(tile.t))
+	var centre: Vector2 = arc.centre   # inner corner, local
+	var r_out: float = arc.radius
+	var r_in := r_out - WALL_THICKNESS
+	var segments := CURVE_SEGMENTS * maxi(1, roundi(r_out / TileCatalog.CELL))
 	var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
 	var floor_y := HoleLayout.floor_height(tile, origin)
 	var sink := 0.05
@@ -1365,8 +1503,8 @@ static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: Strin
 		a1 += TAU if a1 < a0 else -TAU
 	var inner: Array[Vector3] = []
 	var outer: Array[Vector3] = []
-	for i in CURVE_SEGMENTS + 1:
-		var a := lerpf(a0, a1, float(i) / CURVE_SEGMENTS)
+	for i in segments + 1:
+		var a := lerpf(a0, a1, float(i) / segments)
 		var dir := Vector2(cos(a), sin(a))
 		var pi_ := origin + TileCatalog.rotate_point(centre + dir * r_in, tile.r)
 		var po := origin + TileCatalog.rotate_point(centre + dir * r_out, tile.r)
@@ -1375,7 +1513,7 @@ static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: Strin
 	var faces := PackedVector3Array()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in CURVE_SEGMENTS:
+	for i in segments:
 		var i0 := inner[i]
 		var i1 := inner[i + 1]
 		var o0 := outer[i]

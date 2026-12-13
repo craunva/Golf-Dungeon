@@ -171,6 +171,31 @@ static func _bump(local: Vector2, height: float, radius: float) -> float:
 	return height * c * c
 
 
+## Curved tiles (def key `curve`, the outer corner it rounds off, e.g. "nw"):
+## the quarter circle in local metres: {centre (the footprint's inner
+## corner), radius (the footprint's width: the arc's outer face)}. The floor
+## ends at the arc (Casey, 2026-12-13: no corner of floor behind the curve),
+## and the footprint's outer sides on the curve corner get no straight rail.
+## {} for other tiles.
+static func curve_arc(def: Dictionary) -> Dictionary:
+	var corner: String = def.get("curve", "")
+	if corner == "":
+		return {}
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for c in def.cells:
+		lo = lo.min(Vector2(c) * CELL - Vector2.ONE * CELL / 2)
+		hi = hi.max(Vector2(c) * CELL + Vector2.ONE * CELL / 2)
+	var inner := Vector2(hi.x if corner.contains("w") else lo.x, hi.y if corner.contains("n") else lo.y)
+	return {"centre": inner, "radius": hi.x - lo.x}
+
+
+## A side of a curved tile that the arc closes off (local direction).
+static func curve_side(def: Dictionary, local_d: String) -> bool:
+	var corner: String = def.get("curve", "")
+	return corner != "" and corner.contains(local_d)
+
+
 static func _flat(id: String, label: String, open: Array, extra := {}) -> Dictionary:
 	var sockets := []
 	for d in DIRS:
@@ -227,8 +252,10 @@ static func _build_defs() -> Dictionary:
 		_flat("split", "Split lane", ["n", "s"], {"walls": [[Vector2(0.0, -0.5), Vector2(0.0, 0.5)]]}),
 		_flat("chicane", "Chicane", ["n", "s"], {"walls": [[Vector2(0.9, -0.45), Vector2(-0.1, -0.45)], [Vector2(-0.9, 0.45), Vector2(0.1, 0.45)]]}),
 		_flat("funnel", "Funnel", ["n", "s"], {"walls": [[Vector2(-0.9, 0.6), Vector2(-0.35, 0.05)], [Vector2(0.9, 0.6), Vector2(0.35, 0.05)]]}),
-		# Enters from the south and turns east off one long 45 degree bank.
-		_flat("diagonal", "Diagonal bank", ["s", "e"], {"walls": [[Vector2(-0.8, 0.8), Vector2(0.8, -0.8)]]}),
+		# Enters from the south and turns east off one long 45 degree bank. The
+		# floor ends at the bank (2026-12-13, `cut`: the floor is kept on the
+		# side of `keep`), so the bank runs corner to corner.
+		_flat("diagonal", "Diagonal bank", ["s", "e"], {"walls": [[Vector2(-1.0, 1.0), Vector2(1.0, -1.0)]], "cut": 0, "keep": Vector2(0.5, 0.5)}),
 	]
 	# Ledge: the lane drops one height step at its south edge. Enter from the
 	# higher tile to the south and fall onto this tile's floor; one way only.
@@ -237,6 +264,18 @@ static func _build_defs() -> Dictionary:
 		if s.d == "s":
 			s.h = 1
 	list.append(ledge)
+	# Wide bend (2026-12-13): a 2 x 2 quarter turn round one big curved rail,
+	# for the generator's bobsled turns. Enters at the south of its south-west
+	# cell, leaves at the east of its north-east cell; the floor ends at the arc.
+	var bend := {"id": "bend", "name": "Wide bend (2x2)", "floor": "flat", "rise": 0, "curve": "nw",
+			"cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(1, -1)], "sockets": []}
+	for c in bend.cells:
+		for d in DIRS:
+			if (bend.cells as Array).has(c + DIR_VEC[d]):
+				continue
+			var open: bool = (c == Vector2i(0, 0) and d == "s") or (c == Vector2i(1, -1) and d == "e")
+			bend.sockets.append({"cell": c, "d": d, "type": "open" if open else "wall", "h": 0})
+	list.append(bend)
 	# Ramp: 1 x 2 cells, climbs one height step from its south edge to its north
 	# edge. The slope is all in the south cell (0.5 m over 2 m, 14 degrees) and
 	# the north cell is a flat landing. Spread over both cells (7 degrees) the

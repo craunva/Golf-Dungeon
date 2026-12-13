@@ -388,10 +388,9 @@ func clearance(p: Vector2) -> float:
 	if curve != "":
 		# Curved rail across the outer corner: stay inside the quarter circle
 		# round the inner corner.
-		var sx := -1.0 if curve.contains("w") else 1.0
-		var sz := -1.0 if curve.contains("n") else 1.0
-		var inner := origin + TileCatalog.rotate_point(Vector2(-sx, -sz) * half, tile.r)
-		room = minf(room, TileCatalog.CELL - HoleBuilder.WALL_THICKNESS - p.distance_to(inner))
+		var arc := TileCatalog.curve_arc(def)
+		var inner := origin + TileCatalog.rotate_point(arc.centre, tile.r)
+		room = minf(room, float(arc.radius) - HoleBuilder.WALL_THICKNESS - p.distance_to(inner))
 	var bank: String = def.get("bank", "")
 	if bank != "":
 		# Bank block: a rail straight across the outer corner (as HoleBuilder

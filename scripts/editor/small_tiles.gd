@@ -18,7 +18,7 @@ const SCALE := 0.5
 ## the walled cup and ledge mean nothing at small size (use the cup object,
 ## and a step between two small floor heights), and the flat tiles that only
 ## differ by rails are Small floor with the Edges tool.
-const NONE := ["tee", "cup", "ledge", "straight", "t_junction", "cross", "dead_end"]
+const NONE := ["tee", "cup", "ledge", "straight", "t_junction", "cross", "dead_end", "bend"]   # bend: its 2x2 arc floor has no square version
 ## Thin rails inside small tiles (m), like placed square rails.
 const RAIL := Sculpt.RAIL_THICKNESS
 

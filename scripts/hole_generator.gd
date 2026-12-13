@@ -1317,41 +1317,53 @@ class _Walk:
 				"params": {"points": pts, "closed": false, "height": CurveWall.DEFAULT_HEIGHT, "thickness": CurveWall.DEFAULT_THICKNESS}})
 		return _room_exit(g, 3, h, level)
 
-	## A 2x2 turn round one curved wall on its outside, often banked like a
-	## bobsled run (Casey's banked walls): in ahead, out to the side.
+	## A 2x2 turn on the wide bend tile (its floor ends at its curved rail;
+	## Casey, 2026-12-13), often banked like a bobsled run: a banked curved
+	## wall laid over the tile's rail. In ahead, out to the side.
 	func _bobsled(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
 		var side: String = HoleGenerator.TURN_LEFT[h] if rng.randf() < 0.5 else HoleGenerator.TURN_RIGHT[h]
-		var fv: Vector2i = TileCatalog.DIR_VEC[h]
-		var sv: Vector2i = TileCatalog.DIR_VEC[side]
-		var cells := [cell, cell + fv, cell + sv, cell + fv + sv]
-		if not _free(cells, from):
-			return {}
-		for c in cells:
-			_add("plaza", c, level, 0, [c])
-			level_of[c] = level
-			no_decor[c] = true
-			reserved[c] = true
-		var fvf := Vector2(fv)
-		var svf := Vector2(sv)
-		# Room metres round its middle; the turn's inside corner is where the
-		# entry edge meets the exit edge.
-		var inner := -fvf * 2.0 + svf * 2.0
-		var radius := 4.0 - CurveWall.DEFAULT_THICKNESS / 2
-		var pts := []
-		for k in 9:
-			var t := k / 8.0 * PI / 2
-			var d := inner + (-svf * cos(t) + fvf * sin(t)) * radius
-			pts.append([snappedf(d.x, 0.01), snappedf(d.y, 0.01)])
-		var centre := (Vector2(cell) + (fvf + svf) * 0.5) * TileCatalog.CELL
-		var anchor: Vector2i = cell + fv   # the object sits on a cell; points are from the room's middle
-		var off := centre - Vector2(anchor) * TileCatalog.CELL
-		var o := {"type": CurveWall.TYPE, "x": anchor.x, "y": level, "z": anchor.y, "r": 0,
-				"params": {"points": pts, "closed": false, "offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)],
-					"height": CurveWall.DEFAULT_HEIGHT, "thickness": CurveWall.DEFAULT_THICKNESS}}
-		if rng.randf() < float(prof.bobsled_bank):
-			o.params["bank"] = CurveWall.auto_bank_side(o)
-		objects.append(o)
-		return {"cell": cell + fv + sv * 2, "from": cell + fv + sv, "heading": side, "level": level, "cells": 2}
+		var def := TileCatalog.get_def("bend")
+		for r in [0, 90, 180, 270]:
+			var entry := {}
+			var exit := {}
+			for so in def.sockets:
+				if so.type != "open":
+					continue
+				var d := TileCatalog.rotate_dir(so.d, r)
+				if d == TileCatalog.OPPOSITE[h]:
+					entry = so
+				elif d == side:
+					exit = so
+			if entry.is_empty() or exit.is_empty():
+				continue
+			var origin: Vector2i = cell - TileCatalog.rotate_cell(entry.cell, r)
+			var cells := HoleEdit.footprint("bend", origin.x, origin.y, r)
+			if not _free(cells, from):
+				return {}
+			_add("bend", origin, level, r, cells)
+			for c in cells:
+				level_of[c] = level
+				no_decor[c] = true
+				reserved[c] = true
+			if rng.randf() < float(prof.bobsled_bank):
+				var arc := TileCatalog.curve_arc(def)
+				var thick := 0.1
+				var rad: float = float(arc.radius) + 0.005 - thick / 2   # covers the tile's rail
+				var at := Vector2(origin) * TileCatalog.CELL
+				var pts := []
+				for k in 13:
+					var ang := lerpf(PI, PI * 1.5, k / 12.0)   # from local -x round to local -z
+					var lp: Vector2 = arc.centre + Vector2(cos(ang), sin(ang)) * rad
+					var wp := TileCatalog.rotate_point(lp, r)
+					pts.append([snappedf(wp.x, 0.001), snappedf(wp.y, 0.001)])
+				var o := {"type": CurveWall.TYPE, "x": origin.x, "y": level, "z": origin.y, "r": 0,
+						"params": {"points": pts, "closed": false, "height": CurveWall.DEFAULT_HEIGHT, "thickness": thick}}
+				o.params["bank"] = CurveWall.auto_bank_side(o)
+				objects.append(o)
+				features.append("bobsled_bank")
+			var out: Vector2i = origin + TileCatalog.rotate_cell(exit.cell, r)
+			return {"cell": out + TileCatalog.DIR_VEC[side], "from": out, "heading": side, "level": level, "cells": 2}
+		return {}
 
 	## An open room (3 wide, 2-3 deep) with 2-3 of its cells bumpy: mounds,
 	## dips and bowls. Never the cell you come in on.
