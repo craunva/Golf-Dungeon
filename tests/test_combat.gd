@@ -33,6 +33,8 @@ func _run() -> void:
 	await _test_solo_zone_and_hole()
 	await _test_knockdown()
 	await _test_solo_fall()
+	_test_void_rules()
+	await _test_stuck_ball()
 	_test_sounds()
 	await _test_vr_hearts()
 	await _test_builder()
@@ -594,6 +596,69 @@ func _test_solo_fall() -> void:
 	await process_frame
 	CombatReferee.enemy_phase_time = old[0]
 	CombatReferee.settle_time = old[1]
+
+
+## A stuck ball's stroke is void: no stroke, shoot again this round; enemies
+## it knocked stay down and a fall on the way still costs.
+func _test_void_rules() -> void:
+	var r := _rules(2, [_slime(Vector3(0, 0, -5))])
+	r.start()
+	_check(r.shot_void(1, 1, 0, [1]) and r.player(1).strokes == 0 and r.can_shoot(1),
+			"a void stroke costs nothing and the golfer shoots again this round")
+	_check(not r.enemy(1).alive, "an enemy the stuck ball knocked over stays down")
+	_check(not r.all_shot() and r.waiting_on().has(1), "the round still waits for that golfer")
+	r.shot_void(5, 1, 1)
+	_check(r.player(5).strokes == 1 and r.player(5).hearts == 2 and r.can_shoot(5), "a fall during a void stroke still costs a stroke and a heart")
+	_check(not r.shot_void(1, 2), "a void report for another round is refused")
+
+
+## A ball that cannot settle (wedged, creeping along a rail) goes back where
+## it was hit from after BallPhysics.STUCK_TIME and the stroke is refunded
+## (Casey, 2026-12-13). A ball a moving part woke goes back where it lay.
+func _test_stuck_ball() -> void:
+	var game: Node = await _game(HoleData.load_json("res://holes/test_hole.json"))
+	var cp: CombatPlay = game.combat
+	var ball: GolfBall = game.ball
+	var tee: Vector3 = ball.global_position
+	var stuck := [0]
+	ball.got_stuck.connect(func(): stuck[0] += 1)
+	game.take_putt(Vector3.FORWARD, 1.0)
+	_check(game.strokes == 1, "the putt counts at first")
+	for i in 20:
+		await physics_frame
+	var spot := ball.global_position
+	# Hold it creeping on one spot, as when wedged between a slope and a rail.
+	var t := 0.0
+	while stuck[0] == 0 and t < BallPhysics.STUCK_TIME + 2.0:
+		ball.global_position = spot + Vector3(0.002 * sin(t * 20.0), 0, 0)
+		ball.linear_velocity = Vector3(0.08, 0, 0)
+		await physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	_check(stuck[0] == 1 and absf(t - BallPhysics.STUCK_TIME) < 0.3, "a ball that cannot settle counts as stuck after %.1f s (took %.2f s)" % [BallPhysics.STUCK_TIME, t])
+	for i in 5:
+		await physics_frame
+	_check(ball.at_rest and ball.global_position.distance_to(tee) < 0.01, "it is back where it was hit from")
+	_check(game.strokes == 0 and cp.rules.player(1).strokes == 0, "and the stroke is refunded (HUD %d, rules %d)" % [game.strokes, cp.rules.player(1).strokes])
+	_check(game.can_putt() and cp.rules.round == 1, "the golfer putts again in the same round")
+	_check(game.take_putt(Vector3.FORWARD, 0.6) and game.strokes == 1, "and the next putt counts as stroke 1")
+	await _wait(game, func(): return cp.rules.player(1).strokes > 0)
+	_check(cp.rules.player(1).strokes == 1 and stuck[0] == 1, "that stroke is reported as usual")
+	await _wait(game, func(): return game.can_putt())
+	# Woken by a moving part (not a putt): back where it lay, no refund.
+	var lay := ball.global_position
+	ball.wake()
+	t = 0.0
+	while not ball.at_rest and t < BallPhysics.STUCK_TIME + 2.0:
+		ball.global_position = lay + Vector3(0.05, 0, 0)
+		ball.linear_velocity = Vector3(0.08, 0, 0)
+		await physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	for i in 5:
+		await physics_frame
+	_check(ball.at_rest and ball.global_position.distance_to(lay) < 0.01 and stuck[0] == 1 and game.strokes == 1,
+			"a stuck ball a moving part woke goes back where it lay, with no refund")
+	game.queue_free()
+	await process_frame
 
 
 ## The hole builder: enemies on the Objects palette, turned in 15 degree

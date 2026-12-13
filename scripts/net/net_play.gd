@@ -57,6 +57,12 @@ func _ready() -> void:
 	game.ball.fell_out.connect(func():
 		if _shooting:
 			_penalties += 1)
+	# A stuck ball went back where it was hit from: the stroke is refunded
+	# (penalties -1 cancels the stroke itself; the turn moves on).
+	game.ball.got_stuck.connect(func():
+		if _shooting and _holed_t < 0.0:
+			_penalties -= 1
+			_finish(false))
 	# Near-miss slow motion would desync what everyone sees.
 	if "slowmo_allowed" in game.player:
 		game.player.slowmo_allowed = false

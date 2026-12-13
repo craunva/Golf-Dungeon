@@ -260,6 +260,34 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 	return true
 
 
+## A golfer's stroke does not count: their ball got stuck and went back where
+## it was hit from (ball.gd STUCK_TIME). They may shoot again this round.
+## Enemies `knocked` on the way stay down; each fall still costs a stroke and
+## a heart. Returns false unless that golfer may shoot this round.
+func shot_void(id: int, round_no: int, falls := 0, knocked: Array = []) -> bool:
+	if not can_shoot(id) or round_no != round:
+		return false
+	var p := player(id)
+	for k in knocked:
+		knock(int(k), id)
+	if falls > 0:
+		p.strokes += falls
+		for i in falls:
+			_hurt(p, 1)
+		if not p.fallen and p.strokes >= stroke_limit():
+			p.shot = true
+			p.picked_up = true
+			p.strokes = stroke_limit()
+			news.append("%s reached the stroke limit" % p.name)
+			_hurt(p, 1)
+		elif p.fallen:
+			p.shot = true
+	news.append("%s's ball got stuck: stroke back" % p.name)
+	version += 1
+	_check_finish()
+	return true
+
+
 ## The last golfer ran out of time: their stroke counts, the ball stays put.
 func time_out(id: int) -> bool:
 	var p := player(id)

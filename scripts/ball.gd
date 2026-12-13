@@ -8,6 +8,10 @@ signal fell_out
 ## The ball's centre crossed the cup rim too fast and it lipped out or skimmed
 ## over (the desktop camera slows down for it).
 signal lipped_out
+## The ball could not settle (wedged, creeping along a rail on a slope) for
+## BallPhysics.STUCK_TIME and was put back where it was hit from. The stroke
+## does not count; came_to_rest follows.
+signal got_stuck
 
 const RADIUS := HoleBuilder.BALL_RADIUS
 const MAX_PUTT_SPEED := BallPhysics.MAX_PUTT_SPEED
@@ -49,6 +53,13 @@ var _last_ground_normal := Vector3.UP
 var _last_safe_position := Vector3.ZERO
 var _place_transform := Transform3D.IDENTITY
 var _place_hold := 0
+## Stuck check: where the ball last moved STUCK_RADIUS from, and how long ago.
+var _stuck_anchor := Vector3.ZERO
+var _stuck_time := 0.0
+## True while moving from a putt (a stuck ball then goes back to the putt's
+## spot); false when something else woke it (it goes back to where it lay).
+var _from_putt := false
+var _wake_spot := Vector3.ZERO
 ## Multiplayer: someone else is putting this ball. It runs no physics or rules
 ## of its own and only shows where the shooter's stream puts it (NetPlay).
 var puppet := false
@@ -103,6 +114,9 @@ func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void
 	_last_safe_position = global_position - Vector3(0, RADIUS, 0)
 	at_rest = false
 	_slow_time = 0.0
+	_from_putt = true
+	_stuck_anchor = global_position
+	_stuck_time = 0.0
 	freeze = false
 	sleeping = false
 	linear_velocity = dir.normalized() * clampf(speed, 0.0, max_speed)
@@ -124,6 +138,10 @@ func wake() -> void:
 	sleeping = false
 	at_rest = false
 	_slow_time = 0.0
+	_from_putt = false
+	_wake_spot = global_position - Vector3(0, RADIUS, 0)
+	_stuck_anchor = global_position
+	_stuck_time = 0.0
 
 
 func place(pos: Vector3) -> void:
@@ -145,6 +163,8 @@ func place(pos: Vector3) -> void:
 	_last_safe_position = pos
 	at_rest = true
 	_slow_time = 0.0
+	_stuck_time = 0.0
+	_stuck_anchor = _place_transform.origin
 
 
 func _apply_place() -> void:
@@ -197,6 +217,8 @@ func _physics_process(delta: float) -> void:
 		came_to_rest.emit()
 		return
 	if at_rest:
+		return
+	if _cup_mode == CupMode.NONE and _check_stuck(delta):
 		return
 	_update_cup()
 	if (_cup_mode == CupMode.DROP or _cup_mode == CupMode.RATTLE) and _cup in _mouths and global_position.y < pipe_hide_y(_cup):
@@ -301,6 +323,31 @@ func _physics_process(delta: float) -> void:
 	else:
 		_slow_time = 0.0
 	_last_velocity = linear_velocity
+
+
+## A moving ball that has stayed within STUCK_RADIUS of one spot for
+## STUCK_TIME without settling is stuck: back where it was hit from (got_stuck,
+## the caller refunds the stroke) or, if a moving part woke it, back where it
+## lay. True when it was put back.
+func _check_stuck(delta: float) -> bool:
+	if global_position.distance_to(_stuck_anchor) > BallPhysics.STUCK_RADIUS:
+		_stuck_anchor = global_position
+		_stuck_time = 0.0
+		return false
+	_stuck_time += delta
+	if _stuck_time < BallPhysics.STUCK_TIME:
+		return false
+	unstick()
+	return true
+
+
+## Put a stuck ball back (what the stuck check does; tests call it directly).
+func unstick() -> void:
+	var from_putt := _from_putt
+	place(_last_safe_position if from_putt else _wake_spot)
+	if from_putt:
+		got_stuck.emit()
+	came_to_rest.emit()
 
 
 ## Steep faces of the floor itself (a ledge's step, a trench wall, the edge

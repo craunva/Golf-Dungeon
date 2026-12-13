@@ -274,6 +274,7 @@ func _ready() -> void:
 	game.stroke_taken.connect(_on_putt)
 	game.ball.came_to_rest.connect(_on_rest)
 	game.ball.fell_out.connect(func(): _fell = true)
+	game.ball.got_stuck.connect(func(): _fell = true)   # back where it was hit: same aim
 	game.ball.lipped_out.connect(func():
 		if _following:
 			start_slowmo())

@@ -93,6 +93,7 @@ func _ready() -> void:
 	ball.pipes = built.pipes
 	ball.place(start_point())
 	ball.fell_out.connect(_on_ball_fell_out)
+	ball.got_stuck.connect(_on_ball_stuck)
 	ball.add_child(BallTrail.new())
 
 	is_vr = _try_start_xr()
@@ -350,6 +351,14 @@ func _on_cup_body_entered(body: Node, index := 0) -> void:
 func _on_ball_fell_out() -> void:
 	# Out of bounds: one-stroke penalty, ball goes back to where it was hit from.
 	strokes += 1
+	_refresh_hud()
+
+
+## The ball got wedged and could not settle: it is back where it was hit
+## from and the stroke does not count (Casey, 2026-12-13). CombatPlay and
+## NetPlay take it off the referee's count too.
+func _on_ball_stuck() -> void:
+	strokes = maxi(0, strokes - 1)
 	_refresh_hud()
 
 

@@ -55,9 +55,10 @@ func play(hole: HoleData, max_strokes: int) -> Dictionary:
 	ball.cups = built.cups
 	ball.pipes = built.pipes
 	ball.place(hole.tee)
-	var state := {"holed": false, "falls": 0}
+	var state := {"holed": false, "falls": 0, "stuck": false}
 	(built.cup_sensor as Area3D).body_entered.connect(func(b): if b == ball: state.holed = true)
 	ball.fell_out.connect(func(): state.falls += 1)
+	ball.got_stuck.connect(func(): state.stuck = true)
 	var planner := HolePlanner.new(hole)
 	var result := {"ok": false, "strokes": 0, "falls": 0, "reason": "", "shots": []}
 	for i in 6:
@@ -80,6 +81,9 @@ func play(hole: HoleData, max_strokes: int) -> Dictionary:
 			t += 1.0 / TICKS
 		if t >= SHOT_TIMEOUT:
 			result.reason = "ball never stopped"
+			break
+		if state.stuck:
+			result.reason = "ball got stuck near %s" % ball.global_position.snapped(Vector3.ONE * 0.01)
 			break
 		if state.falls > falls_before:
 			result.strokes += 1

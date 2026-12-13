@@ -102,6 +102,7 @@ func _ready() -> void:
 	game.add_child(_marks_root)
 	game.ball.came_to_rest.connect(_on_rest)
 	game.ball.fell_out.connect(_on_fell)
+	game.ball.got_stuck.connect(_on_stuck)
 	if "slowmo_allowed" in game.player and session:
 		game.player.slowmo_allowed = false
 	if session:
@@ -249,6 +250,22 @@ func on_holed() -> void:
 func _on_fell() -> void:
 	if _shooting:
 		_falls += 1
+
+
+## The ball got wedged and went back where it was hit from: the stroke is
+## void, so this golfer putts again this round. Enemies it knocked over stay
+## down and falls on the way still cost their heart and stroke.
+func _on_stuck() -> void:
+	if not _shooting or _holed_t >= 0.0:
+		return
+	_shooting = false
+	var ball: GolfBall = game.ball
+	if session:
+		session.send_ball(_clock, ball.global_position, ball.quaternion, false)
+		session.report_combat_void(_round_no, _falls, _knocked.duplicate())
+	else:
+		referee.shot_void(my_id(), _round_no, _falls, _knocked.duplicate())
+	_float_text(ball.global_position + Vector3(0, 0.25, 0), "Stuck! Stroke back", Color(0.95, 0.9, 0.6))
 
 
 func _on_ball_body(body: Node) -> void:
@@ -661,7 +678,7 @@ func _exit_tree() -> void:
 	# scene stays: take our signals and the nodes we added to the game along.
 	var ball: GolfBall = game.ball if game else null
 	if is_instance_valid(ball):
-		for pair in [[ball.came_to_rest, _on_rest], [ball.fell_out, _on_fell], [ball.body_entered, _on_ball_body]]:
+		for pair in [[ball.came_to_rest, _on_rest], [ball.fell_out, _on_fell], [ball.got_stuck, _on_stuck], [ball.body_entered, _on_ball_body]]:
 			if (pair[0] as Signal).is_connected(pair[1]):
 				(pair[0] as Signal).disconnect(pair[1])
 	if session:

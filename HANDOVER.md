@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). Keep it short: one bullet per fact, the current state only. Measurements, history and the reasons behind old numbers live in `HANDOVER_HISTORY.md` (frozen 2026-12-11, about 240 KB): Grep it for a system or constant when you need the detail, don't read it whole. `README.md` is the player-facing guide.
 
-Last updated: 2026-12-13 (generator profiles per chapter, sealed-cup combat holes, co-op scaling of random holes; before that palette bone props).
+Last updated: 2026-12-13 (stuck-ball reset with stroke refund, Crater Cup's slope kept off the rails; before that generator profiles per chapter, sealed-cup combat holes, co-op scaling of random holes; before that palette bone props).
 
 ## State of the game
 
@@ -83,6 +83,7 @@ Each bullet says where the system lives and what you need to know before changin
   - The CSG floor cannot take a material: steep floor faces bounce in script (`_bounce_off_floor_faces`). Kickers get rail-material skins (`_add_kicker_skins`).
 - Hidden pipes (object `pipe`, `params.to` exit offset, `speed`, `spread`): the mouth is cut like a cup; the ball falls, hides, waits and rolls out of a hood at `pipe_exit_speed`. In multiplayer, watchers hide the ball while it is in a pipe (`hidden` in ball samples).
 - Falling 2 m below the lowest floor (or to the room floor with scenery) costs a stroke and puts the ball back.
+- Stuck ball (Casey, 2026-12-13): a moving ball that stays within `STUCK_RADIUS` 0.15 m of one spot for `STUCK_TIME` 3 s without settling (wedged, creeping along a rail on a slope) goes back where it was hit from, `got_stuck` fires, then `came_to_rest`; the stroke is refunded. main takes it off `strokes`; CombatPlay voids the stroke (`CombatRules.shot_void`: no stroke, shoot again this round, knocks stay, falls still cost; co-op guests send it to the host as `report_combat_void`); NetPlay reports penalties -1 (TurnManager counts 0); the bot stops with "ball got stuck". A ball a moving part woke (`wake`) goes back where it lay, with no refund. `unstick()` does the reset (tests call it). Not while the cup code has the ball. Both numbers GUESSes.
 
 ### Ball trail (`scripts/ball_trail.gd`, `scripts/trail_style.gd`)
 - A ribbon behind a moving ball, one draw while moving. Its looks are in `TrailStyle` (a Resource, so trails can become cosmetic unlocks later; Casey wants that). There is an option to turn it off (saved).
@@ -128,7 +129,7 @@ Each bullet says where the system lives and what you need to know before changin
 - `CombatRules` (plain data, host-only changes, `to_dict`): a round is a player phase (everyone putts at once), then an enemy phase (marked zones fire on resting balls), then new marks.
   - Hearts: 3 on Normal. You lose one for resting in a zone, for each fall (plus a stroke) and for reaching the stroke limit par + 3.
   - At 0 hearts you fall and leave a cairn; a teammate's ball resting in its ring revives you with 1 heart.
-  - Clear conditions: `hole_out`, `either` (knock every enemy over) or `sealed` (Casey's "defeat all monsters" holes, 2026-12-13: a purple rune seal covers the cup until every enemy is down, then you hole out; the flag shows from the start so you can plan the order). Hole format v5 adds `sealed`; `clear_from_hole` plays a sealed hole with no enemies as hole out. HoleBuilder lays `_build_seal` (flush floor-layer collider, no_merge) and returns `seals`; CombatPlay keeps the ball's cup list empty while `should_seal()` (rules say sealed and some cutout still standing), then shrinks the seal away. The bot frees seals (it never knocks enemies). The workshop's Clear button cycles the three. Net `PROTOCOL` 7.
+  - Clear conditions: `hole_out`, `either` (knock every enemy over) or `sealed` (Casey's "defeat all monsters" holes, 2026-12-13: a purple rune seal covers the cup until every enemy is down, then you hole out; the flag shows from the start so you can plan the order). Hole format v5 adds `sealed`; `clear_from_hole` plays a sealed hole with no enemies as hole out. HoleBuilder lays `_build_seal` (flush floor-layer collider, no_merge) and returns `seals`; CombatPlay keeps the ball's cup list empty while `should_seal()` (rules say sealed and some cutout still standing), then shrinks the seal away. The bot frees seals (it never knocks enemies). The workshop's Clear button cycles the three.
 - Enemies are hole objects (`HoleBuilder.ENEMY_TYPES`):
   - slime: red circle round itself;
   - caster: circle round the healthiest golfer's ball;
@@ -153,7 +154,7 @@ Each bullet says where the system lives and what you need to know before changin
 - Scoreboard: an 18-hole golf card (Out / In) on desktop, text in VR.
 
 ### Multiplayer (`scripts/net/*`, `lobby.tscn`)
-- `NetSession` at `/root/NetSession` (not an autoload, so `-s` test scripts work; `NetSession.current(tree)` is null in single player): lobby, `PROTOCOL` 6, `start_match`, state broadcasts, `back_to_lobby`. `EnetTransport` is LAN/IP on port 24680 with up to 4 players; Steam goes in `NetTransport.create("steam")`.
+- `NetSession` at `/root/NetSession` (not an autoload, so `-s` test scripts work; `NetSession.current(tree)` is null in single player): lobby, `PROTOCOL` 8 (7 sealed cups, 8 void strokes), `start_match`, state broadcasts, `back_to_lobby`. `EnetTransport` is LAN/IP on port 24680 with up to 4 players; Steam goes in `NetTransport.create("steam")`.
 - Every match is combat co-op: each machine putts its own ball and streams it 30 times a second; the host's referee decides. Clubs are streamed as avatars. `TurnManager` / `NetPlay` (turn-based mode) stay only for tests and `net_shots`.
 - VR lobby on a `VRMenuRoom` with a keypad for the IP; VR and desktop cross-play works (Casey tested it).
 - Two copies on one PC: `godot --path . res://lobby.tscn -- --desktop --name=A --host` and `... --name=B --join=127.0.0.1`.
@@ -254,7 +255,9 @@ Everything built since 2026-11-28 is still waiting on Casey's playtest or headse
 - Chapters: hearts carry straight from hole 9 into 10 (no rest stop). A co-op guest's PC doesn't mark the chapter cleared. Handcrafted holes in a run get no scenery. A ball falling off an upper hole can land on a lower one when both are built. Chapter 1's difficulty 1-4 / progress 0-0.3 are GUESSes. Casey hasn't answered how chapters should pick their holes (a chapter file was my pick).
 - Generator profiles and sealed cups (2026-12-13) are untested by Casey: profile weights, the seal look, sealed par (+1 per two enemies) and co-op numbers are GUESSes. Only chapter 1 has a profile; the other two are examples for later chapters. A sealed combat hole sometimes gets only 2 enemies (placement fits fewer than planned).
 - Planner and bot never bank, time gates or knock enemies: generator par runs high (difficulty 4-5 nearly always par 5), and the bot is no judge of combat or gate holes. The bot is marginal on the Tile Showroom (9 of 10 strokes).
-- Soft locks: nothing checks for enclosed pockets in hand-built holes, and R is refused in runs and matches. Idea: a "stuck" rule.
+- Soft locks: nothing checks for enclosed pockets in hand-built holes, and R is refused in runs and matches. A ball that rests in such a pocket (it settles, so the stuck rule doesn't fire) is still a soft lock.
+- Set pieces: a free-shape slope must stop a square short of a rail (rail faces stand 0.15 m inside the cell edge). Crater Cup's slope ran into its rails and wedged balls (fixed 2026-12-13: rim 1.1 m, back to tile height at 1.75 m). Nothing checks this for hand-made pieces; the stuck rule catches what slips through.
+- Editor crash (2026-12-12 9:05 pm, while Casey's ball was wedged in Crater Cup): the Windows crash record shows the editor process itself (running since 7:14 pm) died with an access violation, not only the game. The game log was overwritten by a test run, so there's no backtrace. A wedged ball crept quietly in a headless repro (no errors or log spam), so the ball alone shouldn't take down the editor. The godot_ai addon files were replaced on disk at 9:02 pm (4.4.2 to 4.5.3, still uncommitted) while that editor was open, which is the likelier cause. If it happens again, copy `%APPDATA%\Godot\app_userdata\Golf\logs` before running tests.
 - VR: hard swings over about 1.65 m/s launch the ball slower than the head, so the club can visibly pass through (fixes were offered: fade the club briefly, or start the ball in front of the blade). Remote clubs don't show the VR head's levelling. The VR name can't be typed in the headset.
 - Multiplayer: no Steam, no rejoin or late join, "farthest" uses straight-line distance, the shooter is trusted, bandwidth isn't measured.
 - Scenery: a hole bigger than the room pokes through its walls. Orbit cameras can end up behind a wall. Barrow stones can look loose.

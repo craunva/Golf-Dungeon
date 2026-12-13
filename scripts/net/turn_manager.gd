@@ -85,7 +85,7 @@ func shot_done(id: int, shot_no: int, pos: Vector3, holed: bool, penalties: int)
 	if not is_turn(id) or shot_no != shot:
 		return false
 	var p := player(id)
-	p.strokes += 1 + maxi(0, penalties)
+	p.strokes += maxi(0, 1 + penalties)   # -1: a stuck ball's stroke, refunded
 	p.pos = pos
 	if holed:
 		p.holed = true

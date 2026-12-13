@@ -101,6 +101,16 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 	return true
 
 
+## A golfer's stroke was void (their ball got stuck and went back): they
+## shoot again this round.
+func shot_void(id: int, round_no: int, falls := 0, knocked: Array = []) -> bool:
+	if not rules.shot_void(id, round_no, falls, knocked):
+		return false
+	_rolling.erase(id)
+	_after_change()
+	return true
+
+
 func remove_player(id: int) -> void:
 	_rolling.erase(id)
 	if rules.remove_player(id):

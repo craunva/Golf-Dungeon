@@ -202,8 +202,12 @@ func _crater_cup() -> SetPiece:
 	ed.paint_squares(_squares_of(cells), 0.0)
 	var mid := Vector2(1, 1)   # where the four tiles meet
 	const FLAT := 0.45   # crater floor
-	const RIM := 1.2     # rim crest
-	const OUT := 1.95    # back to tile height
+	# The outer slope ends at 1.75 m so the last ring of squares (and so the
+	# strip along the rails, whose faces stand 1.85 m out) is flat: at 1.95
+	# it sloped right into the rail and a ball wedged there crept for ever
+	# (Casey, 2026-12-13).
+	const RIM := 1.1     # rim crest
+	const OUT := 1.75    # back to tile height
 	const H := 0.15
 	_shape(sp.hole, func(p: Vector2) -> float:
 		var d := p.distance_to(mid)

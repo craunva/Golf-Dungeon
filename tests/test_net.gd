@@ -60,6 +60,9 @@ func _test_turns_rotation() -> void:
 	_check(t.player(1).holed and t.player(1).pos == t.cup and t.current == 5, "holed player is done, turn moves on")
 	t.shot_done(5, 5, Vector3(0, 0, -9), false, 0)
 	_check(t.current == 9, "holed players are skipped")
+	var before: int = t.player(9).strokes
+	t.shot_done(9, 6, Vector3(0, 0, -1), false, -1)
+	_check(t.player(9).strokes == before and t.current == 5, "a stuck ball's stroke (penalties -1) is refunded and the turn moves on")
 
 
 func _test_turns_farthest() -> void:
@@ -410,6 +413,7 @@ func _test_combat_match() -> void:
 	if r is Dictionary:
 		_check(int(r.my_turns) >= 1 and int(r.samples) > 5 and r.puppet_moved, "guest putted, and saw the host's ball stream (%d samples)" % int(r.samples))
 		_check(int(r.cutouts) == 2 and int(r.get("holes", 0)) == 2, "guest saw both cutouts and played both holes")
+		_check(r.get("stuck_refunded", false), "the guest's stuck ball went back, the host took the stroke back and the guest putted again that round")
 		var same := true
 		var guest_run: Dictionary = r.get("run", {})
 		var gres: Array = guest_run.get("results", [])

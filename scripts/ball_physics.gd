@@ -96,6 +96,12 @@ const REST_HOLD_ACCEL := 0.7
 ## How long the ball must stay nearly still (s) before it counts as stopped and
 ## can be hit again. Was 0.35.
 const REST_TIME := 0.15
+## Stuck ball (Casey, 2026-12-13: a ball wedged between a crater's slope and
+## its rail crept forever and never counted as stopped). A moving ball that
+## stays within STUCK_RADIUS (m) of one spot for STUCK_TIME (s) without coming
+## to rest goes back where it was hit from and the stroke is refunded. GUESSes.
+const STUCK_TIME := 3.0
+const STUCK_RADIUS := 0.15
 ## Over a crest (the top of a ramp, kicker or mound) ball.gd can fold up to
 ## CREST_HOLD_SPEED (m/s) of the take-off speed back along the new floor,
 ## like a rounded crest. 1.2 kept even a full desktop putt on the felt; Casey

@@ -22,7 +22,7 @@ extends Node
 ##
 ## The connection itself comes from a NetTransport (ENet now, Steam later).
 
-const PROTOCOL := 7   # 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
+const PROTOCOL := 8   # 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -591,6 +591,25 @@ func _combat_shot_rpc(round_no: int, pos: Vector3, holed: bool, falls: int, knoc
 func _on_combat_shot(id: int, round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array) -> void:
 	if referee:
 		referee.shot_done(id, round_no, pos, holed, falls, knocked)
+
+
+## Combat shooter: our ball got stuck and went back, so the stroke is void.
+func report_combat_void(round_no: int, falls: int, knocked: Array) -> void:
+	if is_host():
+		_on_combat_void(1, round_no, falls, knocked)
+	else:
+		_combat_void_rpc.rpc_id(1, round_no, falls, knocked)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _combat_void_rpc(round_no: int, falls: int, knocked: Array) -> void:
+	if is_host():
+		_on_combat_void(multiplayer.get_remote_sender_id(), round_no, falls, knocked)
+
+
+func _on_combat_void(id: int, round_no: int, falls: int, knocked: Array) -> void:
+	if referee:
+		referee.shot_void(id, round_no, falls, knocked)
 
 
 ## Combat shooter: our ball just tipped a cutout (everyone animates it now).

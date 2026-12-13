@@ -107,6 +107,7 @@ var _combat_planner: HolePlanner = null
 var _host_tee := Vector3.INF
 var _combat_game: Node = null
 var _combat_hole: HoleData = null
+var _stuck_at := 0
 
 
 ## One frame of a combat match: putt whenever the rules let us (everyone
@@ -164,6 +165,20 @@ func _combat_step(game: Node) -> bool:
 			result.final.erase("marks")
 			_log("finished")
 		return true
+	# The first putt of the match gets stuck (as if wedged): the host must
+	# take the stroke back and let us putt again in the same round.
+	if result.my_turns == 1 and result.holes == 1 and not result.has("stuck_round") and cp.is_shooting():
+		result.stuck_round = cp.rules.round
+		game.ball.unstick()
+		_stuck_at = Time.get_ticks_msec()
+		_log("stuck in round %d" % cp.rules.round)
+	if result.has("stuck_round") and not result.has("stuck_refunded"):
+		var me := cp.rules.player(session.my_id()) if session else {}
+		if cp.rules.round == result.stuck_round and not me.is_empty() and int(me.strokes) == 0 and game.can_putt() and game.strokes == 0 \
+				and cp.rules.news.any(func(n): return n.contains("got stuck")):
+			result.stuck_refunded = true
+		elif Time.get_ticks_msec() - _stuck_at < 5000:
+			return true   # wait for the host's word before putting again
 	if game.can_putt():
 		if _combat_planner == null:
 			_combat_planner = HolePlanner.new(game.hole)
