@@ -193,6 +193,10 @@ func join_async(where: Variant) -> MultiplayerPeer:
 	if not (found is Array) or found.is_empty():
 		last_error = "No game with code %s. It may be full, closed, or on a different version." % code
 		return null
+	var me := str(_autoload("HAuth").get("product_user_id"))
+	if str(found[0].get("owner_product_user_id")) == me:
+		last_error = "You're signed in as the same player as the host. A second copy on the same PC needs --eos-new-user."
+		return null
 	_lobby = await lobbies.join_async(found[0])
 	if _lobby == null:
 		last_error = "Could not join that game (it may be full)."
