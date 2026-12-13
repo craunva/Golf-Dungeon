@@ -13,7 +13,7 @@ extends RefCounted
 ## -z, origin at the middle of its footprint.
 
 const NICHE_SIZE := Vector3(1.94, 1.8, 0.62)   # footprint and height (collision)
-const NICHE_OPEN := Vector2(1.56, 0.54)        # the slot the skeleton lies in
+const NICHE_OPEN := Vector2(1.7, 0.54)         # the slot the skeleton lies in
 const NICHE_SILL := 0.64                       # slot floor above the ground
 const _Z0 := -0.055                             # wall line relative to the footprint middle
 
@@ -505,7 +505,8 @@ static func wall_niche(pm: PaletteMesher, xf: Transform3D, candle := true, glow 
 		pm.face([f * Vector3(xi, y1, zf), f * Vector3(xo, yl, zf), f * Vector3(xo, yl, zr), f * Vector3(xi, y1, zr)],
 				(f.basis * Vector3(-sx, -1, 0)).normalized(), "stone", 2)
 	pm.dim = 0.92
-	sleeping_skeleton(pm, f * Transform3D(Basis.IDENTITY, Vector3(0, y0, -0.04)))
+	# Shifted towards the feet so the nightcap stays inside the slot (Casey).
+	sleeping_skeleton(pm, f * Transform3D(Basis.IDENTITY, Vector3(-0.07, y0, -0.04)))
 	pm.dim = 1.0
 	if candle:
 		var cp := f * Vector3(-ox + 0.07, y0, zf + 0.07)

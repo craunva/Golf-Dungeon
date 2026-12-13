@@ -60,6 +60,8 @@ func _run() -> void:
 	cam.make_current()
 	var shots := [
 		["niche.png", Vector3(0.6, 1.25, -2.3), Vector3(0, 0.85, -0.1)],
+		["niche_head.png", Vector3(1.3, 1.0, -0.9), Vector3(0.6, 0.82, -0.15)],
+		["niche_top.png", Vector3(0.45, 1.1, -0.55), Vector3(0.55, 0.7, -0.15)],
 		["niche_close.png", Vector3(0.35, 1.05, -1.0), Vector3(0.2, 0.82, -0.1)],
 		["head.png", Vector3(0.3, 1.0, -0.55), Vector3(0.55, 0.85, -0.05)],
 		["head_side.png", Vector3(0.95, 1.05, -0.45), Vector3(0.5, 0.85, -0.05)],
