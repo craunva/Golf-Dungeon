@@ -130,7 +130,7 @@ func _test_build(layout: ChapterLayout) -> void:
 	var level := true
 	for e in m.plinths:
 		var c: Vector2i = e[0]
-		var green := layout.hole(int(e[2])).min_floor_y()
+		var green := minf(layout.hole(int(e[2])).min_floor_y(), float(e[3]))
 		level = level and absf(float(b.fh[c]) - (green - MoundPlan.SINK)) < 0.01
 		var boxed := false
 		for bx in b.boxes:
@@ -141,6 +141,11 @@ func _test_build(layout: ChapterLayout) -> void:
 				boxed = true
 		level = level and boxed
 	_check(level, "the floor and its walk collision are level with every hole's green")
+	# A shaped dip goes below its tile's level: the earth under it drops too.
+	var dh := HoleData.new()
+	dh.tiles.append({"t": "dip", "x": 0, "y": 0, "z": 0, "r": 0})
+	var low := MoundPlan.lowest_in_cell(HoleLayout.new(dh), Vector2i.ZERO)
+	_check(low < -TileCatalog.DIP_DEPTH * 0.8, "a dip tile's lowest green is found (%.3f m)" % low)
 	var n := MoundBuilder.make_node(b)
 	var mi := n.get_node("Mesh") as MeshInstance3D
 	_check(mi.mesh.get_surface_count() == 2 and n.get_node_or_null("MoundLight") != null,

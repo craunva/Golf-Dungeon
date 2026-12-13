@@ -47,6 +47,8 @@ var ground_y := 0.0
 ## Room floor height per cell: level with the green of the nearest hole or
 ## walkway, so holes sit in the floor rather than on it.
 var fh := {}
+## Hole cells whose green dips below the hole's level -> earth height there.
+var hole_low := {}
 ## Floor shadows binned by cell: cell -> [[centre xz, half xz, strength, round]].
 var occ := {}
 ## Collision: [kind ("floor" / "wall"), centre, size].
@@ -158,6 +160,8 @@ func _mound() -> void:
 		shell[c] = true
 	for e in plan.plinths:
 		hole_cells[e[0]] = float(e[1]) + HoleBuilder.BASE_THICKNESS - MoundPlan.SINK
+		if (e as Array).size() > 3 and float(e[3]) - MoundPlan.SINK < float(hole_cells[e[0]]) - 0.005:
+			hole_low[e[0]] = float(e[3]) - MoundPlan.SINK
 	for w in plan.walks:
 		for i in (w.cells as Array).size():
 			walk_cells[w.cells[i]] = float(w.ys[i])
@@ -221,6 +225,9 @@ func _floor_heights() -> void:
 	for c: Vector2i in room:
 		if not fh.has(c):
 			fh[c] = floor_y
+	# Under a dip the earth drops with it (only under the hole itself).
+	for c: Vector2i in hole_low:
+		fh[c] = minf(float(fh[c]), float(hole_low[c]))
 
 
 ## Distance (m) from a point to the room's walls (0 outside the room).
@@ -501,7 +508,7 @@ func _terraces() -> void:
 		var top := float(fh[c])
 		for d in DIRS:
 			var n: Vector2i = c + d
-			if not room.has(n) or door_cells.has(n):
+			if not room.has(n) or door_cells.has(n) or hole_low.has(n):
 				continue
 			var low := float(fh[n])
 			var h := top - low

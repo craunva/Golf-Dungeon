@@ -36,6 +36,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int) -> 
 	var walk := {}            # cell -> top y
 	var walks: Array = []     # [{cells, ys}] per walkway inside the group
 	var floor_lo := INF
+	var green_lo := INF       # lowest point of any green, dips included
 	var top := -INF
 	var tees: Array = []
 	var mids := {}
@@ -45,8 +46,10 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int) -> 
 		floor_lo = minf(floor_lo, h.min_floor_y())
 		top = maxf(top, max_floor_y(h))
 		var sum := Vector3.ZERO
+		var lay := HoleLayout.new(h)
 		for c in layout.placements[k].cells:
-			hole_cells[c] = [bottom, k]
+			hole_cells[c] = [bottom, k, minf(h.min_floor_y(), lowest_in_cell(lay, c))]
+			green_lo = minf(green_lo, float(hole_cells[c][2]))
 			sum += ChapterLayout.cell_centre(c, 0)
 		var n: int = (layout.placements[k].cells as Array).size()
 		mids[k] = Vector3(sum.x / n, max_floor_y(h), sum.z / n)
@@ -58,7 +61,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int) -> 
 			for i in (w.cells as Array).size():
 				walk[w.cells[i]] = w.ys[i]
 				top = maxf(top, float(w.ys[i]))
-	var floor_y := floor_lo - SINK
+	var floor_y := minf(floor_lo, green_lo) - SINK
 	var room := _grow(hole_cells.keys() + walk.keys(), MARGIN)
 	_fill_notches(room)
 	var shell := {}
@@ -199,8 +202,22 @@ static func _walk_of(con: Dictionary) -> Dictionary:
 static func _plinths(hole_cells: Dictionary) -> Array:
 	var out: Array = []
 	for c in _sorted(hole_cells.keys()):
-		out.append([c, hole_cells[c][0], hole_cells[c][1]])
+		out.append([c, hole_cells[c][0], hole_cells[c][1], hole_cells[c][2]])
 	return out
+
+
+## The lowest green in cell `c` of a hole (shaped dips and bowls go below
+## the tile's level), sampled on a 5 x 5 grid; INF where there is no floor.
+## The earth under that cell drops to it, so a dip never sinks into the floor.
+static func lowest_in_cell(lay: HoleLayout, c: Vector2i) -> float:
+	var lo := INF
+	for i in 5:
+		for j in 5:
+			var p := Vector2(c.x + (i - 2) * 0.2, c.y + (j - 2) * 0.2) * TileCatalog.CELL
+			var y := lay.floor_at(p)
+			if not is_nan(y):
+				lo = minf(lo, y)
+	return lo
 
 
 ## `cells` grown by `r` (8-way), as a set.
