@@ -44,6 +44,9 @@ var door_cells := {}
 var floor_y := 0.0
 var ceil_y := 3.0
 var ground_y := 0.0
+## Room floor height per cell: level with the green of the nearest hole or
+## walkway, so holes sit in the floor rather than on it.
+var fh := {}
 ## Floor shadows binned by cell: cell -> [[centre xz, half xz, strength, round]].
 var occ := {}
 ## Collision: [kind ("floor" / "wall"), centre, size].
@@ -79,6 +82,7 @@ static func build(p: Dictionary) -> Dictionary:
 	if p.kind == "mound":
 		out.room = b.room
 		out.floor_y = b.floor_y
+		out.fh = b.fh
 		out.ceil_y = b.ceil_y
 		out.mids = p.mids
 		out.theme = p.theme
@@ -153,7 +157,7 @@ func _mound() -> void:
 	for c: Vector2i in plan.shell:
 		shell[c] = true
 	for e in plan.plinths:
-		hole_cells[e[0]] = float(e[1])
+		hole_cells[e[0]] = float(e[1]) + HoleBuilder.BASE_THICKNESS - MoundPlan.SINK
 	for w in plan.walks:
 		for i in (w.cells as Array).size():
 			walk_cells[w.cells[i]] = float(w.ys[i])
@@ -164,14 +168,14 @@ func _mound() -> void:
 	floor_y = float(plan.floor_y)
 	ceil_y = float(plan.ceil_y)
 	ground_y = float(plan.ground_y)
+	_floor_heights()
 	for c: Vector2i in hole_cells:
 		_shadow_box(Vector3(c.x * 2.0, 0, c.y * 2.0), Vector2(1.05, 1.05), 0.5)
 	ao = _ao_room
 	_walls()
 	_pillars()
 	_ceiling()
-	_plinths()
-	_causeways(plan.walks)
+	_terraces()
 	_door()
 	_entrance()
 	_tee_torches()
@@ -184,6 +188,39 @@ func _mound() -> void:
 
 func _cell_of(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x / 2.0), roundi(p.z / 2.0))
+
+
+## Floor height at a point (the lowest floor outside the room).
+func _fy(p: Vector3) -> float:
+	return float(fh.get(_cell_of(p), floor_y))
+
+
+## Each room cell takes the floor of the nearest hole or walkway cell (the
+## lower on a tie): holes and walks sit level with the earth round them, and
+## a raised hole stands on a terrace you can walk round.
+func _floor_heights() -> void:
+	var frontier: Array = []
+	for c: Vector2i in hole_cells:
+		fh[c] = float(hole_cells[c])
+		frontier.append(c)
+	for c: Vector2i in walk_cells:
+		if not fh.has(c):
+			fh[c] = float(walk_cells[c]) - MoundPlan.SINK
+			frontier.append(c)
+	while not frontier.is_empty():
+		var next := {}
+		for c: Vector2i in frontier:
+			for d in DIRS:
+				var q: Vector2i = c + d
+				if not room.has(q) or fh.has(q):
+					continue
+				next[q] = minf(float(next.get(q, INF)), float(fh[c]))
+		for q: Vector2i in next:
+			fh[q] = next[q]
+		frontier = next.keys()
+	for c: Vector2i in room:
+		if not fh.has(c):
+			fh[c] = floor_y
 
 
 ## Distance (m) from a point to the room's walls (0 outside the room).
@@ -204,7 +241,7 @@ func _wall_dist(p: Vector3) -> float:
 
 
 func _ao_room(p: Vector3, n: Vector3) -> float:
-	var hy := p.y - floor_y
+	var hy := p.y - _fy(p)
 	var a := 1.0
 	if n.y < 0.7:
 		a *= lerpf(0.5, 1.0, smoothstep(0.0, 0.7, hy))
@@ -293,7 +330,7 @@ func _niche_ok(c: Vector2i, d: Vector2i) -> bool:
 		var n: Vector2i = c + along * s
 		if not room.has(n) or room.has(n + d) or _opening(n, d) > 0.0:
 			return false
-	var p := Vector3(c.x * 2.0, floor_y, c.y * 2.0) + Vector3(d.x, 0, d.y) * 0.55
+	var p := Vector3(c.x * 2.0, float(fh[c]), c.y * 2.0) + Vector3(d.x, 0, d.y) * 0.55
 	return _free_spot(p, 0.25)
 
 
@@ -301,7 +338,7 @@ func _niche_ok(c: Vector2i, d: Vector2i) -> bool:
 func _niche(c: Vector2i, d: Vector2i) -> void:
 	var out := Vector3(d.x, 0, d.y)
 	var along := Vector3(d.y, 0, -d.x)
-	var e := Vector3(c.x * 2.0 + d.x, floor_y, c.y * 2.0 + d.y)
+	var e := Vector3(c.x * 2.0 + d.x, float(fh[c]), c.y * 2.0 + d.y)
 	var xf := Transform3D(Basis(along, Vector3.UP, out), e + out * CryptProps._Z0)
 	CryptProps.wall_niche(self, xf, true, true)
 	niche_edges[[c, d]] = true
@@ -419,14 +456,15 @@ func _wall_torches() -> void:
 			if n % 4 != 0 or niche_edges.has([c, d]):
 				continue
 			var out := Vector3(d.x, 0, d.y)
+			var fc := float(fh[c])
 			var e := Vector3(c.x * 2.0 + d.x, floor_y, c.y * 2.0 + d.y)
-			var y := 1.95
+			var y := minf(fc - floor_y + 1.95, _wall_h() - 0.5)
 			var p := e + out * (0.05 - _lean(y) + _bump(e, y)) - out * 0.22 + Vector3(0, y, 0)
 			var b := Basis.looking_at(out, Vector3.UP)
 			box(Transform3D(b, p + out * 0.12 - Vector3(0, 0.2, 0)), Vector3(0.07, 0.07, 0.26), "iron", 1)
 			lathe(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.12, 0)), [Vector2(0.03, 0.0), Vector2(0.11, 0.12), Vector2(0.12, 0.14), Vector2(0.0, 0.14)], "iron", 6)
 			flame(p, 0.4, 0.22, 0.8)
-			pool(Vector3(p.x, floor_y, p.z) - out * 0.8, 3.0, Color(1.0, 0.5, 0.2, 0.28))
+			pool(Vector3(p.x, fc, p.z) - out * 0.8, 3.0, Color(1.0, 0.5, 0.2, 0.28))
 
 
 func _ceiling() -> void:
@@ -456,21 +494,24 @@ func _ceiling() -> void:
 		rock(Transform3D(b, p), rng.randf_range(0.3, 1.1), rng.randf_range(0.025, 0.06), "root", 1.0, 0.15, 4, 2)
 
 
-## Stone plinths under holes that stand higher than the floor.
-func _plinths() -> void:
-	for c: Vector2i in hole_cells:
-		var bottom: float = hole_cells[c]
-		var h := bottom - floor_y
-		if h < 0.03:
-			continue
+## Dry-stone retaining walls where the floor steps down between cells (a
+## raised hole's terrace, the ramp of a walkway).
+func _terraces() -> void:
+	for c: Vector2i in plan.room:
+		var top := float(fh[c])
 		for d in DIRS:
-			if hole_cells.has(c + d):
+			var n: Vector2i = c + d
+			if not room.has(n) or door_cells.has(n):
+				continue
+			var low := float(fh[n])
+			var h := top - low
+			if h < 0.04:
 				continue
 			var out := Vector3(d.x, 0, d.y)
 			var along := Vector3(d.y, 0, -d.x)
-			var e := Vector3(c.x * 2.0 + d.x, floor_y, c.y * 2.0 + d.y)
+			var e := Vector3(c.x * 2.0 + d.x, low, c.y * 2.0 + d.y)
 			var basis := Basis(along, Vector3.UP, out)
-			var y := 0.0
+			var y := -0.05
 			while y < h - 0.01:
 				var ch := minf(rng.randf_range(0.18, 0.3), h - y)
 				var u := -1.0
@@ -507,11 +548,12 @@ func _causeways(walks: Array, below: Callable = Callable()) -> void:
 
 ## Floor and roof heights along the exit passage (t: 0 at the room edge, 1 outside).
 func _door_floor(t: float) -> float:
-	return lerpf(floor_y, ground_y, clampf(t, 0.0, 1.0))
+	var start := float(fh.get(door.cell, floor_y)) if not door.is_empty() else floor_y
+	return lerpf(start, ground_y, clampf(t, 0.0, 1.0))
 
 
 func _door_roof(t: float) -> float:
-	var walk_y := lerpf(float(plan.get("exit_y", floor_y)), ground_y + HoleBuilder.BASE_THICKNESS, clampf(t, 0.0, 1.0))
+	var walk_y := lerpf(float(plan.get("exit_y", floor_y)), ground_y + MoundPlan.SINK, clampf(t, 0.0, 1.0))
 	return maxf(_door_floor(t) + 2.5, walk_y + 2.3)
 
 
@@ -564,9 +606,10 @@ func _door() -> void:
 		box(Transform3D(Basis(along, Vector3.UP, out), p + Vector3(0, r + 0.25, 0)), Vector3(3.4, 0.45, 0.7), "stone", 1)
 	# Cool light spilling in, warm torches inside.
 	halo(e + out * (length - 0.6) + Vector3(0, ground_y + 1.4, 0), 2.6, Color(0.45, 0.55, 0.95, 0.3))
-	pool(e - out * 0.9 + Vector3(0, floor_y, 0), 2.4, Color(0.5, 0.6, 1.0, 0.25))
+	var fd := _door_floor(0.0)
+	pool(e - out * 0.9 + Vector3(0, fd, 0), 2.4, Color(0.5, 0.6, 1.0, 0.25))
 	for s: float in [-1.0, 1.0]:
-		_torch_pole(e - out * 0.7 + along * s * 1.65 + Vector3(0, floor_y, 0), 1.35)
+		_torch_pole(e - out * 0.7 + along * s * 1.65 + Vector3(0, fd, 0), 1.35)
 
 
 ## The way in: a sealed portal (the party starts inside).
@@ -577,7 +620,7 @@ func _entrance() -> void:
 	var d: Vector2i = entrance.dir
 	var out := Vector3(d.x, 0, d.y)
 	var along := Vector3(d.y, 0, -d.x)
-	var e := Vector3(c.x * 2.0 + d.x, floor_y, c.y * 2.0 + d.y)
+	var e := Vector3(c.x * 2.0 + d.x, float(fh[c]), c.y * 2.0 + d.y)
 	for s: float in [-1.0, 1.0]:
 		rock(Transform3D(Basis(Vector3.UP, PI / 2.0 if d.x != 0 else 0.0), e + along * s * 1.25), 2.45, 0.42, "stone", 0.7, 0.85, 6)
 	box(Transform3D(Basis(along, Vector3.UP, out), e + Vector3(0, 2.6, 0)), Vector3(3.4, 0.45, 0.7), "stone", 1)
@@ -599,7 +642,7 @@ func _torch_pole(base: Vector3, height: float) -> void:
 	lathe(Transform3D(Basis.IDENTITY, base), [Vector2(0.05, 0.0), Vector2(0.04, height), Vector2(0.0, height + 0.01)], "wood_dark", 5, [], false)
 	lathe(Transform3D(Basis.IDENTITY, base + Vector3(0, height - 0.05, 0)), [Vector2(0.04, 0.0), Vector2(0.13, 0.22), Vector2(0.15, 0.27), Vector2(0.0, 0.27)], "iron", 6)
 	flame(base + Vector3(0, height + 0.2, 0), 0.42, 0.24, 0.85)
-	pool(Vector3(base.x, floor_y, base.z), 2.6, Color(1.0, 0.5, 0.2, 0.32))
+	pool(base, 2.6, Color(1.0, 0.5, 0.2, 0.32))
 	_shadow_round(base, 0.25, 0.3)
 	pieces.append([base, 0.4])
 
@@ -612,9 +655,9 @@ func _tee_torches() -> void:
 		var side := Vector3(-dir.z, 0, dir.x)
 		for s: float in [-1.0, 1.0]:
 			var p := pos + side * s * 1.5 - dir * 0.4
-			p.y = floor_y
+			p.y = _fy(p)
 			if _free_spot(p, 0.25):
-				_torch_pole(p, maxf(1.35, pos.y - floor_y + 1.0))
+				_torch_pole(p, maxf(1.35, pos.y - p.y + 1.0))
 
 
 ## A prop of radius `r` at `p` keeps off holes (PLAY_PAD), walkways
@@ -712,7 +755,7 @@ func _props() -> void:
 				continue
 			var out := Vector3(d.x, 0, d.y)
 			var along := Vector3(d.y, 0, -d.x)
-			var p := Vector3(c.x * 2.0, floor_y, c.y * 2.0) + out * (1.0 - half.y - 0.35)
+			var p := Vector3(c.x * 2.0, float(fh[c]), c.y * 2.0) + out * (1.0 - half.y - 0.35)
 			p += along * rng.randf_range(-0.3, 0.3)
 			if not _free_rect(p, along, out, half):
 				continue
@@ -733,7 +776,7 @@ func _props() -> void:
 		var out := Vector3(d.x, 0, d.y)
 		var along := Vector3(d.y, 0, -d.x)
 		for k in rng.randi_range(1, 2):
-			var p := Vector3(c.x * 2.0, floor_y, c.y * 2.0) + out * rng.randf_range(0.35, 0.6) + along * rng.randf_range(-0.75, 0.75)
+			var p := Vector3(c.x * 2.0, float(fh[c]), c.y * 2.0) + out * rng.randf_range(0.35, 0.6) + along * rng.randf_range(-0.75, 0.75)
 			if not _free_spot(p, 0.35):
 				continue
 			_clutter(kinds[rng.randi() % kinds.size()], p, out)
@@ -982,19 +1025,23 @@ func _clutter(kind: String, p: Vector3, out: Vector3) -> void:
 ## Earth floor on a 0.5 m grid (not under holes), moss along the walls.
 func _floor() -> void:
 	for c: Vector2i in plan.room:
-		if hole_cells.has(c) and hole_cells[c] - floor_y < 0.03:
-			continue
+		var y := float(fh[c])
 		var x0 := c.x * 2.0 - 1.0
 		var z0 := c.y * 2.0 - 1.0
+		if hole_cells.has(c):
+			# Under the green: one quad, it only shows round the tiles' edges.
+			face([Vector3(x0, y, z0), Vector3(x0 + 2.0, y, z0), Vector3(x0 + 2.0, y, z0 + 2.0), Vector3(x0, y, z0 + 2.0)],
+					Vector3.UP, "earth", 2, 0.35)
+			continue
 		for i in 4:
 			for j in 4:
 				var x := x0 + i * 0.5
 				var z := z0 + j * 0.5
-				face([Vector3(x, floor_y, z), Vector3(x + 0.5, floor_y, z), Vector3(x + 0.5, floor_y, z + 0.5), Vector3(x, floor_y, z + 0.5)],
+				face([Vector3(x, y, z), Vector3(x + 0.5, y, z), Vector3(x + 0.5, y, z + 0.5), Vector3(x, y, z + 0.5)],
 						Vector3.UP, "earth", 1, 0.35)
 	for i in plan.room.size() / 3:
 		var c: Vector2i = plan.room[rng.randi() % plan.room.size()]
-		var p := Vector3(c.x * 2.0 + rng.randf_range(-0.9, 0.9), floor_y, c.y * 2.0 + rng.randf_range(-0.9, 0.9))
+		var p := Vector3(c.x * 2.0 + rng.randf_range(-0.9, 0.9), float(fh[c]), c.y * 2.0 + rng.randf_range(-0.9, 0.9))
 		if _wall_dist(p) < 1.2 and not hole_cells.has(c) and not walk_cells.has(c):
 			_moss(p, rng.randf_range(0.35, 0.7))
 		elif _free_spot(p, 0.15) and tris < TRI_CAP - 2000:
@@ -1138,17 +1185,25 @@ func _distance_in(region: Dictionary) -> Dictionary:
 ## Walk collision: the room floor, the shell as walls (the door left open),
 ## the passage floor.
 func _mound_colliders() -> void:
-	_row_boxes(plan.room, floor_y)
+	var levels := {}   # floor height (cm) -> cells
+	for c: Vector2i in plan.room:
+		var k := roundi(float(fh[c]) * 100.0)
+		if not levels.has(k):
+			levels[k] = []
+		(levels[k] as Array).append(c)
+	for k: int in levels:
+		_row_boxes(levels[k], k / 100.0)
+	var wh := maxf(3.0, ceil_y - floor_y)
 	for c: Vector2i in plan.shell:
 		if not door_cells.has(c):
-			boxes.append(["wall", Vector3(c.x * 2.0, floor_y + 1.5, c.y * 2.0), Vector3(2.0, 3.0, 2.0)])
+			boxes.append(["wall", Vector3(c.x * 2.0, floor_y + wh / 2.0, c.y * 2.0), Vector3(2.0, wh, 2.0)])
 	if not door.is_empty():
 		for i in (door.cells as Array).size():
 			var c: Vector2i = door.cells[i]
 			var y := _door_floor((i + 0.5) / (door.cells as Array).size())
 			boxes.append(["floor", Vector3(c.x * 2.0, y - 0.1, c.y * 2.0), Vector3(2.0, 0.2, 2.0)])
 	if not entrance.is_empty():
-		var e := Vector3(entrance.cell.x * 2.0 + entrance.dir.x * 0.8, floor_y + 1.2, entrance.cell.y * 2.0 + entrance.dir.y * 0.8)
+		var e := Vector3(entrance.cell.x * 2.0 + entrance.dir.x * 0.8, float(fh[entrance.cell]) + 1.2, entrance.cell.y * 2.0 + entrance.dir.y * 0.8)
 		boxes.append(["wall", e, Vector3(2.4, 2.4, 2.4)])
 
 
@@ -1179,7 +1234,9 @@ func _surface() -> void:
 	# floor in the door, the ground outside.
 	var mfloor := float(plan.mound_floor_y)
 	var below := func(c: Vector2i) -> float:
-		if mroom.has(c) or door_cells.has(c):
+		if mroom.has(c):
+			return INF   # the mound's own floor reaches the walk there
+		if door_cells.has(c):
 			return mfloor
 		return ground_y
 	_causeways(plan.walks, below)

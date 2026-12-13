@@ -136,12 +136,14 @@ func _sync_scenery(from: int) -> void:
 		_apply_mood()
 
 
-## The floor under hole `i` when generated scenery stands round it (the
-## ball is out as it reaches it), else NAN.
+## How low the ball may fall at hole `i` when generated scenery stands round
+## it, else NAN. The earth is level with the green (the ball, which never
+## touches scenery, drops through it), so this is the bottom of the hole's
+## stone base, hidden under the floor.
 func scenery_floor_y(i: int) -> float:
 	for e in layout.scenery:
 		if (e.holes as Array).any(func(k): return int(k) == i):
-			return float(e.floor_y) if e.kind == "mound" else float(e.ground_y)
+			return layout.hole(i).min_floor_y() - HoleBuilder.BASE_THICKNESS
 	return NAN
 
 

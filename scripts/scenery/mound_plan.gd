@@ -23,6 +23,9 @@ const RISE_STEPS := 2
 ## Headroom over the highest hole or walkway floor (m).
 const HEADROOM := 3.2
 const THEMES := ["warrior", "hoard", "roots"]
+## The earth sits this far under the green (Casey, 2026-12-12: holes built
+## into the world, level with the floor, not stood on top of it).
+const SINK := 0.03
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 
 
@@ -55,7 +58,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int) -> 
 			for i in (w.cells as Array).size():
 				walk[w.cells[i]] = w.ys[i]
 				top = maxf(top, float(w.ys[i]))
-	var floor_y := floor_lo - HoleBuilder.BASE_THICKNESS
+	var floor_y := floor_lo - SINK
 	var room := _grow(hole_cells.keys() + walk.keys(), MARGIN)
 	_fill_notches(room)
 	var shell := {}
@@ -72,7 +75,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int) -> 
 		"plinths": _plinths(hole_cells), "walks": walks, "tees": tees, "mids": mids,
 		"floor_y": floor_y, "ceil_y": top + HEADROOM, "exit_y": layout.hole(group[-1]).cup.y,
 		"ground_level": roundi(floor_lo / TileCatalog.STEP) + RISE_STEPS,
-		"ground_y": (roundi(floor_lo / TileCatalog.STEP) + RISE_STEPS) * TileCatalog.STEP - HoleBuilder.BASE_THICKNESS,
+		"ground_y": (roundi(floor_lo / TileCatalog.STEP) + RISE_STEPS) * TileCatalog.STEP - SINK,
 		"door": {}, "entrance": {},
 	}
 	plan.door = _pick_door(layout, room, shell, hole_cells, walk, last)
@@ -163,7 +166,7 @@ static func plan_surface(layout: ChapterLayout, mound: Dictionary, k: int, seed_
 		sum += ChapterLayout.cell_centre(c, 0)
 	return {
 		"kind": "surface", "id": "surface%d" % k, "holes": [k], "seed": seed_value,
-		"ground_y": h.min_floor_y() - HoleBuilder.BASE_THICKNESS,
+		"ground_y": h.min_floor_y() - SINK,
 		"hole_cells": _sorted(cells), "walks": walks,
 		"mound_cells": _sorted(mound.room + mound.shell), "mound_id": mound.id,
 		"mound_room": mound.room.duplicate(), "mound_floor_y": mound.floor_y,

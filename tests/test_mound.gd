@@ -90,7 +90,7 @@ func _test_plan(layout: ChapterLayout) -> void:
 			and absf(ChapterLayout.level_y(int(con.level)) - cup_y) < 0.3,
 			"the walk out starts level with the last cup")
 	var ground := float(m.ground_y)
-	_check(absf(layout.hole(3).min_floor_y() - HoleBuilder.BASE_THICKNESS - ground) < 0.01 and ground > float(m.floor_y) + 0.5,
+	_check(absf(layout.hole(3).min_floor_y() - MoundPlan.SINK - ground) < 0.01 and ground > float(m.floor_y) + 0.5,
 			"hole 4 stands on the surface, %.1f m above the mound floor" % (ground - float(m.floor_y)))
 	var ceil_ok: bool = float(m.ceil_y) >= MoundPlan.max_floor_y(layout.hole(0)) + 3.0
 	_check(ceil_ok, "headroom over the holes")
@@ -125,6 +125,22 @@ func _test_build(layout: ChapterLayout) -> void:
 				if walks.has(q) and d < MoundBuilder.WALK_PAD:
 					clear = false
 	_check(clear, "no prop stands in a hole's play area or on a walkway (%d props)" % b.pieces.size())
+	# Holes are set into the floor: the earth (and its walk collision) round
+	# every hole is level with that hole's green.
+	var level := true
+	for e in m.plinths:
+		var c: Vector2i = e[0]
+		var green := layout.hole(int(e[2])).min_floor_y()
+		level = level and absf(float(b.fh[c]) - (green - MoundPlan.SINK)) < 0.01
+		var boxed := false
+		for bx in b.boxes:
+			var bp: Vector3 = bx[1]
+			var bs: Vector3 = bx[2]
+			if bx[0] == "floor" and absf(c.x * 2.0 - bp.x) < bs.x / 2.0 and absf(c.y * 2.0 - bp.z) < bs.z / 2.0 \
+					and absf(bp.y + bs.y / 2.0 - (green - MoundPlan.SINK)) < 0.01:
+				boxed = true
+		level = level and boxed
+	_check(level, "the floor and its walk collision are level with every hole's green")
 	var n := MoundBuilder.make_node(b)
 	var mi := n.get_node("Mesh") as MeshInstance3D
 	_check(mi.mesh.get_surface_count() == 2 and n.get_node_or_null("MoundLight") != null,
@@ -163,7 +179,8 @@ func _test_stage(layout: ChapterLayout) -> void:
 	var l := st.scenery_nodes["mound0"].get_node("MoundLight") as OmniLight3D
 	var mid: Vector3 = layout.scenery[0].mids[0]
 	_check(l.visible and Vector2(l.position.x - mid.x, l.position.z - mid.z).length() < 0.01, "the mound's light hangs over hole 1")
-	_check(is_equal_approx(st.scenery_floor_y(1), float(layout.scenery[0].floor_y)), "the ball's kill floor is the mound floor")
+	_check(is_equal_approx(st.scenery_floor_y(1), layout.hole(1).min_floor_y() - HoleBuilder.BASE_THICKNESS),
+			"the ball is out once it drops through the floor to the bottom of the hole's base")
 	st.show_hole(2)
 	_check(st.scenery_nodes.has("surface3"), "on hole 3 the surface is built too")
 	st.show_hole(3)
