@@ -195,18 +195,41 @@ func _test_eos_transport() -> void:
 ## Online packets hold 1170 bytes: ChunkedPeer splits bigger messages and
 ## joins them again (a hole's JSON is tens of KB).
 func _test_chunked_peer() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
 	var data := PackedByteArray()
 	for i in 5000:
-		data.append(i * 7 % 256)
-	var parts := ChunkedPeer.split(data, 9, 1000)
-	_check(parts.size() == 5 and parts[0].size() == 1000 + ChunkedPeer.HEADER, "a 5000-byte message goes as five pieces")
+		data.append(rng.randi() % 256)   # random: does not compress
+	var env := ChunkedPeer.pack(data)
+	_check(env.size() == data.size() + 1 and env[0] == ChunkedPeer.RAW, "a message that would not shrink goes uncompressed")
+	var parts := ChunkedPeer.split(env, 9, 1000)
+	_check(parts.size() == 6 and parts[0].size() == 1000 + ChunkedPeer.HEADER, "a 5000-byte message goes as six pieces")
 	_check(ChunkedPeer.split(PackedByteArray([1, 2, 3]), 1, 1000).size() == 1, "a small message goes whole")
 	var c := ChunkedPeer.new()
 	var results: Array = []
-	for i in [2, 0, 4, 1, 3]:   # out of order still joins
+	for i in [2, 0, 5, 4, 1, 3]:   # out of order still joins
 		results.append(c.take(5, 0, parts[i]))
-	_check(results.slice(0, 4).all(func(r): return r == null) and results[4] is PackedByteArray and results[4] == data, "pieces arriving out of order join into the same bytes, only once all are in")
+	_check(results.slice(0, 5).all(func(r): return r == null) and results[5] is PackedByteArray and results[5] == data, "pieces arriving out of order join into the same bytes, only once all are in")
 	_check(c.take(5, 0, parts[0]) == null and c._partial.size() == 1, "a lone piece waits for the rest")
+	# Real holes compress well (a chapter sends many at once).
+	var raw_total := 0
+	var packed_total := 0
+	var same := true
+	for f in ["c1_10_longship", "c1_15_serpents_back", "c1_18_gates_of_golfhalla"]:
+		var paths := DirAccess.get_files_at("res://holes/dungeon")
+		for name in paths:
+			if name.begins_with(f.left(6)) and name.ends_with(".json"):
+				var bytes := FileAccess.get_file_as_bytes("res://holes/dungeon/" + name)
+				var pk := ChunkedPeer.pack(bytes)
+				raw_total += bytes.size()
+				packed_total += pk.size()
+				same = same and ChunkedPeer.unpack(pk) == bytes
+				break
+	print("  (holes: %d bytes, %d packed)" % [raw_total, packed_total])
+	_check(raw_total > 0 and same and packed_total * 3 < raw_total, "hole files come back the same and pack to under a third")
+	_check(ChunkedPeer.pack(PackedByteArray([1, 2, 3])) == PackedByteArray([0, 1, 2, 3]), "small messages are not compressed")
+	var bad := PackedByteArray([ChunkedPeer.ZSTD, 255, 255, 255, 127, 1, 2, 3])
+	_check(ChunkedPeer.unpack(bad) == null, "a damaged compressed message is dropped, not unpacked into gigabytes")
 	# Real peers: ENet host and client in this process, both wrapped, tiny pieces.
 	var port := 30000 + randi() % 5000
 	var hs := ENetMultiplayerPeer.new()

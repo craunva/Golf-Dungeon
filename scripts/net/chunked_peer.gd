@@ -11,6 +11,12 @@ extends MultiplayerPeerExtension
 ## [1][message id u16][index u16][count u16][bytes]. Pieces of one message go
 ## out with the same channel and mode; reliable ones arrive in order. A lost
 ## piece of an unreliable message drops that message (later ones replace it).
+##
+## Before splitting, each message gets one more byte: 0 = as sent, 1 = zstd
+## compressed ([1][original size u32][zstd bytes]). Messages over
+## COMPRESS_OVER bytes are compressed when that makes them smaller (Casey,
+## 2026-12-13: chapters will send many holes at once). Small, frequent
+## messages (ball and club samples) go as they are.
 
 const WHOLE := 0
 const PIECE := 1
@@ -18,6 +24,12 @@ const HEADER := 7
 ## EOS P2P holds 1170 bytes a packet and EOSGMultiplayerPeer adds its own
 ## header, so pieces stay well under (1100 got through, 1163 did not).
 const EOS_MAX_PACKET := 1170
+const RAW := 0
+const ZSTD := 1
+## Messages bigger than this are compressed.
+const COMPRESS_OVER := 1024
+## Never unpack to more than this (a bad or hostile packet can't eat memory).
+const MAX_MESSAGE := 16 << 20
 
 var inner: MultiplayerPeer
 var chunk_size := 1024
@@ -49,6 +61,35 @@ func _on_disconnected(id: int) -> void:
 	peer_disconnected.emit(id)
 
 
+## A message as sent: compressed if it is big and that helps.
+static func pack(data: PackedByteArray) -> PackedByteArray:
+	if data.size() > COMPRESS_OVER:
+		var z := data.compress(FileAccess.COMPRESSION_ZSTD)
+		if z.size() + 5 < data.size():
+			var out := PackedByteArray([ZSTD, 0, 0, 0, 0])
+			out.encode_u32(1, data.size())
+			out.append_array(z)
+			return out
+	var raw := PackedByteArray([RAW])
+	raw.append_array(data)
+	return raw
+
+
+## The message back from `pack`; null if it is damaged.
+static func unpack(env: PackedByteArray) -> Variant:
+	if env.is_empty():
+		return null
+	if env[0] == RAW:
+		return env.slice(1)
+	if env[0] != ZSTD or env.size() < 5:
+		return null
+	var n := env.decode_u32(1)
+	if n > MAX_MESSAGE:
+		return null
+	var out := env.slice(5).decompress(n, FileAccess.COMPRESSION_ZSTD)
+	return out if out.size() == n else null
+
+
 ## A message's packets: one whole packet, or pieces of at most `size` bytes.
 static func split(data: PackedByteArray, msg_id: int, size: int) -> Array[PackedByteArray]:
 	var out: Array[PackedByteArray] = []
@@ -70,8 +111,13 @@ static func split(data: PackedByteArray, msg_id: int, size: int) -> Array[Packed
 	return out
 
 
-## Take one arriving packet; returns the whole message once complete, else null.
+## Take one arriving packet; returns the whole message (unpacked) once complete, else null.
 func take(from: int, channel: int, packet: PackedByteArray) -> Variant:
+	var env: Variant = _join(from, channel, packet)
+	return unpack(env) if env != null else null
+
+
+func _join(from: int, channel: int, packet: PackedByteArray) -> Variant:
 	if packet.is_empty():
 		return null
 	if packet[0] == WHOLE:
@@ -146,7 +192,7 @@ func _put_packet_script(buffer: PackedByteArray) -> Error:
 	inner.transfer_channel = _channel
 	inner.set_target_peer(_target)
 	_next_id = (_next_id + 1) & 0xFFFF
-	for p in split(buffer, _next_id, chunk_size):
+	for p in split(pack(buffer), _next_id, chunk_size):
 		var err := inner.put_packet(p)
 		if err != OK:
 			return err
