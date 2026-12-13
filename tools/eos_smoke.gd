@@ -6,6 +6,8 @@ extends SceneTree
 ##   godot --headless --path . -s res://tools/eos_smoke.gd -- --join=123456 --eos-new-user
 ##       join by code (--eos-new-user: a second copy on the same PC)
 
+## Sizes the host sends after hello (a hole JSON is tens of KB).
+const BIG: Array[int] = [500, 1100, 1300, 5000, 60000]
 var _t0 := 0
 
 
@@ -28,8 +30,13 @@ func _run() -> void:
 	if join_code != "":
 		var err: String = await s.join_async(join_code, "Guest")
 		_say("join_async -> '%s'" % err)
+		var sizes: Array[int] = []
+		(root.multiplayer as SceneMultiplayer).peer_packet.connect(func(_id, data): sizes.append(data.size()))
 		var ok := err == "" and await _wait(func(): return s.players.size() >= 2, 30.0)
 		_say("in the host's lobby: %s, players %s" % [ok, s.players])
+		var got_big := await _wait(func(): return sizes.size() >= BIG.size(), 15.0)
+		_say("big messages from the host arrived: %s %s" % [got_big, sizes])
+		ok = ok and got_big
 		await _wait(func(): return false, 2.0)
 		s.leave()
 		await _wait(func(): return false, 2.0)
@@ -42,6 +49,13 @@ func _run() -> void:
 		return
 	var got := await _wait(func(): return s.players.size() >= 2, 120.0)
 	_say("guest said hello: %s, players %s" % [got, s.players])
+	# A hole's JSON is tens of KB: check big reliable messages get through.
+	await _wait(func(): return false, 1.0)
+	for n in BIG:
+		var data := PackedByteArray()
+		data.resize(n)
+		(root.multiplayer as SceneMultiplayer).send_bytes(data, 0, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+		_say("sent %d bytes" % n)
 	await _wait(func(): return false, 3.0)
 	s.leave()
 	await _wait(func(): return false, 2.0)

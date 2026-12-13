@@ -10,7 +10,8 @@ extends NetTransport
 ## the VR keypad can type it), and opens an EOSGMultiplayerPeer server. A guest
 ## types the code, finds the lobby by bucket, joins it, and connects a peer to
 ## the lobby owner. Everything above (NetSession, combat co-op) is unchanged:
-## the host is still peer 1. Builds with a different PROTOCOL never meet.
+## the host is still peer 1. The EOS peer is wrapped in a ChunkedPeer, which
+## splits messages bigger than an EOS packet (1170 bytes). Builds with a different PROTOCOL never meet.
 ##
 ## Sign-in: anonymous device id by default (no account needed, works on Quest).
 ## A second copy on the same PC needs `--eos-new-user` (new device id).
@@ -168,7 +169,7 @@ func host_async(where: Variant) -> MultiplayerPeer:
 		last_error = "Could not start the online game (%s)." % error_string(err)
 		close()
 		return null
-	return peer
+	return ChunkedPeer.new(peer)   # EOS packets hold 1170 bytes; holes are bigger
 
 
 ## `where`: the join code as typed.
@@ -204,7 +205,7 @@ func join_async(where: Variant) -> MultiplayerPeer:
 		last_error = "Could not connect to the host (%s)." % error_string(err)
 		close()
 		return null
-	return peer
+	return ChunkedPeer.new(peer)   # EOS packets hold 1170 bytes; holes are bigger
 
 
 func close() -> void:

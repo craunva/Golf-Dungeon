@@ -19,3 +19,5 @@ Thumbs.db
 
 # Epic Online Services credentials (local only, see eos_credentials.example.cfg)
 /eos_credentials.cfg
+# Godot hot-reload copies of GDExtension libraries
+~*.dll

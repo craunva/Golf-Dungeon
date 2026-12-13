@@ -25,6 +25,7 @@ func _run() -> void:
 	_test_turns_round_trip()
 	_test_transport()
 	await _test_eos_transport()
+	await _test_chunked_peer()
 	_test_clock_sync()
 	await _test_status_text()
 	await _test_guest_holes_first()
@@ -189,6 +190,58 @@ func _test_eos_transport() -> void:
 	_check(s.host(30000 + randi() % 5000, "A") == "" and s.is_host(), "LAN hosting still works afterwards")
 	s.leave()
 	s.queue_free()
+
+
+## Online packets hold 1170 bytes: ChunkedPeer splits bigger messages and
+## joins them again (a hole's JSON is tens of KB).
+func _test_chunked_peer() -> void:
+	var data := PackedByteArray()
+	for i in 5000:
+		data.append(i * 7 % 256)
+	var parts := ChunkedPeer.split(data, 9, 1000)
+	_check(parts.size() == 5 and parts[0].size() == 1000 + ChunkedPeer.HEADER, "a 5000-byte message goes as five pieces")
+	_check(ChunkedPeer.split(PackedByteArray([1, 2, 3]), 1, 1000).size() == 1, "a small message goes whole")
+	var c := ChunkedPeer.new()
+	var results: Array = []
+	for i in [2, 0, 4, 1, 3]:   # out of order still joins
+		results.append(c.take(5, 0, parts[i]))
+	_check(results.slice(0, 4).all(func(r): return r == null) and results[4] is PackedByteArray and results[4] == data, "pieces arriving out of order join into the same bytes, only once all are in")
+	_check(c.take(5, 0, parts[0]) == null and c._partial.size() == 1, "a lone piece waits for the rest")
+	# Real peers: ENet host and client in this process, both wrapped, tiny pieces.
+	var port := 30000 + randi() % 5000
+	var hs := ENetMultiplayerPeer.new()
+	hs.create_server(port, 2)
+	var cs := ENetMultiplayerPeer.new()
+	cs.create_client("127.0.0.1", port)
+	var h := ChunkedPeer.new(hs)
+	var g := ChunkedPeer.new(cs)
+	h.chunk_size = 300
+	g.chunk_size = 300
+	var joined := []
+	h.peer_connected.connect(func(id): joined.append(id))
+	for i in 200:
+		h.poll()
+		g.poll()
+		if not joined.is_empty() and g.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			break
+		await process_frame
+	_check(joined.size() == 1 and g.get_unique_id() == joined[0], "the wrapped client connects and the host sees it")
+	g.set_target_peer(1)
+	g.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	g.put_packet(data)
+	g.put_packet(PackedByteArray([42]))
+	var msgs: Array = []
+	for i in 200:
+		h.poll()
+		g.poll()
+		while h.get_available_packet_count() > 0:
+			msgs.append([h.get_packet_peer(), h.get_packet()])
+		if msgs.size() >= 2:
+			break
+		await process_frame
+	_check(msgs.size() == 2 and msgs[0][1] == data and msgs[0][0] == g.get_unique_id() and msgs[1][1] == PackedByteArray([42]), "a big message arrives whole and in order, from the right peer")
+	g.close()
+	h.close()
 
 
 func _test_clock_sync() -> void:
