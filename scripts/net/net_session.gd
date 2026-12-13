@@ -22,7 +22,7 @@ extends Node
 ##
 ## The connection itself comes from a NetTransport (ENet now, Steam later).
 
-const PROTOCOL := 6   # 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
+const PROTOCOL := 7   # 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"

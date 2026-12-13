@@ -339,7 +339,8 @@ func start_game() -> void:
 		var d: int = e.difficulty
 		var seed := randi()
 		var th := Thread.new()
-		th.start(func(): return HoleGenerator.generate(d, seed))
+		var opts := {"players": session.players.size()}   # co-op holes are made for the party
+		th.start(func(): return HoleGenerator.generate(d, seed, HoleGenerator.DEFAULT_ATTEMPTS, -1.0, null, false, opts))
 		while th.is_alive():
 			await get_tree().process_frame
 		h = th.wait_to_finish()

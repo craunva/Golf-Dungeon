@@ -47,6 +47,13 @@ var solo_enemies: Variant = null
 var cutouts := {}
 ## object index -> Pickup (recovery items, heal spots), from HoleBuilder.
 var pickups := {}
+## Sealed holes: the rune seals over the cups (HoleBuilder._build_seal).
+## While enemies stand the ball's cup list is empty, so it never drops in.
+var seals: Array = []
+## Seconds the seal takes to break open.
+const SEAL_OPEN_TIME := 0.7
+var _sealed := false
+var _cups: Array[Vector3] = []
 var samples_received := 0
 var timer_left := -1.0
 var timer_id := 0
@@ -105,6 +112,9 @@ func _ready() -> void:
 		session.knock_seen.connect(_on_knock_seen)
 	for c in cutouts.values():
 		(c as Cutout).hit.connect(_on_cutout_hit)
+	if not seals.is_empty():
+		_cups = game.ball.cups.duplicate()
+		_set_sealed(true, false)
 	# The ball's own contacts as well as each cutout's touch area: a fast
 	# square-on bounce can be over inside one physics step, before the area
 	# sees the ball overlap it.
@@ -281,11 +291,67 @@ func _on_knock_seen(from_id: int, enemy_id: int) -> void:
 	(cutouts[enemy_id] as Cutout).knock_down(from)
 
 
+# ---------------------------------------------------------------- sealed cup
+
+## The seal stays until the rules say every enemy is down, or every cutout
+## here has been knocked over (that shows a moment before the referee's
+## state comes back, so the last knock's ball can still roll in).
+func should_seal() -> bool:
+	if seals.is_empty():
+		return false
+	if rules == null:
+		return true
+	if not rules.cup_sealed():
+		return false
+	if cutouts.is_empty():
+		return true
+	for c in cutouts.values():
+		if not (c as Cutout).knocked:
+			return true
+	return false
+
+
+func is_sealed() -> bool:
+	return _sealed
+
+
+func _set_sealed(on: bool, animate: bool) -> void:
+	_sealed = on
+	var cup_list: Array[Vector3] = []
+	if not on:
+		cup_list = _cups.duplicate()
+	game.ball.cups = cup_list   # a fresh list: the built dictionary keeps its own
+	for sn in seals:
+		var seal := sn as Node3D
+		if not is_instance_valid(seal):
+			continue
+		var cs := seal.get_node_or_null("Shape") as CollisionShape3D
+		if cs:
+			cs.set_deferred("disabled", not on)
+		if on:
+			seal.visible = true
+			seal.scale = Vector3.ONE
+			continue
+		if not animate or not seal.is_inside_tree():
+			seal.visible = false
+			continue
+		# Breaks open: the rune flares, the lid shrinks into the cup.
+		var tw := seal.create_tween()
+		tw.tween_property(seal, "scale", Vector3(1.25, 1.0, 1.25), SEAL_OPEN_TIME * 0.3)
+		tw.tween_property(seal, "scale", Vector3(0.01, 1.0, 0.01), SEAL_OPEN_TIME * 0.7)
+		tw.tween_callback(func(): seal.visible = false)
+		_float_text(seal.global_position + Vector3(0, 0.4, 0), "The seal breaks!", HoleBuilder.SEAL_COLOR)
+
+
 # ---------------------------------------------------------------- frames
 
 func _physics_process(delta: float) -> void:
 	_clock += delta
 	var ball: GolfBall = game.ball
+	if not seals.is_empty():
+		var want := should_seal()
+		if want != _sealed:
+			_set_sealed(want, true)
 	if _shooting:
 		_shot_t += delta
 		if session:
@@ -1207,7 +1273,10 @@ func status_text(full := true) -> String:
 				line += "   [" + ", ".join(got) + "]"
 		lines.append(line)
 	if full and rules.alive_enemies() > 0 and not rules.is_finished():
-		lines.append("Enemies standing: %d   (knock them over with your ball)" % rules.alive_enemies())
+		if rules.clear == CombatRules.Clear.SEALED:
+			lines.append("The cup is sealed: knock over every enemy (%d left) to open it" % rules.alive_enemies())
+		else:
+			lines.append("Enemies standing: %d   (knock them over with your ball)" % rules.alive_enemies())
 	if full:
 		for n in rules.news.slice(-2):
 			lines.append("· " + n)
@@ -1252,6 +1321,8 @@ func solo_glance() -> String:
 		lines.append("Enemy phase!")
 	elif rules.phase == CombatRules.PHASE_PLAYER and me.get("safe", false) and not rules.marks.is_empty():
 		lines.append("Safe from enemies this round (you fell)")
+	if rules.cup_sealed() and not rules.is_finished():
+		lines.append("Cup sealed: knock over %d more %s" % [rules.alive_enemies(), "enemy" if rules.alive_enemies() == 1 else "enemies"])
 	if rules.is_finished():
 		var run := run_state()
 		var again := "" if run else "  R: play again"

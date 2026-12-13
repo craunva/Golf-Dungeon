@@ -41,12 +41,14 @@ static func params(difficulty: int) -> Dictionary:
 		"max_level": [0, 1, 2, 2, 3][i],
 		"rooms": [[0, 1], [1, 1], [1, 2], [1, 2], [1, 2]][i],
 		# Room kinds (see _big_room) and how likely each is.
+		# The last four (bank, curve, bobsled, bumpy) are off unless a chapter's
+		# generator profile turns them on (see DEFAULT_PROFILE).
 		"room_weights": [
-			{"small": 1.0, "open": 2.0, "loop": 1.0},
-			{"small": 0.3, "open": 2.0, "loop": 1.5, "pit": 1.0, "divider": 1.0},
-			{"small": 0.2, "open": 1.5, "loop": 1.5, "pit": 2.0, "divider": 1.5},
-			{"small": 0.2, "open": 1.0, "loop": 1.5, "pit": 2.0, "divider": 1.5},
-			{"small": 0.2, "open": 1.0, "loop": 2.0, "pit": 2.5, "divider": 1.5},
+			{"small": 1.0, "open": 2.0, "loop": 1.0, "bank": 0.8, "curve": 0.8, "bobsled": 1.0, "bumpy": 1.0},
+			{"small": 0.3, "open": 2.0, "loop": 1.5, "pit": 1.0, "divider": 1.0, "bank": 1.0, "curve": 1.0, "bobsled": 1.0, "bumpy": 1.0},
+			{"small": 0.2, "open": 1.5, "loop": 1.5, "pit": 2.0, "divider": 1.5, "bank": 1.2, "curve": 1.0, "bobsled": 1.0, "bumpy": 1.0},
+			{"small": 0.2, "open": 1.0, "loop": 1.5, "pit": 2.0, "divider": 1.5, "bank": 1.2, "curve": 1.0, "bobsled": 1.0, "bumpy": 1.0},
+			{"small": 0.2, "open": 1.0, "loop": 2.0, "pit": 2.5, "divider": 1.5, "bank": 1.2, "curve": 1.0, "bobsled": 1.0, "bumpy": 1.0},
 		][i],
 		# Chance the hole ends in a cup room (the V, or round a pit) rather
 		# than a cup at the end of a lane.
@@ -54,12 +56,14 @@ static func params(difficulty: int) -> Dictionary:
 		# Set pieces per hole, which kinds and how likely, and how many must be
 		# jumps (gap, wall, drop).
 		"features": [[0, 1], [1, 2], [2, 3], [2, 3], [3, 4]][i],
+		# The last three (bumpy, lane_walls, hazard) are off unless a chapter's
+		# generator profile turns them on.
 		"feature_weights": [
-			{"hill": 1.0, "bump": 1.0, "rock": 1.0},
-			{"hill": 2.0, "bump": 2.0, "rock": 1.5, "chicane": 1.0, "gap": 0.7},
-			{"hill": 2.0, "bump": 1.5, "rock": 1.0, "chicane": 1.5, "gap": 1.5, "wall": 1.0, "drop": 1.5},
-			{"hill": 1.5, "bump": 1.0, "rock": 0.5, "chicane": 1.5, "gap": 2.0, "wall": 2.0, "drop": 2.0},
-			{"hill": 1.0, "bump": 1.0, "rock": 0.5, "chicane": 1.5, "gap": 2.5, "wall": 2.0, "drop": 2.0},
+			{"hill": 1.0, "bump": 1.0, "rock": 1.0, "bumpy": 1.0, "lane_walls": 0.8},
+			{"hill": 2.0, "bump": 2.0, "rock": 1.5, "chicane": 1.0, "gap": 0.7, "bumpy": 2.0, "lane_walls": 1.5, "hazard": 0.8},
+			{"hill": 2.0, "bump": 1.5, "rock": 1.0, "chicane": 1.5, "gap": 1.5, "wall": 1.0, "drop": 1.5, "bumpy": 2.0, "lane_walls": 1.5, "hazard": 1.2},
+			{"hill": 1.5, "bump": 1.0, "rock": 0.5, "chicane": 1.5, "gap": 2.0, "wall": 2.0, "drop": 2.0, "bumpy": 1.5, "lane_walls": 1.5, "hazard": 1.5},
+			{"hill": 1.0, "bump": 1.0, "rock": 0.5, "chicane": 1.5, "gap": 2.5, "wall": 2.0, "drop": 2.0, "bumpy": 1.5, "lane_walls": 1.5, "hazard": 1.5},
 		][i],
 		"jumps_min": [0, 0, 0, 1, 1][i],
 		# Casey's own set pieces (the library's "Random: yes" ones): weight
@@ -85,6 +89,120 @@ const MAX_PLANNED_SHOTS := 6
 ## hand-made holes (test hole 1 shot, par 2; Crypt Sampler 5 shots, par 4-5).
 static func par_for(shots: int) -> int:
 	return clampi(roundi(shots * 0.75) + 1, 2, 5)
+
+
+# --- Generator profiles (Casey, 2026-12-13) ----------------------------------
+
+## Chapters feel different through a generator profile (ChapterDef
+## `generator`): multipliers and weights over the walk's choices. Every key
+## is optional; a profile names only what it changes, the rest stays as
+## here. This default is the generator as it was before profiles (the hole
+## menu, plain runs, tests), so the new kinds below start at 0:
+##   moves       how often the walk picks each step (multipliers)
+##   turns       corner tiles: weights of corner, curve and the diagonal
+##               bank (a bank shot off one 45 degree rail)
+##   features    multipliers on params().feature_weights. New kinds:
+##               bumpy (2-3 cells of mounds, dips, humps, rollers, camber,
+##               crown), lane_walls (doorway, split lane, chicane, funnel
+##               tiles), hazard (crumbled floor, half gap, side pit)
+##   rooms       multipliers on params().room_weights. New kinds: bank (a
+##               rail across the middle, door to door corner-wise: go round
+##               or bank), curve (a curved wall island), bobsled (a 2x2 turn
+##               round one curved, often banked, wall), bumpy (an open room
+##               with mounds, dips and bowls)
+##   bumps       which shaped tiles a bumpy stretch uses (weights)
+##   room_decor  the small room's one feature: mound, pillar, dip, bowl
+##   rooms_extra more rooms allowed per hole (added to the maximum)
+##   cup_room, branches, open_edges   multipliers
+##   cup_v       share of cup rooms that are the V (the rest the pit)
+##   bobsled_bank  chance a bobsled wall is banked
+##   pieces      set pieces: weight (multiplier), cup_weight, only (names:
+##               just these), never (names), weights ({name: multiplier})
+##   combat      focus (multiplier on combat-hole chance), enemies
+##               (multiplier on a plain hole having enemies), sealed (share
+##               of combat holes whose cup is sealed until every enemy is
+##               down, the rest clear on knocking them all over), kinds
+##               ({kind: multiplier on its chance})
+## All numbers are GUESSes to tune with Casey. Profiles in files live in
+## PROFILE_DIR (a chapter names one, or writes its own inline).
+const PROFILE_DIR := "res://chapters/profiles"
+const DEFAULT_PROFILE := {
+	"name": "classic",
+	"moves": {"straight": 1.0, "turn": 1.0, "ramp": 1.0, "room": 1.0, "feature": 1.0},
+	"turns": {"curve": 1.0, "corner": 1.0, "diagonal": 0.0},
+	"features": {"bumpy": 0.0, "lane_walls": 0.0, "hazard": 0.0},
+	"rooms": {"bank": 0.0, "curve": 0.0, "bobsled": 0.0, "bumpy": 0.0},
+	"bumps": {"mound": 1.0, "dip": 1.0, "hump": 1.0, "rollers": 1.0, "camber": 0.6, "crown": 0.6, "hill_both": 0.4},
+	"room_decor": {"mound": 1.0, "pillar": 1.0, "dip": 0.0, "bowl": 0.0},
+	"rooms_extra": 0,
+	"cup_room": 1.0,
+	"cup_v": 0.6,
+	"branches": 1.0,
+	"open_edges": 1.0,
+	"bobsled_bank": 0.6,
+	"pieces": {"weight": 1.0, "cup_weight": 1.0, "only": [], "never": [], "weights": {}},
+	"combat": {"focus": 1.0, "enemies": 1.0, "sealed": 0.5, "kinds": {}},
+}
+## Co-op (Casey, 2026-12-13: a hole made for one golfer can be far too easy
+## for two). Each golfer past the first adds this much: to the combat-hole
+## chance (times), enemies on a combat hole, the chance of a second enemy on
+## a plain hole, and campaign progress when picking enemy kinds (tougher
+## ones sooner). Some co-op holes get an extra room and more two-way rooms
+## (loop, divider) so the party can split up. GUESSes.
+const COOP_FOCUS := 0.3
+const COOP_FOCUS_ENEMIES := 1.0
+const COOP_SECOND := 0.3
+const COOP_KIND_PROGRESS := 0.1
+const COOP_ROOM_CHANCE := 0.5
+const MAX_ENEMIES := 7
+
+
+## A full profile from `src`: a Dictionary (its keys over DEFAULT_PROFILE,
+## one level deep), a profile name in PROFILE_DIR, or null / "" (default).
+## Numbers are clamped (chapter files are data).
+static func profile_from(src: Variant) -> Dictionary:
+	var out: Dictionary = DEFAULT_PROFILE.duplicate(true)
+	if src is String:
+		if src == "" or src == "classic":
+			return out
+		var path: String = PROFILE_DIR + "/" + String(src).get_file().get_basename() + ".json"
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+		if not (parsed is Dictionary):
+			push_warning("Generator profile '%s' not found; using the default" % src)
+			return out
+		src = parsed
+		if not (src as Dictionary).has("name"):
+			(src as Dictionary)["name"] = path.get_file().get_basename()
+	if not (src is Dictionary):
+		return out
+	for k in src:
+		if not out.has(k):
+			continue
+		var v: Variant = src[k]
+		if out[k] is Dictionary and v is Dictionary:
+			for kk in v:
+				var base: Variant = (out[k] as Dictionary).get(kk, 0.0)
+				(out[k] as Dictionary)[kk] = _clean(v[kk], base)
+		elif not (out[k] is Dictionary):
+			out[k] = _clean(v, out[k])
+	return out
+
+
+static func _clean(v: Variant, like: Variant) -> Variant:
+	if like is Array:
+		return (v as Array).map(func(x): return String(x)) if v is Array else []
+	if like is Dictionary:
+		var d := {}
+		if v is Dictionary:
+			for k in v:
+				if v[k] is float or v[k] is int:
+					d[String(k)] = clampf(float(v[k]), 0.0, 20.0)
+		return d
+	if like is String:
+		return String(v)
+	if v is float or v is int:
+		return clampf(float(v), 0.0, 20.0) if like is float else clampi(int(v), 0, 3)
+	return like
 
 
 ## Rotation that turns a tile's north edge to face `d`.
@@ -115,19 +233,25 @@ static func r_for_open(id: String, open: Array) -> int:
 ## decides the enemies (see combat_plan); below 0 it follows the difficulty.
 ## `pool`: set pieces to use instead of the library's (prepare_piece
 ## results); `force`: lay one of them in every hole (the workshop's Try).
-static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, progress := -1.0, pool: Variant = null, force := false) -> HoleData:
+## `opts`: {profile (see profile_from; a chapter's), players (golfers in
+## the party, 1 = solo)}.
+static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, progress := -1.0, pool: Variant = null, force := false, opts := {}) -> HoleData:
+	var prof := profile_from(opts.get("profile", null))
+	var o2 := {"profile": prof, "players": int(opts.get("players", 1)), "ready": true}
 	for a in attempts:
-		var h := generate_attempt(difficulty, seed, a, progress, pool, force)
+		var h := generate_attempt(difficulty, seed, a, progress, pool, force, o2)
 		if h:
 			return h
 	return null
 
 
 ## One try. Null when the walk boxes itself in or the checks fail.
-static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress := -1.0, pool: Variant = null, force := false) -> HoleData:
+static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress := -1.0, pool: Variant = null, force := false, opts := {}) -> HoleData:
 	if progress < 0.0:
 		progress = (clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY) - MIN_DIFFICULTY) / float(MAX_DIFFICULTY - MIN_DIFFICULTY)
-	var g := _Walk.new(difficulty, hash([seed, attempt]), pool, progress, force)
+	var prof: Dictionary = opts.profile if opts.get("ready", false) else profile_from(opts.get("profile", null))
+	var players := maxi(1, int(opts.get("players", 1)))
+	var g := _Walk.new(difficulty, hash([seed, attempt]), pool, progress, force, prof, players)
 	if not g.run():
 		return null
 	if force and g.placed_pieces.is_empty():
@@ -148,7 +272,7 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	h.author = "Generator"
 	var crng := RandomNumberGenerator.new()
 	crng.seed = hash([seed, attempt, "combat"])
-	var plan := combat_plan(progress, crng)
+	var plan := combat_plan(progress, crng, prof.combat, players)
 	# Enemies a combat set piece brought count towards the hole's share.
 	var brought := h.objects.filter(func(o): return o.type in HoleBuilder.ENEMY_TYPES).size()
 	if brought > 0:
@@ -167,7 +291,15 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 			shots = with
 			h.par = par_for(shots)
 			if plan.focus:
-				h.clear = "either"   # a combat hole: knocking every enemy over clears it too
+				# A combat hole (Casey, 2026-12-13): either the cup is sealed
+				# until every enemy is down (then hole out), or knocking every
+				# enemy over clears it. The planner never knocks enemies, so a
+				# sealed hole's par gets a stroke for every two of them.
+				if crng.randf() < float(prof.combat.get("sealed", 0.5)):
+					h.clear = "sealed"
+					h.par = mini(5, h.par + placed.size() / 2)
+				else:
+					h.clear = "either"
 	# Healing: a green heal spot on some holes with enemies, a rare Mead Horn
 	# off the ideal line (never the Brazier: handcrafted holes only, Casey).
 	var extras: Array[String] = []
@@ -186,6 +318,7 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 			"branches": g.branches, "length": g.length, "progress": progress,
 			"pieces": g.placed_pieces.map(func(pp): return pp.name),
 			"enemies": placed.size(), "combat_focus": plan.focus and not placed.is_empty(),
+			"profile": prof.get("name", ""), "players": players, "clear": h.clear,
 			"extras": put.map(func(e): return e.kind)})
 	return h
 
@@ -365,20 +498,29 @@ static func piece_check(sp: SetPiece) -> String:
 ## enemies get a green heal spot, and a few holes a Mead Horn. All the
 ## chances are GUESSes to tune with Casey.
 ## Returns {kinds: [enemy kinds], focus: bool, heal: bool, mead: bool}.
-static func combat_plan(progress: float, rng: RandomNumberGenerator) -> Dictionary:
+## `prof` is a generator profile's "combat" part; `players` the party size
+## (co-op holes get more and tougher enemies, see COOP_*).
+static func combat_plan(progress: float, rng: RandomNumberGenerator, prof := {}, players := 1) -> Dictionary:
 	progress = clampf(progress, 0.0, 1.0)
+	var extra := maxi(0, players - 1)
 	var focus_chance := 0.0 if progress < 0.2 else 0.08 + 0.25 * progress
+	focus_chance = minf(0.9, focus_chance * float(prof.get("focus", 1.0)) * (1.0 + COOP_FOCUS * extra))
+	var kind_progress := clampf(progress + COOP_KIND_PROGRESS * extra, 0.0, 1.0)
+	var kind_mult: Dictionary = prof.get("kinds", {})
 	var kinds: Array[String] = []
 	var focus := false
 	if rng.randf() < focus_chance:
 		focus = true
 		var n := 3 + (1 if progress > 0.6 else 0) + rng.randi_range(0, 1)
+		n = mini(MAX_ENEMIES, n + roundi(COOP_FOCUS_ENEMIES * extra))
 		for i in n:
-			kinds.append(_enemy_kind(progress, rng, true))
-	elif rng.randf() >= 0.65 - 0.55 * progress:
-		var count := 1 + (1 if rng.randf() < progress * 0.7 else 0)
+			kinds.append(_enemy_kind(kind_progress, rng, true, kind_mult))
+	elif rng.randf() >= 1.0 - minf(0.95, (0.35 + 0.55 * progress) * float(prof.get("enemies", 1.0))):
+		var count := 1 + (1 if rng.randf() < progress * 0.7 + COOP_SECOND * extra else 0)
+		if extra >= 2 and rng.randf() < 0.5:
+			count += 1
 		for i in count:
-			kinds.append(_enemy_kind(progress, rng, false))
+			kinds.append(_enemy_kind(kind_progress, rng, false, kind_mult))
 	var heal := not kinds.is_empty() and rng.randf() < (0.35 if focus else 0.08 + 0.12 * progress)
 	var mead := rng.randf() < 0.04 + 0.08 * progress
 	return {"kinds": kinds, "focus": focus, "heal": heal, "mead": mead}
@@ -386,7 +528,7 @@ static func combat_plan(progress: float, rng: RandomNumberGenerator) -> Dictiona
 
 ## One enemy kind for a hole at campaign `progress`: each later kind has a
 ## chance that grows from the point it joins; the slime is the default.
-static func _enemy_kind(progress: float, rng: RandomNumberGenerator, focus: bool) -> String:
+static func _enemy_kind(progress: float, rng: RandomNumberGenerator, focus: bool, mult := {}) -> String:
 	var caster := clampf((progress - 0.3) * 0.8, 0.0, 0.45)
 	if focus:
 		caster = maxf(caster, 0.25)
@@ -395,7 +537,7 @@ static func _enemy_kind(progress: float, rng: RandomNumberGenerator, focus: bool
 			[CombatRules.SHIELD, clampf((progress - 0.15) * 0.3, 0.0, 0.22)],
 			[CombatRules.CASTER, caster]]
 	for k in later:
-		if rng.randf() < float(k[1]):
+		if rng.randf() < float(k[1]) * float(mult.get(k[0], 1.0)):
 			return k[0]
 	return CombatRules.SLIME
 
@@ -431,12 +573,19 @@ class _Walk:
 	var placed_pieces: Array[Dictionary] = []
 
 	var force := false   # the workshop's Try: a piece in every hole
+	## The chapter's generator profile (HoleGenerator.profile_from) and the
+	## party size.
+	var prof: Dictionary
+	var players := 1
 
-	func _init(d: int, s: int, pool_in: Variant = null, progress := 0.5, force_in := false) -> void:
+	func _init(d: int, s: int, pool_in: Variant = null, progress := 0.5, force_in := false, prof_in: Variant = null, players_in := 1) -> void:
 		difficulty = clampi(d, MIN_DIFFICULTY, MAX_DIFFICULTY)
 		p = HoleGenerator.params(difficulty)
 		rng.seed = s
 		force = force_in
+		prof = prof_in if prof_in is Dictionary and (prof_in as Dictionary).has("moves") else HoleGenerator.profile_from(prof_in)
+		players = maxi(1, players_in)
+		_apply_profile()
 		if pool_in != null:
 			pool = pool_in   # given pieces (tests, piece_check, Try) skip the tag filter
 		else:
@@ -445,8 +594,47 @@ class _Walk:
 			pool = HoleGenerator.piece_pool().filter(func(pc):
 				var dr: Vector2i = pc.get("difficulty", Vector2i(1, 5))
 				return difficulty >= dr.x and difficulty <= dr.y 						and pc.get("theme", "dungeon") in ["neutral", HoleGenerator.theme] 						and (not pc.get("combat", false) or progress >= HoleGenerator.COMBAT_PIECE_FROM))
+		var pc_prof: Dictionary = prof.pieces
+		if not (pc_prof.only as Array).is_empty():
+			pool = pool.filter(func(pc): return pc.name in pc_prof.only)
+		if not (pc_prof.never as Array).is_empty():
+			pool = pool.filter(func(pc): return not pc.name in pc_prof.never)
 		if force:
 			p.pieces_max = maxi(1, p.pieces_max)
+
+	## The profile's multipliers over this difficulty's knobs. Zero weights are
+	## dropped, so the default profile picks exactly as before profiles.
+	func _apply_profile() -> void:
+		p.feature_weights = _scaled(p.feature_weights, prof.features)
+		p.room_weights = _scaled(p.room_weights, prof.rooms)
+		p.cup_room = clampf(p.cup_room * float(prof.cup_room), 0.0, 1.0)
+		p.branch_chance = clampf(p.branch_chance * float(prof.branches), 0.0, 1.0)
+		p.open_share = clampf(p.open_share * float(prof.open_edges), 0.0, 0.9)
+		p.piece_weight *= float(prof.pieces.get("weight", 1.0))
+		p.cup_piece = clampf(p.cup_piece * float(prof.pieces.get("cup_weight", 1.0)), 0.0, 1.0)
+		p.rooms = [p.rooms[0], p.rooms[1] + int(prof.rooms_extra)]
+		if players > 1 and rng.randf() < HoleGenerator.COOP_ROOM_CHANCE:
+			# A co-op hole with room to split up: one more room, more two-way ones.
+			p.rooms = [p.rooms[0] + 1, p.rooms[1] + 1]
+			for k in ["loop", "divider"]:
+				if p.room_weights.has(k):
+					p.room_weights[k] *= 1.5
+
+	static func _scaled(w: Dictionary, mult: Dictionary) -> Dictionary:
+		var out := {}
+		for k in w:
+			var v: float = float(w[k]) * float(mult.get(k, 1.0))
+			if v > 0.0:
+				out[k] = v
+		return out
+
+	## A weighted pick from `w` with zero weights left out ("" if none).
+	func _pick_weighted(w: Dictionary) -> String:
+		var live := {}
+		for k in w:
+			if float(w[k]) > 0.0:
+				live[k] = float(w[k])
+		return "" if live.is_empty() else _pick(live)
 
 	func _roll(range_: Array) -> int:
 		return rng.randi_range(range_[0], range_[1])
@@ -492,13 +680,17 @@ class _Walk:
 		var since_ramp := 9
 		while length < target or features_left > 0:
 			var left := target - length
-			var moves := {"straight": 3.0, "turn": p.turn_weight}
+			var mv: Dictionary = prof.moves
+			var moves := {"straight": maxf(0.05, 3.0 * float(mv.get("straight", 1.0))), "turn": p.turn_weight * float(mv.get("turn", 1.0))}
 			if ramps_left > 0 and length >= 1 and since_ramp >= 1 and left >= 2:
-				moves["ramp"] = 5.0
+				moves["ramp"] = 5.0 * float(mv.get("ramp", 1.0))
 			if rooms_left > 0 and length >= 1 and left >= 2:
-				moves["room"] = 5.0
+				moves["room"] = 5.0 * float(mv.get("room", 1.0))
 			if features_left > 0 and length >= 1:
-				moves["feature"] = 4.0 if left <= features_left * 2 else 2.5
+				moves["feature"] = (4.0 if left <= features_left * 2 else 2.5) * float(mv.get("feature", 1.0))
+			for k in moves.keys():
+				if moves[k] <= 0.0:
+					moves.erase(k)
 			var placed := false
 			while not moves.is_empty() and not placed:
 				var m := _pick(moves)
@@ -597,7 +789,16 @@ class _Walk:
 		if not _free([cell], from):
 			return {}
 		var h2: String = HoleGenerator.TURN_LEFT[h] if rng.randf() < 0.5 else HoleGenerator.TURN_RIGHT[h]
-		var id := "curve" if rng.randf() < 0.5 else "corner"
+		# Corner tile by the profile's turn weights (curve first, so the
+		# default 1:1 picks as the old coin flip did).
+		var tw: Dictionary = prof.turns
+		var wc := float(tw.get("curve", 1.0))
+		var wk := float(tw.get("corner", 1.0))
+		var wd := float(tw.get("diagonal", 0.0))
+		if wc + wk + wd <= 0.0:
+			wk = 1.0
+		var x := rng.randf() * (wc + wk + wd)
+		var id := "curve" if x < wc else ("corner" if x < wc + wk else "diagonal")
 		var r := HoleGenerator.r_for_open(id, [TileCatalog.OPPOSITE[h], h2])
 		_add(id, cell, level, r, [cell])
 		level_of[cell] = level
@@ -724,6 +925,14 @@ class _Walk:
 						objects.append({"type": "rail", "x": mid.x, "y": level, "z": mid.y, "r": 0,
 								"params": {"a": [a.x, a.y], "b": [b.x, b.y]}})
 						res = {"cell": g.cells[Vector2i(1, 2)] + g.fv, "from": g.cells[Vector2i(1, 2)], "heading": h, "level": level, "cells": 3}
+				"bank":
+					res = _bank_room(cell, from, h, level)
+				"curve":
+					res = _curve_room(cell, from, h, level)
+				"bobsled":
+					res = _bobsled(cell, from, h, level)
+				"bumpy":
+					res = _bumpy_room(cell, from, h, level)
 			if not res.is_empty():
 				features.append("room_" + kind)
 				return res
@@ -745,7 +954,7 @@ class _Walk:
 			return false
 		var fvf := Vector2(g.fv)
 		var svf := Vector2(g.sv)
-		if rng.randf() < 0.6:
+		if rng.randf() < float(prof.cup_v):
 			_lay_room(g, level, {Vector2i(1, 1): "room_cup"})
 			var cup: Vector2i = g.cells[Vector2i(1, 1)]
 			var apex := -fvf * rng.randf_range(0.45, 0.55)
@@ -811,6 +1020,9 @@ class _Walk:
 				"wall": res = _wall_jump(cell, from, h, level)
 				"drop": res = _drop(cell, from, h, level)
 				"piece": res = _piece(cell, from, h, level, false)
+				"bumpy": res = _bumpy(cell, from, h, level)
+				"lane_walls": res = _lane_walls(cell, from, h, level)
+				"hazard": res = _hazard(cell, from, h, level)
 			if not res.is_empty():
 				features.append(kind)
 				return res
@@ -833,6 +1045,7 @@ class _Walk:
 		var keyed := []
 		for pc in picks:
 			var wgt: float = HoleGenerator.SIZE_WEIGHTS.get(pc.get("size", "medium"), [1.0, 1.0, 1.0, 1.0, 1.0])[difficulty - 1]
+			wgt *= float((prof.pieces.weights as Dictionary).get(pc.name, 1.0))
 			keyed.append([pow(rng.randf(), 1.0 / maxf(wgt, 0.01)), pc])
 		keyed.sort_custom(func(a, b): return a[0] > b[0])
 		picks = keyed.map(func(k): return k[1])
@@ -1016,16 +1229,164 @@ class _Walk:
 		reserved[cell] = true
 		return _ahead(cells, h, level - 1)
 
+	# --- Kinds a profile turns on (2026-12-13) -------------------------------
+
+	## A bumpy green: 2-3 cells of shaped lane (mounds, dips, speed humps,
+	## rollers, camber, crown, side hills), by the profile's bumps weights.
+	func _bumpy(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var n := rng.randi_range(2, 3)
+		var cells := _run(cell, from, h, n)
+		if cells.is_empty():
+			return {}
+		for c in cells:
+			var id := _pick_weighted(prof.bumps)
+			if id == "" or not TileCatalog.has(id):
+				id = "mound"
+			# Turned either way along the lane (camber leans left or right).
+			_add(id, c, level, _axis_r(h) + (180 if rng.randf() < 0.5 else 0), [c])
+			level_of[c] = level
+			no_decor[c] = true
+		return _ahead(cells, h, level)
+
+	## One lane cell with rails inside it: a narrow doorway, a split lane, a
+	## chicane or a funnel (wide end towards the tee). Angled and lined-up shots.
+	func _lane_walls(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var cells := _run(cell, from, h, 1)
+		if cells.is_empty():
+			return {}
+		var id := _pick_weighted({"doorway": 1.0, "split": 1.0, "chicane": 1.0, "funnel": 0.7})
+		var r := HoleGenerator.r_for(h) if id == "funnel" else _axis_r(h)
+		_add(id, cell, level, r, cells)
+		level_of[cell] = level
+		no_decor[cell] = true
+		reserved[cell] = true
+		return _ahead(cells, h, level)
+
+	## One lane cell with holes in the floor to go round: crumbled floor, a
+	## half gap or a side pit (on either side). Falling in costs a stroke.
+	func _hazard(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		if difficulty < 2:
+			return {}
+		var cells := _run(cell, from, h, 1)
+		if cells.is_empty():
+			return {}
+		var id := _pick_weighted({"crumble": 1.0, "half_gap": 1.0, "side_pit": 1.0})
+		_add(id, cell, level, _axis_r(h) + (180 if rng.randf() < 0.5 else 0), cells)
+		level_of[cell] = level
+		no_decor[cell] = true
+		reserved[cell] = true
+		return _ahead(cells, h, level)
+
+	## 3x3, in at one front corner and out at the far opposite corner, with a
+	## rail across the middle that blocks the straight line between the two
+	## doors: go round an end, or bank off a side wall.
+	func _bank_room(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var e: int = [0, 2][rng.randi() % 2]
+		var g := _grid(cell, from, h, 3, 3, e)
+		if g.is_empty():
+			return {}
+		_lay_room(g, level)
+		var x := 2 - e
+		var mid: Vector2i = g.cells[Vector2i(1, 1)]
+		var diag := (Vector2(g.fv) + Vector2(g.sv) * (1.0 if x > e else -1.0)).normalized()
+		var perp := Vector2(-diag.y, diag.x) * rng.randf_range(1.7, 2.1)
+		objects.append({"type": "rail", "x": mid.x, "y": level, "z": mid.y, "r": 0,
+				"params": {"a": [snappedf(perp.x, 0.01), snappedf(perp.y, 0.01)], "b": [snappedf(-perp.x, 0.01), snappedf(-perp.y, 0.01)]}})
+		var last: Vector2i = g.cells[Vector2i(x, 2)]
+		return {"cell": last + g.fv, "from": last, "heading": h, "level": level, "cells": 3}
+
+	## 3x3 with a curved wall in the middle, its round side to the door: ride
+	## round it either way.
+	func _curve_room(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var g := _grid(cell, from, h, 3, 3, 1)
+		if g.is_empty():
+			return {}
+		_lay_room(g, level)
+		var mid: Vector2i = g.cells[Vector2i(1, 1)]
+		var fvf := Vector2(g.fv)
+		var svf := Vector2(g.sv)
+		var radius := rng.randf_range(0.8, 1.15)
+		var span := rng.randf_range(0.42, 0.6) * PI
+		var shift := svf * rng.randf_range(-0.35, 0.35) + fvf * rng.randf_range(0.0, 0.4)
+		var pts := []
+		for k in 7:
+			var ang := lerpf(-span, span, k / 6.0)
+			var d := (-fvf * cos(ang) + svf * sin(ang)) * radius + shift
+			pts.append([snappedf(d.x, 0.01), snappedf(d.y, 0.01)])
+		objects.append({"type": CurveWall.TYPE, "x": mid.x, "y": level, "z": mid.y, "r": 0,
+				"params": {"points": pts, "closed": false, "height": CurveWall.DEFAULT_HEIGHT, "thickness": CurveWall.DEFAULT_THICKNESS}})
+		return _room_exit(g, 3, h, level)
+
+	## A 2x2 turn round one curved wall on its outside, often banked like a
+	## bobsled run (Casey's banked walls): in ahead, out to the side.
+	func _bobsled(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var side: String = HoleGenerator.TURN_LEFT[h] if rng.randf() < 0.5 else HoleGenerator.TURN_RIGHT[h]
+		var fv: Vector2i = TileCatalog.DIR_VEC[h]
+		var sv: Vector2i = TileCatalog.DIR_VEC[side]
+		var cells := [cell, cell + fv, cell + sv, cell + fv + sv]
+		if not _free(cells, from):
+			return {}
+		for c in cells:
+			_add("plaza", c, level, 0, [c])
+			level_of[c] = level
+			no_decor[c] = true
+			reserved[c] = true
+		var fvf := Vector2(fv)
+		var svf := Vector2(sv)
+		# Room metres round its middle; the turn's inside corner is where the
+		# entry edge meets the exit edge.
+		var inner := -fvf * 2.0 + svf * 2.0
+		var radius := 4.0 - CurveWall.DEFAULT_THICKNESS / 2
+		var pts := []
+		for k in 9:
+			var t := k / 8.0 * PI / 2
+			var d := inner + (-svf * cos(t) + fvf * sin(t)) * radius
+			pts.append([snappedf(d.x, 0.01), snappedf(d.y, 0.01)])
+		var centre := (Vector2(cell) + (fvf + svf) * 0.5) * TileCatalog.CELL
+		var anchor: Vector2i = cell + fv   # the object sits on a cell; points are from the room's middle
+		var off := centre - Vector2(anchor) * TileCatalog.CELL
+		var o := {"type": CurveWall.TYPE, "x": anchor.x, "y": level, "z": anchor.y, "r": 0,
+				"params": {"points": pts, "closed": false, "offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)],
+					"height": CurveWall.DEFAULT_HEIGHT, "thickness": CurveWall.DEFAULT_THICKNESS}}
+		if rng.randf() < float(prof.bobsled_bank):
+			o.params["bank"] = CurveWall.auto_bank_side(o)
+		objects.append(o)
+		return {"cell": cell + fv + sv * 2, "from": cell + fv + sv, "heading": side, "level": level, "cells": 2}
+
+	## An open room (3 wide, 2-3 deep) with 2-3 of its cells bumpy: mounds,
+	## dips and bowls. Never the cell you come in on.
+	func _bumpy_room(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var d := rng.randi_range(2, 3)
+		var entry := rng.randi_range(0, 2)
+		var g := _grid(cell, from, h, 3, d, entry)
+		if g.is_empty():
+			return {}
+		var keys: Array = g.cells.keys().filter(func(k): return k != Vector2i(entry, 0))
+		_shuffle(keys)
+		var special := {}
+		for k in keys.slice(0, rng.randi_range(2, 3)):
+			special[k] = _pick_weighted({"room_mound": 1.0, "room_dip": 1.0, "bowl": 0.6})
+		_lay_room(g, level, special)
+		return _room_exit(g, d, h, level)
+
 	## Rooms get one feature at most: a mound in one corner cell, or a pillar.
 	func _room_decor() -> void:
 		for room in small_rooms:
 			var c: Vector2i = room[rng.randi_range(0, 3)]
 			var roll := rng.randf()
-			if difficulty >= 2 and roll < 0.4:
+			# Chances per the profile's room_decor weights (default: mound 40%,
+			# pillar 35%, as before profiles).
+			var rd: Dictionary = prof.room_decor
+			var wm := 0.4 * float(rd.get("mound", 1.0))
+			var wp := 0.35 * float(rd.get("pillar", 1.0))
+			var wdip := 0.4 * float(rd.get("dip", 0.0))
+			var wb := 0.4 * float(rd.get("bowl", 0.0))
+			if difficulty >= 2 and (roll < wm or (roll >= wm + wp and roll < wm + wp + wdip + wb)):
 				var t: int = used[c]
-				tiles[t] = {"t": "room_mound", "x": c.x, "y": tiles[t].y, "z": c.y, "r": 0}
-				features.append("room_mound")
-			elif difficulty >= 2 and roll < 0.75:
+				var shape := "room_mound" if roll < wm else ("room_dip" if roll < wm + wp + wdip else "bowl")
+				tiles[t] = {"t": shape, "x": c.x, "y": tiles[t].y, "z": c.y, "r": 0}
+				features.append(shape)
+			elif difficulty >= 2 and roll < wm + wp:
 				var off := Vector2(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.4, 0.4))
 				objects.append({"type": "pillar", "x": c.x, "y": level_of[c], "z": c.y, "r": 0,
 						"params": {"offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)], "radius": snappedf(rng.randf_range(0.12, 0.2), 0.01)}})

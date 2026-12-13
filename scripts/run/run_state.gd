@@ -42,6 +42,8 @@ var random_count := LENGTH
 var polished: Array[String] = []
 var difficulty_range := Vector2i(HoleGenerator.MIN_DIFFICULTY, HoleGenerator.MAX_DIFFICULTY)
 var progress_range := Vector2(0.0, 1.0)
+## The chapter's generator profile ({} = the default; HoleGenerator.profile_from).
+var gen_profile := {}
 
 
 func setup(mode_name: String, entries: Array, run_seed: int, run_length := LENGTH) -> void:
@@ -65,6 +67,7 @@ func setup(mode_name: String, entries: Array, run_seed: int, run_length := LENGT
 	title = ""
 	difficulty_range = Vector2i(HoleGenerator.MIN_DIFFICULTY, HoleGenerator.MAX_DIFFICULTY)
 	progress_range = Vector2(0.0, 1.0)
+	gen_profile = {}
 
 
 ## A chapter: its random holes, then its handcrafted ones (18 in all).
@@ -76,6 +79,7 @@ func setup_chapter(c: ChapterDef, mode_name: String, entries: Array, run_seed: i
 	title = c.title
 	difficulty_range = c.difficulty
 	progress_range = c.progress
+	gen_profile = c.generator.duplicate(true)
 
 
 func is_chapter() -> bool:
@@ -110,10 +114,10 @@ func progress_for(i: int) -> float:
 
 ## Hole `i` of a run, rule-checked by the generator (not bot-checked: the
 ## lobby's random holes skip the bot too). Only reads values, so it can run
-## on a thread.
-static func make_hole(run_seed: int, i: int, difficulty: int, progress: float, run_length: int) -> HoleData:
+## on a thread. `opts` goes to the generator ({profile, players}).
+static func make_hole(run_seed: int, i: int, difficulty: int, progress: float, run_length: int, opts := {}) -> HoleData:
 	for k in 4:
-		var h := HoleGenerator.generate(difficulty, hash([run_seed, i, k]), HoleGenerator.DEFAULT_ATTEMPTS, progress)
+		var h := HoleGenerator.generate(difficulty, hash([run_seed, i, k]), HoleGenerator.DEFAULT_ATTEMPTS, progress, null, false, opts)
 		if h:
 			h.hole_name = "Hole %d of %d" % [i + 1, run_length]
 			return h
@@ -123,15 +127,21 @@ static func make_hole(run_seed: int, i: int, difficulty: int, progress: float, r
 ## Handcrafted hole `i` of a chapter from its file, keeping its own name and
 ## the par saved in it. A missing or broken file (or an empty slot) gives a
 ## generated placeholder, named so, so the chapter still plays. Thread-safe.
-static func make_polished(path: String, run_seed: int, i: int, difficulty: int, progress: float, run_length: int) -> HoleData:
+static func make_polished(path: String, run_seed: int, i: int, difficulty: int, progress: float, run_length: int, opts := {}) -> HoleData:
 	if path != "" and FileAccess.file_exists(path):
 		var h := HoleData.load_json(path)
 		if h and HoleValidator.check(h, false).ok:
 			return h
-	var p := make_hole(run_seed, i, difficulty, progress, run_length)
+	var p := make_hole(run_seed, i, difficulty, progress, run_length, opts)
 	if p:
 		p.hole_name = "Placeholder (hole %d of %d)" % [i + 1, run_length]
 	return p
+
+
+## What the generator needs to know about this run: the chapter's profile
+## and how many golfers play (co-op holes are made tougher).
+func gen_options() -> Dictionary:
+	return {"profile": gen_profile, "players": maxi(1, players.size())}
 
 
 func current_hole() -> HoleData:

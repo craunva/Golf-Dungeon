@@ -1,0 +1,9 @@
+{
+	"name": "bank_shots",
+	"note": "Angles: diagonal bank corners, rooms with a rail across the straight line, split lanes, chicanes and funnels, V cups.",
+	"turns": {"curve": 0.5, "corner": 1.0, "diagonal": 2.0},
+	"features": {"lane_walls": 2.0, "chicane": 1.5, "hill": 0.6, "bump": 0.6},
+	"rooms": {"bank": 2.5, "divider": 1.5, "loop": 1.3, "small": 0.5},
+	"cup_room": 1.3,
+	"cup_v": 0.85
+}

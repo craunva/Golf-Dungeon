@@ -830,7 +830,12 @@ func _collect_obstacles() -> void:
 					var box := Rect2(cpts[0], Vector2.ZERO)
 					for q in cpts:
 						box = box.expand(q)
-					obstacles.append({"kind": "polyline", "pts": cpts, "box": box, "half": CurveWall.thickness_of(o) / 2})
+					# A banked wall: the bank is steep felt the planner cannot roll
+					# on, so it counts as wall (both sides, to keep it simple).
+					var half := CurveWall.thickness_of(o) / 2
+					if CurveWall.bank_side(o) != 0:
+						half += CurveWall.bank_width_of(o)
+					obstacles.append({"kind": "polyline", "pts": cpts, "box": box, "half": half})
 			"rock":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.18)) * 1.15})
 			"barrel", "urn":

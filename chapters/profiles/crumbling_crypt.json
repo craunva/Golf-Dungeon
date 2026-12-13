@@ -1,0 +1,8 @@
+{
+	"name": "crumbling_crypt",
+	"note": "Danger: crumbled floors, pits and drops, open edges, and more combat holes (most of them sealed).",
+	"features": {"hazard": 2.0, "gap": 1.3, "drop": 1.3},
+	"rooms": {"pit": 1.5},
+	"open_edges": 1.5,
+	"combat": {"focus": 1.6, "sealed": 0.7}
+}

@@ -4,13 +4,15 @@ extends SceneTree
 ## Writes <out>_d<difficulty>.png. Needs a window (not --headless).
 ## --hole=res://holes/x.json renders that hole instead (with --difficulties=0);
 ## --cam=x,y,z --look=x,y,z place the camera by hand.
+## --profile=rolling_barrow (a generator profile, chapters/profiles) and
+## --progress=0.8 (campaign progress, for enemies) change what is made.
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 
 func _run() -> void:
-	var args := {"difficulties": "1,3,5", "seed": "1", "out": "user://generated", "hole": "", "view": "1.3", "cam": "", "look": ""}
+	var args := {"difficulties": "1,3,5", "seed": "1", "out": "user://generated", "hole": "", "view": "1.3", "cam": "", "look": "", "profile": "", "progress": "-1"}
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--") and a.contains("="):
 			var kv := a.trim_prefix("--").split("=", true, 1)
@@ -18,7 +20,8 @@ func _run() -> void:
 	root.size = Vector2i(1280, 800)
 	for ds in str(args.difficulties).split(","):
 		var d := int(ds)
-		var h := HoleGenerator.generate(d, int(args.seed) * 100 + d) if args.hole == "" else HoleData.load_json(args.hole)
+		var h := HoleGenerator.generate(d, int(args.seed) * 100 + d, HoleGenerator.DEFAULT_ATTEMPTS, float(args.progress), null, false,
+				{"profile": args.profile}) if args.hole == "" else HoleData.load_json(args.hole)
 		var scene := Node3D.new()
 		root.add_child(scene)
 		var theme := HoleTheme.get_theme(h.theme)
@@ -43,7 +46,7 @@ func _run() -> void:
 			centre = Vector3(l3[0], l3[1], l3[2])
 		cam.look_at(centre, Vector3.UP)
 		var label := Label.new()
-		label.text = "Difficulty %d  ·  par %d  ·  %d tiles" % [d, h.par, h.tiles.size()]
+		label.text = "Difficulty %d  ·  par %d  ·  %d tiles%s" % [d, h.par, h.tiles.size(), "" if args.profile == "" else "  ·  " + args.profile]
 		label.position = Vector2(20, 16)
 		label.add_theme_font_size_override("font_size", 30)
 		label.add_theme_constant_override("outline_size", 8)

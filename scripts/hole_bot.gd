@@ -47,6 +47,8 @@ func play(hole: HoleData, max_strokes: int) -> Dictionary:
 	_world = Node3D.new()
 	vp.add_child(_world)
 	var built := HoleBuilder.build(hole, _world, HoleTheme.get_theme(hole.theme))
+	for seal in built.get("seals", []):
+		(seal as Node).free()   # the bot never knocks enemies: it checks the way to the cup as if open
 	var ball := GolfBall.new()
 	_world.add_child(ball)
 	ball.out_of_bounds_y = hole.min_floor_y() - 2.0

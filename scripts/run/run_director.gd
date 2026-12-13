@@ -278,10 +278,11 @@ func _start_thread(i: int) -> void:
 	var polished := state.is_polished(i)
 	var path := state.polished_path(i)
 	var plan := chapter.copy() if chapter else null   # the thread places it on a copy
+	var opts := state.gen_options()
 	_thread = Thread.new()
 	_thread_index = i
 	_thread.start(func() -> Variant:
-		var h := RunState.make_polished(path, s, i, d, p, n) if polished else RunState.make_hole(s, i, d, p, n)
+		var h := RunState.make_polished(path, s, i, d, p, n, opts) if polished else RunState.make_hole(s, i, d, p, n, opts)
 		if h == null:
 			return null
 		var placed: Variant = null

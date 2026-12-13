@@ -180,6 +180,12 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		var s := _build_cup(root, cup_pos, theme, floor_phys)
 		if sensor == null:
 			sensor = s
+	# Sealed holes (clear "sealed"): a rune seal lies over each cup until every
+	# enemy is down (CombatPlay opens it). Its collider is flush with the floor.
+	var seals: Array[Node3D] = []
+	if data.clear == "sealed" and not preview:
+		for cup_pos in cups:
+			seals.append(_build_seal(root, cup_pos, theme, floor_phys))
 	# Hidden pipe mouths: holes cut like the cup's, with no bottom.
 	var pipes: Array[Dictionary] = []
 	var cuts: Array[Vector3] = cups.duplicate()
@@ -461,7 +467,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"root": root, "cup_sensor": sensor, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups}
+	return {"root": root, "cup_sensor": sensor, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "seals": seals}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
@@ -1249,6 +1255,71 @@ static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys:
 	cloth.material_override = theme.material("gold", 1)
 	flag.add_child(cloth)
 	return sensor
+
+
+## The rune seal over a sealed hole's cup: a StaticBody3D on the floor
+## layer whose thin disc collider tops out exactly at the floor, so the ball
+## rolls over the cup as if it were floor, and a stone lid with a glowing
+## purple rune ring (corruption colour: the enemies hold it shut). Kept out
+## of merge_static so CombatPlay can open it (SEAL_OPEN_TIME).
+const SEAL_RADIUS := CUP_RADIUS + 0.03
+const SEAL_COLOR := Color(0.62, 0.3, 1.0)
+
+
+static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys: PhysicsMaterial) -> Node3D:
+	var body := StaticBody3D.new()
+	body.name = "CupSeal"
+	body.collision_layer = 1 | FLOOR_LAYER
+	body.physics_material_override = floor_phys
+	body.position = cup
+	body.set_meta("no_merge", true)
+	root.add_child(body)
+	var cs := CollisionShape3D.new()
+	cs.name = "Shape"
+	var shape := CylinderShape3D.new()
+	shape.radius = SEAL_RADIUS
+	shape.height = 0.04
+	cs.shape = shape
+	cs.position = Vector3(0, -shape.height / 2, 0)
+	body.add_child(cs)
+	var lid := MeshInstance3D.new()
+	lid.name = "Lid"
+	var lm := CylinderMesh.new()
+	lm.top_radius = SEAL_RADIUS
+	lm.bottom_radius = SEAL_RADIUS
+	lm.height = 0.006
+	lm.radial_segments = 24
+	lm.rings = 1
+	lid.mesh = lm
+	lid.position = Vector3(0, 0.0005, 0)   # a hair over the felt so it never flickers
+	lid.material_override = theme.material("stone_light", 1)
+	body.add_child(lid)
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = SEAL_COLOR
+	var ring := MeshInstance3D.new()
+	ring.name = "Rune"
+	var tm := TorusMesh.new()
+	tm.inner_radius = SEAL_RADIUS * 0.55
+	tm.outer_radius = SEAL_RADIUS * 0.72
+	tm.rings = 24
+	tm.ring_segments = 6
+	ring.mesh = tm
+	ring.scale = Vector3(1, 0.05, 1)
+	ring.position = Vector3(0, 0.0045, 0)
+	ring.material_override = glow
+	body.add_child(ring)
+	# A cross of rune strokes inside the ring.
+	for k in 2:
+		var bar := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(SEAL_RADIUS * 1.1, 0.001, 0.008)
+		bar.mesh = bm
+		bar.position = Vector3(0, 0.0042, 0)
+		bar.rotation.y = PI / 4 + k * PI / 2
+		bar.material_override = glow
+		body.add_child(bar)
+	return body
 
 
 static func _add_box(body: Node3D, size: Vector3, xf: Transform3D, mat: Material) -> void:

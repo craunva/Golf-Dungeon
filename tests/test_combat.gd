@@ -350,7 +350,7 @@ func _test_placement() -> void:
 	_check(back.clear == "hole_out", "a hole is cleared by holing out unless it says otherwise")
 	back.clear = "either"
 	var again := HoleData.from_json(back.to_json())
-	_check(again.clear == "either" and CombatRules.clear_from_hole(again) == CombatRules.Clear.EITHER and HoleData.VERSION == 4,
+	_check(again.clear == "either" and CombatRules.clear_from_hole(again) == CombatRules.Clear.EITHER and HoleData.VERSION >= 4,
 			"the clear condition is saved with the hole (format v4)")
 	var planner2 := HolePlanner.new(back)
 	var e0: Vector3 = found[0].pos

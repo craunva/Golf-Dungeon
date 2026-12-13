@@ -11,6 +11,10 @@ extends RefCounted
 ##    "difficulty": [1, 4],        generator difficulty, first to last random hole
 ##    "progress": [0.0, 0.3],      campaign progress for the generator's enemies
 ##    "holes": ["res://holes/v_room.json", ...],   the handcrafted holes, in order
+##    "generator": "bumpy_barrow" or {...},   optional: how this chapter's
+##        random holes are made (HoleGenerator.profile_from: a profile file in
+##        res://chapters/profiles, or one written inline), so chapters feel
+##        different (Casey, 2026-12-13)
 ##    "arrangement": [{"offset": [x, y, z], "rot": r}, ...]}   optional: where
 ##        each handcrafted hole sits in one walkable course (ChapterArrangement,
 ##        set in the chapter map); without it they are chained like random holes
@@ -36,6 +40,8 @@ var holes: Array[String] = []
 var path := ""
 ## The handcrafted holes laid out by hand (null: chained as made).
 var arrangement: ChapterArrangement = null
+## The random holes' generator profile, ready to use (HoleGenerator.profile_from).
+var generator: Dictionary = HoleGenerator.profile_from(null)
 
 
 static func from_dict(d: Dictionary, file := "") -> ChapterDef:
@@ -52,6 +58,7 @@ static func from_dict(d: Dictionary, file := "") -> ChapterDef:
 	if pr.size() == 2:
 		c.progress = Vector2(clampf(float(pr[0]), 0.0, 1.0), clampf(float(pr[1]), 0.0, 1.0))
 	c.random_holes = clampi(int(d.get("random_holes", RANDOM_HOLES)), 1, RANDOM_HOLES)
+	c.generator = HoleGenerator.profile_from(d.get("generator", null))
 	for p in d.get("holes", []):
 		if c.holes.size() < POLISHED_HOLES:
 			c.holes.append(String(p) if p is String else "")
@@ -159,6 +166,7 @@ func subset(from: int) -> ChapterDef:
 	c.theme = theme
 	c.difficulty = difficulty
 	c.progress = progress
+	c.generator = generator.duplicate(true)
 	c.random_holes = 0
 	for k in range(from, holes.size()):
 		c.holes.append(holes[k])

@@ -4,6 +4,7 @@
 	"theme": "dungeon",
 	"difficulty": [1, 4],
 	"progress": [0.0, 0.3],
+	"generator": "rolling_barrow",
 	"holes": [
 		"res://holes/dungeon/c1_10_longship.json",
 		"res://holes/dungeon/c1_11_barrow_steps.json",

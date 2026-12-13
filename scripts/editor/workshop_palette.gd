@@ -225,7 +225,7 @@ func _build_ui() -> void:
 	_par_label = UIStyle.label("", 15)
 	par_row.add_child(_par_label)
 	par_row.add_child(_button("+", func(): edit.set_par(edit.hole.par + 1), 15, 36))
-	_clear_button = _button("", func(): edit.set_clear("hole_out" if edit.hole.clear == "either" else "either"), 15, 36)
+	_clear_button = _button("", func(): edit.set_clear(HoleData.CLEAR_MODES[(HoleData.CLEAR_MODES.find(edit.hole.clear) + 1) % HoleData.CLEAR_MODES.size()]), 15, 36)
 	_clear_button.name = "ClearButton"
 	hole_page.add_child(_clear_button)
 	# Backdrop room shown around the hole when it is played (Scenery).
@@ -754,7 +754,8 @@ func _refresh_ui() -> void:
 	if _scenery_button:
 		_scenery_button.text = "Scenery: %s" % Scenery.display_name(edit.hole.scenery)
 	if _clear_button:
-		_clear_button.text = "Clear: hole out or knock every enemy over" if edit.hole.clear == "either" else "Clear: hole out"
+		_clear_button.text = {"either": "Clear: hole out or knock every enemy over",
+				"sealed": "Clear: cup sealed until every enemy is down"}.get(edit.hole.clear, "Clear: hole out")
 	if _part_box:
 		var ps := part_summary()
 		_part_box.visible = ps != ""

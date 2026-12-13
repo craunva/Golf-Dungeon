@@ -22,9 +22,11 @@ const PHASE_ENEMY := "enemy"       # marked zones fire
 const PHASE_FINISHED := "finished"
 
 ## How a hole is cleared (Casey: hole out, clear all enemies, both, or
-## either). This slice does HOLE_OUT and EITHER; the other two need rules for
-## a ball that drops in while enemies are left (see HANDOVER).
-enum Clear { HOLE_OUT, EITHER }
+## either). Built: HOLE_OUT, EITHER, and SEALED (Casey's "defeat all
+## monsters" holes, 2026-12-13): a rune seal covers the cup, so no ball can
+## drop in, until every enemy is knocked over; then everyone holes out as
+## usual. The flag shows from the start so golfers can plan their order.
+enum Clear { HOLE_OUT, EITHER, SEALED }
 
 const DEFAULT_HEARTS := 3
 const PICK_UP_OVER_PAR := 3
@@ -207,6 +209,11 @@ func waiting_on() -> Array[int]:
 	return out
 
 
+## A sealed hole with enemies still standing: the cup is closed.
+func cup_sealed() -> bool:
+	return clear == Clear.SEALED and alive_enemies() > 0
+
+
 func alive_enemies() -> int:
 	var n := 0
 	for e in enemies:
@@ -235,6 +242,8 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 	# then losing a second heart where it respawned, felt too punishing).
 	p.safe = falls > 0
 	if not p.fallen:
+		if holed and cup_sealed():
+			holed = false   # cannot happen with the seal on (CombatPlay closes the cup); never trust it
 		if holed:
 			p.holed = true
 			p.pos = cup
@@ -269,6 +278,8 @@ func knock(enemy_id: int, by := 0) -> bool:
 	marks = marks.filter(func(m): return m.enemy != enemy_id)
 	var who := player(by)
 	news.append("%s knocked over a %s" % [who.get("name", "Someone"), _kind_name(e.kind)])
+	if clear == Clear.SEALED and alive_enemies() == 0:
+		news.append("Every enemy is down: the cup's seal breaks")
 	version += 1
 	return true
 
@@ -723,7 +734,13 @@ static func spots_from_hole(h: HoleData) -> Array[Dictionary]:
 
 
 static func clear_from_hole(h: HoleData) -> Clear:
-	return Clear.EITHER if h.clear == "either" else Clear.HOLE_OUT
+	match h.clear:
+		"either":
+			return Clear.EITHER
+		"sealed":
+			# A sealed hole with no enemies would never open: play it as hole out.
+			return Clear.SEALED if not enemies_from_hole(h).is_empty() else Clear.HOLE_OUT
+	return Clear.HOLE_OUT
 
 
 ## Where the generator puts enemies of `kinds` on a hole: [{kind, pos, r}],

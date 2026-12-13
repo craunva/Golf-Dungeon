@@ -173,8 +173,8 @@ func _test_enemies() -> void:
 			if h.get_meta("generator").combat_focus and focused == null:
 				focused = h
 	_check(meta_ok and late >= 4, "difficulty 4-5: most holes carry enemies as objects (%d of 8)" % late)
-	_check(focused != null and focused.clear == "either" and CombatRules.enemies_from_hole(focused).size() >= 2,
-			"a combat-focused hole has several enemies and clears by holing out or knocking them all over")
+	_check(focused != null and focused.clear in ["either", "sealed"] and CombatRules.enemies_from_hole(focused).size() >= 2,
+			"a combat-focused hole has several enemies and clears on knocking them all over, or seals its cup until then")
 
 
 func _test_determinism() -> void:
