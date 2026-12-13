@@ -49,6 +49,11 @@ const KEEP_HEAD_LEVEL := true
 ## controller points (turn the hand left or right to aim). false = the club
 ## follows the full controller rotation, twist included.
 const LOCK_TWIST := true
+## Turn of the putter face about the vertical, counterclockwise seen from
+## above for the right hand (mirrored for the left). Casey (2026-12-13): the
+## head felt twisted a few degrees clockwise, making straight putts hard. Turns
+## the drawn head, its hit box and the face aim together. GUESS: 4.
+const FACE_YAW_DEG := 4.0
 ## Controller pitch (sine of the angle below horizontal) past which the aim
 ## heading starts coming from the controller's top instead of its pointing
 ## direction, since pointing straight down has no heading. 0.87 = 60 degrees.
@@ -338,7 +343,8 @@ func _level_head() -> void:
 	face.y = 0
 	if face.length() < 0.2:
 		return   # face pointing at the floor or sky: leave it as it is
-	face = face.normalized()
+	var yaw := deg_to_rad(FACE_YAW_DEG) * (1.0 if putter_hand != left else -1.0)
+	face = face.normalized().rotated(Vector3.UP, yaw)
 	head.global_basis = Basis(face.cross(Vector3.UP), face, Vector3.UP)
 
 

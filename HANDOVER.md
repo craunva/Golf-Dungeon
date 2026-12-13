@@ -161,7 +161,7 @@ Each bullet says where the system lives and what you need to know before changin
 - Mouse swing is the default stroke (hold left, draw back, push through; capped by the backswing), with an optional drag meter (12 m/s full). Tempo wobble turns the face up to 3° (option). Crouch to read (C / middle mouse). The follow cam has follow, stay and overhead modes. Near-miss slow-down is 0.8x (single player only). Tab is free walking (eye 0.9 m, WASD). O opens options (saved in `user://settings.cfg`). Putt sounds and camera kick are made in code.
 
 ### VR player (`scripts/vr_player.gd`, `scripts/putter_model.gd`)
-- The club is the player's only body. `SHAFT_PITCH_DEG` -27 (Casey confirmed it in the headset). `LOCK_TWIST` removes controller roll. `HEAD_SIZE.x` 0.135.
+- The club is the player's only body. `SHAFT_PITCH_DEG` -27 (Casey confirmed it in the headset). `LOCK_TWIST` removes controller roll. `FACE_YAW_DEG` 4 turns the head face counterclockwise (Casey, 2026-12-13: it felt twisted a few degrees clockwise; mirrored for the left hand; turns the drawn head, hit box and face aim, GUESS). `HEAD_SIZE.x` 0.135.
 - The hit test sweeps the blade box. Ball speed uses the swing curve shared with desktop (`BallPhysics.swing_ball_speed`), capped at 12 m/s. The ball starts mostly along the putter face (`FACE_AIM_WEIGHT` 0.85).
 - One-handed controls: the stick walks or snap turns, A/X warps beside the ball, B/Y resets, stick click opens the menu. Grip + stick near the ball orbits it. Putter smoothing is speed-aware. Floor-follow and auto length read `FLOOR_LAYER` only.
 - `VRFade` fades to black over hole loads (`VRFade.change`).
