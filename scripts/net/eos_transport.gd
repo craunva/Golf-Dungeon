@@ -13,6 +13,7 @@ extends NetTransport
 ## the host is still peer 1. Builds with a different PROTOCOL never meet.
 ##
 ## Sign-in: anonymous device id by default (no account needed, works on Quest).
+## A second copy on the same PC needs `--eos-new-user` (new device id).
 ## With `login="steam"` in the credentials file and GodotSteam running, it
 ## signs in with a Steam Web API ticket instead (needs the Steam identity
 ## provider set up in the Epic portal).
@@ -20,11 +21,13 @@ extends NetTransport
 ## The plugin's classes and autoloads are only reached by name, so this script
 ## loads and the game runs when the plugin is not installed (`available()`
 ## says why). Credentials live in eos_credentials.cfg, which git ignores
-## (see eos_credentials.example.cfg); they are put in ProjectSettings in memory
-## only, never saved.
+## (see eos_credentials.example.cfg); they go straight into an HCredentials
+## object, never into ProjectSettings.
 ##
-## UNTESTED against the real plugin until Casey has a portal product
-## (method names follow the EOSG 3.x docs).
+## Plugin: EOSG 3.0.0 in addons/epic-online-services-godot (Windows and
+## Android binaries; its autoloads are registered in project.godot). Calls
+## checked against its 3.0.0 sources; not yet run online (needs Casey's
+## portal credentials).
 
 const CREDENTIAL_PATHS: Array[String] = ["res://eos_credentials.cfg", "user://eos_credentials.cfg"]
 const CREDENTIAL_KEYS: Array[String] = ["product_id", "sandbox_id", "deployment_id", "client_id", "client_secret"]
@@ -32,11 +35,15 @@ const CREDENTIAL_KEYS: Array[String] = ["product_id", "sandbox_id", "deployment_
 const SOCKET := "GolfDungeon"
 const CODE_DIGITS := 6
 const PEER_CLASS := "EOSGMultiplayerPeer"
+## Joining: searches for the code, SEARCH_WAIT s apart (new lobbies take a few seconds to be found).
+const SEARCH_TRIES := 5
+const SEARCH_WAIT := 2.0
 ## Ticket identity for Steam sign-in (must match the Epic portal's Steam provider).
 const STEAM_IDENTITY := "epiconlineservices"
 
 ## One sign-in per game run, shared by every transport made.
 static var _signed_in := false
+static var _platform_up := false
 
 var _code := ""
 var _lobby: Object = null
@@ -135,12 +142,18 @@ func host_async(where: Variant) -> MultiplayerPeer:
 	if not await _sign_in(str(where) if where != null else "Player"):
 		return null
 	var lobbies: Variant = _autoload("HLobbies")
+	var eos: Variant = _global_class("EOS")
 	for attempt in 3:
 		var code := make_code()
 		var taken: Variant = await lobbies.search_by_bucket_id_async(bucket_for(code))
 		if taken is Array and not taken.is_empty():
 			continue
-		_lobby = await lobbies.create_lobby_async({"max_players": MAX_PLAYERS, "bucket_id": bucket_for(code)})
+		var opts: Variant = eos.Lobby.CreateLobbyOptions.new()
+		opts.max_lobby_members = MAX_PLAYERS
+		opts.bucket_id = bucket_for(code)
+		opts.permission_level = eos.Lobby.LobbyPermissionLevel.PublicAdvertised
+		opts.presence_enabled = false   # found by code, not shown on friends lists (yet)
+		_lobby = await lobbies.create_lobby_async(opts)
 		if _lobby != null:
 			_code = code
 		break
@@ -149,6 +162,7 @@ func host_async(where: Variant) -> MultiplayerPeer:
 		return null
 	_hosting = true
 	var peer: Variant = ClassDB.instantiate(PEER_CLASS)
+	peer.set_auto_accept_connection_requests(true)
 	var err: Error = peer.create_server(SOCKET)
 	if err != OK:
 		last_error = "Could not start the online game (%s)." % error_string(err)
@@ -168,7 +182,13 @@ func join_async(where: Variant) -> MultiplayerPeer:
 	if not await _sign_in("Player"):
 		return null
 	var lobbies: Variant = _autoload("HLobbies")
-	var found: Variant = await lobbies.search_by_bucket_id_async(bucket_for(code))
+	# A new lobby takes a few seconds to show up in searches: try a few times.
+	var found: Variant = null
+	for attempt in SEARCH_TRIES:
+		found = await lobbies.search_by_bucket_id_async(bucket_for(code))
+		if (found is Array and not found.is_empty()) or attempt == SEARCH_TRIES - 1:
+			break
+		await (Engine.get_main_loop() as SceneTree).create_timer(SEARCH_WAIT).timeout
 	if not (found is Array) or found.is_empty():
 		last_error = "No game with code %s. It may be full, closed, or on a different version." % code
 		return null
@@ -200,15 +220,16 @@ func close() -> void:
 func _sign_in(display_name: String) -> bool:
 	if _signed_in:
 		return true
-	var creds := load_credentials()
-	for k in CREDENTIAL_KEYS:
-		ProjectSettings.set_setting("eosg/credentials/" + k, creds[k])   # memory only, never saved
-	var platform: Variant = _autoload("HPlatform")
-	if not await platform.setup_eos_async():
+	if not await _start_platform():
 		last_error = "Could not start Epic Online Services. Check eos_credentials.cfg."
 		return false
+	var creds := load_credentials()
 	var auth: Variant = _autoload("HAuth")
 	var ok := false
+	if "--eos-new-user" in OS.get_cmdline_user_args():
+		# A second copy on the same PC: a new device id makes it a different
+		# EOS user (the same one would be the host itself).
+		await auth.delete_device_id_async()
 	if str(creds.get("login", "")) == "steam" and Engine.has_singleton("Steam"):
 		ok = await _steam_login(auth)
 	else:
@@ -218,6 +239,22 @@ func _sign_in(display_name: String) -> bool:
 		return false
 	_signed_in = true
 	return true
+
+
+## Start the EOS platform (once per run) with the file's credentials.
+func _start_platform() -> bool:
+	if _platform_up:
+		return true
+	var creds := load_credentials()
+	var hc: Variant = _global_class("HCredentials").new()
+	hc.product_name = "Golf Dungeon"
+	var version := str(ProjectSettings.get_setting("application/config/version", ""))
+	hc.product_version = version if version != "" else "0.1"
+	for k in CREDENTIAL_KEYS:
+		hc.set(k, creds[k])
+	var platform: Variant = _autoload("HPlatform")
+	_platform_up = await platform.setup_eos_async(hc)
+	return _platform_up
 
 
 ## EOS Connect login with a Steam Web API ticket (GodotSteam), hex encoded.
