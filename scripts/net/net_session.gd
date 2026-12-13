@@ -138,9 +138,25 @@ func host(where: Variant = null, player_name_text := "", kind := "enet") -> Stri
 	transport = NetTransport.create(kind)
 	if transport == null:
 		return "That connection type is not available yet."
-	var peer := transport.host(where)
+	return _hosting(transport.host(where), player_name_text)
+
+
+## Host over a transport that has to wait (online: sign in, make a lobby).
+## Returns "" on success (the join code is then `transport.join_code()`).
+func host_async(where: Variant = null, player_name_text := "", kind := "eos") -> String:
+	leave()
+	transport = NetTransport.create(kind)
+	if transport == null:
+		return "That connection type is not available yet."
+	var peer: MultiplayerPeer = await transport.host_async(where if where != null else _clean_name(player_name_text))
+	return _hosting(peer, player_name_text)
+
+
+func _hosting(peer: MultiplayerPeer, player_name_text: String) -> String:
 	if peer == null:
-		return transport.last_error
+		var why := transport.last_error
+		transport = null
+		return why
 	multiplayer.multiplayer_peer = peer
 	active = true
 	_accepted = true
@@ -157,9 +173,24 @@ func join(where: Variant, player_name_text := "", kind := "enet") -> String:
 	transport = NetTransport.create(kind)
 	if transport == null:
 		return "That connection type is not available yet."
-	var peer := transport.join(where)
+	return _joining(transport.join(where), player_name_text)
+
+
+## Join over a transport that has to wait (online: `where` is the join code).
+func join_async(where: Variant, player_name_text := "", kind := "eos") -> String:
+	leave()
+	transport = NetTransport.create(kind)
+	if transport == null:
+		return "That connection type is not available yet."
+	var peer: MultiplayerPeer = await transport.join_async(where)
+	return _joining(peer, player_name_text)
+
+
+func _joining(peer: MultiplayerPeer, player_name_text: String) -> String:
 	if peer == null:
-		return transport.last_error
+		var why := transport.last_error
+		transport = null
+		return why
 	multiplayer.multiplayer_peer = peer
 	active = true
 	_accepted = false
@@ -177,6 +208,8 @@ func leave() -> void:
 
 
 func _close() -> void:
+	if transport:
+		transport.close()
 	multiplayer.multiplayer_peer = null
 	active = false
 	_accepted = false

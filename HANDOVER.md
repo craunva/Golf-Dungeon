@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). Keep it short: one bullet per fact, the current state only. Measurements, history and the reasons behind old numbers live in `HANDOVER_HISTORY.md` (frozen 2026-12-11, about 240 KB): Grep it for a system or constant when you need the detail, don't read it whole. `README.md` is the player-facing guide.
 
-Last updated: 2026-12-13 (stuck-ball reset with stroke refund, Crater Cup's slope kept off the rails; before that generator profiles per chapter, sealed-cup combat holes, co-op scaling of random holes; before that palette bone props).
+Last updated: 2026-12-13 (online play prototype over EOS, waiting on the plugin and Casey's portal credentials; stuck-ball reset with stroke refund, Crater Cup's slope kept off the rails; before that generator profiles per chapter, sealed-cup combat holes, co-op scaling of random holes; before that palette bone props).
 
 ## State of the game
 
@@ -17,7 +17,7 @@ A playable prototype for desktop and PC VR (Casey tests on Quest 3 over Virtual 
 - walk a generated burial mound round 3 random holes and out its door to a 4th hole on the surface (menu run row: "Barrow mound (prototype)");
 - compare two candidate art styles in the "Style Test holes" menu section (see Art style test).
 
-Not built yet: Steam transport, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, generated scenery beyond the one-mound prototype, a Quest build.
+Not built yet: online play tested for real (EOS code is written, plugin not installed), Steam sign-in and invites, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, generated scenery beyond the one-mound prototype, a Quest build.
 
 Design docs (Casey's decisions are in these):
 - Hole generator: https://claude.ai/artifact/TGMxJFN7ptxiPFRQkLMghV
@@ -51,7 +51,7 @@ Engine: Godot 4.7.2 standard (GDScript, not .NET), Jolt physics at 90 ticks/s, m
 - Ball physics feel is settled (Walkabout-measured, Casey 2026-12-06 to 12-08). Optimisation and cleanup passes must not change physics constants, the VR swing or the cup. Speed-dependent rails were tried and reverted: don't redo without asking.
 - Nothing ever upgrades ball, putter or player power (desktop inputs, combat items, cosmetics all included). Enemies never touch a rolling ball; cutouts keep the facing they were placed with.
 - Generator: seeded guided random walk with planner and physics-bot checks. A campaign chapter is 9 random holes then 9 handcrafted (Casey, 2026-11-28); difficulty ramps up within and across chapters.
-- Multiplayer: the host owns the rules, and each shooter simulates their own ball (Jolt is not deterministic across machines). ENet for now, GodotSteam later behind `NetTransport`. The whole campaign must be playable in co-op.
+- Multiplayer: the host owns the rules, and each shooter simulates their own ball (Jolt is not deterministic across machines). Online play is Epic Online Services for everyone (lobbies, P2P, relays; PC and Quest cross-play), with Steam only as a sign-in (EOS Connect with a Steam ticket) and later friends and invites; ENet LAN stays as the fallback (Casey, 2026-12-13). Plugin: EOSG (3ddelano/epic-online-services-godot 3.x), picked over GD-EOS (4.3 only, no Steam login). The whole campaign must be playable in co-op.
 - Runs are one connected space: holes placed by shifting or turning their data, walkways between, only nearby holes built.
 - Scenery is backdrop rooms around holes (looks and walk collision only, never touched by the ball). Chapter 1 uses the barrow, built from generated shapes (Casey found KayKit too castle-like); warm amber means safe, green-purple means corruption. Meshy showpieces are planned for the placeholders.
 - Avatars: only the club for now. Casey is choosing a spirit avatar (bedsheet ghost leading); don't build one until he decides.
@@ -154,7 +154,9 @@ Each bullet says where the system lives and what you need to know before changin
 - Scoreboard: an 18-hole golf card (Out / In) on desktop, text in VR.
 
 ### Multiplayer (`scripts/net/*`, `lobby.tscn`)
-- `NetSession` at `/root/NetSession` (not an autoload, so `-s` test scripts work; `NetSession.current(tree)` is null in single player): lobby, `PROTOCOL` 8 (7 sealed cups, 8 void strokes), `start_match`, state broadcasts, `back_to_lobby`. `EnetTransport` is LAN/IP on port 24680 with up to 4 players; Steam goes in `NetTransport.create("steam")`.
+- `NetSession` at `/root/NetSession` (not an autoload, so `-s` test scripts work; `NetSession.current(tree)` is null in single player): lobby, `PROTOCOL` 8 (7 sealed cups, 8 void strokes), `start_match`, state broadcasts, `back_to_lobby`. `EnetTransport` is LAN/IP on port 24680 with up to 4 players.
+- Online (`EosTransport`, kind "eos", 2026-12-13, UNTESTED with the real plugin): `NetSession.host_async` / `join_async` (the transport signs in and makes or finds a lobby first). The host makes an EOS lobby with bucket `golfdungeon-p<PROTOCOL>-<code>` and a random 6-digit join code (digits for the VR keypad), then an `EOSGMultiplayerPeer` server on socket `GolfDungeon`; a guest finds the bucket, joins the lobby and connects a client to `owner_product_user_id`. Sign-in is anonymous device id unless the credentials file says `login="steam"` and GodotSteam runs. Plugin classes and autoloads (`HPlatform`, `HAuth`, `HLobbies`, `EOS`) are reached by name only, so the game runs without the plugin and `available()` gives the reason. Credentials: `eos_credentials.cfg` in the project root (git-ignored; copy `eos_credentials.example.cfg`), put in ProjectSettings in memory only. Lobby: "Host online" button, the join field takes an IP or a code (`Lobby.is_join_code`), the room shows "Join code: N"; `--host-online` on the command line.
+- To finish online play: install EOSG into `addons/` (needs Casey's OK to download), Casey fills `eos_credentials.cfg` from the Epic portal, then test two PCs, then a Quest build (Android needs Godot 4.5+ and min SDK 23). Method names follow the EOSG docs for 3.1 (unreleased): check them against the installed version first.
 - Every match is combat co-op: each machine putts its own ball and streams it 30 times a second; the host's referee decides. Clubs are streamed as avatars. `TurnManager` / `NetPlay` (turn-based mode) stay only for tests and `net_shots`.
 - VR lobby on a `VRMenuRoom` with a keypad for the IP; VR and desktop cross-play works (Casey tested it).
 - Two copies on one PC: `godot --path . res://lobby.tscn -- --desktop --name=A --host` and `... --name=B --join=127.0.0.1`.
@@ -259,7 +261,7 @@ Everything built since 2026-11-28 is still waiting on Casey's playtest or headse
 - Set pieces: a free-shape slope must stop a square short of a rail (rail faces stand 0.15 m inside the cell edge). Crater Cup's slope ran into its rails and wedged balls (fixed 2026-12-13: rim 1.1 m, back to tile height at 1.75 m). Nothing checks this for hand-made pieces; the stuck rule catches what slips through.
 - Editor crash (2026-12-12 9:05 pm, while Casey's ball was wedged in Crater Cup): the Windows crash record shows the editor process itself (running since 7:14 pm) died with an access violation, not only the game. The game log was overwritten by a test run, so there's no backtrace. A wedged ball crept quietly in a headless repro (no errors or log spam), so the ball alone shouldn't take down the editor. The godot_ai addon files were replaced on disk at 9:02 pm (4.4.2 to 4.5.3, still uncommitted) while that editor was open, which is the likelier cause. If it happens again, copy `%APPDATA%\Godot\app_userdata\Golf\logs` before running tests.
 - VR: hard swings over about 1.65 m/s launch the ball slower than the head, so the club can visibly pass through (fixes were offered: fade the club briefly, or start the ball in front of the blade). Remote clubs don't show the VR head's levelling. The VR name can't be typed in the headset.
-- Multiplayer: no Steam, no rejoin or late join, "farthest" uses straight-line distance, the shooter is trusted, bandwidth isn't measured.
+- Multiplayer: online (EOS) not tried yet, no Steam, no rejoin or late join, "farthest" uses straight-line distance, the shooter is trusted, bandwidth isn't measured.
 - Scenery: a hole bigger than the room pokes through its walls. Orbit cameras can end up behind a wall. Barrow stones can look loose.
 - Mound prototype: waiting on Casey's walk-through. A raised hole's terrace hasn't been seen in a screenshot yet (seeds 7 and 21 put every hole on one level). The dome outside reads as lumpy earthworks round concave rooms; bank stones can look like they float; only one mound and one link (no second mound, no outdoor walk link, no difficulty ramp, no flooded crypt theme); no Quest probe; the dome skirt is visual only (no collider).
 - Builder: tee spots aren't known to the generator or set piece checks. Paste's clipboard is lost when leaving the workshop. Curved walls fold on very tight bends. Round edges aren't used by the generator.

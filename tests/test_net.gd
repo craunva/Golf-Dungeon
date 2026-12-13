@@ -24,6 +24,7 @@ func _run() -> void:
 	_test_turns_leaving()
 	_test_turns_round_trip()
 	_test_transport()
+	await _test_eos_transport()
 	_test_clock_sync()
 	await _test_status_text()
 	await _test_guest_holes_first()
@@ -128,7 +129,7 @@ func _test_transport() -> void:
 	_check(EnetTransport.parse("192.168.1.20") == ["192.168.1.20", EnetTransport.DEFAULT_PORT], "address alone uses the default port")
 	_check(EnetTransport.parse(" 10.0.0.5:30001 ") == ["10.0.0.5", 30001], "address:port")
 	_check(EnetTransport.parse("") == ["127.0.0.1", EnetTransport.DEFAULT_PORT], "empty means this PC")
-	_check(NetTransport.create("enet") is EnetTransport and NetTransport.create("steam") == null, "ENet available, Steam not installed yet")
+	_check(NetTransport.create("enet") is EnetTransport and NetTransport.create("steam") == null, "ENet available, no separate Steam transport")
 	var port := 30000 + randi() % 5000
 	var a := EnetTransport.new()
 	var pa := a.host(port)
@@ -137,6 +138,54 @@ func _test_transport() -> void:
 	_check(pa != null and pb == null and b.last_error.contains("%d" % port), "a second host on the same port fails with a message")
 	if pa:
 		pa.close()
+
+
+## Online (EOS) transport without the plugin: join codes, credentials file,
+## clear messages, and NetSession stays idle so LAN play still works.
+func _test_eos_transport() -> void:
+	_check(NetTransport.create("eos") is EosTransport, "the online transport is EOS")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var codes_ok := true
+	for i in 50:
+		var c := EosTransport.make_code(rng)
+		codes_ok = codes_ok and c.length() == EosTransport.CODE_DIGITS and c[0] != "0" and c.is_valid_int()
+	_check(codes_ok, "join codes are 6 digits, never starting with 0")
+	_check(EosTransport.clean_code(" 482 913 ") == "482913" and EosTransport.clean_code("48291") == "" and EosTransport.clean_code("4829134") == "", "typed codes are cleaned; wrong lengths refused")
+	_check(EosTransport.bucket_for("482913") == "golfdungeon-p%d-482913" % NetSession.PROTOCOL, "the lobby bucket carries the protocol, so mismatched builds never meet")
+	var Lobby := load("res://scripts/net/lobby.gd")
+	_check(Lobby.is_join_code("482913") and not Lobby.is_join_code("127.0.0.1") and not Lobby.is_join_code("10.0.0.5:30001"), "the join field tells codes from IP addresses")
+	# Credentials file: the example has the keys but no values.
+	var ex := EosTransport.load_credentials(["res://eos_credentials.example.cfg"] as Array[String])
+	_check(ex.size() == EosTransport.CREDENTIAL_KEYS.size() and EosTransport.missing_keys(ex).size() == EosTransport.CREDENTIAL_KEYS.size(), "the example credentials file lists every key, all empty")
+	var path := "user://test_eos_creds.cfg"
+	var cfg := ConfigFile.new()
+	for k in EosTransport.CREDENTIAL_KEYS:
+		cfg.set_value("eos", k, "x")
+	cfg.set_value("eos", "client_secret", "")
+	cfg.save(path)
+	var got := EosTransport.load_credentials([path] as Array[String])
+	_check(", ".join(EosTransport.missing_keys(got)) == "client_secret", "a missing value is named")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_check(EosTransport.load_credentials(["user://no_such_file.cfg"] as Array[String]).is_empty(), "no file, no credentials")
+	if EosTransport.plugin_installed():
+		print("  (EOS plugin installed: skipping the not-installed checks)")
+		return
+	var t := EosTransport.new()
+	_check(not t.available() and t.last_error.contains("plugin"), "without the plugin, online says it needs it")
+	var peer: MultiplayerPeer = await t.host_async("A")
+	_check(peer == null and t.join_code() == "", "online hosting fails cleanly without the plugin")
+	peer = await t.join_async("12")
+	_check(peer == null and t.last_error.contains("6 digits"), "a short code is refused before going online")
+	var s := NetSession.new()
+	root.add_child(s)
+	var err: String = await s.host_async(null, "A")
+	_check(err.contains("plugin") and not s.active and s.transport == null, "NetSession reports the reason and stays offline")
+	err = await s.join_async("482913", "B")
+	_check(err != "" and not s.active, "joining online without the plugin fails with a message")
+	_check(s.host(30000 + randi() % 5000, "A") == "" and s.is_host(), "LAN hosting still works afterwards")
+	s.leave()
+	s.queue_free()
 
 
 func _test_clock_sync() -> void:

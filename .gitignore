@@ -16,3 +16,6 @@
 # OS junk
 Thumbs.db
 .DS_Store
+
+# Epic Online Services credentials (local only, see eos_credentials.example.cfg)
+/eos_credentials.cfg

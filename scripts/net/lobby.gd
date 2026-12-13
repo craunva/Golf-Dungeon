@@ -31,6 +31,8 @@ var _hole_pick: OptionButton
 var _start_button: Button
 var _holes: Array[Dictionary] = []   # {label, path} or {label, difficulty}
 var _starting := false
+var _busy := false   # an online host or join is signing in
+var _code_label: Label
 ## Tests set this to build the VR lobby without a headset.
 static var force_vr := false
 var is_vr := false
@@ -84,7 +86,7 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 	col.add_child(UIStyle.label("Multiplayer", 34, UIStyle.GOLD))
-	col.add_child(UIStyle.label("Play together: everyone putts at once, then the hole's enemies act. A 9-hole run carries your hearts from hole to hole. Local network for now (Steam later).", 15, UIStyle.MUTED, true))
+	col.add_child(UIStyle.label("Play together: everyone putts at once, then the hole's enemies act. A 9-hole run carries your hearts from hole to hole. Same network, or online with a join code.", 15, UIStyle.MUTED, true))
 
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
@@ -100,18 +102,27 @@ func _build() -> void:
 	var host_b := UIStyle.button("Host a game")
 	host_b.name = "HostButton"
 	host_b.pressed.connect(host_game)
-	cbox.add_child(host_b)
-	_address_edit = _line(cfg.get_value("net", "address", "127.0.0.1"), "Host's IP address")
+	var online_b := UIStyle.button("Host online")
+	online_b.name = "HostOnlineButton"
+	online_b.pressed.connect(host_online)
+	var hrow := HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 8)
+	host_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	online_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hrow.add_child(host_b)
+	hrow.add_child(online_b)
+	cbox.add_child(hrow)
+	_address_edit = _line(cfg.get_value("net", "address", "127.0.0.1"), "Host's IP address or join code")
 	var join_b := UIStyle.button("Join")
 	join_b.name = "JoinButton"
 	join_b.custom_minimum_size = Vector2(110, 44)
 	join_b.pressed.connect(join_game)
-	var jrow := _row("Host IP", _address_edit)
+	var jrow := _row("IP or code", _address_edit)
 	jrow.add_child(join_b)
 	cbox.add_child(jrow)
 	if is_vr:
 		cbox.add_child(_build_keypad())
-	cbox.add_child(UIStyle.label("Same PC: join 127.0.0.1. Another PC: the host's local IP (ipconfig, IPv4 address).", 13, UIStyle.MUTED, true))
+	cbox.add_child(UIStyle.label("Online: type the host's 6-digit join code. Same PC: 127.0.0.1. Same network: the host's local IP (ipconfig, IPv4 address).", 13, UIStyle.MUTED, true))
 
 	# Connected: who is here.
 	var rbox := VBoxContainer.new()
@@ -121,6 +132,9 @@ func _build() -> void:
 	rbox.add_child(UIStyle.label("Players", 20, UIStyle.GOLD))
 	_players_label = UIStyle.label("", 18)
 	rbox.add_child(_players_label)
+	_code_label = UIStyle.label("", 20, UIStyle.GOLD)
+	_code_label.name = "JoinCode"
+	rbox.add_child(_code_label)
 
 	var hbox := VBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 8)
@@ -266,6 +280,12 @@ func _set_status(t: String) -> void:
 func _refresh() -> void:
 	var connected := session.active
 	_connect_box.visible = not connected
+	for b in [_connect_box.find_child("HostButton", true, false), _connect_box.find_child("HostOnlineButton", true, false), _connect_box.find_child("JoinButton", true, false)]:
+		if b:
+			b.disabled = _busy
+	var code := session.transport.join_code() if connected and session.transport else ""
+	_code_label.text = "Join code: %s" % code if code != "" else ""
+	_code_label.visible = code != ""
 	_name_edit.editable = not connected and not is_vr
 	_room_box.visible = connected
 	_host_box.visible = session.is_host()
@@ -301,8 +321,40 @@ func host_game(port: Variant = null) -> String:
 	return err
 
 
+## Host online (EOS). Signs in and makes a lobby, then shows the join code.
+func host_online() -> String:
+	if _busy:
+		return ""
+	_save_settings()
+	_busy = true
+	_set_status("Going online...")
+	_refresh()
+	var err: String = await session.host_async(null, _name_edit.text)
+	_busy = false
+	_set_status(err if err != "" else "Online. Others join with code %s." % session.transport.join_code())
+	_refresh()
+	return err
+
+
+## Whether the join field holds an online join code rather than an IP address.
+static func is_join_code(text: String) -> bool:
+	return not text.contains(".") and not text.contains(":") and EosTransport.clean_code(text) != ""
+
+
+## Join by IP (LAN) or by a 6-digit join code (online).
 func join_game() -> String:
 	_save_settings()
+	if is_join_code(_address_edit.text):
+		if _busy:
+			return ""
+		_busy = true
+		_set_status("Looking for game %s..." % EosTransport.clean_code(_address_edit.text))
+		_refresh()
+		var e: String = await session.join_async(_address_edit.text, _name_edit.text)
+		_busy = false
+		_set_status(e if e != "" else "Connecting to the host...")
+		_refresh()
+		return e
 	var err := session.join(_address_edit.text, _name_edit.text)
 	_set_status(err if err != "" else "Connecting to %s..." % _address_edit.text)
 	_refresh()
@@ -366,7 +418,9 @@ func _cmdline_shortcuts() -> void:
 	if session.active:
 		return
 	for arg in OS.get_cmdline_user_args():
-		if arg == "--host" or arg.begins_with("--host="):
+		if arg == "--host-online":
+			host_online()
+		elif arg == "--host" or arg.begins_with("--host="):
 			host_game(int(arg.trim_prefix("--host=")) if arg.begins_with("--host=") else null)
 		elif arg.begins_with("--join="):
 			_address_edit.text = arg.trim_prefix("--join=")
