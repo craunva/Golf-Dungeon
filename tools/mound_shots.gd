@@ -68,6 +68,18 @@ func _run() -> void:
 		await _wait(0.5)
 		await _shot(out + "niche%d.png" % ni, "crypt niche %d" % ni)
 		ni += 1
+	# Runestones (Blender-made, tools/blender/runestone.py), from the room.
+	var ri := 0
+	for spot in built.get("piece_spots", []):
+		if spot[0] != "runestone":
+			continue
+		var p: Vector3 = spot[1]
+		var into: Vector3 = spot[2]
+		cam.global_position = p + into * 2.6 + Vector3(0, 1.4, 0) + Vector3(into.z, 0, -into.x) * 0.8
+		cam.look_at(p + Vector3(0, 0.85, 0))
+		await _wait(0.5)
+		await _shot(out + "runestone%d.png" % ri, "runestone %d" % ri)
+		ri += 1
 	# High inside (as the overhead camera might be).
 	cam.global_position = mid + Vector3(0, float(m.ceil_y) - fy - 1.6, 6.0)
 	cam.look_at(mid)

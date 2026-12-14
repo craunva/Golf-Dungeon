@@ -21,3 +21,7 @@ Thumbs.db
 /eos_credentials.cfg
 # Godot hot-reload copies of GDExtension libraries
 ~*.dll
+
+# Blender: backups and Python caches (tools/blender)
+*.blend1
+__pycache__/

@@ -1,0 +1,94 @@
+extends SceneTree
+## Blender props: godot --headless --path . -s res://tests/test_palette_models.gd
+## A model exported by tools/blender/palette.py loads as plain arrays, keeps
+## the palette data (every UV at a swatch cell centre, painted UV2 inside the
+## atlas, AO in the vertex colour with alpha 0 only on emissive swatches),
+## stays inside a prop budget, stands on the ground facing the room, and
+## PaletteMesher.model copies it into the one palette surface (no extra draw
+## call); a missing model returns false so callers fall back.
+
+## Triangle budget for one set piece (Quest 2; a mound is ~35-60k).
+const MAX_TRIS := 1500
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_test_runestone()
+	_test_mesher()
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _test_runestone() -> void:
+	var m := PaletteModels.arrays("runestone")
+	_check(not m.is_empty(), "runestone.glb loads")
+	if m.is_empty():
+		return
+	var n: int = (m.pos as PackedVector3Array).size()
+	_check(m.tris > 100 and m.tris <= MAX_TRIS, "triangles in budget (%d)" % m.tris)
+	_check((m.uv as PackedVector2Array).size() == n and (m.uv2 as PackedVector2Array).size() == n
+			and (m.col as PackedColorArray).size() == n, "UV, UV2 and colour on every vertex")
+	var off_cell := 0
+	var bad_alpha := 0
+	var bad_uv2 := 0
+	var glow_i := PaletteMesher.KEYS.find("rune_glow")
+	var glow_faces := 0
+	for i in n:
+		var uv: Vector2 = m.uv[i]
+		var cx := uv.x * 32.0 - 0.5
+		var cy := uv.y * 4.0 - 0.5
+		if absf(cx - roundf(cx)) > 0.02 or absf(cy - roundf(cy)) > 0.02:
+			off_cell += 1
+		var key: String = PaletteMesher.KEYS[clampi(int(roundf(cx)), 0, PaletteMesher.KEYS.size() - 1)]
+		var emissive := key in PaletteMesher.EMISSIVE
+		var c: Color = m.col[i]
+		if (c.a < 0.5) != emissive:
+			bad_alpha += 1
+		if int(roundf(cx)) == glow_i:
+			glow_faces += 1
+		var uv2: Vector2 = m.uv2[i]
+		if not emissive and (uv2.x < 0.0 or uv2.x > 1.0 or uv2.y < 0.0 or uv2.y > 1.0):
+			bad_uv2 += 1
+	_check(off_cell == 0, "every UV at a swatch cell centre (%d off)" % off_cell)
+	_check(bad_alpha == 0, "alpha 0 exactly on emissive swatches (%d wrong)" % bad_alpha)
+	_check(bad_uv2 == 0, "painted UV2 inside the atlas (%d out)" % bad_uv2)
+	_check(glow_faces > 0, "has glowing runes")
+	var aabb := AABB((m.pos as PackedVector3Array)[0], Vector3.ZERO)
+	for p: Vector3 in m.pos:
+		aabb = aabb.expand(p)
+	_check(aabb.size.y > 1.5 and aabb.size.y < 2.1, "about 1.7 m tall (%.2f)" % aabb.size.y)
+	_check(aabb.position.y < 0.0 and aabb.position.y > -0.3, "foot buried a little (%.2f)" % aabb.position.y)
+	_check(aabb.size.x < 2.0 and aabb.size.z < 1.5, "footprint fits the set piece box (%.2f x %.2f)" % [aabb.size.x, aabb.size.z])
+	# The carved face (the red band) faces -z, the room side in MoundBuilder.
+	var red := PaletteMesher.KEYS.find("paint_red")
+	var facing := 0.0
+	for i in n:
+		if int(roundf((m.uv[i] as Vector2).x * 32.0 - 0.5)) == red:
+			facing += (m.nrm[i] as Vector3).z
+	_check(facing < 0.0, "carved face looks to -z")
+
+
+func _test_mesher() -> void:
+	var pm := PaletteMesher.new(1)
+	pm.box(Transform3D.IDENTITY, Vector3.ONE, "stone")
+	var before := pm.tris
+	_check(pm.model(Transform3D(Basis(Vector3.UP, 0.5), Vector3(3, 0, 0)), "runestone"), "model() adds the runestone")
+	_check(pm.tris - before == int(PaletteModels.arrays("runestone").tris), "triangle count carried over")
+	_check(not pm.model(Transform3D.IDENTITY, "no_such_prop"), "missing model returns false")
+	var mesh := PaletteMesher.make_mesh(pm.commit())
+	_check(mesh.get_surface_count() == 1, "box and model share one surface")
+	# Set piece path: MoundBuilder's runestone uses it.
+	var b := MoundBuilder.new(3)
+	b._runestone(Transform3D.IDENTITY)
+	_check(b.tris == int(PaletteModels.arrays("runestone").tris), "MoundBuilder runestone is the Blender one")

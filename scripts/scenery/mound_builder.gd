@@ -1,4 +1,4 @@
-class_name MoundBuilder
+﻿class_name MoundBuilder
 extends PaletteMesher
 ## Builds generated scenery from a MoundPlan entry, in the palette low-poly
 ## look: a burial mound round a group of holes ("mound") or the surface
@@ -67,6 +67,8 @@ var set_pieces := 0
 var clutter := 0
 var niches := 0
 var niche_spots: Array = []   # [wall point on the floor, direction out of the room]
+## Set pieces placed: [kind, floor point, direction into the room] (shots).
+var piece_spots: Array = []
 var niche_edges := {}     # [cell, dir] -> true
 
 
@@ -88,6 +90,7 @@ static func build(p: Dictionary) -> Dictionary:
 	out.clutter = b.clutter
 	out.niches = b.niches
 	out.niche_spots = b.niche_spots
+	out.piece_spots = b.piece_spots
 	out.pieces = b.pieces
 	if p.kind == "mound":
 		out.room = b.room
@@ -839,6 +842,7 @@ func _props() -> void:
 func _set_piece(kind: String, p: Vector3, along: Vector3, out: Vector3) -> void:
 	var b := Basis(along, Vector3.UP, out)   # +z faces the wall, -z the room
 	var xf := Transform3D(b, p)
+	piece_spots.append([kind, p, -out])
 	match kind:
 		"ship":
 			_ship(xf)
@@ -959,7 +963,13 @@ func _grave(xf: Transform3D) -> void:
 		rock(xf * Transform3D(Basis.IDENTITY, Vector3(cos(a) * 0.85, 0, sin(a) * 0.7)), 0.18, 0.14, "stone", 1.0, 0.6, 5, 1)
 
 
-func _runestone(xf: Transform3D) -> void:
+## The Blender-made runestone (tools/blender/runestone.py) when its model is
+## there, else the old procedural rock (`blender` false: the old one, for
+## comparison shots).
+func _runestone(xf: Transform3D, blender := true) -> void:
+	if blender and model(xf * Transform3D(Basis(Vector3.UP, rng.randf_range(-0.15, 0.15)), Vector3.ZERO), "runestone"):
+		halo(xf * Vector3(0, 0.95, -0.35), 0.9, Color(0.5, 1.0, 0.45, 0.12))
+		return
 	rock(xf, 1.7, 0.42, "rune", 0.45, 0.7, 6, 3)
 	# Glowing rune marks on the face to the room.
 	for i in 4:

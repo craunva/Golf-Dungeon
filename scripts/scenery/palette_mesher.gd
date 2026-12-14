@@ -127,6 +127,39 @@ func box(xf: Transform3D, size: Vector3, key: String, tone := 1, skip: Array = [
 				(xf.basis * nn).normalized(), key, t)
 
 
+## A Blender-made prop (PaletteModels, res://assets/blender/<name>.glb) under
+## `xf`, copied into the palette surface: its swatch UVs, painted UV2 and baked
+## AO are kept, and this mesher's `ao`, `dim` and `shade` darken it as they
+## would a face. Returns false when the model is missing (callers fall back).
+func model(xf: Transform3D, name: String) -> bool:
+	var m := PaletteModels.arrays(name)
+	if m.is_empty():
+		return false
+	var pos: PackedVector3Array = m.pos
+	var nrm: PackedVector3Array = m.nrm
+	var uv: PackedVector2Array = m.uv
+	var uv2: PackedVector2Array = m.uv2
+	var col: PackedColorArray = m.col
+	var nb := xf.basis.inverse().transposed()
+	for i: int in m.idx:
+		var p := xf * pos[i]
+		var n := (nb * nrm[i]).normalized()
+		var c := col[i] if i < col.size() else Color.WHITE
+		var k := c.r
+		if c.a > 0.5:   # baked AO in r; alpha 0 marks emissive faces, left alone
+			k *= lerpf(0.35, 1.0, ao.call(p, n) if ao.is_valid() else 1.0) * dim
+			if shade.is_valid():
+				k *= shade.call(p)
+		k = clampf(k, 0.0, 1.0)
+		main_st.set_color(Color(k, k, k))
+		main_st.set_normal(n)
+		main_st.set_uv(uv[i])
+		main_st.set_uv2(uv2[i] if i < uv2.size() else Vector2.ZERO)
+		main_st.add_vertex(p)
+	tris += int(m.tris)
+	return true
+
+
 ## A rough rock: rings of jittered points, wider at the foot.
 func rock(xf: Transform3D, height: float, radius: float, key: String, flat := 1.0, taper := 0.6, sides := 7,
 		rings := 3) -> void:
