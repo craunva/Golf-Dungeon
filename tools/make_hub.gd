@@ -14,19 +14,22 @@ extends "res://tools/make_style_tests.gd"
 ## The hall (inside 13 x 16 m, long axis north-south, door in the south end):
 ## a longhouse with two rows of roof posts 2.5 m either side of the middle, a
 ## 5 m nave between them and a 4 m aisle each side; walls 2.7 m, ridge 5.7 m,
-## a smoke hole over the middle. You load in just inside the door looking
-## north.
+## a smoke hole over the hearth. You load in just inside the door looking
+## north, down the long table (Casey, 2026-12-14: "a big long table in the
+## center with mugs around it ... with a spot where the map is").
 ##   Continue stone    a short reach ahead and left of the spawn
-##   Hearth            the middle of the nave, a gold ready ring round it
-##   Map table         against the west (left) wall, level with the hearth
+##   Long table        down the middle of the nave, benches either side; the
+##                     campaign map is spread on its near end (the map station)
+##   Hearth            past the far end of the table, a gold ready ring round it
+##   Mead barrels      against the west (left) wall
 ##   Practice green    along the east (right) aisle, tee nearest the door
 ##   Challenge board   past the cup end of the green
 ##   Cosmetics         the north-west (back left) corner
 ##   Guest stone       left of the door;  Options  right of the door
-##   North end         a dais for the feast table (restoration, no station)
+##   North end         a low dais with the high seat, behind the hearth
 ## Restoration (hub.gd `set_restore`): 0 ruined (cold hearth, roof holes,
-## rubble), 1 the hearth burns, 2 banners, torches and a mended roof, 3 the
-## feast table is set.
+## rubble, mugs knocked over), 1 the hearth burns, 2 banners, torches and a
+## mended roof, 3 the feast is laid on the long table.
 
 const HUB_SCRIPT := "res://scripts/hub/hub.gd"
 const STATION_SCRIPT := "res://scripts/hub/hub_station.gd"
@@ -42,6 +45,13 @@ const BAYS := [-6.0, -2.0, 2.0, 6.0]   # post pairs (z)
 const DOOR_HALF := 1.1
 const DOOR_H := 2.3
 const RING := 2.0          # the gold ready ring round the hearth
+const TABLE_LEN := 5.4     # the long table, from the map end back
+const TABLE_W := 1.1
+const TABLE_H := 0.78
+const BENCH_X := 0.95      # bench middles either side of the table
+const DAIS_Z := -7.6
+const HEARTH_Z := -5.0
+const TABLE_Z := 3.2       # the map end of the long table       # the high seat's dais (middle, depth 0.8)
 
 var hub: Node3D
 var world: Node3D
@@ -102,10 +112,6 @@ func _make() -> bool:
 	_restore_node(restore, "RuinedRoof", "until", 2, _take("ruined_roof"))
 	_mended()
 	_restore_node(restore, "Mended", "from", 2, _take("mended"))
-	_broken_feast()
-	_restore_node(restore, "BrokenFeast", "until", 3, _take("broken_feast"))
-	_feast()
-	_restore_node(restore, "Feast", "from", 3, _take("feast"))
 
 	var spawn := Marker3D.new()
 	spawn.name = "Spawn"
@@ -261,11 +267,17 @@ func _hall() -> void:
 	_hall_frame()
 	_hall_roof()
 	_hall_door()
-	# The dais across the north end.
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 0.1, -L / 2.0 + 1.0)), Vector3(6.4, 0.2, 2.0), "wood", 2, ["-y"])
-	for x: float in [-2.4, -0.8, 0.8, 2.4]:
-		box(Transform3D(Basis.IDENTITY, Vector3(x, 0.201, -L / 2.0 + 1.0)), Vector3(0.04, 0.01, 2.0), "wood_dark", 2, ["-y"])
-	shadow_box(Vector3(0, 0, -L / 2.0 + 1.0), Vector2(3.2, 1.0), 0.3)
+	# A low dais against the north wall with the high seat, behind the hearth.
+	box(Transform3D(Basis.IDENTITY, Vector3(0, 0.1, DAIS_Z)), Vector3(3.2, 0.2, 0.8), "wood", 2, ["-y"])
+	shadow_box(Vector3(0, 0, DAIS_Z), Vector2(1.6, 0.4), 0.3)
+	var y := 0.2
+	box(Transform3D(Basis.IDENTITY, Vector3(0, y + 0.25, DAIS_Z + 0.05)), Vector3(1.0, 0.5, 0.5), "wood_dark", 1)
+	box(Transform3D(Basis.IDENTITY, Vector3(0, y + 1.15, DAIS_Z - 0.22)), Vector3(1.0, 1.8, 0.1), "wood_dark", 0)
+	box(Transform3D(Basis.IDENTITY, Vector3(0, y + 2.1, DAIS_Z - 0.2)), Vector3(1.3, 0.14, 0.14), "gold", 1)
+	for sx: float in [-0.55, 0.55]:
+		box(Transform3D(Basis.IDENTITY, Vector3(sx, y + 0.65, DAIS_Z)), Vector3(0.1, 0.3, 0.5), "wood_dark", 2)
+		rock(Transform3D(Basis(Vector3.BACK, sx * 0.3), Vector3(sx * 1.08, y + 2.05, DAIS_Z - 0.2)), 0.3, 0.05, "bone", 1.0, 0.2, 5, 2)
+	_mead_barrels(Vector3(-W / 2.0 + 0.5, 0, -0.6))
 	# Unlit torch brackets by the door (their flames come back with the banners).
 	for sx: float in [-2.2, 2.2]:
 		var p := Vector3(sx, 1.9, L / 2.0 - 0.3)
@@ -273,6 +285,23 @@ func _hall() -> void:
 		box(Transform3D(Basis(Vector3.RIGHT, -0.32), p - Vector3(0, 0.3, -0.06)), Vector3(0.06, 0.5, 0.06), "wood_dark", 1)
 		lathe(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.12, 0)), [Vector2(0.03, 0.0), Vector2(0.11, 0.12), Vector2(0.12, 0.14), Vector2(0.0, 0.14)], "iron", 6)
 	_hall_floor()
+
+
+## Mead barrels against a wall: three standing, one lying on a cradle with a tap.
+func _mead_barrels(c: Vector3) -> void:
+	var prof := [Vector2(0.0, 0.0), Vector2(0.27, 0.0), Vector2(0.32, 0.22), Vector2(0.34, 0.42), Vector2(0.32, 0.62), Vector2(0.27, 0.84), Vector2(0.0, 0.84)]
+	for p: Vector3 in [c + Vector3(0, 0, -0.75), c + Vector3(0.05, 0, 0.0), c + Vector3(0, 0, 0.75)]:
+		lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), prof, "wood", 9)
+		for h: float in [0.16, 0.68]:
+			lathe(Transform3D(Basis.IDENTITY, p + Vector3(0, h, 0)), [Vector2(0.0, 0.0), Vector2(0.325, 0.0), Vector2(0.325, 0.04), Vector2(0.0, 0.04)], "iron", 9)
+		shadow_round(p, 0.36, 0.35)
+	var q := c + Vector3(0.55, 0.42, 1.65)
+	var lie := Basis(Vector3.UP, PI / 2.0) * Basis(Vector3.RIGHT, PI / 2.0)
+	lathe(Transform3D(lie, q - lie * Vector3(0, 0.42, 0)), prof, "wood", 9)
+	for sz: float in [-0.25, 0.25]:
+		box(Transform3D(Basis.IDENTITY, Vector3(q.x + sz, 0.1, q.z)), Vector3(0.08, 0.2, 0.7), "wood_dark", 2)
+	box(Transform3D(Basis.IDENTITY, Vector3(q.x + 0.46, q.y - 0.05, q.z)), Vector3(0.12, 0.05, 0.05), "iron", 1)
+	lathe(Transform3D(Basis.IDENTITY, Vector3(q.x + 0.53, 0.0, q.z)), [Vector2(0.0, 0.0), Vector2(0.06, 0.0), Vector2(0.07, 0.14), Vector2(0.0, 0.14)], "clay", 7)
 
 
 func _hall_floor() -> void:
@@ -286,7 +315,7 @@ func _hall_floor() -> void:
 			face([Vector3(x, 0, z), Vector3(x + g, 0, z), Vector3(x + g, 0, z + g), Vector3(x, 0, z + g)], Vector3.UP, "earth", 1, "world", 0.3)
 	# Flagstones down the nave, door to hearth.
 	var z := L / 2.0 - 0.5
-	while z > RING + 0.5:
+	while z > TABLE_Z + 0.4:   # flagstones from the door to the table
 		for side: float in [-0.36, 0.36]:
 			var q := Vector3(side + rng.randf_range(-0.08, 0.08), 0.02, z + rng.randf_range(-0.08, 0.08))
 			box(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.25, 0.25)), q), Vector3(rng.randf_range(0.5, 0.66), 0.05, rng.randf_range(0.4, 0.52)),
@@ -364,7 +393,7 @@ func _beam(a: Vector3, b: Vector3, w: float, h: float, key := "wood_dark", tone 
 ## 0 = roofed; 1 = the smoke hole (always open); 2 = fallen in while the hall
 ## is ruined (mended with the banners).
 func _roof_gap(strip: String, z: float) -> int:
-	if strip.begins_with("nave_in") and absf(z) < 1.0:
+	if strip.begins_with("nave_in") and absf(z - HEARTH_Z) < 1.0:
 		return 1
 	if strip.begins_with("aisle") and strip.ends_with("e") and z > -7.6 and z < -5.4:
 		return 2   # the north-east corner
@@ -458,7 +487,8 @@ func _hall_colliders() -> void:
 	for side: int in [-1, 1]:
 		for z: float in BAYS:
 			_col(g, "wall", Vector3(side * NAVE_X, 1.5, z), Vector3(0.4, 3.0, 0.4))
-	_col(g, "wall", Vector3(0, 0.6, -L / 2.0 + 1.0), Vector3(6.5, 1.2, 2.1))        # dais and the feast table
+	_col(g, "wall", Vector3(0, 0.6, DAIS_Z), Vector3(3.3, 1.2, 0.9))           # dais and high seat
+	_col(g, "wall", Vector3(-W / 2.0 + 0.6, 0.45, -0.3), Vector3(1.4, 0.9, 2.6))   # mead barrels
 
 
 # ============================================================ restoration
@@ -525,45 +555,6 @@ func _mended() -> void:
 		pool(Vector3(p.x, 0, p.z - 1.0), 3.2, Color(1.0, 0.5, 0.2, 0.28))
 
 
-## Until three chapters are cleansed the feast table lies broken on the dais.
-func _broken_feast() -> void:
-	var y := 0.2
-	var z := -L / 2.0 + 1.0
-	box(Transform3D(Basis(Vector3.BACK, 0.22), Vector3(-1.5, y + 0.42, z)), Vector3(2.3, 0.1, 0.9), "wood", 2)
-	box(Transform3D(Basis(Vector3.BACK, -0.3), Vector3(1.3, y + 0.36, z + 0.1)), Vector3(2.1, 0.1, 0.9), "wood", 2)
-	box(Transform3D(Basis.IDENTITY, Vector3(-2.4, y + 0.4, z)), Vector3(0.12, 0.8, 0.8), "wood_dark", 1)
-	box(Transform3D(Basis(Vector3.BACK, 1.3), Vector3(2.5, y + 0.1, z + 0.2)), Vector3(0.12, 0.8, 0.8), "wood_dark", 2)
-	box(Transform3D(Basis(Vector3.UP, 0.4) * Basis(Vector3.RIGHT, 1.45), Vector3(0.2, y + 0.2, z + 0.75)), Vector3(1.8, 0.36, 0.08), "wood_dark", 1)
-	for p: Vector3 in [Vector3(-0.3, y, z - 0.2), Vector3(0.1, y, z + 0.3), Vector3(-2.9, y, z + 0.6), Vector3(2.9, y, z - 0.4)]:
-		_mushroom(p, rng.randf_range(0.07, 0.11))
-	_snow(Vector3(0.0, y, z - 0.3), 0.7)
-
-
-## Three chapters cleansed: the long table is set, the high seat stands
-## behind it, candles burn.
-func _feast() -> void:
-	var y := 0.2
-	var z := -L / 2.0 + 1.1
-	box(Transform3D(Basis.IDENTITY, Vector3(0, y + 0.8, z)), Vector3(5.2, 0.1, 0.9), "wood", 1)
-	for x: float in [-2.2, 0.0, 2.2]:
-		box(Transform3D(Basis.IDENTITY, Vector3(x, y + 0.38, z)), Vector3(0.12, 0.76, 0.8), "wood_dark", 1)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, y + 0.42, z + 0.75)), Vector3(4.8, 0.08, 0.34), "wood", 2)
-	for x: float in [-2.0, 2.0]:
-		box(Transform3D(Basis.IDENTITY, Vector3(x, y + 0.2, z + 0.75)), Vector3(0.1, 0.4, 0.3), "wood_dark", 2)
-	# The high seat behind the middle.
-	box(Transform3D(Basis.IDENTITY, Vector3(0, y + 0.3, z - 0.7)), Vector3(0.9, 0.6, 0.5), "wood_dark", 1)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, y + 1.25, z - 0.92)), Vector3(0.9, 1.9, 0.1), "wood_dark", 0)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, y + 2.25, z - 0.9)), Vector3(1.2, 0.14, 0.14), "gold", 1)
-	# Plates, horns and candles.
-	for i in 7:
-		var x := -2.25 + i * 0.75
-		lathe(Transform3D(Basis.IDENTITY, Vector3(x, y + 0.85, z + 0.1)), [Vector2(0.0, 0.0), Vector2(0.14, 0.0), Vector2(0.16, 0.025), Vector2(0.0, 0.025)], "gold" if i % 2 == 0 else "clay", 7)
-		if i % 2 == 1:
-			lathe(Transform3D(Basis.IDENTITY, Vector3(x + 0.2, y + 0.85, z - 0.15)), [Vector2(0.03, 0.0), Vector2(0.025, 0.2), Vector2(0.0, 0.2)], "wax", 5)
-			flame(Vector3(x + 0.2, y + 1.06, z - 0.15), 0.1, 0.05, 0.4)
-	pool(Vector3(0, 0.2, z + 0.9), 4.0, Color(1.0, 0.6, 0.25, 0.2))
-
-
 # ============================================================ stations
 
 func _continue_stone(parent: Node) -> void:
@@ -587,7 +578,7 @@ func _continue_stone(parent: Node) -> void:
 func _hearth_station(parent: Node) -> void:
 	var s := _station(parent, "Hearth", "hearth", "Hearth and\nready ring",
 			"Everyone stands in the gold ring to start.\nGuests arrive here. The host chooses.",
-			Vector3.ZERO, 0.0, Vector3(0, 0, RING), 1.0, 2.5, RING)
+			Vector3(0, 0, HEARTH_Z), 0.0, Vector3(0, 0, RING), 1.0, 2.5, RING)
 	for i in 12:
 		var a := TAU * i / 12.0
 		rock(Transform3D(Basis(Vector3.UP, a), Vector3(cos(a) * 0.9, -0.02, sin(a) * 0.9)), rng.randf_range(0.2, 0.3), 0.23, "stone", 1.0, 0.6, 6, 2)
@@ -631,7 +622,7 @@ func _hearth_station(parent: Node) -> void:
 	light.name = "HearthLight"
 	light.light_color = Color("#ffa04a")
 	light.light_energy = 2.8
-	light.omni_range = 13.0
+	light.omni_range = 15.0
 	light.omni_attenuation = 1.1
 	light.position = Vector3(0, 1.6, 0)
 	light.set_script(load("res://scripts/scenery/flicker_light.gd"))
@@ -640,33 +631,113 @@ func _hearth_station(parent: Node) -> void:
 	_col(s, "wall", Vector3(0, 0.4, 0), Vector3(1.9, 0.8, 1.9))
 
 
+## The long table down the middle of the hall: benches either side, mugs, and
+## the campaign map spread over its near end (that end is the map station).
+## The station's origin is the middle of the map end; the table runs back
+## along its -z. The feast (three chapters cleansed) and the knocked-over
+## mugs before it are part of this station, so they move with the table.
 func _map_table(parent: Node) -> void:
-	var s := _station(parent, "MapTable", "map", "Map table",
+	var s := _station(parent, "MapTable", "map", "Campaign map",
 			"Campaign and Quick play: pick a chapter on\nthe map of Golfhalla. Cursed ones glow red.",
-			Vector3(-5.4, 0, 0), PI / 2.0, Vector3(0, 0, 1.3), 1.3, 2.2)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 0.85, 0)), Vector3(2.6, 0.1, 1.4), "wood", 1)
-	for sx: float in [-1.0, 1.0]:
-		box(Transform3D(Basis.IDENTITY, Vector3(sx, 0.4, 0)), Vector3(0.12, 0.8, 1.2), "wood_dark", 1)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 0.3, 0)), Vector3(2.0, 0.1, 0.12), "wood_dark", 2)
-	# The map: a hide with the chapters as lumps along a path. The first is
-	# cleansed (green), the rest cursed (an ember each).
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 0.915, 0)), Vector3(2.3, 0.03, 1.15), "sack", 0, ["-y"])
-	var spots := [Vector3(-0.85, 0.93, 0.2), Vector3(-0.3, 0.93, -0.2), Vector3(0.3, 0.93, 0.15), Vector3(0.85, 0.93, -0.15)]
+			Vector3(0, 0, TABLE_Z), 0.0, Vector3(0, 0, 0.75), 1.0, 1.35)
+	var mid := -TABLE_LEN / 2.0
+	# Top, trestles, benches.
+	box(Transform3D(Basis.IDENTITY, Vector3(0, TABLE_H - 0.04, mid)), Vector3(TABLE_W, 0.08, TABLE_LEN), "wood", 1)
+	for z: float in [-0.5, mid, -TABLE_LEN + 0.5]:
+		box(Transform3D(Basis.IDENTITY, Vector3(0, (TABLE_H - 0.08) / 2.0, z)), Vector3(TABLE_W - 0.2, TABLE_H - 0.08, 0.1), "wood_dark", 1)
+		box(Transform3D(Basis.IDENTITY, Vector3(0, 0.04, z)), Vector3(TABLE_W - 0.1, 0.08, 0.16), "wood_dark", 2)
+	box(Transform3D(Basis.IDENTITY, Vector3(0, 0.3, mid)), Vector3(0.1, 0.08, TABLE_LEN - 1.0), "wood_dark", 2)
+	for side: float in [-1.0, 1.0]:
+		box(Transform3D(Basis.IDENTITY, Vector3(side * BENCH_X, 0.42, mid)), Vector3(0.34, 0.07, TABLE_LEN - 0.3), "wood", 2)
+		for z: float in [-0.6, mid, -TABLE_LEN + 0.6]:
+			box(Transform3D(Basis.IDENTITY, Vector3(side * BENCH_X, 0.2, z)), Vector3(0.26, 0.4, 0.08), "wood_dark", 1)
+	shadow_box(Vector3(0, 0, mid), Vector2(1.5, TABLE_LEN / 2.0 + 0.2), 0.35)
+	var top := TABLE_H
+	# The map: a hide with the chapters as lumps along a path, the first
+	# cleansed (moss), the rest cursed (an ember each); a model of the hall at
+	# the near corner and a lantern.
+	box(Transform3D(Basis(Vector3.UP, 0.03), Vector3(0, top + 0.012, -0.7)), Vector3(0.95, 0.02, 1.15), "sack", 0, ["-y"])
+	var spots := [Vector3(-0.22, top, -0.3), Vector3(0.18, top, -0.55), Vector3(-0.15, top, -0.85), Vector3(0.2, top, -1.1)]
 	for i in spots.size():
 		var p: Vector3 = spots[i]
-		rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), rng.randf_range(0.12, 0.2), 0.15, "moss" if i == 0 else "rune", 1.0, 0.5, 6, 2)
+		rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), rng.randf_range(0.08, 0.13), 0.1, "moss" if i == 0 else "rune", 1.0, 0.5, 6, 2)
 		if i > 0:
-			blob(Transform3D(Basis.IDENTITY, p + Vector3(0, 0.26, 0)), 0.035, "ember", 1.0, 5)
+			blob(Transform3D(Basis.IDENTITY, p + Vector3(0, 0.18, 0)), 0.03, "ember", 1.0, 5)
 		if i < spots.size() - 1:
-			_beam(p + Vector3(0, 0.012, 0), (spots[i + 1] as Vector3) + Vector3(0, 0.012, 0), 0.04, 0.01, "paint_cream", 1)
-	# The hall itself, small, at the near end; a lantern at the back corner.
-	box(Transform3D(Basis.IDENTITY, Vector3(-1.02, 0.98, 0.42)), Vector3(0.14, 0.1, 0.2), "wood", 0)
-	box(Transform3D(Basis.IDENTITY, Vector3(1.15, 1.25, -0.55)), Vector3(0.05, 0.7, 0.05), "iron", 2)
-	box(Transform3D(Basis.IDENTITY, Vector3(1.15, 1.66, -0.55)), Vector3(0.16, 0.16, 0.16), "iron", 1)
-	flame(Vector3(1.15, 1.74, -0.55), 0.14, 0.08, 0.5)
-	_stand_mark(Vector3(0, 0, 1.3))
-	_mesh_node(s, "Mesh", _take("map_table"))
-	_col(s, "wall", Vector3(0, 0.5, 0), Vector3(2.7, 1.0, 1.5))
+			_beam(p + Vector3(0, 0.03, 0), (spots[i + 1] as Vector3) + Vector3(0, 0.03, 0), 0.03, 0.01, "paint_cream", 1)
+	box(Transform3D(Basis.IDENTITY, Vector3(0.33, top + 0.06, -0.2)), Vector3(0.1, 0.08, 0.16), "wood", 0)
+	var lp := Vector3(-0.4, top, -1.45)
+	box(Transform3D(Basis.IDENTITY, lp + Vector3(0, 0.12, 0)), Vector3(0.14, 0.24, 0.14), "iron", 1)
+	flame(lp + Vector3(0, 0.14, 0), 0.12, 0.07, 0.5)
+	# Mugs down the rest of the table, a few always upright.
+	for i in 6:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		_mug(Vector3(side * 0.36, top, -1.9 - i * 0.55 + rng.randf_range(-0.12, 0.12)), side)
+	_stand_mark(Vector3(0, 0, 0.75))
+	_mesh_node(s, "Mesh", _take("long_table"))
+
+	# Until three chapters are cleansed: mugs knocked over, spilt, a bench
+	# end down; mushrooms creeping up a trestle.
+	for i in 5:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		_mug(Vector3(side * rng.randf_range(0.15, 0.4), top, -1.7 - i * 0.7), side, true)
+		_flat_disc(Vector3(side * 0.2, top + 0.004, -1.6 - i * 0.7), rng.randf_range(0.1, 0.16), 7, "dark", 1)
+	_mug(Vector3(1.35, 0.0, -3.4), 1.0, true)
+	_mug(Vector3(-1.4, 0.0, -1.2), -1.0, true)
+	for p: Vector3 in [Vector3(0.2, 0.0, -TABLE_LEN + 0.42), Vector3(-0.25, 0.0, mid + 0.1)]:
+		_mushroom(p, 0.07)
+	var tipped := _mesh_node(s, "Tipped", _take("long_table_tipped"))
+	tipped.set_meta("restore_until", 3)
+
+	# Three chapters cleansed: the feast. Platters, bread, a roast, horns,
+	# candles and a full mug at every place.
+	for i in 7:
+		var z := -1.8 - i * 0.55
+		var side := 1.0 if i % 2 == 0 else -1.0
+		lathe(Transform3D(Basis.IDENTITY, Vector3(-side * 0.3, top, z)), [Vector2(0.0, 0.0), Vector2(0.13, 0.0), Vector2(0.15, 0.025), Vector2(0.0, 0.025)], "clay" if i % 3 else "gold", 7)
+		_mug(Vector3(side * 0.42, top, z - 0.2), side)
+		if i % 2 == 0:
+			blob(Transform3D(Basis.IDENTITY, Vector3(-side * 0.3, top + 0.06, z)), 0.07, "clay", 0.6, 6)
+		else:
+			rock(Transform3D(Basis(Vector3.BACK, side * 1.35), Vector3(-side * 0.05, top + 0.05, z - 0.1)), 0.3, 0.045, "bone", 1.0, 0.15, 5, 2)
+	for z: float in [-2.4, -4.6]:
+		lathe(Transform3D(Basis.IDENTITY, Vector3(0, top, z)), [Vector2(0.0, 0.0), Vector2(0.26, 0.0), Vector2(0.28, 0.04), Vector2(0.0, 0.04)], "wood_dark", 8)
+		blob(Transform3D(Basis.IDENTITY, Vector3(0, top + 0.1, z)), 0.16, "paint_red", 0.6, 7)
+		blob(Transform3D(Basis.IDENTITY, Vector3(0.05, top + 0.17, z - 0.03)), 0.09, "clay", 0.7, 6)
+	for z: float in [-1.9, -3.5, -5.1]:
+		lathe(Transform3D(Basis.IDENTITY, Vector3(0, top, z)), [Vector2(0.03, 0.0), Vector2(0.025, 0.18), Vector2(0.0, 0.18)], "wax", 5)
+		flame(Vector3(0, top + 0.2, z), 0.1, 0.05, 0.4)
+	pool(Vector3(0, top + 0.005, mid - 0.4), 2.8, Color(1.0, 0.6, 0.25, 0.18))
+	var feast := _mesh_node(s, "Feast", _take("long_table_feast"))
+	feast.set_meta("restore_from", 3)
+
+	_col(s, "wall", Vector3(0, TABLE_H / 2.0, mid), Vector3(TABLE_W + 0.05, TABLE_H, TABLE_LEN))
+	for side: float in [-1.0, 1.0]:
+		_col(s, "wall", Vector3(side * BENCH_X, 0.23, mid), Vector3(0.36, 0.46, TABLE_LEN - 0.3))
+
+
+## A wooden mug at `p` (its foot), handle out to `side` (+x or -x); `tipped`
+## lies it on its side, mouth towards the table's edge.
+func _mug(p: Vector3, side: float, tipped := false) -> void:
+	var b := Basis(Vector3.UP, rng.randf_range(-0.4, 0.4))
+	var at := p
+	if tipped:
+		b = Basis(Vector3.UP, rng.randf_range(-0.8, 0.8)) * Basis(Vector3.BACK, -side * PI / 2.0)
+		at = p + Vector3(0, 0.05, 0)
+	var xf := Transform3D(b, at)
+	lathe(xf, [Vector2(0.0, 0.0), Vector2(0.045, 0.0), Vector2(0.05, 0.13), Vector2(0.0, 0.13)], "wood_dark", 7)
+	lathe(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.09, 0)), [Vector2(0.0, 0.0), Vector2(0.051, 0.0), Vector2(0.052, 0.018), Vector2(0.0, 0.018)], "iron", 7)
+	box(xf * Transform3D(Basis.IDENTITY, Vector3(side * 0.065, 0.065, 0)), Vector3(0.02, 0.08, 0.025), "wood_dark", 2)
+	if not tipped:
+		_flat_disc(xf * Vector3(0, 0.12, 0), 0.042, 7, "clay", 2)
+
+
+## A flat disc facing up (a spill, the mead in a mug), as a fan of triangles.
+func _flat_disc(c: Vector3, r: float, n: int, key: String, tone := 1) -> void:
+	for k in n:
+		var a0 := TAU * k / n
+		var a1 := TAU * (k + 1) / n
+		face([c, c + Vector3(cos(a0) * r, 0, sin(a0) * r), c + Vector3(cos(a1) * r, 0, sin(a1) * r)], Vector3.UP, key, tone)
 
 
 func _green_station(parent: Node) -> void:

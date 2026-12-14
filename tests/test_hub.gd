@@ -104,14 +104,17 @@ func _test_hall() -> void:
 	_check((-cam.global_basis.z).dot(hub.spawn_dir) > 0.99, "looking down the hall")
 	_check(hub.title_label != null and hub.title_label.visible, "the title hangs over the hall at the spawn")
 
-	# Walking: the hearth is in the way straight ahead, and stops you.
+	# Walking: the long table is in the way straight ahead, and stops you at
+	# the map end, where the map station is.
 	var hearth: Node3D = hub.station("hearth")
+	var table: Node3D = hub.station("map")
 	for i in 400:
 		player.step_walk(Vector2(0, 1), false, 1.0 / 60.0)
 	var w: Vector3 = player.walker_position()
-	var d_hearth := Vector2(w.x - hearth.global_position.x, w.z - hearth.global_position.z).length()
-	_check(d_hearth > 0.9 and d_hearth < 2.2, "walking straight on stops at the hearth (%.2f m from its middle)" % d_hearth)
-	_check(hearth.at(w), "which is inside the ready ring")
+	var d_end: float = w.z - table.global_position.z
+	_check(d_end > 0.1 and d_end < 0.8, "walking straight on stops at the end of the long table (%.2f m short)" % d_end)
+	_check(table.at(w), "which is at the map")
+	_check(hearth.global_position.z < table.global_position.z - 5.0, "the hearth is past the far end of the table")
 	# Onto the practice green from the aisle beside it.
 	var side := g.global_basis.x
 	player.walk_place(Vector3(gp.x, fy, gp.z) - side * 1.8 - g.global_basis.z * 2.0, atan2(-side.x, -side.z), 0.0, true)
@@ -149,7 +152,8 @@ func _test_hall() -> void:
 	for id in ["guests", "options"]:
 		_check(by[id].straight < 3.5 and not by[id].first_view, "%s: by the door, a turn away (%.1f m)" % [by[id].title, by[id].straight])
 	_check(rep.all(func(r): return (r.overlaps as Array).is_empty()), "no sign lies across another from the spawn")
-	_check(absf(by["hearth"].turn) < 4.0 and by["map"].turn < -20.0 and by["green"].turn > 20.0, "hearth ahead, map table left, practice green right")
+	_check(absf(by["hearth"].turn) < 4.0 and absf(by["map"].turn) < 4.0 and by["green"].turn > 20.0, "the table and the hearth beyond it ahead, the practice green right")
+	_check(by["map"].vr_s < 2.5, "the map is a couple of steps from the spawn (%.1f s)" % by["map"].vr_s)
 
 	# Signs: sized for the viewer, so a far one is still read and a near one is small.
 	var hs: Node3D = hub.station("hearth")
@@ -163,7 +167,9 @@ func _test_hall() -> void:
 	_check(hub.sight(blocked_eye, hub.station("cosmetics")) < hub.sight(eye, hub.station("cosmetics")), "a roof post in the way cuts a sign's sight line")
 	_check(not by["map"].at_spawn and hub.station_at(hub.station("map").stand_point()) == hub.station("map"), "standing at the map table's mark is at the map table")
 
-	# The way round: a path that bends past the hearth, never through it.
+	# The way round: a path that bends past the table, never through it.
+	var to_hearth: PackedVector3Array = hub.nav.path(sp, hearth.stand_point())
+	_check(to_hearth.size() >= 3, "the way to the hearth goes round the long table (%d points)" % to_hearth.size())
 	var cos_stand: Vector3 = hub.station("challenges").stand_point()
 	var path: PackedVector3Array = hub.nav.path(sp, cos_stand)
 	_check(path.size() >= 2 and path[0].distance_to(sp) < 0.3 and path[path.size() - 1].distance_to(cos_stand) < 0.3, "a path runs from the spawn to the challenge board (%d points)" % path.size())
@@ -176,19 +182,21 @@ func _test_hall() -> void:
 	# Desktop glide: key or click a sign and the camera walks there.
 	_check(hub.pick_station(cam.global_position, (hearth.sign_point() - cam.global_position).normalized()) == hearth, "a click on the hearth's sign picks the hearth")
 	_check(hub.pick_station(cam.global_position, Vector3.UP) == null, "a click on nothing picks nothing")
-	var map: Node3D = hub.station("map")
-	_check(hub.glide_to(map) and hub.is_gliding(), "gliding to the map table starts")
+	var map: Node3D = hearth   # the far end of the hall, round the table
+	_check(hub.glide_to(map) and hub.is_gliding(), "gliding to the hearth starts")
 	var frames := 0
 	while hub.is_gliding() and frames < 600:
 		await process_frame
 		frames += 1
 	_check(not hub.is_gliding() and player.walker_position().distance_to(map.stand_point()) < 0.3, "and arrives at its mark (%d frames)" % frames)
 	await process_frame
-	_check(hub.near == map and map.active, "the map table lights up as the station you are at")
-	_check(hub.hub_text().contains("Map table"), "and the HUD names it")
+	_check(hub.near == map and map.active, "the hearth lights up as the station you are at")
+	_check(hub.hub_text().contains("ready ring"), "and the HUD names it")
 	_check(not hub.title_label.visible, "the title is gone once you have walked off")
 
 	# Restoration: what each cleansed chapter changes, within the light budget.
+	var feast: Node3D = table.get_node("Feast")
+	var tipped: Node3D = table.get_node("Tipped")
 	var fire: Node3D = hearth.get_node("Fire")
 	var cold: Node3D = hearth.get_node("Cold")
 	var restore: Node3D = hub.world.get_node("Restore")
@@ -199,10 +207,10 @@ func _test_hall() -> void:
 		lit.append(hub.lit_lights())
 		shown.append(hub.world.find_children("*", "MeshInstance3D", true, false).filter(func(m): return (m as Node3D).is_visible_in_tree()).size())
 		match level:
-			0: _check(cold.visible and not fire.visible and restore.get_node("RuinedRoof").visible and not restore.get_node("Mended").visible, "ruined: cold hearth, holes in the roof")
+			0: _check(cold.visible and not fire.visible and restore.get_node("RuinedRoof").visible and not restore.get_node("Mended").visible and tipped.visible and not feast.visible, "ruined: cold hearth, holes in the roof, mugs knocked over")
 			1: _check(fire.visible and not cold.visible and hearth.get_node("HearthLight").visible, "one chapter cleansed: the hearth burns")
-			2: _check(restore.get_node("Mended").visible and not restore.get_node("RuinedRoof").visible and restore.get_node("BrokenFeast").visible, "two: banners back, roof mended")
-			3: _check(restore.get_node("Feast").visible and not restore.get_node("BrokenFeast").visible, "three: the feast table is set")
+			2: _check(restore.get_node("Mended").visible and not restore.get_node("RuinedRoof").visible and tipped.visible, "two: banners back, roof mended")
+			3: _check(feast.visible and not tipped.visible, "three: the feast is laid on the long table")
 	_check(lit.max() <= hub.MAX_OMNI and lit[0] >= 1, "lights lit per step: %s (budget %d)" % [lit, hub.MAX_OMNI])
 	_check(shown.max() <= MESH_BUDGET, "hall meshes showing per step: %s (budget %d)" % [shown, MESH_BUDGET])
 	_check(hub.world.find_children("*", "Light3D", true, false).all(func(l): return not (l as Light3D).shadow_enabled), "no hall light casts shadows")
@@ -231,7 +239,7 @@ func _test_moved() -> void:
 	await _close(base)
 	var hub := await _open(func(h: Node):
 		var st := h.get_node("World/Stations")
-		(st.get_node("MapTable") as Node3D).position += Vector3(0, 0, 4.0)        # nearer the door
+		(st.get_node("MapTable") as Node3D).position += Vector3(0, 0, 1.0)        # nearer the door
 		var g := st.get_node("PracticeGreen") as Node3D
 		g.position = Vector3(-4.3, 0, -2.7)                                       # off the grid, west aisle
 		g.rotation.y = PI + 0.2)                                                  # running south, not square
@@ -241,7 +249,7 @@ func _test_moved() -> void:
 	_check((hub.hole.cup - tee).normalized().dot(Vector3(0, 0, 1)) > 0.99, "turned to the nearest quarter turn (now running south)")
 	_check(absf(hub.world.position.x) <= 1.0 and absf(hub.world.position.z) <= 1.0, "the hall shifted to keep it on the grid (%.2f, %.2f)" % [hub.world.position.x, hub.world.position.z])
 	var row: Dictionary = hub.report().filter(func(r): return r.id == "map")[0]
-	_check(row.walk < map_walk - 2.0, "the map table's walk follows it (%.1f m, was %.1f)" % [row.walk, map_walk])
+	_check(row.walk < map_walk - 0.8, "the map table's walk follows it (%.1f m, was %.1f)" % [row.walk, map_walk])
 	await _close(hub)
 
 
