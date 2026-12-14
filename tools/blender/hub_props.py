@@ -413,6 +413,388 @@ def hall_floor():
     return p.finish()
 
 
+# ------------------------------------------------------------ small helpers
+
+def turn(origin, yaw):
+    """Map local points into a frame turned by yaw about up (Godot Basis(UP, yaw))."""
+    o = Vector(origin)
+    c, s_ = math.cos(yaw), math.sin(yaw)
+
+    def f(v):
+        v = Vector(v)
+        return tuple(o + Vector((v.x * c + v.z * s_, v.y, -v.x * s_ + v.z * c)))
+
+    def n(v):
+        v = Vector(v)
+        return (v.x * c + v.z * s_, v.y, -v.x * s_ + v.z * c)
+    return f, n
+
+
+def strip(p, a, b, w, z, key, tone, f=None, n=None):
+    """A flat strip on the plane z (facing +z) from a to b (x, y)."""
+    a, b = Vector(a), Vector(b)
+    d = (b - a).normalized()
+    side = Vector((-d.y, d.x)) * w / 2
+    pts = [(q.x, q.y, z) for q in (a - side - d * w * 0.3, b - side + d * w * 0.3, b + side + d * w * 0.3, a + side - d * w * 0.3)]
+    if f:
+        pts = [f(q) for q in pts]
+    p.face(pts, key, tone, n((0, 0, 1)) if n else (0, 0, 1))
+
+
+def cut_strip(p, a, b, w, z, key, tone, f=None, n=None):
+    """A strip let into a face: a dark cut round it, the strip in it."""
+    strip(p, a, b, w + 0.026, z + 0.002, "dark", 1, f, n)
+    strip(p, a, b, w, z + 0.005, key, tone, f, n)
+
+
+def disc(p, c, r, t, axis, key, tone, sides=8, face_key=None):
+    """A short round piece along axis (a token, a knob, a boss)."""
+    c, ax = Vector(c), Vector(axis).normalized()
+    side, up = frame_of(ax)
+    rot = rng.uniform(0, math.tau)
+    rings = []
+    for k, (dz, rr) in enumerate(((0.0, r), (t * 0.75, r), (t, r * 0.82))):
+        rings.append([tuple(c + ax * dz + (side * math.cos(rot + math.tau * j / sides) + up * math.sin(rot + math.tau * j / sides)) * rr)
+                      for j in range(sides)])
+    p.loft(rings, [(key, tone), (key, tone), (face_key or key, tone)])
+
+
+frame_of = hall.frame_of
+
+
+def standing_stone(p, at, h, w, d, key="rune", tones=(1, 2), f=None, slant=0.12):
+    """A dressed standing stone: the face towards +z flat, the back and
+    sides rough, the top broken off at a slant."""
+    at = Vector(at)
+    tmpl = [(0.42, 0.5), (0.5, 0.36), (0.49, -0.22), (0.3, -0.5), (-0.24, -0.48), (-0.5, -0.18), (-0.5, 0.34), (-0.4, 0.5)]
+    levels = [(-0.06, 1.0), (0.28, 1.05), (0.6, 0.98), (0.84, 0.86), (1.0, 0.62)]
+    rings, mats = [], []
+    tilt = rng.uniform(-1, 1) * slant
+    for li, (fy, sc) in enumerate(levels):
+        ring = []
+        for tx, tz in tmpl:
+            jx = rng.uniform(-0.035, 0.035) * w
+            jz = 0.0 if tz == 0.5 else rng.uniform(-0.05, 0.05) * d
+            x = tx * w * sc + jx
+            z = d / 2 if tz == 0.5 else tz * d * sc + jz
+            y = fy * h
+            if li == len(levels) - 1:
+                y += x * tilt * 2.0 + rng.uniform(-0.03, 0.03) - (0.04 if tz < 0 else 0.0)
+            q = at + Vector((x, y, z))
+            ring.append(f(q) if f else tuple(q))
+        rings.append(ring)
+        mats.append((key, rng.choice(tones)))
+    p.loft(rings, mats)
+
+
+def pebbles(p, at, n, r0, r1, rx, rz, key="stone", f=None):
+    at = Vector(at)
+    for i in range(n):
+        a = math.tau * i / n + rng.uniform(-0.3, 0.3)
+        q = at + Vector((math.cos(a) * rx, -0.02, math.sin(a) * rz))
+        rock(p, f(q) if f else tuple(q), rng.uniform(r0, r1), rng.uniform(r0, r1) * 0.6, key, rng.choice([1, 2]))
+
+
+# ------------------------------------------------------------ station props
+
+def continue_stone():
+    """The Continue stone: a dressed standing stone with an arrow let in
+    (gold in a dark cut), small stones round its foot."""
+    p = Piece("continue_stone")
+    d = 0.3
+    standing_stone(p, (0, 0, 0), 1.25, 0.56, d, "rune", (1, 2))
+    z = d / 2
+    cut_strip(p, (0, 0.47), (0, 0.97), 0.05, z, "gold", 0)
+    for sx in (-1, 1):
+        cut_strip(p, (0, 0.97), (sx * 0.17, 0.76), 0.05, z, "gold", 0)
+    # a band of cut chevrons below, pointing the same way
+    for k in range(4):
+        x = -0.15 + k * 0.1
+        strip(p, (x - 0.035, 0.3), (x, 0.36), 0.014, z + 0.002, "dark", 1)
+        strip(p, (x, 0.36), (x + 0.035, 0.3), 0.014, z + 0.002, "dark", 1)
+    pebbles(p, (0, 0, 0), 6, 0.08, 0.15, 0.36, 0.26)
+    return p.finish()
+
+
+def guest_stone():
+    """The guest stone: a broad stone with a smoothed panel where the room
+    code is chalked, tally marks cut beside it."""
+    p = Piece("guest_stone")
+    d = 0.42
+    standing_stone(p, (0, 0, 0), 1.4, 0.8, d, "stone", (1, 2), slant=0.08)
+    z = d / 2
+    # the panel: a cut border, chalk-pale inside
+    strip(p, (-0.27, 0.98), (0.27, 0.98), 0.34, z + 0.002, "dark", 1)
+    strip(p, (-0.25, 0.98), (0.25, 0.98), 0.3, z + 0.005, "paint_cream", 1)
+    for i in range(6):
+        x = -0.19 + i * 0.076
+        a = rng.uniform(-0.03, 0.03)
+        strip(p, (x - a, 0.91), (x + a, 1.05), 0.018, z + 0.008, "paint_black", 1)
+    # tally of past games, cut in the stone below
+    for x in (-0.24, -0.18, -0.12, -0.06, 0.08, 0.14):
+        strip(p, (x, 0.55), (x + rng.uniform(-0.01, 0.01), 0.72), 0.016, z + 0.002, "dark", 1)
+    strip(p, (-0.29, 0.57), (-0.01, 0.7), 0.016, z + 0.003, "dark", 1)
+    pebbles(p, (0, 0, 0), 7, 0.09, 0.17, 0.5, 0.33)
+    return p.finish()
+
+
+def challenge_board():
+    """A notice board of upright planks between two adzed posts, a little
+    shingled hood, a cream header board, eight tokens on pegs (three won)."""
+    p = Piece("challenge_board")
+    for sx in (-0.85, 0.85):
+        log(p, (sx, 0.0, 0.0), 2.2, 0.075, 0.065, "wood_dark", 1, bands=[(1.98, 0.05)], sides=7)
+        rock(p, (sx, 0.02, 0.0), 0.16, 0.08, "stone", 2, squash=0.8)
+    x = -0.8
+    while x < 0.79:
+        w = min(rng.uniform(0.24, 0.34), 0.8 - x)
+        beam(p, (x + w / 2, 0.9 + rng.uniform(-0.02, 0.0), 0.0), (x + w / 2, 2.0 + rng.uniform(-0.02, 0.02), 0.0),
+             0.045, w - 0.012, "wood", rng.choice([1, 1, 2]), rings=2, wobble=0.0)
+        x += w
+    for y in (1.05, 1.85):
+        beam(p, (-0.92, y, -0.05), (0.92, y, -0.05), 0.04, 0.09, "wood_dark", 2, rings=2)
+    # hood
+    for k in range(3):
+        y0 = 2.22 - k * 0.07
+        beam(p, (-1.02, y0, -0.06 + k * 0.13), (1.02, y0 - 0.005, -0.06 + k * 0.13), 0.16, 0.025, "wood_dark", rng.choice([1, 2]), rings=3, wobble=0.004)
+    for sx in (-0.85, 0.85):
+        beam(p, (sx, 2.05, -0.02), (sx, 2.22, 0.24), 0.05, 0.05, "wood_dark", 2, rings=2)
+    # header
+    beam(p, (-0.46, 1.87, 0.04), (0.46, 1.87, 0.04), 0.03, 0.14, "paint_cream", 1, rings=2)
+    for k in range(5):   # a cut line of knot marks on it
+        x = -0.3 + k * 0.15
+        strip(p, (x - 0.03, 1.84), (x + 0.03, 1.9), 0.012, 0.057, "dark", 1)
+    for i in range(8):
+        cx = -0.6 + (i % 4) * 0.4
+        cy = 1.58 - (i // 4) * 0.4
+        disc(p, (cx, cy, 0.022), 0.015, 0.03, (0, 0, 1), "wood_dark", 2, sides=5)
+        disc(p, (cx, cy, 0.035), 0.11, 0.03, (0, 0, 1), "gold" if i < 3 else "iron", 1 if i < 3 else 2, sides=10)
+    return p.finish()
+
+
+def cosmetics():
+    """Chest (lid open, gold in it), a bronze mirror on its stand, a putter
+    rack, and the shelf of won rune stones above."""
+    p = Piece("cosmetics")
+    # chest body: a planked box with iron bands
+    beam(p, (-0.45, 0.26, 0.0), (0.45, 0.26, 0.0), 0.55, 0.5, "wood", 1, rings=2, wobble=0.0, even=True)
+    for y in (0.14, 0.27, 0.4):
+        strip(p, (-0.44, y), (0.44, y), 0.008, 0.277, "dark", 1)
+    for sx in (-0.33, 0.33):
+        beam(p, (sx, 0.26, -0.29), (sx, 0.26, 0.29), 0.06, 0.53, "iron", 1, rings=2, wobble=0.0, even=True)
+    disc(p, (0.0, 0.42, 0.28), 0.05, 0.02, (0, 0, 1), "iron", 1, sides=6)
+    a = math.radians(20)
+    hinge = Vector((0, 0.51, -0.275))
+    up = Vector((0, math.cos(a), -math.sin(a)))
+    beam(p, tuple(hinge + up * 0.02), tuple(hinge + up * 0.57), 0.9, 0.07, "wood", 0, rings=2, wobble=0.0)
+    for sx in (-0.33, 0.33):
+        beam(p, tuple(hinge + up * 0.02 + Vector((sx, 0, 0.0))), tuple(hinge + up * 0.58 + Vector((sx, 0, 0))), 0.06, 0.085, "iron", 1, rings=2, wobble=0.0)
+    for _ in range(9):
+        rock(p, (rng.uniform(-0.34, 0.34), 0.5, rng.uniform(-0.18, 0.18)), rng.uniform(0.06, 0.1), 0.05, "gold", rng.choice([0, 1]))
+    for _ in range(5):
+        disc(p, (rng.uniform(-0.3, 0.3), 0.55, rng.uniform(-0.15, 0.15)), 0.035, 0.008,
+             (rng.uniform(-0.4, 0.4), 1, rng.uniform(-0.4, 0.4)), "gold", 0, sides=7)
+    # the mirror
+    f, n = turn((-1.15, 0, -0.25), 0.35)
+    for sx in (-0.36, 0.36):
+        beam(p, f((sx, 0.0, 0.0)), f((sx, 1.82, 0.0)), 0.07, 0.07, "wood_dark", 1, rings=3)
+        beam(p, f((sx, 0.04, -0.2)), f((sx, 0.04, 0.22)), 0.08, 0.07, "wood_dark", 2, rings=2)
+    beam(p, f((-0.42, 1.8, 0.0)), f((0.42, 1.8, 0.0)), 0.07, 0.08, "wood_dark", 1, rings=2)
+    pts = []
+    for k in range(10):
+        t = math.tau * k / 10
+        pts.append((math.cos(t) * 0.27, 1.0 + math.sin(t) * 0.66))
+    for k in range(10):
+        q0, q1 = pts[k], pts[(k + 1) % 10]
+        beam(p, f((q0[0], q0[1], 0.0)), f((q1[0], q1[1], 0.0)), 0.06, 0.05, "wood", 2, rings=2, wobble=0.0)
+    p.face([f((q[0] * 0.95, 1.0 + (q[1] - 1.0) * 0.95, 0.012)) for q in pts], "iron", 0, n((0, 0, 1)))
+    p.face([f((q[0] * 0.95, 1.0 + (q[1] - 1.0) * 0.95, -0.012)) for q in pts], "wood_dark", 2, n((0, 0, -1)))
+    for sx in (-0.33, 0.33):    # pegs holding it
+        beam(p, f((sx * 0.85, 1.0, -0.03)), f((sx, 1.0, 0.0)), 0.03, 0.03, "wood_dark", 2, rings=2)
+    # the putter rack
+    f, n = turn((1.2, 0, -0.3), -0.35)
+    for sx in (-0.5, 0.5):
+        log(p, f((sx, 0.0, 0.0)), 1.3, 0.045, 0.04, "wood_dark", 1, sides=6)
+    beam(p, f((-0.56, 1.2, 0.0)), f((0.56, 1.2, 0.0)), 0.1, 0.07, "wood_dark", 1, rings=2)
+    beam(p, f((-0.56, 0.08, 0.12)), f((0.56, 0.08, 0.12)), 0.34, 0.07, "wood_dark", 2, rings=2)
+    for i in range(4):
+        x = -0.36 + i * 0.24
+        bot = Vector((x, 0.14, 0.24))
+        top = Vector((x, 1.23, 0.06))
+        beam(p, f(bot), f(top), 0.022, 0.022, "iron" if i % 2 else "wood", 0, rings=2, wobble=0.0)
+        beam(p, f(top - (top - bot).normalized() * 0.25), f(top + Vector((0, 0.03, 0))), 0.034, 0.034, "fur", 3, rings=2, wobble=0.0)
+        beam(p, f(bot + Vector((-0.02, -0.02, 0.0))), f(bot + Vector((0.11, -0.03, 0.0))), 0.04, 0.035, "gold" if i == 1 else "iron", 1, rings=2, wobble=0.0)
+    # the shelf of rune stones
+    for sx in (-1.25, 1.25):
+        log(p, (sx, 0.0, -0.8), 1.94, 0.05, 0.045, "wood_dark", 1, sides=6)
+        beam(p, (sx, 1.6, -0.8), (sx * 0.86, 1.92, -0.8), 0.05, 0.05, "wood_dark", 2, rings=2)
+    beam(p, (-1.38, 1.95, -0.8), (1.38, 1.95, -0.8), 0.24, 0.06, "wood", 1, rings=3, sag=0.012)
+    for i in range(5):
+        q = (-0.9 + i * 0.45, 1.98, -0.8)
+        standing_stone(p, q, 0.22, 0.15, 0.08, "rune" if i < 2 else "stone", (1, 2), slant=0.2)
+        if i < 2:
+            cut_strip(p, (q[0], 2.04), (q[0], 2.13), 0.018, -0.8 + 0.04, "gold", 0)
+    return p.finish()
+
+
+def options_post():
+    """A carved post on a stone, a small board with three turned knobs, a
+    drinking horn hanging off it on a cord."""
+    p = Piece("options_post")
+    rock(p, (0, 0.0, 0), 0.2, 0.14, "stone", 1, squash=0.8)
+    log(p, (0, 0.0, 0), 1.62, 0.075, 0.065, "wood_dark", 1, bands=[(0.35, 0.06), (1.0, 0.04)], sides=7)
+    lathe(p, (0, 1.6, 0), [(0.0, 0.07, False), (0.05, 0.085, False), (0.09, 0.06, True), (0.13, 0.05, False), (0.18, 0.0, False)],
+          sides=7, key="wood_dark", tone=1)
+    beam(p, (-0.38, 1.3, 0.1), (0.38, 1.3, 0.1), 0.05, 0.5, "wood", 1, rings=2, wobble=0.0)
+    for y in (1.06, 1.54):
+        beam(p, (-0.4, y, 0.13), (0.4, y, 0.13), 0.03, 0.04, "wood_dark", 2, rings=2, wobble=0.0)
+    for i in range(3):
+        x = -0.22 + i * 0.22
+        disc(p, (x, 1.3, 0.125), 0.075, 0.03, (0, 0, 1), "wood_dark", 2, sides=8)
+        disc(p, (x, 1.3, 0.15), 0.055, 0.04, (0, 0, 1), "gold" if i == 1 else "iron", 1, sides=8)
+        strip(p, (x, 1.3), (x, 1.345), 0.012, 0.192, "dark", 1)   # pointer notch
+    # the horn: a curved cone on a cord from a peg
+    beam(p, (0.4, 1.45, 0.1), (0.48, 1.45, 0.1), 0.025, 0.025, "wood_dark", 2, rings=2)
+    beam(p, (0.47, 1.44, 0.1), (0.5, 1.28, 0.1), 0.01, 0.01, "fur", 3, rings=2, wobble=0.0)
+    rings, mats = [], []
+    steps = 7
+    prev = None
+    for k in range(steps + 1):
+        t = k / steps
+        ang = -0.6 + t * 2.2
+        c = Vector((0.5 + math.sin(ang) * 0.16, 1.18 - math.cos(ang) * 0.16 + 0.06, 0.12))
+        nxt = Vector((0.5 + math.sin(ang + 0.05) * 0.16, 1.18 - math.cos(ang + 0.05) * 0.16 + 0.06, 0.12))
+        d = (nxt - c).normalized()
+        side, up = frame_of(d)
+        r = 0.055 * (1 - t) + 0.006
+        rings.append([tuple(c + (side * math.cos(math.tau * j / 7) + up * math.sin(math.tau * j / 7)) * r) for j in range(7)])
+        mats.append(("iron", 1) if k == 0 else (("rune", 3) if k >= steps - 1 else ("bone", rng.choice([0, 1]))))
+    p.loft(rings, mats)
+    return p.finish()
+
+
+# ------------------------------------------------------------ hall dressing
+
+TORCH_X = (-2.95, 2.95)
+
+
+def hall_torches():
+    """The torch brackets by the door: an iron wall plate and arm, a wooden
+    torch wound with tarred cloth, an iron cage at the top for the fire."""
+    p = Piece("hall_torches")
+    for sx in TORCH_X:
+        q = Vector((sx, 1.9, HL - 0.3))
+        plate = q + Vector((0, -0.55, 0.26))
+        beam(p, tuple(plate + Vector((0, -0.09, 0))), tuple(plate + Vector((0, 0.09, 0))), 0.1, 0.02, "iron", 2, rings=2, wobble=0.0)
+        for dy in (-0.06, 0.06):
+            disc(p, tuple(plate + Vector((0, dy, -0.01))), 0.012, 0.03, (0, 0, -1), "iron", 1, sides=5)
+        beam(p, tuple(plate + Vector((0, 0.0, -0.02))), tuple(plate + Vector((0, 0.02, -0.16))), 0.03, 0.03, "iron", 1, rings=2, wobble=0.0)
+        bot = q + Vector((0, -0.62, 0.12))
+        top = q + Vector((0, -0.14, 0.0))
+        beam(p, tuple(bot), tuple(top), 0.05, 0.05, "wood_dark", 1, rings=3, wobble=0.004)
+        dd = (top - bot).normalized()
+        for k in range(3):
+            c = top - dd * (0.08 + k * 0.05)
+            beam(p, tuple(c - dd * 0.02), tuple(c + dd * 0.02), 0.07, 0.07, "fur", 3 if k else 2, rings=2, wobble=0.0)
+        # ring round the torch at the arm
+        ring_c = q + Vector((0, -0.46, 0.08))
+        disc(p, tuple(ring_c - dd * 0.015), 0.045, 0.03, tuple(dd), "iron", 2, sides=6)
+        # the cage
+        for k in range(6):
+            a = math.tau * k / 6
+            b0 = q + Vector((math.cos(a) * 0.035, -0.14, math.sin(a) * 0.035))
+            b1 = q + Vector((math.cos(a) * 0.12, 0.03, math.sin(a) * 0.12))
+            beam(p, tuple(b0), tuple(b1), 0.014, 0.014, "iron", 1, rings=2, wobble=0.0)
+        disc(p, tuple(q + Vector((0, 0.015, 0))), 0.125, 0.015, (0, 1, 0), "iron", 2, sides=8)
+    return p.finish()
+
+
+NAVE_X = 2.5
+
+
+def banner(p, f, n, w, h, tone_set=(1, 2)):
+    """A hanging cloth with a woven border, pleats, a knot emblem and a
+    swallow tail, on a pole with turned ends and a cord."""
+    beam(p, f((-w / 2 - 0.15, -0.06, 0.2)), f((w / 2 + 0.15, -0.06, 0.2)), 0.045, 0.045, "wood_dark", 1, rings=3, wobble=0.004)
+    for sx in (-1, 1):
+        disc(p, f((sx * (w / 2 + 0.15), -0.06, 0.2)), 0.04, 0.05, n((sx, 0, 0)), "wood_dark", 2, sides=6)
+        beam(p, f((sx * (w / 2 + 0.1), -0.06, 0.2)), f((0, 0.25, 0.05)), 0.008, 0.008, "fur", 3, rings=2, wobble=0.0)
+    rows, cols = 12, 6
+    pts = []
+    for j in range(rows + 1):
+        row = []
+        y = -0.08 - h * j / rows
+        for i in range(cols + 1):
+            x = -w / 2 + w * i / cols
+            pleat = (0.03 if i % 2 else -0.01) * (0.6 + 0.4 * j / rows)
+            sway = math.sin(j * 0.7 + 0.4) * 0.02 * (j / rows)
+            row.append((x, y, 0.22 + pleat + sway))
+        pts.append(row)
+    for j in range(rows):
+        for i in range(cols):
+            a, b, c, d = pts[j][i], pts[j][i + 1], pts[j + 1][i + 1], pts[j + 1][i]
+            if j == 0 or j == rows - 1:
+                key, tone = "gold", 2
+            elif j in (2, rows - 3):
+                key, tone = "paint_cream", 2
+            else:
+                key, tone = "cloth", tone_set[i % 2]
+            p.face([f(a), f(b), f(c), f(d)], key, tone, n((0, 0, 1)))
+            p.face([f(a), f(d), f(c), f(b)], "cloth", 3, n((0, 0, -1)))
+    last = pts[rows]
+    mid = (0, -0.08 - h - 0.12, 0.22)
+    for half in (last[:cols // 2 + 1], last[cols // 2:]):
+        tip = ((half[0][0] + half[-1][0]) / 2, -0.08 - h - 0.34, 0.24)
+        for i in range(len(half) - 1):
+            p.face([f(half[i]), f(half[i + 1]), f(tip)], "cloth", tone_set[i % 2], n((0, 0, 1)))
+            p.face([f(half[i + 1]), f(half[i]), f(tip)], "cloth", 3, n((0, 0, -1)))
+
+
+def shield(p, f, n, r, ka, kb):
+    """A round board shield: planks painted in two colours, a rawhide-iron
+    rim, a domed boss, hung on a peg."""
+    sides = 14
+    rim = []
+    inner = []
+    for s_ in range(sides):
+        t = math.tau * s_ / sides
+        rim.append((math.cos(t) * r, math.sin(t) * r, 0.0))
+        inner.append((math.cos(t) * r * 0.88, math.sin(t) * r * 0.88, 0.018))
+    centre = (0.0, 0.0, 0.035)
+    for s_ in range(sides):
+        k = (s_ + 1) % sides
+        key = ka if (s_ * 4 // sides) % 2 == 0 else kb
+        p.face([f(centre), f(inner[s_]), f(inner[k])], key, 1, n((0, 0, 1)))
+        p.face([f(inner[s_]), f(rim[s_]), f(rim[k]), f(inner[k])], "iron", 2, n((0, 0, 1)))
+        back = [(q[0], q[1], -0.03) for q in (rim[s_], rim[k])]
+        p.face([f(rim[s_]), f(back[0]), f(back[1]), f(rim[k])], "wood_dark", 2)
+    p.face([f((q[0], q[1], -0.03)) for q in rim], "wood_dark", 2, n((0, 0, -1)))
+    # plank seams
+    for x in (-r * 0.33, r * 0.33):
+        hh = math.sqrt(max(0.0, (r * 0.86) ** 2 - x * x))
+        strip(p, (x, -hh), (x, hh), 0.008, 0.024, "dark", 1, f, n)
+    disc(p, f((0, 0, 0.03)), 0.075, 0.04, n((0, 0, 1)), "iron", 1, sides=8)
+
+
+def hall_banners():
+    """The banners on the nave posts and the shields on the end posts,
+    hung once the roof is mended."""
+    p = Piece("hall_banners")
+    for z in (-2.0, 2.0):
+        for side in (-1, 1):
+            f, n = turn((side * (NAVE_X + 0.05), 3.9, z), -side * math.pi / 2)
+            banner(p, f, n, 0.8, 1.6, (1, 2) if z < 0 else (2, 1))
+    cols = [("paint_blue", "paint_cream"), ("paint_red", "paint_black"), ("paint_cream", "paint_red"), ("paint_black", "paint_cream")]
+    i = 0
+    for z in (-6.0, 6.0):
+        for side in (-1, 1):
+            ka, kb = cols[i % 4]
+            i += 1
+            f, n = turn((side * (NAVE_X - 0.2), 2.6, z), -side * math.pi / 2)
+            shield(p, f, n, 0.34, ka, kb)
+    return p.finish()
+
+
 # ------------------------------------------------------------ build
 
 BUILDERS = {
@@ -428,6 +810,13 @@ BUILDERS = {
     "hearth_fire": lambda: hearth_logs(True),
     "mead_barrels": mead_barrels,
     "hall_floor": hall_floor,
+    "continue_stone": continue_stone,
+    "guest_stone": guest_stone,
+    "challenge_board": challenge_board,
+    "cosmetics": cosmetics,
+    "options_post": options_post,
+    "hall_torches": hall_torches,
+    "hall_banners": hall_banners,
 }
 
 

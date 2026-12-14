@@ -115,12 +115,12 @@ func _test_balls() -> void:
 
 
 func _test_styles() -> void:
-	_check(BallLook.STYLES.size() == 10 and BallLook.style == 0, "10 styles, white by default")
+	_check(BallLook.STYLES.size() == 13 and BallLook.style == 0, "13 styles, white by default")
 	var solid := 0
 	var striped := 0
 	for i in BallLook.STYLES.size():
 		var st: Dictionary = BallLook.STYLES[i]
-		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false):
+		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false) or st.get("garden", false) or st.get("snow", false) or st.get("fish", false):
 			continue
 		if st.stripe:
 			striped += 1
@@ -132,7 +132,7 @@ func _test_styles() -> void:
 		same = same and BallLook.STYLES[1 + i].color == BallLook.STYLES[4 + i].color
 	_check(same, "the stripes use the same three colours")
 	for i in BallLook.STYLES.size():
-		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false):
+		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false) or BallLook.STYLES[i].get("garden", false) or BallLook.STYLES[i].get("snow", false) or BallLook.STYLES[i].get("fish", false):
 			continue
 		var m: StandardMaterial3D = BallLook.material(i)
 		if not (m.normal_enabled and m.normal_texture == BallLook.normal_texture()):
@@ -141,6 +141,9 @@ func _test_styles() -> void:
 	_test_wood()
 	_test_water()
 	_test_fire()
+	_test_garden()
+	_test_snow()
+	_test_fish()
 
 	# The stripe's share of the ball's surface: texel rows weighted by area.
 	var img := ((BallLook.material(4) as StandardMaterial3D).albedo_texture as Texture2D).get_image()
@@ -367,3 +370,151 @@ func _fire_at(img: Image, n: Vector3) -> Color:
 	var v := acos(clampf(n.y, -1, 1)) / PI
 	var u := fposmod(atan2(n.x, n.z) / TAU, 1.0)
 	return img.get_pixel(clampi(int(u * img.get_width()), 0, img.get_width() - 1), clampi(int(v * img.get_height()), 0, img.get_height() - 1))
+
+
+## The flower globe (Casey, 2026-12-14): glass whose colour follows world
+## height, and a garden inside that is added and removed with the style and
+## whose shader undoes the ball's turn, so only the dimples roll.
+func _test_garden() -> void:
+	var gi := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("garden", false):
+			gi = i
+	_check(gi >= 0, "there is a flower globe")
+	if gi < 0:
+		return
+	var m := BallLook.material(gi) as ShaderMaterial
+	_check(m != null and m == BallGarden.material() and m.get_shader_parameter("dimples") == BallLook.normal_texture(),
+		"the globe's glass is its own shared shader with the dimples")
+	_check(m.shader.code.contains("MODEL_MATRIX") and m.shader.code.contains("world_up"), "its colours follow the world's up, not the ball's")
+	var gm := BallGarden.garden_material()
+	_check(gm.shader.code.contains("transpose(mat3(MODEL_MATRIX))"), "the garden's shader undoes the ball's turn")
+	_check(ResourceLoader.exists(BallGarden.ATLAS_PATH), "the garden atlas is in the project")
+	var mesh := BallGarden.garden_mesh(GolfBall.RADIUS)
+	var far := 0.0
+	for v: Vector3 in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		far = maxf(far, v.length())
+	_check(far < GolfBall.RADIUS * 0.97, "the garden fits inside the ball (%.3f of the radius)" % (far / GolfBall.RADIUS))
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(gi)
+	var g := ball._look_extra as MeshInstance3D
+	_check(g != null and g.get_parent() == ball._look and g.material_override == gm
+		and g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "picking it puts the garden in the ball (no shadow)")
+	BallLook.set_style(0)
+	_check(ball._look_extra == null and ball._look.get_child_count() == 0, "another style takes the garden out again")
+	_check(ball.mass == GolfBall.new().mass, "weight unchanged")
+	ball.free()
+
+
+## The snow globe (Casey, 2026-12-14): upright scene like the flower globe,
+## and a flurry that grows with speed, dies down slowly, ignores teleports
+## and never goes below the snowy ground.
+func _test_snow() -> void:
+	var si := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("snow", false):
+			si = i
+	_check(si >= 0, "there is a snow globe")
+	if si < 0:
+		return
+	_check(BallLook.material(si) == BallSnow.material() and BallSnow.material().get_shader_parameter("dimples") == BallLook.normal_texture(),
+		"its glass is the globe shader with the dimples")
+	_check(BallSnow.scene_material().shader.code.contains("transpose(mat3(MODEL_MATRIX))")
+		and BallSnow.flake_material().shader.code.contains("transpose(mat3(MODEL_MATRIX))"), "scene and snow stay upright")
+	_check(BallSnow.flake_material().shader.code.contains("max(ground"), "snow never goes below the ground")
+	_check(ResourceLoader.exists(BallSnow.ATLAS_PATH), "the snow atlas is in the project")
+	var far := 0.0
+	for v: Vector3 in BallSnow.scene_mesh(GolfBall.RADIUS).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		far = maxf(far, v.length())
+	_check(far < GolfBall.RADIUS * 0.97, "the scene fits inside the ball (%.3f of the radius)" % (far / GolfBall.RADIUS))
+	# Flurry: one second rolling slowly versus fast, then calm.
+	var slow := BallSnow.make_node(GolfBall.RADIUS)
+	var fast := BallSnow.make_node(GolfBall.RADIUS)
+	var dt := 1.0 / 60.0
+	for k in 61:
+		slow.step(Vector3(0.3 * k * dt, 0, 0), dt)
+		fast.step(Vector3(2.5 * k * dt, 0, 0), dt)
+	_check(fast.stir > slow.stir * 2.0 and fast.stir > 0.5, "faster rolling stirs more snow (%.2f vs %.2f)" % [fast.stir, slow.stir])
+	var after := fast.stir
+	# Slowing down (still rolling at 0.4 m/s) already calms the flurry, slowly.
+	var slowing := BallSnow.make_node(GolfBall.RADIUS)
+	var x := 0.0
+	for k in 61:
+		x += 2.5 * dt
+		slowing.step(Vector3(x, 0, 0), dt)
+	var peak := slowing.stir
+	for k in 120:
+		x += 0.4 * dt
+		slowing.step(Vector3(x, 0, 0), dt)
+	_check(slowing.stir < peak * 0.8 and slowing.stir > 0.4 / 2.5, "the flurry settles as the ball slows (%.2f to %.2f)" % [peak, slowing.stir])
+	slowing.free()
+	for k in 120:
+		fast.step(Vector3(2.5, 0, 0), dt)
+	_check(fast.stir < after and fast.stir > after * 0.4, "two seconds after stopping it is still snowing (%.2f)" % fast.stir)
+	for k in 900:
+		fast.step(Vector3(2.5, 0, 0), dt)
+	_check(fast.stir < 0.05, "and after fifteen it has settled (%.3f)" % fast.stir)
+	var tp := BallSnow.make_node(GolfBall.RADIUS)
+	tp.step(Vector3.ZERO, dt)
+	tp.step(Vector3(5, 0, 0), dt)
+	_check(tp.stir < 0.05, "a reset or teleport doesn't stir it")
+	slow.free()
+	fast.free()
+	tp.free()
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(si)
+	_check(ball._look_extra is BallSnow and ball._look_extra.get_child_count() == 2, "picking it puts the scene and snow in the ball")
+	BallLook.set_style(0)
+	_check(ball._look_extra == null, "another style takes them out")
+	ball.free()
+
+
+## The goldfish (Casey, 2026-12-14): upright whatever the ball does, swims
+## the way the ball travels, and circles slowly once the ball is still.
+func _test_fish() -> void:
+	var fi := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("fish", false):
+			fi = i
+	_check(fi >= 0, "there is a goldfish ball")
+	if fi < 0:
+		return
+	var m := BallLook.material(fi) as ShaderMaterial
+	_check(m == BallFish.material() and m.get_shader_parameter("clarity") > 0.5
+		and m.get_shader_parameter("dimples") == BallLook.normal_texture(), "its water is the water ball's shader, clearer")
+	var far := 0.0
+	var z_min := 0.0
+	var z_max := 0.0
+	for v: Vector3 in BallFish.fish_mesh(GolfBall.RADIUS).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		far = maxf(far, Vector2(v.x, v.z).length())
+		z_min = minf(z_min, v.z)
+		z_max = maxf(z_max, v.z)
+	_check(absf(z_max + z_min) < GolfBall.RADIUS * 0.06, "the fish is centred nose to tail (%.2f / %.2f R)" % [z_min / GolfBall.RADIUS, z_max / GolfBall.RADIUS])
+	_check(far + BallFish.CIRCLE_R * GolfBall.RADIUS < GolfBall.RADIUS * 1.0, "the fish fits inside the ball while circling")
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(fi)
+	var f := ball._look_extra as BallFish
+	_check(f != null and f.top_level, "picking it puts a fish in the ball that ignores the ball's turn")
+	ball.rotation = Vector3(1.2, 0.3, 2.0)
+	var dt := 1.0 / 60.0
+	for k in 60:
+		f.step(Vector3(1.5 * k * dt, 0, 0), dt)
+	var fwd := -f.global_transform.basis.z
+	_check(fwd.dot(Vector3.RIGHT) > 0.95, "rolling along +x, the fish swims along +x (%.2f)" % fwd.dot(Vector3.RIGHT))
+	_check(f.global_transform.basis.y.dot(Vector3.UP) > 0.999, "and stays upright though the ball is turned")
+	_check(f.calm < 0.1, "it isn't calm while the ball moves")
+	var o0 := f.orbit
+	for k in 360:
+		f.step(Vector3(1.5, 0, 0), dt)
+	_check(f.calm > 0.99, "six seconds after the ball stops it is calm")
+	var off := f.global_position - Vector3(1.5, 0, 0)
+	_check(absf(Vector2(off.x, off.z).length() - BallFish.CIRCLE_R * f.radius) < f.radius * 0.03, "and swims round a circle")
+	_check(f.orbit > o0 and f.orbit - o0 < 2.0, "slowly (%.2f rad in six seconds)" % (f.orbit - o0))
+	var tangent := Vector3(-sin(f.orbit), 0, cos(f.orbit))
+	_check((-f.global_transform.basis.z).dot(tangent) > 0.9, "heading along the circle")
+	BallLook.set_style(0)
+	_check(ball._look_extra == null, "another style takes the fish out")
+	ball.free()

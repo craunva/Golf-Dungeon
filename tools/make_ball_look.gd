@@ -1,7 +1,8 @@
 extends SceneTree
 ## Bakes the golf ball's dimple normal map to BallLook.NORMAL_PATH and the
 ## wooden ball's textures (BallWood) the water ball's inside map (BallWater) and the
-## fireball's map and lettering (BallFire; lettering from tools/ball_letters).
+## fireball's map and lettering (BallFire; lettering from tools/ball_letters) and
+## the flower and snow globes' atlases (BallGarden, BallSnow).
 ##   godot --headless --path . -s res://tools/make_ball_look.gd
 
 
@@ -35,6 +36,12 @@ func _initialize() -> void:
 	var fl := ResourceSaver.save(ImageTexture.create_from_image(BallFire.bake_flame()), BallFire.FLAME_PATH, ResourceSaver.FLAG_COMPRESS)
 	print("saved ", BallFire.FLAME_PATH, " err ", fl)
 	fe = fe if fe != OK else fl
+	var ge := ResourceSaver.save(ImageTexture.create_from_image(BallGarden.bake()), BallGarden.ATLAS_PATH, ResourceSaver.FLAG_COMPRESS)
+	print("saved ", BallGarden.ATLAS_PATH, " err ", ge)
+	fe = fe if fe != OK else ge
+	var se := ResourceSaver.save(ImageTexture.create_from_image(BallSnow.bake()), BallSnow.ATLAS_PATH, ResourceSaver.FLAG_COMPRESS)
+	print("saved ", BallSnow.ATLAS_PATH, " err ", se)
+	fe = fe if fe != OK else se
 	var letters := BallFire.bake_letters()
 	if letters:
 		var le := ResourceSaver.save(ImageTexture.create_from_image(letters), BallFire.LETTERS_PATH, ResourceSaver.FLAG_COMPRESS)

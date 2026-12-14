@@ -66,6 +66,8 @@ var puppet := false
 ## A puppet's speed as worked out from the stream (it has no physics speed).
 var puppet_velocity := Vector3.ZERO
 var _look: MeshInstance3D
+## What the style puts inside the ball (BallLook.extra), if anything.
+var _look_extra: Node3D
 
 
 func _init() -> void:
@@ -97,12 +99,23 @@ func _init() -> void:
 	_look = mi
 	add_to_group(BallLook.GROUP)
 	add_child(mi)
+	_set_look_extra()
 
 
 ## Repaint in the current BallLook style (called when the player picks one).
 func apply_look() -> void:
 	if _look:
 		_look.material_override = BallLook.material()
+		_set_look_extra()
+
+
+func _set_look_extra() -> void:
+	if _look_extra:
+		_look_extra.free()
+		_look_extra = null
+	_look_extra = BallLook.extra(RADIUS)
+	if _look_extra:
+		_look.add_child(_look_extra)
 
 
 ## Hit the ball. Direction is flattened to the ground plane. Speed is capped

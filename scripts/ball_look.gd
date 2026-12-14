@@ -41,6 +41,12 @@ const STYLES := [
 	{"name": "Water", "color": Color(0.55, 0.85, 1.0), "stripe": false, "water": true},
 	# Burning, with dark K♥C lettering (BallFire), Casey 2026-12-14.
 	{"name": "Fireball", "color": Color(1.0, 0.45, 0.05), "stripe": false, "fire": true},
+	# Glass with an upright flower island inside (BallGarden), Casey 2026-12-14.
+	{"name": "Flower globe", "color": Color(0.78, 0.62, 0.98), "stripe": false, "garden": true},
+	# Snowy cabin with a flurry when it moves (BallSnow), Casey 2026-12-14.
+	{"name": "Snow globe", "color": Color(0.86, 0.94, 1.0), "stripe": false, "snow": true},
+	# Water with a goldfish that swims where the ball goes (BallFish), Casey 2026-12-14.
+	{"name": "Goldfish", "color": Color(1.0, 0.5, 0.1), "stripe": false, "fish": true},
 ]
 const STRIPE_HALF := 0.25
 ## Saved in user://settings.cfg [display] ball_style, next to the trail switch.
@@ -83,6 +89,20 @@ static func set_style(i: int) -> void:
 		tree.call_group(GROUP, "apply_look")
 
 
+## Anything a style puts inside the ball besides its material (a child of
+## the ball's look, freed when the style changes), or null.
+static func extra(radius: float, i := -1) -> Node3D:
+	load_setting()
+	var k := style if i < 0 else clampi(i, 0, STYLES.size() - 1)
+	if STYLES[k].get("garden", false):
+		return BallGarden.make_node(radius)
+	if STYLES[k].get("snow", false):
+		return BallSnow.make_node(radius)
+	if STYLES[k].get("fish", false):
+		return BallFish.make_node(radius)
+	return null
+
+
 ## The next style in the list (menus cycle through them).
 static func next_style() -> void:
 	set_style(style + 1)
@@ -96,6 +116,15 @@ static func material(i := -1) -> Material:
 	if _mats.has(k):
 		return _mats[k]
 	var st: Dictionary = STYLES[k]
+	if st.get("fish", false):
+		_mats[k] = BallFish.material()
+		return _mats[k]   # clear water; the fish comes from extra()
+	if st.get("snow", false):
+		_mats[k] = BallSnow.material()
+		return _mats[k]   # glass; the scene and snow inside come from extra()
+	if st.get("garden", false):
+		_mats[k] = BallGarden.material()
+		return _mats[k]   # glass; the garden inside comes from extra()
 	if st.get("fire", false):
 		_mats[k] = BallFire.material()
 		return _mats[k]   # its own shader plus a flame pass

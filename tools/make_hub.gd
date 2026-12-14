@@ -337,11 +337,12 @@ func _hall_extras() -> void:
 	if not _model(Transform3D(Basis.IDENTITY, barrels), "mead_barrels"):
 		_mead_barrels(barrels)
 	# Unlit torch brackets by the door (their flames come back with the banners).
-	for sx: float in TORCH_X:
-		var p := Vector3(sx, 1.9, L / 2.0 - 0.3)
-		box(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.55, -0.12)), Vector3(0.1, 0.08, 0.16), "iron", 1)
-		box(Transform3D(Basis(Vector3.RIGHT, -0.32), p - Vector3(0, 0.3, -0.06)), Vector3(0.06, 0.5, 0.06), "wood_dark", 1)
-		lathe(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.12, 0)), [Vector2(0.03, 0.0), Vector2(0.11, 0.12), Vector2(0.12, 0.14), Vector2(0.0, 0.14)], "iron", 6)
+	if not _model(Transform3D.IDENTITY, "hall_torches"):
+		for sx: float in TORCH_X:
+			var p := Vector3(sx, 1.9, L / 2.0 - 0.3)
+			box(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.55, -0.12)), Vector3(0.1, 0.08, 0.16), "iron", 1)
+			box(Transform3D(Basis(Vector3.RIGHT, -0.32), p - Vector3(0, 0.3, -0.06)), Vector3(0.06, 0.5, 0.06), "wood_dark", 1)
+			lathe(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.12, 0)), [Vector2(0.03, 0.0), Vector2(0.11, 0.12), Vector2(0.12, 0.14), Vector2(0.0, 0.14)], "iron", 6)
 	if not _model(Transform3D.IDENTITY, "hall_floor"):
 		_hall_floor()
 
@@ -599,16 +600,17 @@ func _mended() -> void:
 		face(p[0], p[1], "wood", rng.randi_range(1, 2), "long")
 	if has_model(SHELL_MODEL):
 		_model(Transform3D.IDENTITY, PATCH_MODEL)
-	for z: float in [-2.0, 2.0]:
-		_banner(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(-NAVE_X - 0.05, 3.9, z)), 0.8, 1.6)
-		_banner(Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(NAVE_X + 0.05, 3.9, z)), 0.8, 1.6)
-	var cols := [["paint_blue", "paint_cream"], ["paint_red", "paint_black"], ["paint_cream", "paint_red"], ["paint_black", "paint_cream"]]
-	var i := 0
-	for z: float in [-6.0, 6.0]:
-		for side: int in [-1, 1]:
-			var ks: Array = cols[i % cols.size()]
-			i += 1
-			_shield(Transform3D(Basis(Vector3.UP, -side * PI / 2.0), Vector3(side * (NAVE_X - 0.2), 2.6, z)), 0.34, ks[0], ks[1])
+	if not _model(Transform3D.IDENTITY, "hall_banners"):
+		for z: float in [-2.0, 2.0]:
+			_banner(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(-NAVE_X - 0.05, 3.9, z)), 0.8, 1.6)
+			_banner(Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(NAVE_X + 0.05, 3.9, z)), 0.8, 1.6)
+		var cols := [["paint_blue", "paint_cream"], ["paint_red", "paint_black"], ["paint_cream", "paint_red"], ["paint_black", "paint_cream"]]
+		var i := 0
+		for z: float in [-6.0, 6.0]:
+			for side: int in [-1, 1]:
+				var ks: Array = cols[i % cols.size()]
+				i += 1
+				_shield(Transform3D(Basis(Vector3.UP, -side * PI / 2.0), Vector3(side * (NAVE_X - 0.2), 2.6, z)), 0.34, ks[0], ks[1])
 	for sx: float in TORCH_X:
 		var p := Vector3(sx, 1.9, L / 2.0 - 0.3)
 		_coals(p + Vector3(0, 0.02, 0), 0.08)
@@ -622,15 +624,17 @@ func _continue_stone(parent: Node) -> void:
 	var s := _station(parent, "Continue", "continue", "Continue",
 			"Touch the stone to carry on your campaign\nwhere you left it.",
 			Vector3(-0.58, 0, 5.61), atan2(0.58, 0.69), Vector3(0, 0, 0.9), 0.9, 1.45)
-	rock(Transform3D(Basis.IDENTITY, Vector3(0, -0.05, 0)), 1.25, 0.27, "rune", 0.55, 0.72, 7, 3)
-	# A gold rune let into the face: an arrow up (go on).
-	var zf := 0.16
-	box(Transform3D(Basis(Vector3.RIGHT, -0.09), Vector3(0, 0.72, zf - 0.03)), Vector3(0.05, 0.5, 0.03), "gold", 0)
-	for sx: float in [-1.0, 1.0]:
-		box(Transform3D(Basis(Vector3.RIGHT, -0.09) * Basis(Vector3.BACK, sx * 0.75), Vector3(sx * 0.085, 0.86, zf - 0.045)), Vector3(0.05, 0.26, 0.03), "gold", 0)
-	for i in 5:
-		var a := TAU * i / 5.0 + 0.4
-		rock(Transform3D(Basis(Vector3.UP, a), Vector3(cos(a) * 0.3, -0.03, sin(a) * 0.24)), rng.randf_range(0.1, 0.16), 0.11, "stone", 1.0, 0.6, 6, 1)
+	# A dressed standing stone with a gold arrow let in (Blender), else boxes.
+	if not _model(Transform3D.IDENTITY, "continue_stone"):
+		rock(Transform3D(Basis.IDENTITY, Vector3(0, -0.05, 0)), 1.25, 0.27, "rune", 0.55, 0.72, 7, 3)
+		# A gold rune let into the face: an arrow up (go on).
+		var zf := 0.16
+		box(Transform3D(Basis(Vector3.RIGHT, -0.09), Vector3(0, 0.72, zf - 0.03)), Vector3(0.05, 0.5, 0.03), "gold", 0)
+		for sx: float in [-1.0, 1.0]:
+			box(Transform3D(Basis(Vector3.RIGHT, -0.09) * Basis(Vector3.BACK, sx * 0.75), Vector3(sx * 0.085, 0.86, zf - 0.045)), Vector3(0.05, 0.26, 0.03), "gold", 0)
+		for i in 5:
+			var a := TAU * i / 5.0 + 0.4
+			rock(Transform3D(Basis(Vector3.UP, a), Vector3(cos(a) * 0.3, -0.03, sin(a) * 0.24)), rng.randf_range(0.1, 0.16), 0.11, "stone", 1.0, 0.6, 6, 1)
 	_stand_mark(Vector3(0, 0, 0.9))
 	_mesh_node(s, "Mesh", _take("continue"))
 	_col(s, "wall", Vector3(0, 0.6, 0), Vector3(0.56, 1.2, 0.36))
@@ -924,14 +928,15 @@ func _challenge_board(parent: Node) -> void:
 	var s := _station(parent, "ChallengeBoard", "challenges", "Challenge\nputts",
 			"Set putts on the practice green.\nBeating them unlocks cosmetics.",
 			Vector3(5.2, 0, -5.9), 0.0, Vector3(0, 0, 1.1), 1.2, 2.5)
-	for sx: float in [-0.85, 0.85]:
-		box(Transform3D(Basis.IDENTITY, Vector3(sx, 1.0, 0)), Vector3(0.1, 2.0, 0.1), "wood_dark", 1)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 1.45, 0.02)), Vector3(1.8, 1.1, 0.06), "wood", 1)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 1.87, 0.06)), Vector3(0.9, 0.14, 0.02), "paint_cream", 1)
-	# Eight tokens: the first three won (gold), the rest still iron.
-	for i in 8:
-		var p := Vector3(-0.6 + (i % 4) * 0.4, 1.58 - (i / 4) * 0.4, 0.06)
-		lathe(Transform3D(Basis(Vector3.RIGHT, PI / 2.0), p), [Vector2(0.0, 0.0), Vector2(0.12, 0.0), Vector2(0.11, 0.03), Vector2(0.0, 0.03)], "gold" if i < 3 else "iron", 8)
+	if not _model(Transform3D.IDENTITY, "challenge_board"):
+		for sx: float in [-0.85, 0.85]:
+			box(Transform3D(Basis.IDENTITY, Vector3(sx, 1.0, 0)), Vector3(0.1, 2.0, 0.1), "wood_dark", 1)
+		box(Transform3D(Basis.IDENTITY, Vector3(0, 1.45, 0.02)), Vector3(1.8, 1.1, 0.06), "wood", 1)
+		box(Transform3D(Basis.IDENTITY, Vector3(0, 1.87, 0.06)), Vector3(0.9, 0.14, 0.02), "paint_cream", 1)
+		# Eight tokens: the first three won (gold), the rest still iron.
+		for i in 8:
+			var p := Vector3(-0.6 + (i % 4) * 0.4, 1.58 - (i / 4) * 0.4, 0.06)
+			lathe(Transform3D(Basis(Vector3.RIGHT, PI / 2.0), p), [Vector2(0.0, 0.0), Vector2(0.12, 0.0), Vector2(0.11, 0.03), Vector2(0.0, 0.03)], "gold" if i < 3 else "iron", 8)
 	_stand_mark(Vector3(0, 0, 1.1))
 	_mesh_node(s, "Mesh", _take("challenge_board"))
 	_col(s, "wall", Vector3(0, 1.0, 0), Vector3(1.9, 2.0, 0.24))
@@ -941,37 +946,38 @@ func _cosmetics(parent: Node) -> void:
 	var s := _station(parent, "Cosmetics", "cosmetics", "Cosmetics",
 			"Chest, mirror and rack: balls, putters,\ntrails and the rune stones you have won.",
 			Vector3(-5.3, 0, -6.3), atan2(0.6, 0.8), Vector3(0, 0, 1.35), 1.3, 2.4)
-	# The chest, lid open.
-	var cxf := Transform3D(Basis.IDENTITY, Vector3(0, 0.26, 0))
-	box(cxf, Vector3(0.9, 0.5, 0.55), "wood", 1)
-	for sx: float in [-0.33, 0.33]:
-		box(cxf * Transform3D(Basis.IDENTITY, Vector3(sx, 0, 0)), Vector3(0.06, 0.52, 0.57), "iron", 1)
-	box(cxf * Transform3D(Basis(Vector3.RIGHT, -1.9), Vector3(0, 0.25, -0.27)) * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.27)), Vector3(0.9, 0.08, 0.55), "wood", 0)
-	box(cxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.21, 0)), Vector3(0.8, 0.1, 0.45), "gold", 1)
-	# The mirror, left.
-	var mxf := Transform3D(Basis(Vector3.UP, 0.35), Vector3(-1.15, 0, -0.25))
-	box(mxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.95, 0)), Vector3(0.72, 1.75, 0.08), "wood_dark", 1)
-	box(mxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.98, 0.045)), Vector3(0.56, 1.5, 0.01), "iron", 0)
-	box(mxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.04, 0.1)), Vector3(0.8, 0.08, 0.4), "wood_dark", 2)
-	# The putter rack, right.
-	var rxf := Transform3D(Basis(Vector3.UP, -0.35), Vector3(1.2, 0, -0.3))
-	for sx: float in [-0.5, 0.5]:
-		box(rxf * Transform3D(Basis.IDENTITY, Vector3(sx, 0.65, 0)), Vector3(0.08, 1.3, 0.08), "wood_dark", 1)
-	box(rxf * Transform3D(Basis.IDENTITY, Vector3(0, 1.2, 0)), Vector3(1.1, 0.07, 0.1), "wood_dark", 1)
-	box(rxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.08, 0.12)), Vector3(1.1, 0.07, 0.34), "wood_dark", 2)
-	for i in 4:
-		var pxf := rxf * Transform3D(Basis(Vector3.RIGHT, -0.16), Vector3(-0.36 + i * 0.24, 0.62, 0.16))
-		box(pxf, Vector3(0.025, 1.05, 0.025), "iron" if i % 2 else "wood", 0)
-		box(pxf * Transform3D(Basis.IDENTITY, Vector3(0.04, -0.5, 0)), Vector3(0.12, 0.035, 0.04), "iron" if i != 1 else "gold", 1)
-	# Won rune stones on a shelf above.
-	for sx: float in [-1.25, 1.25]:
-		box(Transform3D(Basis.IDENTITY, Vector3(sx, 0.98, -0.8)), Vector3(0.08, 1.96, 0.08), "wood_dark", 1)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 1.95, -0.8)), Vector3(2.7, 0.06, 0.22), "wood", 1)
-	for i in 5:
-		var p := Vector3(-0.9 + i * 0.45, 1.98, -0.8)
-		rock(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)), p), 0.2, 0.08, "rune" if i < 2 else "stone", 0.5, 0.7, 6, 1)
-		if i < 2:
-			box(Transform3D(Basis.IDENTITY, p + Vector3(0, 0.1, 0.045)), Vector3(0.03, 0.1, 0.01), "gold", 0)
+	if not _model(Transform3D.IDENTITY, "cosmetics"):
+		# The chest, lid open.
+		var cxf := Transform3D(Basis.IDENTITY, Vector3(0, 0.26, 0))
+		box(cxf, Vector3(0.9, 0.5, 0.55), "wood", 1)
+		for sx: float in [-0.33, 0.33]:
+			box(cxf * Transform3D(Basis.IDENTITY, Vector3(sx, 0, 0)), Vector3(0.06, 0.52, 0.57), "iron", 1)
+		box(cxf * Transform3D(Basis(Vector3.RIGHT, -1.9), Vector3(0, 0.25, -0.27)) * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.27)), Vector3(0.9, 0.08, 0.55), "wood", 0)
+		box(cxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.21, 0)), Vector3(0.8, 0.1, 0.45), "gold", 1)
+		# The mirror, left.
+		var mxf := Transform3D(Basis(Vector3.UP, 0.35), Vector3(-1.15, 0, -0.25))
+		box(mxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.95, 0)), Vector3(0.72, 1.75, 0.08), "wood_dark", 1)
+		box(mxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.98, 0.045)), Vector3(0.56, 1.5, 0.01), "iron", 0)
+		box(mxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.04, 0.1)), Vector3(0.8, 0.08, 0.4), "wood_dark", 2)
+		# The putter rack, right.
+		var rxf := Transform3D(Basis(Vector3.UP, -0.35), Vector3(1.2, 0, -0.3))
+		for sx: float in [-0.5, 0.5]:
+			box(rxf * Transform3D(Basis.IDENTITY, Vector3(sx, 0.65, 0)), Vector3(0.08, 1.3, 0.08), "wood_dark", 1)
+		box(rxf * Transform3D(Basis.IDENTITY, Vector3(0, 1.2, 0)), Vector3(1.1, 0.07, 0.1), "wood_dark", 1)
+		box(rxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.08, 0.12)), Vector3(1.1, 0.07, 0.34), "wood_dark", 2)
+		for i in 4:
+			var pxf := rxf * Transform3D(Basis(Vector3.RIGHT, -0.16), Vector3(-0.36 + i * 0.24, 0.62, 0.16))
+			box(pxf, Vector3(0.025, 1.05, 0.025), "iron" if i % 2 else "wood", 0)
+			box(pxf * Transform3D(Basis.IDENTITY, Vector3(0.04, -0.5, 0)), Vector3(0.12, 0.035, 0.04), "iron" if i != 1 else "gold", 1)
+		# Won rune stones on a shelf above.
+		for sx: float in [-1.25, 1.25]:
+			box(Transform3D(Basis.IDENTITY, Vector3(sx, 0.98, -0.8)), Vector3(0.08, 1.96, 0.08), "wood_dark", 1)
+		box(Transform3D(Basis.IDENTITY, Vector3(0, 1.95, -0.8)), Vector3(2.7, 0.06, 0.22), "wood", 1)
+		for i in 5:
+			var p := Vector3(-0.9 + i * 0.45, 1.98, -0.8)
+			rock(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)), p), 0.2, 0.08, "rune" if i < 2 else "stone", 0.5, 0.7, 6, 1)
+			if i < 2:
+				box(Transform3D(Basis.IDENTITY, p + Vector3(0, 0.1, 0.045)), Vector3(0.03, 0.1, 0.01), "gold", 0)
 	_stand_mark(Vector3(0, 0, 1.35))
 	_mesh_node(s, "Mesh", _take("cosmetics"))
 	_col(s, "wall", Vector3(0, 0.6, -0.32), Vector3(3.0, 1.2, 1.1))
@@ -981,10 +987,11 @@ func _guest_stone(parent: Node) -> void:
 	var s := _station(parent, "GuestStone", "guests", "Guest stone",
 			"Play together: host and show the room\ncode here, or join a friend's hall.",
 			Vector3(-2.1, 0, 7.25), atan2(2.1, -0.95), Vector3(0, 0, 0.9), 1.0, 1.95)
-	rock(Transform3D(Basis.IDENTITY, Vector3(0, -0.05, 0)), 1.4, 0.4, "stone", 0.4, 0.75, 7, 3)
-	box(Transform3D(Basis(Vector3.RIGHT, -0.07), Vector3(0, 0.98, 0.15)), Vector3(0.5, 0.3, 0.03), "paint_cream", 0)
-	for i in 6:
-		box(Transform3D(Basis(Vector3.RIGHT, -0.07) * Basis(Vector3.BACK, rng.randf_range(-0.4, 0.4)), Vector3(-0.19 + i * 0.076, 0.98, 0.17)), Vector3(0.022, 0.16, 0.012), "paint_black", 1)
+	if not _model(Transform3D.IDENTITY, "guest_stone"):
+		rock(Transform3D(Basis.IDENTITY, Vector3(0, -0.05, 0)), 1.4, 0.4, "stone", 0.4, 0.75, 7, 3)
+		box(Transform3D(Basis(Vector3.RIGHT, -0.07), Vector3(0, 0.98, 0.15)), Vector3(0.5, 0.3, 0.03), "paint_cream", 0)
+		for i in 6:
+			box(Transform3D(Basis(Vector3.RIGHT, -0.07) * Basis(Vector3.BACK, rng.randf_range(-0.4, 0.4)), Vector3(-0.19 + i * 0.076, 0.98, 0.17)), Vector3(0.022, 0.16, 0.012), "paint_black", 1)
 	_stand_mark(Vector3(0, 0, 0.9))
 	_mesh_node(s, "Mesh", _take("guest_stone"))
 	_col(s, "wall", Vector3(0, 0.7, 0), Vector3(0.8, 1.4, 0.45))
@@ -994,14 +1001,15 @@ func _options(parent: Node) -> void:
 	var s := _station(parent, "Options", "options", "Options",
 			"Comfort, controls, sound and looks.",
 			Vector3(2.1, 0, 7.25), atan2(-2.1, -0.95), Vector3(0, 0, 0.9), 1.0, 1.95)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 0.75, 0)), Vector3(0.14, 1.5, 0.14), "wood_dark", 1)
-	rock(Transform3D(Basis.IDENTITY, Vector3(0, -0.04, 0)), 0.14, 0.26, "stone", 1.0, 0.7, 6, 1)
-	box(Transform3D(Basis.IDENTITY, Vector3(0, 1.3, 0.09)), Vector3(0.72, 0.5, 0.05), "wood", 1)
-	for i in 3:
-		var p := Vector3(-0.22 + i * 0.22, 1.3, 0.12)
-		lathe(Transform3D(Basis(Vector3.RIGHT, PI / 2.0), p), [Vector2(0.0, 0.0), Vector2(0.07, 0.0), Vector2(0.06, 0.05), Vector2(0.0, 0.05)], "gold" if i == 1 else "iron", 7)
-	# A horn hanging off the side.
-	rock(Transform3D(Basis(Vector3.BACK, 2.3), Vector3(0.42, 1.2, 0.05)), 0.34, 0.06, "bone", 1.0, 0.15, 5, 2)
+	if not _model(Transform3D.IDENTITY, "options_post"):
+		box(Transform3D(Basis.IDENTITY, Vector3(0, 0.75, 0)), Vector3(0.14, 1.5, 0.14), "wood_dark", 1)
+		rock(Transform3D(Basis.IDENTITY, Vector3(0, -0.04, 0)), 0.14, 0.26, "stone", 1.0, 0.7, 6, 1)
+		box(Transform3D(Basis.IDENTITY, Vector3(0, 1.3, 0.09)), Vector3(0.72, 0.5, 0.05), "wood", 1)
+		for i in 3:
+			var p := Vector3(-0.22 + i * 0.22, 1.3, 0.12)
+			lathe(Transform3D(Basis(Vector3.RIGHT, PI / 2.0), p), [Vector2(0.0, 0.0), Vector2(0.07, 0.0), Vector2(0.06, 0.05), Vector2(0.0, 0.05)], "gold" if i == 1 else "iron", 7)
+		# A horn hanging off the side.
+		rock(Transform3D(Basis(Vector3.BACK, 2.3), Vector3(0.42, 1.2, 0.05)), 0.34, 0.06, "bone", 1.0, 0.15, 5, 2)
 	_stand_mark(Vector3(0, 0, 0.9))
 	_mesh_node(s, "Mesh", _take("options"))
 	_col(s, "wall", Vector3(0, 0.75, 0.03), Vector3(0.8, 1.5, 0.4))
