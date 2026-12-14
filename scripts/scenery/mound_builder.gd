@@ -1059,6 +1059,61 @@ func _floor() -> void:
 					rng.randf_range(0.05, 0.12), "stone", 1.0, 0.6, 5, 1)
 
 
+## Grass faces for a ground quad (two triangles). One grass swatch
+## everywhere; the colour drifts smoothly per vertex (`_grass_tint`) and
+## only really steep faces turn to bare earth, so there is no patchwork of
+## squares.
+func _grass_tris(pts: Array) -> void:
+	var was := tint
+	tint = _grass_tint
+	for tri in [[pts[0], pts[1], pts[2]], [pts[0], pts[2], pts[3]]]:
+		var nn: Vector3 = ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
+		if nn.y < 0:
+			nn = -nn
+		face(tri, nn, "earth" if nn.y < 0.55 else "moss", 1)
+	tint = was
+
+
+## Grass colour at a point: a slow warm / cool drift, lighter on rises and
+## darker in hollows, and a brown wash fading in on slopes (so the earth on
+## steep faces doesn't start at a hard edge).
+func _grass_tint(p: Vector3, n: Vector3) -> Color:
+	var drift := noise.get_noise_2d(p.x * 0.05 + 300.0, p.z * 0.05) * 0.5 + 0.5
+	var c := Color(1.04, 1.02, 0.9).lerp(Color(0.92, 1.0, 1.02), drift)
+	var lift := clampf((p.y - ground_y) / 3.0, 0.0, 1.0)
+	var k := lerpf(0.9, 1.08, lift) + noise.get_noise_2d(p.x * 0.11, p.z * 0.11 + 90.0) * 0.05
+	var bare := smoothstep(0.92, 0.6, n.y) if n.y >= 0.55 else 0.0
+	c = c.lerp(Color(1.12, 0.92, 0.72), bare * 0.7)
+	return Color(c.r * k, c.g * k, c.b * k)
+
+
+## A little flower: five petals round a gold eye on a short stem.
+func _flower(p: Vector3, key: String) -> void:
+	var r := rng.randf_range(0.035, 0.055)
+	var rot := rng.randf_range(0, TAU)
+	var top := p + Vector3(0, 0.07, 0)
+	box(Transform3D(Basis.IDENTITY, p + Vector3(0, 0.035, 0)), Vector3(0.012, 0.07, 0.012), "moss", 2)
+	for k in 5:
+		var a := rot + TAU * k / 5.0
+		var o := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-sin(a), 0, cos(a)) * r * 0.55
+		face([top, top + o * r * 2.0 + side, top + o * r * 2.4, top + o * r * 2.0 - side], Vector3.UP, key, 0)
+	face([top + Vector3(-r * 0.5, 0.004, -r * 0.5), top + Vector3(r * 0.5, 0.004, -r * 0.5),
+			top + Vector3(r * 0.5, 0.004, r * 0.5), top + Vector3(-r * 0.5, 0.004, r * 0.5)], Vector3.UP, "gold", 0)
+
+
+## Worn earth beside a walkway: an irregular patch of bare ground.
+func _worn(c: Vector3, r: float) -> void:
+	var n := 9
+	var ring := []
+	for k in n:
+		var a := TAU * k / n + rng.randf_range(-0.2, 0.2)
+		ring.append(c + Vector3(cos(a) * r * rng.randf_range(0.6, 1.2), 0.012, sin(a) * r * rng.randf_range(0.6, 1.2)))
+	var mid := c + Vector3(0, 0.012, 0)
+	for k in n:
+		face([mid, ring[k], ring[(k + 1) % n]], Vector3.UP, "earth", 1, 0.15)
+
+
 func _moss(c: Vector3, r: float) -> void:
 	var n := 8
 	var ring := []
@@ -1162,12 +1217,7 @@ func _dome() -> void:
 					if y > ground_y + 0.05:
 						lump = noise.get_noise_2d(v.x * 3.0, v.y * 3.0) * 0.25
 					pts.append(Vector3(v.x * 2.0, y + lump, v.y * 2.0))
-				for tri in [[pts[0], pts[1], pts[2]], [pts[0], pts[2], pts[3]]]:
-					var nn: Vector3 = ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
-					if nn.y < 0:
-						nn = -nn
-					var key := "moss" if nn.y > 0.8 else ("leaf" if nn.y > 0.6 else "earth")
-					face(tri, nn, key, 0 if nn.y > 0.9 else 1, 0.25)
+				_grass_tris(pts)
 	# Kerb stones round the foot.
 	for c: Vector2i in region:
 		for d in DIRS:
@@ -1335,20 +1385,38 @@ func _ground() -> void:
 			var pts := []
 			for v in [Vector2(x - 0.5, z - 0.5), Vector2(x + 0.5, z - 0.5), Vector2(x + 0.5, z + 0.5), Vector2(x - 0.5, z + 0.5)]:
 				pts.append(Vector3(v.x * 2.0, vh.call(v), v.y * 2.0))
-			for tri in [[pts[0], pts[1], pts[2]], [pts[0], pts[2], pts[3]]]:
-				var nn: Vector3 = ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
-				if nn.y < 0:
-					nn = -nn
-				var m := noise.get_noise_2d(x * 0.6, z * 0.6)
-				var key := "moss" if m > -0.15 else "leaf"
-				if nn.y < 0.75:
-					key = "earth"
-				face(tri, nn, key, 0 if m > 0.25 else 1, 0.25)
+			_grass_tris(pts)
 			if int(_flat_dist.get(c, 30)) <= 3:
 				flat.append(c)
 			if int(_flat_dist.get(c, 30)) <= 5 and rng.randf() < 0.35:
 				tuft(Vector3(x * 2.0 + rng.randf_range(-0.9, 0.9), vh.call(Vector2(x, z)) + 0.01, z * 2.0 + rng.randf_range(-0.9, 0.9)))
 	_row_boxes(flat, ground_y)
+	# Near the course: worn earth along the walk, flowers and more tufts
+	# (detail where the eye is; the far hills stay plain).
+	for c: Vector2i in walk_cells:
+		if _mcells.has(c):
+			continue
+		for k in 2:
+			_worn(Vector3(c.x * 2.0 + rng.randf_range(-1.0, 1.0), ground_y, c.y * 2.0 + rng.randf_range(-1.0, 1.0)), rng.randf_range(0.35, 0.7))
+	var petals := ["paint_cream", "paint_cream", "paint_blue", "gold", "paint_red"]
+	for x in range(lo.x, hi.x + 1):
+		for z in range(lo.y, hi.y + 1):
+			var c := Vector2i(x, z)
+			var d := int(_flat_dist.get(c, 30))
+			if d < 1 or d > 4 or _mcells.has(c) or _hole3.has(c) or walk_cells.has(c):
+				continue
+			var near := 1.0 - (d - 1) / 4.0
+			if rng.randf() < 0.45 * near:
+				var key: String = petals[rng.randi() % petals.size()]
+				var mid := Vector3(x * 2.0 + rng.randf_range(-0.8, 0.8), 0, z * 2.0 + rng.randf_range(-0.8, 0.8))
+				for k in rng.randi_range(2, 5):
+					var q := mid + Vector3(rng.randf_range(-0.35, 0.35), 0, rng.randf_range(-0.35, 0.35))
+					q.y = vh.call(Vector2(q.x, q.z) / 2.0)
+					_flower(q, key)
+			if rng.randf() < 0.5 * near:
+				var q := Vector3(x * 2.0 + rng.randf_range(-0.9, 0.9), 0, z * 2.0 + rng.randf_range(-0.9, 0.9))
+				q.y = vh.call(Vector2(q.x, q.z) / 2.0) + 0.01
+				tuft(q)
 	# Pebbles near the walk.
 	for c: Vector2i in walk_cells:
 		if _mcells.has(c):

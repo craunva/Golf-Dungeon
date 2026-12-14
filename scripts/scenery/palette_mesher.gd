@@ -38,6 +38,9 @@ var dim := 1.0
 ## func(p: Vector3) -> float, a per-vertex brightness while set (gradients
 ## such as eye sockets, CryptProps). Unset: none.
 var shade: Callable
+## Optional colour multiplier at a point (Vector3 -> Color): smooth hue drift
+## across big surfaces such as ground, blended per vertex.
+var tint: Callable
 var main_st := SurfaceTool.new()
 var glow_st := SurfaceTool.new()
 var tris := 0
@@ -77,6 +80,9 @@ func face(pts: Array, n: Vector3, key: String, tone := 1, vary := 0.0) -> void:
 						+ noise.get_noise_3d(p.x * 2.1, p.y * 2.1, p.z * 2.1 + 60.0) * 0.5)
 			k = clampf(k, 0.0, 1.0)
 			c = Color(k, k, k)
+			if tint.is_valid():
+				var t: Color = tint.call(p, n)
+				c = Color(clampf(k * t.r, 0.0, 1.0), clampf(k * t.g, 0.0, 1.0), clampf(k * t.b, 0.0, 1.0))
 		main_st.set_color(c)
 		main_st.set_normal(n)
 		main_st.set_uv(uv)
