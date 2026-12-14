@@ -115,12 +115,12 @@ func _test_balls() -> void:
 
 
 func _test_styles() -> void:
-	_check(BallLook.STYLES.size() == 11 and BallLook.style == 0, "11 styles, white by default")
+	_check(BallLook.STYLES.size() == 12 and BallLook.style == 0, "12 styles, white by default")
 	var solid := 0
 	var striped := 0
 	for i in BallLook.STYLES.size():
 		var st: Dictionary = BallLook.STYLES[i]
-		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false) or st.get("garden", false):
+		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false) or st.get("garden", false) or st.get("snow", false):
 			continue
 		if st.stripe:
 			striped += 1
@@ -132,7 +132,7 @@ func _test_styles() -> void:
 		same = same and BallLook.STYLES[1 + i].color == BallLook.STYLES[4 + i].color
 	_check(same, "the stripes use the same three colours")
 	for i in BallLook.STYLES.size():
-		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false) or BallLook.STYLES[i].get("garden", false):
+		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false) or BallLook.STYLES[i].get("garden", false) or BallLook.STYLES[i].get("snow", false):
 			continue
 		var m: StandardMaterial3D = BallLook.material(i)
 		if not (m.normal_enabled and m.normal_texture == BallLook.normal_texture()):
@@ -142,6 +142,7 @@ func _test_styles() -> void:
 	_test_water()
 	_test_fire()
 	_test_garden()
+	_test_snow()
 
 	# The stripe's share of the ball's surface: texel rows weighted by area.
 	var img := ((BallLook.material(4) as StandardMaterial3D).albedo_texture as Texture2D).get_image()
@@ -402,4 +403,56 @@ func _test_garden() -> void:
 	BallLook.set_style(0)
 	_check(ball._look_extra == null and ball._look.get_child_count() == 0, "another style takes the garden out again")
 	_check(ball.mass == GolfBall.new().mass, "weight unchanged")
+	ball.free()
+
+
+## The snow globe (Casey, 2026-12-14): upright scene like the flower globe,
+## and a flurry that grows with speed, dies down slowly, ignores teleports
+## and never goes below the snowy ground.
+func _test_snow() -> void:
+	var si := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("snow", false):
+			si = i
+	_check(si >= 0, "there is a snow globe")
+	if si < 0:
+		return
+	_check(BallLook.material(si) == BallSnow.material() and BallSnow.material().get_shader_parameter("dimples") == BallLook.normal_texture(),
+		"its glass is the globe shader with the dimples")
+	_check(BallSnow.scene_material().shader.code.contains("transpose(mat3(MODEL_MATRIX))")
+		and BallSnow.flake_material().shader.code.contains("transpose(mat3(MODEL_MATRIX))"), "scene and snow stay upright")
+	_check(BallSnow.flake_material().shader.code.contains("max(ground"), "snow never goes below the ground")
+	_check(ResourceLoader.exists(BallSnow.ATLAS_PATH), "the snow atlas is in the project")
+	var far := 0.0
+	for v: Vector3 in BallSnow.scene_mesh(GolfBall.RADIUS).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		far = maxf(far, v.length())
+	_check(far < GolfBall.RADIUS * 0.97, "the scene fits inside the ball (%.3f of the radius)" % (far / GolfBall.RADIUS))
+	# Flurry: one second rolling slowly versus fast, then calm.
+	var slow := BallSnow.make_node(GolfBall.RADIUS)
+	var fast := BallSnow.make_node(GolfBall.RADIUS)
+	var dt := 1.0 / 60.0
+	for k in 61:
+		slow.step(Vector3(0.3 * k * dt, 0, 0), dt)
+		fast.step(Vector3(2.5 * k * dt, 0, 0), dt)
+	_check(fast.stir > slow.stir * 2.0 and fast.stir > 0.5, "faster rolling stirs more snow (%.2f vs %.2f)" % [fast.stir, slow.stir])
+	var after := fast.stir
+	for k in 120:
+		fast.step(Vector3(2.5, 0, 0), dt)
+	_check(fast.stir < after and fast.stir > after * 0.4, "two seconds after stopping it is still snowing (%.2f)" % fast.stir)
+	for k in 900:
+		fast.step(Vector3(2.5, 0, 0), dt)
+	_check(fast.stir < 0.05, "and after fifteen it has settled (%.3f)" % fast.stir)
+	var tp := BallSnow.make_node(GolfBall.RADIUS)
+	tp.step(Vector3.ZERO, dt)
+	tp.step(Vector3(5, 0, 0), dt)
+	_check(tp.stir < 0.05, "a reset or teleport doesn't stir it")
+	slow.free()
+	fast.free()
+	tp.free()
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(si)
+	_check(ball._look_extra is BallSnow and ball._look_extra.get_child_count() == 2, "picking it puts the scene and snow in the ball")
+	BallLook.set_style(0)
+	_check(ball._look_extra == null, "another style takes them out")
 	ball.free()

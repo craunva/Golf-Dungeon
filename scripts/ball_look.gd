@@ -43,6 +43,8 @@ const STYLES := [
 	{"name": "Fireball", "color": Color(1.0, 0.45, 0.05), "stripe": false, "fire": true},
 	# Glass with an upright flower island inside (BallGarden), Casey 2026-12-14.
 	{"name": "Flower globe", "color": Color(0.78, 0.62, 0.98), "stripe": false, "garden": true},
+	# Snowy cabin with a flurry when it moves (BallSnow), Casey 2026-12-14.
+	{"name": "Snow globe", "color": Color(0.86, 0.94, 1.0), "stripe": false, "snow": true},
 ]
 const STRIPE_HALF := 0.25
 ## Saved in user://settings.cfg [display] ball_style, next to the trail switch.
@@ -92,6 +94,8 @@ static func extra(radius: float, i := -1) -> Node3D:
 	var k := style if i < 0 else clampi(i, 0, STYLES.size() - 1)
 	if STYLES[k].get("garden", false):
 		return BallGarden.make_node(radius)
+	if STYLES[k].get("snow", false):
+		return BallSnow.make_node(radius)
 	return null
 
 
@@ -108,6 +112,9 @@ static func material(i := -1) -> Material:
 	if _mats.has(k):
 		return _mats[k]
 	var st: Dictionary = STYLES[k]
+	if st.get("snow", false):
+		_mats[k] = BallSnow.material()
+		return _mats[k]   # glass; the scene and snow inside come from extra()
 	if st.get("garden", false):
 		_mats[k] = BallGarden.material()
 		return _mats[k]   # glass; the garden inside comes from extra()
