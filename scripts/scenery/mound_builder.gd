@@ -968,7 +968,6 @@ func _grave(xf: Transform3D) -> void:
 ## comparison shots).
 func _runestone(xf: Transform3D, blender := true) -> void:
 	if blender and model(xf * Transform3D(Basis(Vector3.UP, rng.randf_range(-0.15, 0.15)), Vector3.ZERO), "runestone"):
-		halo(xf * Vector3(0, 0.95, -0.35), 0.9, Color(0.5, 1.0, 0.45, 0.12))
 		return
 	rock(xf, 1.7, 0.42, "rune", 0.45, 0.7, 6, 3)
 	# Glowing rune marks on the face to the room.

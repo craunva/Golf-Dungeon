@@ -6,9 +6,10 @@ Writes assets/blender/runestone.glb (and tools/blender/runestone.blend with
 --blend, to open and keep working on by hand or over the Blender MCP).
 
 A hewn stone with a rounded top and chamfered edges, buried 15 cm. A
-red-painted serpent band is carved round the face (a recessed groove inside a
-plain rim), the serpent's head and tail at the foot, glowing runes standing
-across the band, a carved ring-cross in the field, moss on the top and an
+serpent band is carved round the face as a shallow groove inside a plain rim
+(Casey, 2026-12-14: no red paint, no glow, one dark tone for the runes), the
+serpent's head and tail at the foot, runes cut across the band, a carved
+ring-cross in the field, moss on the top and an
 earth collar with a few stones and moss clumps round the foot. Front (the
 carved face) is Blender +Y = Godot -Z, the room side in MoundBuilder.
 About 1.7 m tall, 0.85 m wide, 0.34 m thick, like the old procedural one.
@@ -74,9 +75,9 @@ def build():
     STONE_S = mat(obj, "rune", 2)
     STONE_T = mat(obj, "rune", 0)
     STONE_D = mat(obj, "rune", 3)
-    BAND = mat(obj, "paint_red", 1)
-    GLOW = mat(obj, "rune_glow", 0)
-    RUNE = mat(obj, "paint_black", 1)
+    BAND = mat(obj, "rune", 1)        # the band: a shallow groove in the same stone
+
+    RUNE = mat(obj, "dark", 1)        # carved marks: near-black shadow in the cuts
     MOSS = mat(obj, "moss", 1)
     MOSS_L = mat(obj, "moss", 0)
     EARTH = mat(obj, "earth", 2)
@@ -186,24 +187,23 @@ def build():
             continue
         if rng.random() < 0.1:   # worn away
             continue
-        # Most are cut dark into the paint; a few glow with corruption.
-        GLYPH = GLOW if rng.random() < 0.25 else RUNE
+        GLYPH = RUNE
         y = band_y + 0.003
         half = 0.036
         top, bot = p + across * half, p - across * half
-        strip(bot, top, 0.016, y, GLYPH)
+        strip(bot, top, 0.02, y, GLYPH)
         kind = rng.randrange(5)
         if kind == 0:     # F-like: two branches off the top
-            strip(top, top - across * 0.03 + along * 0.03, 0.014, y, GLYPH)
-            strip(p + across * 0.005, p - across * 0.02 + along * 0.03, 0.014, y, GLYPH)
+            strip(top, top - across * 0.03 + along * 0.03, 0.017, y, GLYPH)
+            strip(p + across * 0.005, p - across * 0.02 + along * 0.03, 0.017, y, GLYPH)
         elif kind == 1:   # T-like: arrow head
-            strip(top, top - across * 0.03 + along * 0.025, 0.014, y, GLYPH)
-            strip(top, top - across * 0.03 - along * 0.025, 0.014, y, GLYPH)
+            strip(top, top - across * 0.03 + along * 0.025, 0.017, y, GLYPH)
+            strip(top, top - across * 0.03 - along * 0.025, 0.017, y, GLYPH)
         elif kind == 2:   # crossed staff
-            strip(p - along * 0.025 - across * 0.02, p + along * 0.025 + across * 0.02, 0.014, y, GLYPH)
+            strip(p - along * 0.025 - across * 0.02, p + along * 0.025 + across * 0.02, 0.017, y, GLYPH)
         elif kind == 3:   # R-like: a hook
-            strip(top, p + along * 0.028 + across * 0.012, 0.014, y, GLYPH)
-            strip(p + along * 0.028 + across * 0.012, p, 0.014, y, GLYPH)
+            strip(top, p + along * 0.028 + across * 0.012, 0.017, y, GLYPH)
+            strip(p + along * 0.028 + across * 0.012, p, 0.017, y, GLYPH)
         glyphs += 1
 
     # Serpent head and tail where the band meets the foot (left: head).
@@ -221,13 +221,13 @@ def build():
             f.normal_update()
             if f.normal.y < 0:
                 f.normal_flip()
-            f.material_index = BAND
+            f.material_index = RUNE
         eye = head_c + Vector((0.02, 0.013, 0.012))
-        strip(eye - Vector((0.008, 0, 0)), eye + Vector((0.008, 0, 0)), 0.012, eye.y, GLOW)
+        strip(eye - Vector((0.008, 0, 0)), eye + Vector((0.008, 0, 0)), 0.012, eye.y, RUNE)
         tp = ends[-1][0]
         tail = [Vector((tp.x - 0.02, 0, 0.18)), Vector((tp.x - 0.09, 0, 0.24)), Vector((tp.x - 0.13, 0, 0.2))]
-        strip(tail[0], tail[1], 0.035, front_y + 0.002, BAND)
-        strip(tail[1], tail[2], 0.022, front_y + 0.002, BAND)
+        strip(tail[0], tail[1], 0.035, front_y + 0.002, RUNE)
+        strip(tail[1], tail[2], 0.022, front_y + 0.002, RUNE)
 
     # Ring-cross in the field, raised and painted.
     c = Vector((-0.01, 0, 0.98))
@@ -243,14 +243,14 @@ def build():
         f.normal_update()
         if f.normal.y < 0:
             f.normal_flip()
-        f.material_index = BAND
-    strip(c + Vector((0, 0, -0.2)), c + Vector((0, 0, 0.2)), 0.03, front_y + 0.004, BAND)
-    strip(c + Vector((-0.2, 0, 0)), c + Vector((0.2, 0, 0)), 0.03, front_y + 0.004, BAND)
-    # A corruption crack running down from the ring, glowing.
+        f.material_index = RUNE
+    strip(c + Vector((0, 0, -0.2)), c + Vector((0, 0, 0.2)), 0.03, front_y + 0.004, RUNE)
+    strip(c + Vector((-0.2, 0, 0)), c + Vector((0.2, 0, 0)), 0.03, front_y + 0.004, RUNE)
+    # An old crack running down from the ring.
     p = c + Vector((0.05, 0, -0.16))
     for _ in range(4):
         q = p + Vector((rng.uniform(-0.05, 0.05), 0, -rng.uniform(0.07, 0.11)))
-        strip(p, q, 0.009, front_y + 0.004, GLOW)
+        strip(p, q, 0.009, front_y + 0.004, RUNE)
         p = q
 
     # Earth collar round the foot: a low ring mound.

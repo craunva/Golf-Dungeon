@@ -1,8 +1,9 @@
-extends SceneTree
+﻿extends SceneTree
 ## Blender props: godot --headless --path . -s res://tests/test_palette_models.gd
 ## A model exported by tools/blender/palette.py loads as plain arrays, keeps
 ## the palette data (every UV at a swatch cell centre, painted UV2 inside the
-## atlas, AO in the vertex colour with alpha 0 only on emissive swatches),
+## atlas, AO in the vertex colour with alpha 0 only on emissive swatches, and
+## the runestone has none: it is carved plain stone),
 ## stays inside a prop budget, stands on the ground facing the room, and
 ## PaletteMesher.model copies it into the one palette surface (no extra draw
 ## call); a missing model returns false so callers fall back.
@@ -63,19 +64,24 @@ func _test_runestone() -> void:
 	_check(off_cell == 0, "every UV at a swatch cell centre (%d off)" % off_cell)
 	_check(bad_alpha == 0, "alpha 0 exactly on emissive swatches (%d wrong)" % bad_alpha)
 	_check(bad_uv2 == 0, "painted UV2 inside the atlas (%d out)" % bad_uv2)
-	_check(glow_faces > 0, "has glowing runes")
+	_check(glow_faces == 0, "no glowing runes (Casey, 2026-12-14: subtle, no glow)")
 	var aabb := AABB((m.pos as PackedVector3Array)[0], Vector3.ZERO)
 	for p: Vector3 in m.pos:
 		aabb = aabb.expand(p)
 	_check(aabb.size.y > 1.5 and aabb.size.y < 2.1, "about 1.7 m tall (%.2f)" % aabb.size.y)
 	_check(aabb.position.y < 0.0 and aabb.position.y > -0.3, "foot buried a little (%.2f)" % aabb.position.y)
 	_check(aabb.size.x < 2.0 and aabb.size.z < 1.5, "footprint fits the set piece box (%.2f x %.2f)" % [aabb.size.x, aabb.size.z])
-	# The carved face (the red band) faces -z, the room side in MoundBuilder.
-	var red := PaletteMesher.KEYS.find("paint_red")
+	# The carved face (the "dark" swatch: the cut marks) faces -z, the
+	# room side in MoundBuilder.
+	var rune := PaletteMesher.KEYS.find("dark")
 	var facing := 0.0
+	var marks := 0
 	for i in n:
-		if int(roundf((m.uv[i] as Vector2).x * 32.0 - 0.5)) == red:
+		var uv: Vector2 = m.uv[i]
+		if int(roundf(uv.x * 32.0 - 0.5)) == rune:
 			facing += (m.nrm[i] as Vector3).z
+			marks += 1
+	_check(marks > 100, "has carved marks (%d vertices)" % marks)
 	_check(facing < 0.0, "carved face looks to -z")
 
 
