@@ -65,7 +65,10 @@ vec2 shell_uv(vec3 p, vec3 d, float r, float a) {
 	vec3 q = normalize(p + d * t);
 	float u = atan(q.x, q.z) / 6.2831853 + a;
 	float v = acos(clamp(q.y, -1.0, 1.0)) / 3.1415927;
-	return vec2(u, v);
+	// Where atan wraps, take the other unwrapped u so mipmaps leave no seam line.
+	float u1 = fract(u);
+	float u2 = fract(u + 0.5) - 0.5;
+	return vec2(fwidth(u1) <= fwidth(u2) + 0.0001 ? u1 : u2, v);
 }
 
 void fragment() {

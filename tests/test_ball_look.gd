@@ -115,12 +115,12 @@ func _test_balls() -> void:
 
 
 func _test_styles() -> void:
-	_check(BallLook.STYLES.size() == 9 and BallLook.style == 0, "9 styles, white by default")
+	_check(BallLook.STYLES.size() == 10 and BallLook.style == 0, "10 styles, white by default")
 	var solid := 0
 	var striped := 0
 	for i in BallLook.STYLES.size():
 		var st: Dictionary = BallLook.STYLES[i]
-		if i == 0 or st.get("wood", false) or st.get("water", false):
+		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false):
 			continue
 		if st.stripe:
 			striped += 1
@@ -132,7 +132,7 @@ func _test_styles() -> void:
 		same = same and BallLook.STYLES[1 + i].color == BallLook.STYLES[4 + i].color
 	_check(same, "the stripes use the same three colours")
 	for i in BallLook.STYLES.size():
-		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false):
+		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false):
 			continue
 		var m: StandardMaterial3D = BallLook.material(i)
 		if not (m.normal_enabled and m.normal_texture == BallLook.normal_texture()):
@@ -140,6 +140,7 @@ func _test_styles() -> void:
 	_check(BallLook.material(2) == BallLook.material(2), "materials are shared, one per style")
 	_test_wood()
 	_test_water()
+	_test_fire()
 
 	# The stripe's share of the ball's surface: texel rows weighted by area.
 	var img := ((BallLook.material(4) as StandardMaterial3D).albedo_texture as Texture2D).get_image()
@@ -304,3 +305,65 @@ func _test_water() -> void:
 		and ball.mass == GolfBall.new().mass, "and its collider and weight are unchanged")
 	ball.free()
 	BallLook.set_style(0)
+
+
+## The fireball (Casey, 2026-12-14): its own shader with a flame pass, the
+## shared dimples, a fire map baked up to date (dark pits, bright land), and
+## the K♥C lettering, dark ink in the middle of the mask.
+func _test_fire() -> void:
+	var fi := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("fire", false):
+			fi = i
+	_check(fi >= 0, "there is a fireball")
+	if fi < 0:
+		return
+	var m := BallLook.material(fi) as ShaderMaterial
+	_check(m != null and m == BallFire.material(), "the fireball wears its own shared shader")
+	if m == null:
+		return
+	_check(m.get_shader_parameter("dimples") == BallLook.normal_texture() and m.get_shader_parameter("fire_map") == BallFire.fire_texture()
+		and m.get_shader_parameter("letters") == BallFire.letters_texture(), "with the dimples, the fire map and the lettering")
+	var corona := m.next_pass as ShaderMaterial
+	_check(corona != null and corona.shader.code.contains("blend_add") and corona.shader.code.contains("shadows_disabled"),
+		"one additive flame pass round the edge")
+	_check(ResourceLoader.exists(BallFire.FIRE_PATH) and ResourceLoader.exists(BallFire.LETTERS_PATH)
+		and ResourceLoader.exists(BallFire.FLAME_PATH), "fire map, flame noise and lettering are in the project")
+	_check(m.shader.code.contains("blend_premul_alpha") and not m.shader.code.contains("screen_texture"), "see-through fire without reading the screen")
+	_check(corona.get_shader_parameter("flame_noise") == BallFire.flame_texture(), "the tongues use the tileable flame noise")
+	var img := BallFire.fire_texture().get_image()
+	_check(img.get_width() == BallFire.W and img.get_height() == BallFire.H and img.has_mipmaps(), "fire map size and mipmaps")
+	img.clear_mipmaps()
+	var stale := 0
+	for i in 300:
+		var x := (i * 7919) % BallFire.W
+		var y := (i * 104729) % BallFire.H
+		var c := BallFire.sample(x, y)
+		var f := img.get_pixel(x, y)
+		if absf(c.r - f.r) + absf(c.g - f.g) + absf(c.b - f.b) + absf(c.a - f.a) > 0.04:
+			stale += 1
+	_check(stale == 0, "the baked fire map matches BallFire.sample() (rerun tools/make_ball_look.gd; %d stale)" % stale)
+	# A dimple's middle is deep, the land halfway between two neighbours is not.
+	var cs := BallLook.dimple_centres()
+	var mid := _fire_at(img, cs[150])
+	var land := _fire_at(img, (cs[150] + cs[150 + 21]).normalized())
+	_check(mid.r > 0.9, "a dimple's middle is a deep pit (%.2f)" % mid.r)
+	var letters := BallFire.letters_texture().get_image()
+	letters.clear_mipmaps()
+	var ink := 0
+	for x in letters.get_width():
+		if letters.get_pixel(x, letters.get_height() / 2).r > 0.5:
+			ink += 1
+	_check(ink > 20 and letters.get_pixel(2, 2).r < 0.1, "the lettering has ink in the middle and none at the edge (%d)" % ink)
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(fi)
+	_check(ball._look.material_override == m and ball.mass == GolfBall.new().mass, "picking Fireball repaints the ball, weight unchanged")
+	ball.free()
+	BallLook.set_style(0)
+
+
+func _fire_at(img: Image, n: Vector3) -> Color:
+	var v := acos(clampf(n.y, -1, 1)) / PI
+	var u := fposmod(atan2(n.x, n.z) / TAU, 1.0)
+	return img.get_pixel(clampi(int(u * img.get_width()), 0, img.get_width() - 1), clampi(int(v * img.get_height()), 0, img.get_height() - 1))
