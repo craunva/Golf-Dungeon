@@ -55,6 +55,8 @@ const BENCH_X := 0.95      # bench middles either side of the table
 const DAIS_Z := -7.6
 const HEARTH_Z := -5.0
 const TABLE_Z := 3.2       # the map end of the long table
+## Door torches either side of the door, clear of the open door leaves.
+const TORCH_X := [-2.95, 2.95]
 const SECOND_X := -4.4     # the second table (third cleansed chapter), west aisle
 const SECOND_Z0 := 2.0
 const SECOND_Z1 := -3.4       # the high seat's dais (middle, depth 0.8)
@@ -269,7 +271,47 @@ func _roof_y(x: float) -> float:
 	return lerpf(PURLIN, PLATE, (a - NAVE_X) / (W / 2.0 - NAVE_X))
 
 
+## Blender models of the hall (tools/blender/hall.py, Casey 2026-12-14: "make
+## the mead hall look really good and not AI built"): the shell (walls,
+## footing, frame, roof, door, dais and high seat) and the new thatch over the
+## ruined roof's holes. Without them the hall is built from boxes as before.
+const SHELL_MODEL := "hall_shell"
+const PATCH_MODEL := "hall_roof_patch"
+
+
+static func has_model(name: String) -> bool:
+	return ResourceLoader.exists(PaletteModels.DIR + name + ".glb")
+
+
+## Copy a Blender model (PaletteModels) into the mesh being built: its baked
+## ambient occlusion is the vertex colour, as PaletteMesher.model does.
+func _model(xf: Transform3D, name: String) -> bool:
+	var m := PaletteModels.arrays(name)
+	if m.is_empty():
+		return false
+	var pos: PackedVector3Array = m.pos
+	var nrm: PackedVector3Array = m.nrm
+	var uv: PackedVector2Array = m.uv
+	var uv2: PackedVector2Array = m.uv2
+	var col: PackedColorArray = m.col
+	var nb := xf.basis.inverse().transposed()
+	for i: int in m.idx:
+		var k := col[i].r if i < col.size() else 1.0
+		main_st.set_color(Color(k, k, k))
+		main_st.set_normal((nb * nrm[i]).normalized())
+		main_st.set_uv(uv[i])
+		if dual_uv:
+			main_st.set_uv2(uv2[i] if i < uv2.size() else Vector2.ZERO)
+		main_st.add_vertex(xf * pos[i])
+	tris += int(m.tris)
+	return true
+
+
 func _hall() -> void:
+	if has_model(SHELL_MODEL):
+		_model(Transform3D.IDENTITY, SHELL_MODEL)
+		_hall_extras()
+		return
 	_hall_walls()
 	_hall_frame()
 	_hall_roof()
@@ -284,9 +326,14 @@ func _hall() -> void:
 	for sx: float in [-0.55, 0.55]:
 		box(Transform3D(Basis.IDENTITY, Vector3(sx, y + 0.65, DAIS_Z)), Vector3(0.1, 0.3, 0.5), "wood_dark", 2)
 		rock(Transform3D(Basis(Vector3.BACK, sx * 0.3), Vector3(sx * 1.08, y + 2.05, DAIS_Z - 0.2)), 0.3, 0.05, "bone", 1.0, 0.2, 5, 2)
+	_hall_extras()
+
+
+## What stays code-built either way: barrels, the door torch brackets, the floor.
+func _hall_extras() -> void:
 	_mead_barrels(Vector3(-W / 2.0 + 0.5, 0, 4.9))
 	# Unlit torch brackets by the door (their flames come back with the banners).
-	for sx: float in [-2.2, 2.2]:
+	for sx: float in TORCH_X:
 		var p := Vector3(sx, 1.9, L / 2.0 - 0.3)
 		box(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.55, -0.12)), Vector3(0.1, 0.08, 0.16), "iron", 1)
 		box(Transform3D(Basis(Vector3.RIGHT, -0.32), p - Vector3(0, 0.3, -0.06)), Vector3(0.06, 0.5, 0.06), "wood_dark", 1)
@@ -545,6 +592,8 @@ func _snow(c: Vector3, r: float) -> void:
 func _mended() -> void:
 	for p in _patch:
 		face(p[0], p[1], "wood", rng.randi_range(1, 2), "long")
+	if has_model(SHELL_MODEL):
+		_model(Transform3D.IDENTITY, PATCH_MODEL)
 	for z: float in [-2.0, 2.0]:
 		_banner(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(-NAVE_X - 0.05, 3.9, z)), 0.8, 1.6)
 		_banner(Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(NAVE_X + 0.05, 3.9, z)), 0.8, 1.6)
@@ -555,7 +604,7 @@ func _mended() -> void:
 			var ks: Array = cols[i % cols.size()]
 			i += 1
 			_shield(Transform3D(Basis(Vector3.UP, -side * PI / 2.0), Vector3(side * (NAVE_X - 0.2), 2.6, z)), 0.34, ks[0], ks[1])
-	for sx: float in [-2.2, 2.2]:
+	for sx: float in TORCH_X:
 		var p := Vector3(sx, 1.9, L / 2.0 - 0.3)
 		_coals(p + Vector3(0, 0.02, 0), 0.08)
 		flame(p, 0.4, 0.22, 0.8)

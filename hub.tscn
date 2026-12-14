@@ -27,129 +27,129 @@
 [ext_resource type="ArrayMesh" path="res://assets/hub/guest_stone.res" id="25_au81r"]
 [ext_resource type="ArrayMesh" path="res://assets/hub/options.res" id="26_fiwbh"]
 
-[sub_resource type="BoxMesh" id="BoxMesh_l3rp2"]
+[sub_resource type="BoxMesh" id="BoxMesh_gft4j"]
 size = Vector3(14, 0.2, 17)
 
-[sub_resource type="BoxMesh" id="BoxMesh_u574h"]
+[sub_resource type="BoxMesh" id="BoxMesh_wj5i7"]
 size = Vector3(14, 2.5, 0.6)
 
-[sub_resource type="BoxMesh" id="BoxMesh_nvqch"]
+[sub_resource type="BoxMesh" id="BoxMesh_rrcf7"]
 size = Vector3(14, 2.5, 0.6)
 
-[sub_resource type="BoxMesh" id="BoxMesh_he8mi"]
+[sub_resource type="BoxMesh" id="BoxMesh_7bti3"]
 size = Vector3(0.6, 2.5, 17)
 
-[sub_resource type="BoxMesh" id="BoxMesh_5vcj8"]
+[sub_resource type="BoxMesh" id="BoxMesh_8r0hw"]
 size = Vector3(0.6, 2.5, 17)
 
-[sub_resource type="BoxMesh" id="BoxMesh_j0uki"]
+[sub_resource type="BoxMesh" id="BoxMesh_bi6hu"]
 size = Vector3(0.4, 3, 0.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_k47w8"]
+[sub_resource type="BoxMesh" id="BoxMesh_t8ast"]
 size = Vector3(0.4, 3, 0.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_ov3ld"]
+[sub_resource type="BoxMesh" id="BoxMesh_h6fjf"]
 size = Vector3(0.4, 3, 0.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_hevqm"]
+[sub_resource type="BoxMesh" id="BoxMesh_m8f3a"]
 size = Vector3(0.4, 3, 0.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_1lw76"]
+[sub_resource type="BoxMesh" id="BoxMesh_thva3"]
 size = Vector3(0.4, 3, 0.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_xnk5h"]
+[sub_resource type="BoxMesh" id="BoxMesh_jht2j"]
 size = Vector3(0.4, 3, 0.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_h5u6y"]
+[sub_resource type="BoxMesh" id="BoxMesh_2ic8n"]
 size = Vector3(0.4, 3, 0.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_77dxl"]
+[sub_resource type="BoxMesh" id="BoxMesh_xepwr"]
 size = Vector3(0.4, 3, 0.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_b8010"]
+[sub_resource type="BoxMesh" id="BoxMesh_qbpxq"]
 size = Vector3(3.3, 1.2, 0.9)
 
-[sub_resource type="BoxMesh" id="BoxMesh_bpkes"]
+[sub_resource type="BoxMesh" id="BoxMesh_jawmn"]
 size = Vector3(1.5, 0.9, 3.1)
 
-[sub_resource type="BoxMesh" id="BoxMesh_7n10h"]
+[sub_resource type="BoxMesh" id="BoxMesh_cqxgw"]
 size = Vector3(1.15, 0.78, 5.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_dwwvh"]
+[sub_resource type="BoxMesh" id="BoxMesh_1hqsc"]
 size = Vector3(0.36, 0.46, 5.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_a3p42"]
+[sub_resource type="BoxMesh" id="BoxMesh_4nhhp"]
 size = Vector3(0.36, 0.46, 5.4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_eqvt1"]
+[sub_resource type="BoxMesh" id="BoxMesh_2xdet"]
 size = Vector3(0.56, 1.2, 0.36)
 
-[sub_resource type="BoxMesh" id="BoxMesh_07qkx"]
+[sub_resource type="BoxMesh" id="BoxMesh_skuc4"]
 size = Vector3(1.9, 0.8, 1.9)
 
-[sub_resource type="BoxMesh" id="BoxMesh_dmy1r"]
+[sub_resource type="BoxMesh" id="BoxMesh_35040"]
 size = Vector3(1.15, 0.78, 2)
 
-[sub_resource type="BoxMesh" id="BoxMesh_hdnva"]
+[sub_resource type="BoxMesh" id="BoxMesh_irjkl"]
 size = Vector3(0.36, 0.46, 2)
 
-[sub_resource type="BoxMesh" id="BoxMesh_garo3"]
+[sub_resource type="BoxMesh" id="BoxMesh_olgmm"]
 size = Vector3(0.36, 0.46, 2)
 
-[sub_resource type="BoxMesh" id="BoxMesh_wyyx5"]
+[sub_resource type="BoxMesh" id="BoxMesh_lof6k"]
 size = Vector3(1.15, 0.78, 1.7)
 
-[sub_resource type="BoxMesh" id="BoxMesh_lghxq"]
+[sub_resource type="BoxMesh" id="BoxMesh_au81r"]
 size = Vector3(0.36, 0.46, 1.7)
 
-[sub_resource type="BoxMesh" id="BoxMesh_g4ig3"]
+[sub_resource type="BoxMesh" id="BoxMesh_fiwbh"]
 size = Vector3(0.36, 0.46, 1.7)
 
-[sub_resource type="BoxMesh" id="BoxMesh_fntq4"]
+[sub_resource type="BoxMesh" id="BoxMesh_l3rp2"]
 size = Vector3(1.15, 0.78, 1.7)
 
-[sub_resource type="BoxMesh" id="BoxMesh_kx55g"]
+[sub_resource type="BoxMesh" id="BoxMesh_u574h"]
 size = Vector3(0.36, 0.46, 1.7)
 
-[sub_resource type="BoxMesh" id="BoxMesh_v3n8o"]
+[sub_resource type="BoxMesh" id="BoxMesh_nvqch"]
 size = Vector3(0.36, 0.46, 1.7)
 
-[sub_resource type="BoxMesh" id="BoxMesh_wwgot"]
+[sub_resource type="BoxMesh" id="BoxMesh_he8mi"]
 size = Vector3(1.9, 2, 0.24)
 
-[sub_resource type="BoxMesh" id="BoxMesh_34n8h"]
+[sub_resource type="BoxMesh" id="BoxMesh_5vcj8"]
 size = Vector3(3, 1.2, 1.1)
 
-[sub_resource type="BoxMesh" id="BoxMesh_lxl6t"]
+[sub_resource type="BoxMesh" id="BoxMesh_j0uki"]
 size = Vector3(0.8, 1.4, 0.45)
 
-[sub_resource type="BoxMesh" id="BoxMesh_5h6m2"]
+[sub_resource type="BoxMesh" id="BoxMesh_k47w8"]
 size = Vector3(0.8, 1.5, 0.4)
 
-[node name="Hub" type="Node3D" unique_id=151430762]
+[node name="Hub" type="Node3D" unique_id=1166880484]
 script = ExtResource("1_gft4j")
 
-[node name="World" type="Node3D" parent="." unique_id=2001628053]
+[node name="World" type="Node3D" parent="." unique_id=789483124]
 
-[node name="Hall" type="Node3D" parent="World" unique_id=1429036709]
+[node name="Hall" type="Node3D" parent="World" unique_id=1359084726]
 metadata/size = Vector2(13, 16)
 metadata/title_at = Vector3(0, 3.5, 1.2)
 
-[node name="Room" type="MeshInstance3D" parent="World/Hall" unique_id=4879356]
+[node name="Room" type="MeshInstance3D" parent="World/Hall" unique_id=1819718314]
 cast_shadow = 0
 mesh = ExtResource("2_wj5i7")
 metadata/no_merge = true
 
-[node name="Lights" type="Node3D" parent="World/Hall" unique_id=697495733]
+[node name="Lights" type="Node3D" parent="World/Hall" unique_id=986141757]
 
-[node name="MoonShaft" type="OmniLight3D" parent="World/Hall/Lights" unique_id=530407153]
+[node name="MoonShaft" type="OmniLight3D" parent="World/Hall/Lights" unique_id=1695810288]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.2, 0.6)
 light_color = Color(0.6627451, 0.72156864, 1, 1)
 light_energy = 1.8
 omni_range = 11.0
 metadata/restore_until = 2
 
-[node name="DoorTorches" type="OmniLight3D" parent="World/Hall/Lights" unique_id=165536916]
+[node name="DoorTorches" type="OmniLight3D" parent="World/Hall/Lights" unique_id=1663099733]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.4, 6.4)
 light_color = Color(1, 0.63529414, 0.2901961, 1)
 light_energy = 2.0
@@ -159,162 +159,162 @@ script = ExtResource("3_rrcf7")
 metadata/flicker = 0.06
 metadata/restore_from = 2
 
-[node name="Collision" type="Node3D" parent="World/Hall" unique_id=931281802]
+[node name="Collision" type="Node3D" parent="World/Hall" unique_id=855469630]
 
-[node name="FloorCollision" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=894919590]
+[node name="FloorCollision" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=797690614]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
 visible = false
-mesh = SubResource("BoxMesh_l3rp2")
+mesh = SubResource("BoxMesh_gft4j")
 metadata/collide = "floor"
 metadata/collide_only = true
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1697158949]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=445838469]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, -8.3)
 visible = false
-mesh = SubResource("BoxMesh_u574h")
+mesh = SubResource("BoxMesh_wj5i7")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision2" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=2070419866]
+[node name="WallCollision2" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=317967712]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 8.3)
 visible = false
-mesh = SubResource("BoxMesh_nvqch")
+mesh = SubResource("BoxMesh_rrcf7")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision3" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1129809344]
+[node name="WallCollision3" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1584215553]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.8, 1.25, 0)
 visible = false
-mesh = SubResource("BoxMesh_he8mi")
+mesh = SubResource("BoxMesh_7bti3")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision4" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1441405440]
+[node name="WallCollision4" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1515648230]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.8, 1.25, 0)
 visible = false
-mesh = SubResource("BoxMesh_5vcj8")
+mesh = SubResource("BoxMesh_8r0hw")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision5" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1445331768]
+[node name="WallCollision5" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=568750214]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 1.5, -6)
 visible = false
-mesh = SubResource("BoxMesh_j0uki")
+mesh = SubResource("BoxMesh_bi6hu")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision6" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=2133131779]
+[node name="WallCollision6" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1734606873]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 1.5, -2)
 visible = false
-mesh = SubResource("BoxMesh_k47w8")
+mesh = SubResource("BoxMesh_t8ast")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision7" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1172040790]
+[node name="WallCollision7" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=436492071]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 1.5, 2)
 visible = false
-mesh = SubResource("BoxMesh_ov3ld")
+mesh = SubResource("BoxMesh_h6fjf")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision8" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=128652485]
+[node name="WallCollision8" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=2028715277]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 1.5, 6)
 visible = false
-mesh = SubResource("BoxMesh_hevqm")
+mesh = SubResource("BoxMesh_m8f3a")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision9" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1017800646]
+[node name="WallCollision9" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1192343471]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 1.5, -6)
 visible = false
-mesh = SubResource("BoxMesh_1lw76")
+mesh = SubResource("BoxMesh_thva3")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision10" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=788624070]
+[node name="WallCollision10" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1671361019]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 1.5, -2)
 visible = false
-mesh = SubResource("BoxMesh_xnk5h")
+mesh = SubResource("BoxMesh_jht2j")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision11" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=418206394]
+[node name="WallCollision11" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1656373274]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 1.5, 2)
 visible = false
-mesh = SubResource("BoxMesh_h5u6y")
+mesh = SubResource("BoxMesh_2ic8n")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision12" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=200935735]
+[node name="WallCollision12" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1184755902]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 1.5, 6)
 visible = false
-mesh = SubResource("BoxMesh_77dxl")
+mesh = SubResource("BoxMesh_xepwr")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision13" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1430322183]
+[node name="WallCollision13" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=208750844]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, -7.6)
 visible = false
-mesh = SubResource("BoxMesh_b8010")
+mesh = SubResource("BoxMesh_qbpxq")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision14" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1231286499]
+[node name="WallCollision14" type="MeshInstance3D" parent="World/Hall/Collision" unique_id=1076132076]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.85, 0.45, 5.45)
 visible = false
-mesh = SubResource("BoxMesh_bpkes")
+mesh = SubResource("BoxMesh_jawmn")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="Restore" type="Node3D" parent="World" unique_id=630953488]
+[node name="Restore" type="Node3D" parent="World" unique_id=990243647]
 
-[node name="RuinedRoof" type="MeshInstance3D" parent="World/Restore" unique_id=125826746]
+[node name="RuinedRoof" type="MeshInstance3D" parent="World/Restore" unique_id=1310289681]
 cast_shadow = 0
 mesh = ExtResource("4_7bti3")
 metadata/restore_until = 2
 metadata/no_merge = true
 
-[node name="Mended" type="MeshInstance3D" parent="World/Restore" unique_id=1609385584]
+[node name="Mended" type="MeshInstance3D" parent="World/Restore" unique_id=1417460968]
 cast_shadow = 0
 mesh = ExtResource("5_8r0hw")
 metadata/restore_from = 2
 metadata/no_merge = true
 
-[node name="SecondTable" type="Node3D" parent="World/Restore" unique_id=1285111756]
+[node name="SecondTable" type="Node3D" parent="World/Restore" unique_id=1188341055]
 metadata/restore_from = 3
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Restore/SecondTable" unique_id=1234062308]
+[node name="Mesh" type="MeshInstance3D" parent="World/Restore/SecondTable" unique_id=1977617484]
 cast_shadow = 0
 mesh = ExtResource("6_bi6hu")
 metadata/no_merge = true
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Restore/SecondTable" unique_id=470284599]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Restore/SecondTable" unique_id=2613287]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.4, 0.39, -0.7)
 visible = false
-mesh = SubResource("BoxMesh_7n10h")
+mesh = SubResource("BoxMesh_cqxgw")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision2" type="MeshInstance3D" parent="World/Restore/SecondTable" unique_id=1190601425]
+[node name="WallCollision2" type="MeshInstance3D" parent="World/Restore/SecondTable" unique_id=1682911356]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.35, 0.23, -0.7)
 visible = false
-mesh = SubResource("BoxMesh_dwwvh")
+mesh = SubResource("BoxMesh_1hqsc")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision3" type="MeshInstance3D" parent="World/Restore/SecondTable" unique_id=563629498]
+[node name="WallCollision3" type="MeshInstance3D" parent="World/Restore/SecondTable" unique_id=136738308]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.45, 0.23, -0.7)
 visible = false
-mesh = SubResource("BoxMesh_a3p42")
+mesh = SubResource("BoxMesh_4nhhp")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="Spawn" type="Marker3D" parent="World" unique_id=386612351]
+[node name="Spawn" type="Marker3D" parent="World" unique_id=346477147]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 6.3)
 
-[node name="Stations" type="Node3D" parent="World" unique_id=1428299153]
+[node name="Stations" type="Node3D" parent="World" unique_id=1124319761]
 
-[node name="Continue" type="Node3D" parent="World/Stations" unique_id=1951465133]
+[node name="Continue" type="Node3D" parent="World/Stations" unique_id=1316035721]
 transform = Transform3D(0.76548624, 0, 0.6434522, 0, 1, 0, -0.6434522, 0, 0.76548624, -0.58, 0, 5.61)
 script = ExtResource("7_t8ast")
 id = "continue"
@@ -325,18 +325,18 @@ stand = Vector3(0, 0, 0.9)
 reach = 0.9
 sign_height = 1.45
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/Continue" unique_id=291676418]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/Continue" unique_id=419413302]
 cast_shadow = 0
 mesh = ExtResource("8_h6fjf")
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/Continue" unique_id=1737925459]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/Continue" unique_id=759065176]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
 visible = false
-mesh = SubResource("BoxMesh_eqvt1")
+mesh = SubResource("BoxMesh_2xdet")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="Hearth" type="Node3D" parent="World/Stations" unique_id=71648140]
+[node name="Hearth" type="Node3D" parent="World/Stations" unique_id=1377265508]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -5)
 script = ExtResource("7_t8ast")
 id = "hearth"
@@ -349,21 +349,21 @@ reach = 1.0
 ring = 2.0
 sign_height = 2.5
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/Hearth" unique_id=537809631]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/Hearth" unique_id=156465609]
 cast_shadow = 0
 mesh = ExtResource("9_m8f3a")
 
-[node name="Cold" type="MeshInstance3D" parent="World/Stations/Hearth" unique_id=652770524]
+[node name="Cold" type="MeshInstance3D" parent="World/Stations/Hearth" unique_id=126100962]
 cast_shadow = 0
 mesh = ExtResource("10_thva3")
 metadata/restore_until = 1
 
-[node name="Fire" type="MeshInstance3D" parent="World/Stations/Hearth" unique_id=1758154148]
+[node name="Fire" type="MeshInstance3D" parent="World/Stations/Hearth" unique_id=1306317603]
 cast_shadow = 0
 mesh = ExtResource("11_jht2j")
 metadata/restore_from = 1
 
-[node name="HearthLight" type="OmniLight3D" parent="World/Stations/Hearth" unique_id=266968764]
+[node name="HearthLight" type="OmniLight3D" parent="World/Stations/Hearth" unique_id=2563913]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 light_color = Color(1, 0.627451, 0.2901961, 1)
 light_energy = 2.8
@@ -372,14 +372,14 @@ omni_attenuation = 1.1
 script = ExtResource("3_rrcf7")
 metadata/restore_from = 1
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/Hearth" unique_id=902878641]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/Hearth" unique_id=1632449020]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
 visible = false
-mesh = SubResource("BoxMesh_07qkx")
+mesh = SubResource("BoxMesh_skuc4")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="MapTable" type="Node3D" parent="World/Stations" unique_id=2018191695]
+[node name="MapTable" type="Node3D" parent="World/Stations" unique_id=1003734354]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3.2)
 script = ExtResource("7_t8ast")
 id = "map"
@@ -390,120 +390,120 @@ stand = Vector3(0, 0, 0.75)
 reach = 1.0
 sign_height = 1.35
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=949934589]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=744536767]
 cast_shadow = 0
 mesh = ExtResource("12_2ic8n")
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=2134482559]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=647142395]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.39, -1)
 visible = false
-mesh = SubResource("BoxMesh_dmy1r")
+mesh = SubResource("BoxMesh_35040")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision2" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=18268725]
+[node name="WallCollision2" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=1270647597]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 0.23, -1)
 visible = false
-mesh = SubResource("BoxMesh_hdnva")
+mesh = SubResource("BoxMesh_irjkl")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision3" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=2078861283]
+[node name="WallCollision3" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=1138457603]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, 0.23, -1)
 visible = false
-mesh = SubResource("BoxMesh_garo3")
+mesh = SubResource("BoxMesh_olgmm")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="Wreck1" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=35395826]
+[node name="Wreck1" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=845653641]
 cast_shadow = 0
 mesh = ExtResource("13_xepwr")
 metadata/restore_until = 1
 
-[node name="Part1" type="Node3D" parent="World/Stations/MapTable" unique_id=877316677]
+[node name="Part1" type="Node3D" parent="World/Stations/MapTable" unique_id=1427611421]
 metadata/restore_from = 1
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/MapTable/Part1" unique_id=977493028]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/MapTable/Part1" unique_id=1598128318]
 cast_shadow = 0
 mesh = ExtResource("14_qbpxq")
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/MapTable/Part1" unique_id=793683197]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/MapTable/Part1" unique_id=316909726]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.39, -2.85)
 visible = false
-mesh = SubResource("BoxMesh_wyyx5")
+mesh = SubResource("BoxMesh_lof6k")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision2" type="MeshInstance3D" parent="World/Stations/MapTable/Part1" unique_id=226645491]
+[node name="WallCollision2" type="MeshInstance3D" parent="World/Stations/MapTable/Part1" unique_id=1240971801]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 0.23, -2.85)
 visible = false
-mesh = SubResource("BoxMesh_lghxq")
+mesh = SubResource("BoxMesh_au81r")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision3" type="MeshInstance3D" parent="World/Stations/MapTable/Part1" unique_id=914745121]
+[node name="WallCollision3" type="MeshInstance3D" parent="World/Stations/MapTable/Part1" unique_id=697477899]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, 0.23, -2.85)
 visible = false
-mesh = SubResource("BoxMesh_g4ig3")
+mesh = SubResource("BoxMesh_fiwbh")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="Wreck2" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=218608443]
+[node name="Wreck2" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=459580331]
 cast_shadow = 0
 mesh = ExtResource("15_jawmn")
 metadata/restore_until = 2
 
-[node name="Part2" type="Node3D" parent="World/Stations/MapTable" unique_id=15679582]
+[node name="Part2" type="Node3D" parent="World/Stations/MapTable" unique_id=1701231683]
 metadata/restore_from = 2
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/MapTable/Part2" unique_id=41305110]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/MapTable/Part2" unique_id=1515513501]
 cast_shadow = 0
 mesh = ExtResource("16_cqxgw")
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/MapTable/Part2" unique_id=1582715020]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/MapTable/Part2" unique_id=1529191014]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.39, -4.55)
 visible = false
-mesh = SubResource("BoxMesh_fntq4")
+mesh = SubResource("BoxMesh_l3rp2")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision2" type="MeshInstance3D" parent="World/Stations/MapTable/Part2" unique_id=124437143]
+[node name="WallCollision2" type="MeshInstance3D" parent="World/Stations/MapTable/Part2" unique_id=904098489]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 0.23, -4.55)
 visible = false
-mesh = SubResource("BoxMesh_kx55g")
+mesh = SubResource("BoxMesh_u574h")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="WallCollision3" type="MeshInstance3D" parent="World/Stations/MapTable/Part2" unique_id=692241587]
+[node name="WallCollision3" type="MeshInstance3D" parent="World/Stations/MapTable/Part2" unique_id=907050139]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.95, 0.23, -4.55)
 visible = false
-mesh = SubResource("BoxMesh_v3n8o")
+mesh = SubResource("BoxMesh_nvqch")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="Tipped0" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=1786944290]
+[node name="Tipped0" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=152102113]
 cast_shadow = 0
 mesh = ExtResource("17_1hqsc")
 metadata/restore_until = 3
 
-[node name="Tipped1" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=1178738266]
+[node name="Tipped1" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=416511709]
 cast_shadow = 0
 mesh = ExtResource("18_4nhhp")
 metadata/restore_from = 1
 metadata/restore_until = 3
 
-[node name="Tipped2" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=1570273691]
+[node name="Tipped2" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=1902297656]
 cast_shadow = 0
 mesh = ExtResource("19_2xdet")
 metadata/restore_from = 2
 metadata/restore_until = 3
 
-[node name="Feast" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=370572184]
+[node name="Feast" type="MeshInstance3D" parent="World/Stations/MapTable" unique_id=1374007384]
 cast_shadow = 0
 mesh = ExtResource("20_skuc4")
 metadata/restore_from = 3
 
-[node name="PracticeGreen" type="Node3D" parent="World/Stations" unique_id=290618905]
+[node name="PracticeGreen" type="Node3D" parent="World/Stations" unique_id=816015677]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.5, 0, 2.5)
 script = ExtResource("7_t8ast")
 id = "green"
@@ -516,16 +516,16 @@ reach = 1.5
 sign_height = 2.2
 sign_at = Vector3(0.3, 0, -2)
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/PracticeGreen" unique_id=1528089655]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/PracticeGreen" unique_id=1505548257]
 cast_shadow = 0
 mesh = ExtResource("21_35040")
 
-[node name="EditorPreview" type="MeshInstance3D" parent="World/Stations/PracticeGreen" unique_id=1773150294]
+[node name="EditorPreview" type="MeshInstance3D" parent="World/Stations/PracticeGreen" unique_id=1288838552]
 cast_shadow = 0
 mesh = ExtResource("22_irjkl")
 metadata/editor_only = true
 
-[node name="ChallengeBoard" type="Node3D" parent="World/Stations" unique_id=1208548012]
+[node name="ChallengeBoard" type="Node3D" parent="World/Stations" unique_id=1785240953]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.2, 0, -5.9)
 script = ExtResource("7_t8ast")
 id = "challenges"
@@ -535,18 +535,18 @@ blurb = "Set putts on the practice green.
 Beating them unlocks cosmetics."
 sign_height = 2.5
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/ChallengeBoard" unique_id=1085227195]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/ChallengeBoard" unique_id=1121277904]
 cast_shadow = 0
 mesh = ExtResource("23_olgmm")
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/ChallengeBoard" unique_id=1405898451]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/ChallengeBoard" unique_id=1192688622]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
 visible = false
-mesh = SubResource("BoxMesh_wwgot")
+mesh = SubResource("BoxMesh_he8mi")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="Cosmetics" type="Node3D" parent="World/Stations" unique_id=502739145]
+[node name="Cosmetics" type="Node3D" parent="World/Stations" unique_id=2021564478]
 transform = Transform3D(0.8, 0, 0.6, 0, 1, 0, -0.6, 0, 0.8, -5.3, 0, -6.3)
 script = ExtResource("7_t8ast")
 id = "cosmetics"
@@ -557,18 +557,18 @@ stand = Vector3(0, 0, 1.35)
 reach = 1.3
 sign_height = 2.4
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/Cosmetics" unique_id=516780869]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/Cosmetics" unique_id=750257058]
 cast_shadow = 0
 mesh = ExtResource("24_lof6k")
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/Cosmetics" unique_id=1449310152]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/Cosmetics" unique_id=1912066783]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, -0.32)
 visible = false
-mesh = SubResource("BoxMesh_34n8h")
+mesh = SubResource("BoxMesh_5vcj8")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="GuestStone" type="Node3D" parent="World/Stations" unique_id=2095598321]
+[node name="GuestStone" type="Node3D" parent="World/Stations" unique_id=1107664262]
 transform = Transform3D(-0.41216785, 0, 0.91110796, 0, 1, 0, -0.91110796, 0, -0.41216785, -2.1, 0, 7.25)
 script = ExtResource("7_t8ast")
 id = "guests"
@@ -579,18 +579,18 @@ stand = Vector3(0, 0, 0.9)
 reach = 1.0
 sign_height = 1.95
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/GuestStone" unique_id=1833372536]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/GuestStone" unique_id=1022872220]
 cast_shadow = 0
 mesh = ExtResource("25_au81r")
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/GuestStone" unique_id=613784428]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/GuestStone" unique_id=489264957]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)
 visible = false
-mesh = SubResource("BoxMesh_lxl6t")
+mesh = SubResource("BoxMesh_j0uki")
 metadata/collide = "wall"
 metadata/collide_only = true
 
-[node name="Options" type="Node3D" parent="World/Stations" unique_id=993949300]
+[node name="Options" type="Node3D" parent="World/Stations" unique_id=626299646]
 transform = Transform3D(-0.41216785, 0, -0.91110796, 0, 1, 0, 0.91110796, 0, -0.41216785, 2.1, 0, 7.25)
 script = ExtResource("7_t8ast")
 id = "options"
@@ -600,13 +600,13 @@ stand = Vector3(0, 0, 0.9)
 reach = 1.0
 sign_height = 1.95
 
-[node name="Mesh" type="MeshInstance3D" parent="World/Stations/Options" unique_id=621980080]
+[node name="Mesh" type="MeshInstance3D" parent="World/Stations/Options" unique_id=1418107151]
 cast_shadow = 0
 mesh = ExtResource("26_fiwbh")
 
-[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/Options" unique_id=1687786279]
+[node name="WallCollision" type="MeshInstance3D" parent="World/Stations/Options" unique_id=690611437]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0.03)
 visible = false
-mesh = SubResource("BoxMesh_5h6m2")
+mesh = SubResource("BoxMesh_k47w8")
 metadata/collide = "wall"
 metadata/collide_only = true

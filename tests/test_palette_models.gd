@@ -20,6 +20,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_runestone()
+	_test_hall()
 	_test_mesher()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -29,6 +30,38 @@ func _check(ok: bool, what: String) -> void:
 	print(("  ok   " if ok else "  FAIL ") + what)
 	if not ok:
 		failures += 1
+
+
+## The mead hall's shell (tools/blender/hall.py): palette data like any
+## prop, the hall's size, a budget the Quest can carry, and the roof patch
+## that covers the ruined holes.
+const HALL_MAX_TRIS := 45000
+
+
+func _test_hall() -> void:
+	var m := PaletteModels.arrays("hall_shell")
+	_check(not m.is_empty(), "hall_shell.glb loads")
+	if m.is_empty():
+		return
+	_check(m.tris > 10000 and m.tris <= HALL_MAX_TRIS, "hall shell triangles in budget (%d of %d)" % [m.tris, HALL_MAX_TRIS])
+	var off_cell := 0
+	var ao_min := 1.0
+	for i in (m.uv as PackedVector2Array).size():
+		var uv: Vector2 = m.uv[i]
+		var cx := uv.x * 32.0 - 0.5
+		var cy := uv.y * 4.0 - 0.5
+		if absf(cx - roundf(cx)) > 0.02 or absf(cy - roundf(cy)) > 0.02:
+			off_cell += 1
+		ao_min = minf(ao_min, (m.col[i] as Color).r)
+	_check(off_cell == 0, "hall: every UV at a swatch cell centre (%d off)" % off_cell)
+	_check(ao_min < 0.7, "hall: corners darkened by the baked occlusion (darkest %.2f)" % ao_min)
+	var aabb := AABB((m.pos as PackedVector3Array)[0], Vector3.ZERO)
+	for p: Vector3 in m.pos:
+		aabb = aabb.expand(p)
+	_check(absf(aabb.size.x - 13.6) < 1.0 and absf(aabb.size.z - 16.6) < 1.0 and aabb.end.y > 5.6 and aabb.end.y < 6.5,
+			"hall: 13 x 16 m inside, ridge about 5.7 m (%.1f x %.1f x %.1f)" % [aabb.size.x, aabb.size.z, aabb.end.y])
+	var patch := PaletteModels.arrays("hall_roof_patch")
+	_check(not patch.is_empty() and patch.tris > 100, "the roof patch for the mended hall loads (%d triangles)" % patch.get("tris", 0))
 
 
 func _test_runestone() -> void:

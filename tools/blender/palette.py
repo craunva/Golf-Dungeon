@@ -148,10 +148,11 @@ def bake_ao(obj, rays=48, reach=0.7, ground=True, floor=0.0, strength=0.65, seed
             attr.data[li].color = (k, k, k, 1.0)
 
 
-def export(obj, path):
-    """UVs, AO, then a single-material flat-shaded copy as glTF at `path`."""
+def export(obj, path, **ao):
+    """UVs, AO (bake_ao keywords in `ao`), then a single-material flat-shaded
+    copy as glTF at `path`."""
     apply_uvs(obj)
-    bake_ao(obj)
+    bake_ao(obj, **ao)
     for poly in obj.data.polygons:
         poly.use_smooth = False
     out = obj.copy()
