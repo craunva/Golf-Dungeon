@@ -1,0 +1,275 @@
+extends SceneTree
+## The hub mead hall grey-box: godot --headless --fixed-fps 90 --path . -s res://tests/test_hub.gd
+## hub.tscn (tools/make_hub.gd) is the game scene in practice mode: a real
+## practice green where its station stands, no rules, the walker loading in at
+## the spawn. Checks the stations, the walk and sight line report from the
+## spawn (the point of the grey-box; printed at the end), the collision that
+## the report is measured against, the restoration steps, the light and mesh
+## budget, the desktop glide, the VR spawn, and that a moved station is
+## followed by the green and by the report.
+
+const DP := preload("res://scripts/desktop_player.gd")
+const VRP := preload("res://scripts/vr_player.gd")
+const HUB := "res://hub.tscn"
+
+## How long a VR walk to any station may take (s, stick speed). GUESS: the
+## hall should feel like one room, not a trek.
+const VR_WALK_BUDGET := 10.0
+## The doc: Continue is "within two seconds" of loading in.
+const CONTINUE_BUDGET := 2.0
+## Mesh instances showing in the hall at once (each is one or two draws).
+const MESH_BUDGET := 24
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	DP.settings_path = "user://test_hub_settings.cfg"
+	await _test_hall()
+	await _test_moved()
+	await _test_vr_spawn()
+	_test_menu()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(DP.settings_path))
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _open(change := Callable()) -> Node:
+	var hub: Node = (load(HUB) as PackedScene).instantiate()
+	if change.is_valid():
+		change.call(hub)
+	root.add_child(hub)
+	current_scene = hub
+	for i in 8:
+		await physics_frame
+	return hub
+
+
+func _close(hub: Node) -> void:
+	hub.queue_free()
+	await process_frame
+	await physics_frame
+
+
+func _test_hall() -> void:
+	print("The hall as built")
+	var hub := await _open()
+	var ids := []
+	for s in hub.stations:
+		ids.append(String(s.id))
+	_check(ids == ["continue", "hearth", "map", "green", "challenges", "cosmetics", "guests", "options"], "eight stations: %s" % ", ".join(ids))
+	_check(hub.station("workshop") == null, "no Workshop station")
+	_check(hub.practice and hub.combat == null, "practice mode: no hearts, rounds or stroke limit")
+	_check(hub.find_children("*", "", true, false).all(func(n): return not n.has_meta("editor_only")), "the editor's green preview is dropped in play")
+
+	# The practice green stands where its station is.
+	var g: Node3D = hub.station("green")
+	var gp := g.global_position
+	var tee: Vector3 = hub.hole.tee
+	var cup: Vector3 = hub.hole.cup
+	_check(Vector2(tee.x - gp.x, tee.z - gp.z).length() < 0.02, "the tee is at the green station (%.2f, %.2f)" % [tee.x, tee.z])
+	var along := -g.global_basis.z
+	_check((cup - tee).normalized().dot(along) > 0.99 and absf((cup - tee).length() - 6.0) < 0.2, "the cup is three tiles along it (%.1f m)" % (cup - tee).length())
+	_check(hub.hole.tiles.size() == 4, "a four-tile strip")
+	_check(hub.ball.global_position.distance_to(tee) < 0.3, "the ball waits on the tee")
+	_check(absf(hub.world.position.x) <= 1.0 and absf(hub.world.position.z) <= 1.0 and is_equal_approx(hub.world.position.y, -hub.SINK),
+			"the hall shifts under a metre to fit the hole grid, its floor just under the green")
+	var fy: float = hub.world.global_position.y
+
+	# Collision: the floor is walked on, the ball never touches the hall.
+	var space: PhysicsDirectSpaceState3D = hub.get_world_3d().direct_space_state
+	var sp: Vector3 = hub.spawn_point
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(sp + Vector3(0, 2, 0), sp - Vector3(0, 1, 0), ChapterStage.WALK_LAYER))
+	_check(not hit.is_empty() and absf(hit.position.y - fy) < 0.02, "walkable floor at the spawn")
+	_check(space.intersect_ray(PhysicsRayQueryParameters3D.create(sp + Vector3(0, 2, 0), sp - Vector3(0, 1, 0), GolfBall.SOLID_MASK)).is_empty(), "the ball never touches the hall")
+	_check(hub.find_children("*", "", true, false).all(func(n): return not n.has_meta("collide_only")), "collision-only boxes are dropped")
+
+	# The desktop visitor loads in at the spawn, on foot, at standing height.
+	var player = hub.player
+	_check(player is DP and player.walking, "the desktop visitor starts on foot")
+	_check(player.walker_position().distance_to(sp) < 0.05, "at the spawn")
+	await process_frame
+	var cam: Camera3D = player.camera
+	_check(absf(cam.global_position.y - (fy + hub.EYE_DESKTOP)) < 0.05, "eye %.2f m over the floor" % (cam.global_position.y - fy))
+	_check((-cam.global_basis.z).dot(hub.spawn_dir) > 0.99, "looking down the hall")
+	_check(hub.title_label != null and hub.title_label.visible, "the title hangs over the hall at the spawn")
+
+	# Walking: the hearth is in the way straight ahead, and stops you.
+	var hearth: Node3D = hub.station("hearth")
+	for i in 400:
+		player.step_walk(Vector2(0, 1), false, 1.0 / 60.0)
+	var w: Vector3 = player.walker_position()
+	var d_hearth := Vector2(w.x - hearth.global_position.x, w.z - hearth.global_position.z).length()
+	_check(d_hearth > 0.9 and d_hearth < 2.2, "walking straight on stops at the hearth (%.2f m from its middle)" % d_hearth)
+	_check(hearth.at(w), "which is inside the ready ring")
+	# Onto the practice green from the aisle beside it.
+	var side := g.global_basis.x
+	player.walk_place(Vector3(gp.x, fy, gp.z) - side * 1.8 - g.global_basis.z * 2.0, atan2(-side.x, -side.z), 0.0, true)
+	for i in 31:
+		player.step_walk(Vector2(0, 1), false, 1.0 / 60.0)
+	w = player.walker_position()
+	_check(absf((w - gp).dot(side)) < 0.9 and absf(w.y - tee.y) < 0.2, "you can walk onto the green (floor %.2f)" % w.y)
+	# And a wall stops you.
+	var size: Vector2 = hub.hall.get_meta("size")
+	var hc: Vector3 = hub.hall.global_position
+	player.walk_place(Vector3(hc.x - size.x / 2.0 + 1.5, fy, hc.z + 3.0), PI / 2.0, 0.0, true)   # facing -x
+	for i in 240:
+		player.step_walk(Vector2(0, 1), false, 1.0 / 60.0)
+	var wx: float = player.walker_position().x
+	_check(wx > hc.x - size.x / 2.0 and wx < hc.x - size.x / 2.0 + 0.6, "the wall stops walking (%.2f m from it)" % (wx - (hc.x - size.x / 2.0)))
+	player.walk_place(sp, 0.0, 0.0, true)
+
+	# The report: how far, how long, and what you can see from the spawn.
+	var rep: Array = hub.report()
+	var by := {}
+	for r in rep:
+		by[r.id] = r
+	_check(rep.size() == 8 and rep.all(func(r): return r.walk < INF and r.walk >= r.straight - 0.05), "every station has a clear way from the spawn")
+	_check(by["continue"].at_spawn and by["continue"].vr_s <= CONTINUE_BUDGET, "Continue is at the spawn (%.1f s on the stick)" % by["continue"].vr_s)
+	var slowest: Dictionary = rep[0]
+	for r in rep:
+		if r.vr_s > slowest.vr_s:
+			slowest = r
+	_check(slowest.vr_s <= VR_WALK_BUDGET, "the furthest station (%s) is %.1f s away on the VR stick, under %.0f" % [slowest.title, slowest.vr_s, VR_WALK_BUDGET])
+	# These follow the layout: if a station is moved on purpose, retune them.
+	for id in ["continue", "hearth", "map", "green"]:
+		_check(by[id].first_view and minf(by[id].sight_vr, by[id].sight_desk) >= 0.8, "%s: sign in view from the spawn without turning (%d deg)" % [by[id].title, roundi(by[id].turn)])
+	for id in ["challenges", "cosmetics"]:
+		_check(by[id].first_view and minf(by[id].sight_vr, by[id].sight_desk) >= 0.8, "%s: sign in sight between the roof posts" % by[id].title)
+	for id in ["guests", "options"]:
+		_check(by[id].straight < 3.5 and not by[id].first_view, "%s: by the door, a turn away (%.1f m)" % [by[id].title, by[id].straight])
+	_check(rep.all(func(r): return (r.overlaps as Array).is_empty()), "no sign lies across another from the spawn")
+	_check(absf(by["hearth"].turn) < 4.0 and by["map"].turn < -20.0 and by["green"].turn > 20.0, "hearth ahead, map table left, practice green right")
+
+	# Signs: sized for the viewer, so a far one is still read and a near one is small.
+	var hs: Node3D = hub.station("hearth")
+	var eye := sp + Vector3(0, hub.EYE_VR, 0)
+	var near_size: Vector2 = hs.sign_half_size(hs.sign_point() + Vector3(0, 0, 0.5))
+	var mid_size: Vector2 = hs.sign_half_size(hs.sign_point() + Vector3(0, 0, 6.0))
+	var far_size: Vector2 = hs.sign_half_size(hs.sign_point() + Vector3(0, 0, 30.0))
+	_check(near_size.y < mid_size.y * 0.3 and far_size.y < mid_size.y * 2.0, "a sign shrinks at arm's length and stops growing across the hall")
+	_check(String(hs.title).contains("\n") and not String(hs.plain_title()).contains("\n") and mid_size.y > mid_size.x * 0.3, "a title may run over two lines")
+	var blocked_eye: Vector3 = hub.hall.global_position + Vector3(-2.5 + 0.0, hub.EYE_VR, 2.0 + 1.0)   # tight behind a roof post
+	_check(hub.sight(blocked_eye, hub.station("cosmetics")) < hub.sight(eye, hub.station("cosmetics")), "a roof post in the way cuts a sign's sight line")
+	_check(not by["map"].at_spawn and hub.station_at(hub.station("map").stand_point()) == hub.station("map"), "standing at the map table's mark is at the map table")
+
+	# The way round: a path that bends past the hearth, never through it.
+	var cos_stand: Vector3 = hub.station("challenges").stand_point()
+	var path: PackedVector3Array = hub.nav.path(sp, cos_stand)
+	_check(path.size() >= 2 and path[0].distance_to(sp) < 0.3 and path[path.size() - 1].distance_to(cos_stand) < 0.3, "a path runs from the spawn to the challenge board (%d points)" % path.size())
+	var clear := true
+	for i in path.size() - 1:
+		if Scenery.blocked(space, path[i], path[i + 1]):
+			clear = false
+	_check(clear, "and every leg of it is walkable")
+
+	# Desktop glide: key or click a sign and the camera walks there.
+	_check(hub.pick_station(cam.global_position, (hearth.sign_point() - cam.global_position).normalized()) == hearth, "a click on the hearth's sign picks the hearth")
+	_check(hub.pick_station(cam.global_position, Vector3.UP) == null, "a click on nothing picks nothing")
+	var map: Node3D = hub.station("map")
+	_check(hub.glide_to(map) and hub.is_gliding(), "gliding to the map table starts")
+	var frames := 0
+	while hub.is_gliding() and frames < 600:
+		await process_frame
+		frames += 1
+	_check(not hub.is_gliding() and player.walker_position().distance_to(map.stand_point()) < 0.3, "and arrives at its mark (%d frames)" % frames)
+	await process_frame
+	_check(hub.near == map and map.active, "the map table lights up as the station you are at")
+	_check(hub.hub_text().contains("Map table"), "and the HUD names it")
+	_check(not hub.title_label.visible, "the title is gone once you have walked off")
+
+	# Restoration: what each cleansed chapter changes, within the light budget.
+	var fire: Node3D = hearth.get_node("Fire")
+	var cold: Node3D = hearth.get_node("Cold")
+	var restore: Node3D = hub.world.get_node("Restore")
+	var lit := []
+	var shown := []
+	for level in 4:
+		hub.set_restore(level)
+		lit.append(hub.lit_lights())
+		shown.append(hub.world.find_children("*", "MeshInstance3D", true, false).filter(func(m): return (m as Node3D).is_visible_in_tree()).size())
+		match level:
+			0: _check(cold.visible and not fire.visible and restore.get_node("RuinedRoof").visible and not restore.get_node("Mended").visible, "ruined: cold hearth, holes in the roof")
+			1: _check(fire.visible and not cold.visible and hearth.get_node("HearthLight").visible, "one chapter cleansed: the hearth burns")
+			2: _check(restore.get_node("Mended").visible and not restore.get_node("RuinedRoof").visible and restore.get_node("BrokenFeast").visible, "two: banners back, roof mended")
+			3: _check(restore.get_node("Feast").visible and not restore.get_node("BrokenFeast").visible, "three: the feast table is set")
+	_check(lit.max() <= hub.MAX_OMNI and lit[0] >= 1, "lights lit per step: %s (budget %d)" % [lit, hub.MAX_OMNI])
+	_check(shown.max() <= MESH_BUDGET, "hall meshes showing per step: %s (budget %d)" % [shown, MESH_BUDGET])
+	_check(hub.world.find_children("*", "Light3D", true, false).all(func(l): return not (l as Light3D).shadow_enabled), "no hall light casts shadows")
+	hub.set_restore(9)
+	_check(hub.restore_level == hub.MAX_RESTORE, "steps past the last are clamped")
+
+	# The practice ball: holing it counts nothing and it comes back to the tee.
+	hub.strokes = 2
+	hub._on_cup_body_entered(hub.ball)
+	_check(hub.is_holed, "the practice ball can be holed")
+	_check(String(hub._plain_glance()).contains("Free play"), "the cup is marked as Free play")
+	for i in int((hub.GREEN_RESET_TIME + 0.5) * 90):
+		await physics_frame
+	_check(not hub.is_holed and hub.strokes == 0 and hub.ball.global_position.distance_to(tee) < 0.3, "and it is back on the tee a moment later")
+
+	print("\n" + hub.report_text() + "\n")
+	await _close(hub)
+
+
+## Stations are meant to be dragged about in the editor: the green is built
+## where its station went, and the report follows.
+func _test_moved() -> void:
+	print("Stations moved")
+	var base := await _open()
+	var map_walk: float = base.report().filter(func(r): return r.id == "map")[0].walk
+	await _close(base)
+	var hub := await _open(func(h: Node):
+		var st := h.get_node("World/Stations")
+		(st.get_node("MapTable") as Node3D).position += Vector3(0, 0, 4.0)        # nearer the door
+		var g := st.get_node("PracticeGreen") as Node3D
+		g.position = Vector3(-4.3, 0, -2.7)                                       # off the grid, west aisle
+		g.rotation.y = PI + 0.2)                                                  # running south, not square
+	var g: Node3D = hub.station("green")
+	var tee: Vector3 = hub.hole.tee
+	_check(Vector2(tee.x - g.global_position.x, tee.z - g.global_position.z).length() < 0.02, "a moved green is built where its station went")
+	_check((hub.hole.cup - tee).normalized().dot(Vector3(0, 0, 1)) > 0.99, "turned to the nearest quarter turn (now running south)")
+	_check(absf(hub.world.position.x) <= 1.0 and absf(hub.world.position.z) <= 1.0, "the hall shifted to keep it on the grid (%.2f, %.2f)" % [hub.world.position.x, hub.world.position.z])
+	var row: Dictionary = hub.report().filter(func(r): return r.id == "map")[0]
+	_check(row.walk < map_walk - 2.0, "the map table's walk follows it (%.1f m, was %.1f)" % [row.walk, map_walk])
+	await _close(hub)
+
+
+## The VR player stands at the spawn looking down the hall (not at the ball).
+func _test_vr_spawn() -> void:
+	print("VR spawn")
+	var hub := await _open()
+	var vr: Node3D = VRP.new()
+	vr.game = hub
+	hub.add_child(vr)
+	await physics_frame
+	await physics_frame
+	var sp: Vector3 = hub.spawn_point
+	var head: Vector3 = vr.camera.global_position
+	_check(Vector2(head.x - sp.x, head.z - sp.z).length() < 0.05 and absf(vr.global_position.y - sp.y) < 0.05, "the headset is over the spawn, feet on the hall floor")
+	var look: Vector3 = -vr.camera.global_basis.z
+	look.y = 0
+	_check(look.normalized().dot(hub.spawn_dir) > 0.99, "facing down the hall")
+	_check(hub.leave_label() == "Flat menu", "the pause menu's last button reads Flat menu")
+	await _close(hub)
+
+
+func _test_menu() -> void:
+	print("Menu")
+	var menu: Node = load("res://menu.tscn").instantiate()
+	menu.force_vr = false
+	root.add_child(menu)
+	var b := menu.find_child("HubButton", true, false) as Button
+	_check(b != null and menu.has_method("open_hub"), "the flat menu has a Mead hall button")
+	_check(ResourceLoader.exists(menu.HUB_SCENE), "and the scene it opens exists")
+	menu.free()

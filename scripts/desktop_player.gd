@@ -187,6 +187,12 @@ var _walk_pitch := 0.0
 var _walk_look := false           # right button held: looking around
 var _walk_hint: Label
 var _walk_hint_t := 0.0
+## Eye height while walking. The hub raises it to standing height (a room is
+## read from head height; a green from low down).
+var walk_eye := WALK_EYE
+## A left click while walking goes back to the ball. The hub turns this off:
+## there a click picks a station to walk to.
+var walk_click_returns := true
 
 var _aim: MeshInstance3D
 var _aim_mat: StandardMaterial3D
@@ -279,6 +285,12 @@ func _ready() -> void:
 	game.ball.lipped_out.connect(func():
 		if _following:
 			start_slowmo())
+	# The hub: start on foot at its spawn, not at the ball.
+	var spawn: Vector3 = game.get("spawn_point") if game.get("spawn_point") != null else Vector3.INF
+	if spawn != Vector3.INF:
+		var dir: Vector3 = game.get("spawn_dir")
+		walk_place(spawn, atan2(-dir.x, -dir.z), 0.0, true)
+		_walk_hint_t = 0.0
 	_place_camera(0.0)
 
 
@@ -400,7 +412,7 @@ func _walk_input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			_walk_look = mb.pressed
-		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not options.visible:
+		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not options.visible and walk_click_returns:
 			end_walk()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and _walk_look:
@@ -692,6 +704,19 @@ func start_walk() -> void:
 	_walk_hint_t = WALK_HINT_TIME
 
 
+## Put the walker on floor point `at`, looking along `to_yaw` (starts a walk
+## when not walking). The hub uses it for its spawn and to glide to a station.
+## `snap` also puts the eye there at once instead of easing up or down to it.
+func walk_place(at: Vector3, to_yaw: float, to_pitch := WALK_PITCH, snap := false) -> void:
+	if not walking:
+		start_walk()
+	_walker = at
+	_walk_yaw = to_yaw
+	_walk_pitch = to_pitch
+	if snap:
+		_walk_eye_y = at.y + walk_eye
+
+
 func is_walking() -> bool:
 	return walking
 
@@ -752,7 +777,7 @@ func walker_position() -> Vector3:
 
 func _place_walk(delta: float) -> void:
 	# Steps and ramps lift the eye smoothly instead of in jumps.
-	var want := _walker.y + WALK_EYE
+	var want := _walker.y + walk_eye
 	_walk_eye_y = lerpf(_walk_eye_y, want, 1.0 - exp(-10.0 * delta)) if delta > 0.0 else want
 	var eye := Vector3(_walker.x, _walk_eye_y, _walker.z)
 	camera.global_transform = Transform3D(Basis.from_euler(Vector3(_walk_pitch, _walk_yaw, 0)), eye)

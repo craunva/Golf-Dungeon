@@ -47,6 +47,13 @@ var chapter: ChapterLayout = null
 var stage: ChapterStage = null
 ## Which of the chapter's holes is being played.
 var hole_index := 0
+## No rules: no hearts, rounds or stroke limit, the ball is just putted (the
+## hub's practice green, scripts/hub/hub.gd). Set before adding to the tree.
+var practice := false
+## Where the player starts on foot instead of at the ball (a floor point), and
+## the way they face: the hub's spawn. INF = at the ball as on any hole.
+var spawn_point := Vector3.INF
+var spawn_dir := Vector3.FORWARD
 
 var _hud_label: Label
 var _hud_3d: Label3D
@@ -104,7 +111,9 @@ func _ready() -> void:
 	add_child(player)
 
 	var session := NetSession.current(get_tree())
-	if session and session.in_play() and hole_data == null:
+	if practice:
+		combat = null
+	elif session and session.in_play() and hole_data == null:
 		combat = CombatPlay.new()
 		combat.session = session
 	else:

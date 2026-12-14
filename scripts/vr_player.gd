@@ -209,9 +209,13 @@ func _ready() -> void:
 	_build_vignette()
 	_build_toast()
 	_build_menu()
-	# Start beside the tee, facing the cup.
+	# Start beside the tee, facing the cup (the hub: on foot at its spawn).
 	await get_tree().process_frame
-	move_to_ball()
+	var spawn: Vector3 = game.get("spawn_point") if game and game.get("spawn_point") != null else Vector3.INF
+	if spawn != Vector3.INF:
+		stand_at(spawn, game.get("spawn_dir"))
+	else:
+		move_to_ball()
 
 
 ## Hearts on the club shaft (combat design doc: you see them while lining
@@ -375,13 +379,18 @@ func move_to_ball() -> void:
 		# Beside the ball on the putter side, looking down the line.
 		var side := to_cup.cross(Vector3.UP)   # player's right when facing the cup
 		stand = ball_pos + (side if putter_hand == right else -side) * WARP_SIDE_OFFSET
-	# Rotate the origin so the headset looks along `facing`, then shift it so
-	# the headset is over `stand`.
+	stand_at(Vector3(stand.x, ball_pos.y, stand.z), facing)
+
+
+## Put the player on floor point `stand`, the headset looking along `facing`:
+## the origin turns so the headset faces that way, then shifts so the headset
+## is over the point.
+func stand_at(stand: Vector3, facing: Vector3) -> void:
 	var head_yaw := camera.transform.basis.get_euler().y
 	var want_yaw := atan2(-facing.x, -facing.z)
 	rotation = Vector3(0, want_yaw - head_yaw, 0)
 	var cam_offset := global_basis * Vector3(camera.position.x, 0, camera.position.z)
-	global_position = Vector3(stand.x - cam_offset.x, ball_pos.y, stand.z - cam_offset.z)
+	global_position = Vector3(stand.x - cam_offset.x, stand.y, stand.z - cam_offset.z)
 	_last_head_local = to_local(head.global_position)
 
 
@@ -855,6 +864,8 @@ func _refresh_menu() -> void:
 		_menu_leave.text = "Leave the run"
 	else:
 		_menu_leave.text = "Choose another hole"
+	if game and game.has_method("leave_label"):
+		_menu_leave.text = game.leave_label()   # the hub
 
 
 ## A/X or the menu's Continue once the hole is over: what Enter does on desktop.

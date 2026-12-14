@@ -1,0 +1,23 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 5,
+  "id": "hub-practice-green",
+  "name": "Practice green",
+  "author": "",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 2,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-1,"r":0},
+    {"t":"straight","x":0,"y":0,"z":-2,"r":0},
+    {"t":"cup","x":0,"y":0,"z":-3,"r":0}
+  ],
+  "objects": [],
+  "open_edges": [],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}
