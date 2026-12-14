@@ -82,6 +82,11 @@ var blocked_extra := {}
 var near_extra := {}
 ## Play index -> height step its lowest floor must sit at (the surface).
 var ground_levels := {}
+## Play index -> height step the first hole of a dug-in mound sits at (the
+## surface minus MoundPlan.RISE_STEPS), and the cells every hole of that
+## group keeps off (all that's placed, grown so the mound never covers it).
+var dig_levels := {}
+var reserve := {}
 ## Built scenery per entry id (MoundBuilder.build results), kept while the
 ## run lasts so a mound is built once. Not in to_dict or copy.
 var scenery_built := {}
@@ -242,6 +247,8 @@ func plan_next(h: HoleData) -> Variant:
 	var dy: int = int(prev.cup_level) - _level_of(h.tee)
 	if ground_levels.has(placements.size()):
 		dy = int(ground_levels[placements.size()]) - _level_of(Vector3(0, h.min_floor_y(), 0))
+	elif dig_levels.has(placements.size()):
+		dy = int(dig_levels[placements.size()]) - _level_of(Vector3(0, h.min_floor_y(), 0))
 	var ways := tee_ways(t_cell, fwd, local_cells)
 	if ways.is_empty():
 		return null
@@ -293,6 +300,8 @@ func _search_spot(fit: Array, solid: Array, ways: Dictionary, t_cell: Vector2i) 
 			near[c] = true
 	walls.merge(blocked_extra)
 	near.merge(near_extra)
+	if _in_dug_group(placements.size()):
+		near.merge(reserve)
 	# Where the walk may start: free cells beside the last hole near its cup.
 	var exits := _exit_cells(prev, walls)
 	if exits.is_empty():
@@ -406,9 +415,12 @@ func _plan_arranged(h: HoleData, i: int) -> Variant:
 			if found == null:
 				return null
 			var o: Vector2i = found.o
-			b = Vector3i(o.x, int(prev.cup_level) - int(a.tee_level), o.y)
-			con = {"from": i - 1, "to": i, "level": int(prev.cup_level), "level_to": int(prev.cup_level),
+			var tee_to := int(ground_levels.get(i, prev.cup_level))
+			b = Vector3i(o.x, tee_to - int(a.tee_level), o.y)
+			con = {"from": i - 1, "to": i, "level": int(prev.cup_level), "level_to": tee_to,
 					"cells": found.path, "enter": found.enter, "exit": (a.tee_cell as Vector2i) + o}
+			if ground_levels.has(i):
+				_out_of_mound(con, int(ground_levels[i]))
 	elif not (a.walk as Dictionary).is_empty() and i > 0:
 		con = shift_walk(a.walk, b)
 		con.from = i - 1
@@ -478,18 +490,70 @@ func add(result: Dictionary) -> void:
 ## After hole `i` is kept: a mound round its group when it ends one, the
 ## surface when it is the hole after a mound.
 func _plan_scenery(i: int) -> void:
+	for gi in mound_groups.size():
+		var g: Array = mound_groups[gi]
+		if g.is_empty() or int(g[-1]) != i:
+			continue
+		var m := MoundPlan.plan_mound(self, g, hash([sources.get(g[0], ""), i]), gi)
+		if m.has("entry"):
+			# The walk in now goes round to the entrance and down its passage.
+			for con in connectors:
+				if int(con.to) == int(g[0]):
+					con.cells = m.entry.cells
+					con.ys = m.entry.ys
+					con.enter = m.entry.enter
+		scenery.append(m)
+		var b := MoundPlan.blocking(m)
+		blocked_extra.merge(b.blocked)
+		near_extra.merge(b.near)
+		ground_levels[i + 1] = int(m.ground_level)
+		reserve.clear()
+		# The outdoor hole before this mound waited for it: plan its surface now.
+		var k := int(g[0]) - 1
+		var before := _mound_ending(k - 1)
+		if k >= 0 and not before.is_empty():
+			scenery.append(MoundPlan.plan_surface(self, before, k, hash([before.seed, k]), m))
+		return
+	var m := _mound_ending(i - 1)
+	if m.is_empty():
+		return
+	var gi := _group_starting(i + 1)
+	if gi < 0:
+		scenery.append(MoundPlan.plan_surface(self, m, i, hash([m.seed, i])))
+		return
+	# The next group is dug in from this surface: its holes go RISE_STEPS
+	# below it, clear of everything placed so far (the surface waits for it).
+	dig_levels[i + 1] = int(ground_levels.get(i, m.ground_level)) - MoundPlan.RISE_STEPS
+	var used: Array = []
+	for p in placements:
+		used.append_array(p.cells)
+	for con in connectors:
+		used.append_array(con.cells)
+	for e in scenery:
+		if e.kind == "mound":
+			used.append_array(e.room + e.shell + e.get("dome", []))
+	reserve = MoundPlan._grow(used, MoundPlan.reserve_gap(gi))
+
+
+func _mound_ending(i: int) -> Dictionary:
+	for e in scenery:
+		if e.kind == "mound" and int(e.holes[-1]) == i:
+			return e
+	return {}
+
+
+func _group_starting(i: int) -> int:
+	for gi in mound_groups.size():
+		if not (mound_groups[gi] as Array).is_empty() and int(mound_groups[gi][0]) == i:
+			return gi
+	return -1
+
+
+func _in_dug_group(i: int) -> bool:
 	for g in mound_groups:
-		if not g.is_empty() and int(g[-1]) == i:
-			var m := MoundPlan.plan_mound(self, g, hash([sources.get(g[0], ""), i]))
-			scenery.append(m)
-			var b := MoundPlan.blocking(m)
-			blocked_extra.merge(b.blocked)
-			near_extra.merge(b.near)
-			ground_levels[i + 1] = int(m.ground_level)
-	for m in scenery:
-		if m.kind == "mound" and int(m.holes[-1]) == i - 1:
-			scenery.append(MoundPlan.plan_surface(self, m, i, hash([m.seed, i])))
-			return
+		if not (g as Array).is_empty() and int(g[0]) > 0 and i >= int(g[0]) and i <= int(g[-1]):
+			return true
+	return false
 
 
 ## Scenery entries to show while hole `i` is played (any of their holes is
@@ -637,6 +701,8 @@ func copy() -> ChapterLayout:
 	c.blocked_extra = blocked_extra.duplicate()
 	c.near_extra = near_extra.duplicate()
 	c.ground_levels = ground_levels.duplicate()
+	c.dig_levels = dig_levels.duplicate()
+	c.reserve = reserve.duplicate()
 	c.scenery = scenery.duplicate(true)
 	return c
 

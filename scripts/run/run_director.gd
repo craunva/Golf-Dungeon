@@ -83,6 +83,9 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 			var plan := chapter_def.arranged_plan()
 			if not plan.is_empty():
 				d.chapter.set_arranged(chapter_def.random_holes, plan)
+			# The random half in barrows (Casey, 2026-12-13): mound, outdoor
+			# hole, mound, outdoor hole, the chieftain's barrow.
+			d.chapter.mound_groups = MoundPlan.chain_groups(chapter_def.random_holes)
 		if mound:
 			var g: Array = []
 			for k in MOUND_HOLES:
@@ -205,7 +208,8 @@ func _needed(i: int) -> Array:
 		return [i]
 	var last := i + 1
 	for g in chapter.mound_groups:
-		if g.has(i) or g.has(i + 1):
+		# An outdoor hole's ground waits for the barrow dug in beside it.
+		if g.has(i) or g.has(i + 1) or int(g[0]) == i + 2:
 			last = maxi(last, int(g[-1]))
 	return range(i, last + 1)
 
@@ -326,6 +330,12 @@ func _wait_thread() -> void:
 func _process(delta: float) -> void:
 	if _thread and not _thread.is_alive() and _thread_index >= 0:
 		_wait_thread()   # the prefetched hole is ready: keep it
+		# A barrow needs its whole group before the next walk: keep going
+		# in the background rather than at the walk (a 3 s wait, 2026-12-13).
+		if chapter and state and not busy:
+			var k := chapter.size()
+			if (_needed(state.index + 1) as Array).has(k):
+				_prefetch(k)
 	if chapter and not chapter.scenery.is_empty():
 		_pump_scenery()
 	if next_in >= 0.0:

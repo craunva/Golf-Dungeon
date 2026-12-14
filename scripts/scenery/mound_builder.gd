@@ -22,6 +22,10 @@ extends PaletteMesher
 const LEAN := 0.5
 const FOOT_H := 0.9
 const TRI_CAP := 60000
+## Later mounds of a chain (rank 1, 2: chapter-sized holes) may run over
+## TRI_CAP, clutter still stopping by it: the finale's walls alone ran to
+## ~45k and a rank 1 mound to 61k (2026-12-13). GUESS budget.
+const RANK_TRI_CAP := [60000, 70000, 80000]
 const MAX_SET_PIECES := 6
 ## Crypt wall niches with a sleeping skeleton (CryptProps), at most this many
 ## a mound, on straight wall runs; chance per theme.
@@ -40,6 +44,10 @@ var hole_cells := {}      # cell -> bottom y of the hole's stone base
 var walk_cells := {}      # cell -> walkway top y
 var door := {}
 var entrance := {}
+## Cup height the exit walk leaves from (the passage roof clears it).
+var exit_y := 0.0
+## Place among the chapter's mounds (MoundPlan.RANK_*): later ones darker.
+var rank := 0
 var door_cells := {}
 var floor_y := 0.0
 var ceil_y := 3.0
@@ -88,6 +96,7 @@ static func build(p: Dictionary) -> Dictionary:
 		out.ceil_y = b.ceil_y
 		out.mids = p.mids
 		out.theme = p.theme
+		out.rank = int(p.get("rank", 0))
 	return out
 
 
@@ -126,7 +135,7 @@ static func make_node(built: Dictionary) -> Node3D:
 			l.name = name
 			var m := mood(built.theme)
 			l.light_color = m.light
-			l.light_energy = 2.8 if name == "MoundLight" else 1.8
+			l.light_energy = (2.8 if name == "MoundLight" else 1.8) * float(MoundPlan.RANK_LIGHT[clampi(int(built.get("rank", 0)), 0, 2)])
 			l.omni_range = 14.0
 			l.omni_attenuation = 1.0
 			l.shadow_enabled = false
@@ -167,8 +176,13 @@ func _mound() -> void:
 			walk_cells[w.cells[i]] = float(w.ys[i])
 	door = plan.door
 	entrance = plan.entrance
+	rank = clampi(int(plan.get("rank", 0)), 0, 2)
+	exit_y = float(plan.get("exit_y", plan.floor_y))
 	for c in door.get("cells", []):
 		door_cells[c] = true
+	if _open_entrance():
+		for c in entrance.cells:
+			door_cells[c] = true
 	floor_y = float(plan.floor_y)
 	ceil_y = float(plan.ceil_y)
 	ground_y = float(plan.ground_y)
@@ -181,7 +195,10 @@ func _mound() -> void:
 	_ceiling()
 	_terraces()
 	_door()
-	_entrance()
+	if _open_entrance():
+		_as_passage(entrance, _door)
+	else:
+		_entrance()
 	_tee_torches()
 	_props()
 	_floor()
@@ -190,8 +207,30 @@ func _mound() -> void:
 	_mound_colliders()
 
 
+static func tri_cap(rank_of: int) -> int:
+	return int(RANK_TRI_CAP[clampi(rank_of, 0, 2)])
+
+
 func _cell_of(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x / 2.0), roundi(p.z / 2.0))
+
+
+## A dug mound's way in is a passage like the door (not a sealed portal).
+func _open_entrance() -> bool:
+	return bool(entrance.get("open", false)) and not (entrance.get("cells", []) as Array).is_empty()
+
+
+## Run `f` (a door-passage function) for passage `p` instead of the door:
+## the walk at its room end is the room floor there.
+func _as_passage(p: Dictionary, f: Callable) -> Variant:
+	var was_door := door
+	var was_y := exit_y
+	door = p
+	exit_y = float(fh.get(p.cell, floor_y)) + MoundPlan.SINK
+	var out: Variant = f.call()
+	door = was_door
+	exit_y = was_y
+	return out
 
 
 ## Floor height at a point (the lowest floor outside the room).
@@ -306,6 +345,8 @@ func _opening(c: Vector2i, d: Vector2i) -> float:
 	if not door.is_empty() and door.cell == c and door.dir == d:
 		return _door_roof(0.0) - floor_y + 0.15
 	if not entrance.is_empty() and entrance.cell == c and entrance.dir == d:
+		if _open_entrance():
+			return float(_as_passage(entrance, func() -> float: return _door_roof(0.0))) - floor_y + 0.15
 		return 2.75
 	return 0.0
 
@@ -463,7 +504,7 @@ func _wall_torches() -> void:
 			if room.has(c + d) or _opening(c, d) > 0.0:
 				continue
 			n += 1
-			if n % 4 != 0 or niche_edges.has([c, d]):
+			if n % int(MoundPlan.RANK_TORCH_EVERY[rank]) != 0 or niche_edges.has([c, d]):
 				continue
 			var out := Vector3(d.x, 0, d.y)
 			var fc := float(fh[c])
@@ -563,7 +604,7 @@ func _door_floor(t: float) -> float:
 
 
 func _door_roof(t: float) -> float:
-	var walk_y := lerpf(float(plan.get("exit_y", floor_y)), ground_y + MoundPlan.SINK, clampf(t, 0.0, 1.0))
+	var walk_y := lerpf(exit_y, ground_y + MoundPlan.SINK, clampf(t, 0.0, 1.0))
 	return maxf(_door_floor(t) + 2.5, walk_y + 2.3)
 
 
@@ -676,10 +717,11 @@ func _free_spot(p: Vector3, r: float) -> bool:
 	var c := _cell_of(p)
 	if not room.has(c) or door_cells.has(c):
 		return false
-	if not door.is_empty() and c == door.cell and _dist_to_cell(p, c) < 0.01:
-		var e := Vector3(c.x * 2.0 + door.dir.x, 0, c.y * 2.0 + door.dir.y)
-		if Vector2(p.x - e.x, p.z - e.z).length() < 1.6 + r:
-			return false
+	for w in [door, entrance]:
+		if not (w as Dictionary).is_empty() and c == w.cell and _dist_to_cell(p, c) < 0.01:
+			var e := Vector3(c.x * 2.0 + w.dir.x, 0, c.y * 2.0 + w.dir.y)
+			if Vector2(p.x - e.x, p.z - e.z).length() < 1.6 + r:
+				return false
 	for dx in range(-2, 3):
 		for dz in range(-2, 3):
 			var q := c + Vector2i(dx, dz)
@@ -1145,7 +1187,9 @@ func _dome() -> void:
 	# the height rises steeply at the foot and flattens over the room.
 	var rise := maxf(ceil_y + 0.7, ground_y + 3.4) - ground_y
 	var cheek := {}   # cell -> minimum height beside the door passage
-	if not door.is_empty():
+	var cheeks := func() -> void:
+		if door.is_empty():
+			return
 		for i in (door.cells as Array).size():
 			var dc: Vector2i = door.cells[i]
 			var t := float(i + 1) / (door.cells as Array).size()
@@ -1153,6 +1197,9 @@ func _dome() -> void:
 				var side := Vector2i(door.dir.y, -door.dir.x) * s
 				if region.has(dc + side):
 					cheek[dc + side] = maxf(cheek.get(dc + side, -INF), _door_roof(t) + 0.35)
+	cheeks.call()
+	if _open_entrance():
+		_as_passage(entrance, cheeks)
 	var h := func(v: Vector2) -> float:
 		var s := 0.0
 		var top := -INF
@@ -1293,12 +1340,17 @@ func _mound_colliders() -> void:
 	for c: Vector2i in plan.shell:
 		if not door_cells.has(c):
 			boxes.append(["wall", Vector3(c.x * 2.0, floor_y + wh / 2.0, c.y * 2.0), Vector3(2.0, wh, 2.0)])
-	if not door.is_empty():
+	var passage_floor := func() -> void:
+		if door.is_empty():
+			return
 		for i in (door.cells as Array).size():
 			var c: Vector2i = door.cells[i]
 			var y := _door_floor((i + 0.5) / (door.cells as Array).size())
 			boxes.append(["floor", Vector3(c.x * 2.0, y - 0.1, c.y * 2.0), Vector3(2.0, 0.2, 2.0)])
-	if not entrance.is_empty():
+	passage_floor.call()
+	if _open_entrance():
+		_as_passage(entrance, passage_floor)
+	elif not entrance.is_empty():
 		var e := Vector3(entrance.cell.x * 2.0 + entrance.dir.x * 0.8, float(fh[entrance.cell]) + 1.2, entrance.cell.y * 2.0 + entrance.dir.y * 0.8)
 		boxes.append(["wall", e, Vector3(2.4, 2.4, 2.4)])
 
@@ -1330,16 +1382,15 @@ func _surface() -> void:
 	# floor in the door, the ground outside.
 	var mfloor := float(plan.mound_floor_y)
 	var below := func(c: Vector2i) -> float:
-		if mroom.has(c):
-			return INF   # the mound's own floor reaches the walk there
-		if door_cells.has(c):
-			return mfloor
+		if mroom.has(c) or door_cells.has(c):
+			return INF   # the mound's own floor / passage reaches the walk there
 		return ground_y
 	_causeways(plan.walks, below)
 	_ground()
 	_trees_and_stones()
 	ao = Callable()
-	_far_barrow()
+	if String(plan.get("next_mound", "")) == "":
+		_far_barrow()   # a hint of the next barrow (a real one stands there otherwise)
 
 
 func _ao_surface(p: Vector3, n: Vector3) -> float:

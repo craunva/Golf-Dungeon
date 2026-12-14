@@ -175,12 +175,21 @@ func _camera_outside() -> bool:
 ## Blend the inside mood (the nearest mound's theme) and the dusk outside
 ## onto main's environment (Scenery.apply_mood's keys).
 func _apply_mood() -> void:
+	# The mound round the hole being played, else any built one.
 	var theme_id := ""
+	var dark := 1.0
 	for id in scenery_nodes:
 		var b: Dictionary = layout.scenery_built.get(id, {})
-		if b.get("kind", "") == "mound":
+		if b.get("kind", "") != "mound":
+			continue
+		var here := (b.holes as Array).any(func(k): return int(k) == active)
+		if theme_id == "" or here:
 			theme_id = b.theme
+			dark = float(MoundPlan.RANK_LIGHT[clampi(int(b.get("rank", 0)), 0, 2)])
+		if here:
+			break
 	var a := MoundBuilder.mood(theme_id)
+	a.ambient_energy = float(a.ambient_energy) * dark
 	var o := MoundBuilder.mood("outdoor")
 	var t := clampf(_outside, 0.0, 1.0)
 	var parent := get_parent()

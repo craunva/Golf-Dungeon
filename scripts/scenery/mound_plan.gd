@@ -29,9 +29,35 @@ const SINK := 0.03
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 
 
+## How much bigger / darker a mound is by its place in the chapter (0, 1, 2:
+## the chieftain's barrow): room margin, wall torch spacing, light scale.
+const RANK_MARGIN := [1, 1, 1]
+const RANK_TORCH_EVERY := [4, 5, 6]
+const RANK_LIGHT := [1.0, 0.85, 0.72]
+
+
+## A chapter's barrow groups for `random` random holes: for 9, two holes in
+## a mound, one outdoors, two in a mound, one outdoors, three in the
+## chieftain's barrow (Casey, 2026-12-13). Other counts: none.
+static func chain_groups(random: int) -> Array:
+	if random == 9:
+		return [[0, 1], [3, 4], [6, 7, 8]]
+	return []
+
+
+## Cells a dug group's holes must keep away from everything already placed,
+## so the mound grown round them never covers it (room margin + shell + 1).
+static func reserve_gap(rank: int) -> int:
+	return int(RANK_MARGIN[clampi(rank, 0, 2)]) + SHELL + 1
+
+
 ## The mound round holes `group` (play indices, all placed in `layout`).
-## Returns the entry; the caller keeps it and its blocking cells.
-static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int) -> Dictionary:
+## `rank` is its place among the chapter's mounds. A group that doesn't start
+## the run is dug in from the surface: it gets an open entrance facing the
+## hole before it, and `entry` (cells, ys, enter) is the walk in, which the
+## layout puts on that connector. Returns the entry; the caller keeps it and
+## its blocking cells.
+static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int, rank := 0) -> Dictionary:
 	var hole_cells := {}      # cell -> [bottom y of that hole's stone base, hole index]
 	var walk := {}            # cell -> top y
 	var walks: Array = []     # [{cells, ys}] per walkway inside the group
@@ -62,7 +88,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int) -> 
 				walk[w.cells[i]] = w.ys[i]
 				top = maxf(top, float(w.ys[i]))
 	var floor_y := minf(floor_lo, green_lo) - SINK
-	var room := _grow(hole_cells.keys() + walk.keys(), MARGIN)
+	var room := _grow(hole_cells.keys() + walk.keys(), int(RANK_MARGIN[clampi(rank, 0, 2)]))
 	_fill_notches(room)
 	var shell := {}
 	for c in _grow(room.keys(), SHELL):
@@ -71,40 +97,174 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int) -> 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var last: Dictionary = layout.placements[group[-1]]
+	# A chain's mounds take the themes in turn from a run-wide start, so all differ.
+	var theme_i := rng.randi() % THEMES.size()
+	if layout.mound_groups.size() > 1:
+		theme_i = (absi(hash(layout.sources.get(0, ""))) + rank) % THEMES.size()
+	# The surface: the level the hole before this group stands on (all the
+	# chapter's outdoor ground is one level), else 2 steps over the lowest hole.
+	var ground_level := roundi(floor_lo / TileCatalog.STEP) + RISE_STEPS
+	if int(group[0]) > 0 and layout.ground_levels.has(int(group[0]) - 1):
+		ground_level = int(layout.ground_levels[int(group[0]) - 1])
 	var plan := {
 		"kind": "mound", "id": "mound%d" % group[0], "holes": group.duplicate(), "seed": seed_value,
-		"theme": THEMES[rng.randi() % THEMES.size()],
+		"theme": THEMES[theme_i],
 		"room": _sorted(room.keys()), "shell": _sorted(shell.keys()),
 		"plinths": _plinths(hole_cells), "walks": walks, "tees": tees, "mids": mids,
 		"floor_y": floor_y, "ceil_y": top + HEADROOM, "exit_y": layout.hole(group[-1]).cup.y,
-		"ground_level": roundi(floor_lo / TileCatalog.STEP) + RISE_STEPS,
-		"ground_y": (roundi(floor_lo / TileCatalog.STEP) + RISE_STEPS) * TileCatalog.STEP - SINK,
-		"door": {}, "entrance": {},
+		"ground_level": ground_level,
+		"ground_y": ground_level * TileCatalog.STEP - SINK,
+		"door": {}, "entrance": {}, "rank": rank,
 	}
 	plan.door = _pick_door(layout, room, shell, hole_cells, walk, last)
 	var first: Dictionary = layout.placements[group[0]]
-	plan.entrance = _pick_entrance(room, first, plan.door)
-	plan.dome = _sorted(_dome_cells(layout, room, shell, plan.door).keys())
+	var extra_used := {}
+	if int(group[0]) > 0:
+		var entry := _plan_entry(layout, group, room, shell, hole_cells, walk, plan.door, ground_level)
+		if not entry.is_empty():
+			plan.entrance = entry.entrance
+			plan.entry = entry.walk
+			for c in entry.walk.cells:
+				extra_used[c] = true
+			# The walk in, where it runs in the room, is one of the room's walks.
+			var inner := {"cells": [], "ys": [], "to": int(group[0])}
+			for i in (entry.walk.cells as Array).size():
+				if room.has(entry.walk.cells[i]):
+					inner.cells.append(entry.walk.cells[i])
+					inner.ys.append(entry.walk.ys[i])
+			plan.walks.append(inner)
+	else:
+		plan.entrance = _pick_entrance(room, first, plan.door)
+	plan.dome = _sorted(_dome_cells(layout, room, shell, plan.door, plan.entrance, extra_used).keys())
 	return plan
+
+
+## The open way into a dug mound and the walk in from the hole before it:
+## a straight passage `SHELL` cells long through the room edge nearest that
+## hole's cup (never the door), a walk round everything on the surface to
+## its mouth, down the passage, and across the room to the first tee.
+## {entrance: {cell, dir, cells (room side first)}, walk: {cells, ys, enter}}
+## or {} when there is no way (the old walk stays).
+static func _plan_entry(layout: ChapterLayout, group: Array, room: Dictionary, shell: Dictionary,
+		hole_cells: Dictionary, walk: Dictionary, door: Dictionary, ground_level: int) -> Dictionary:
+	var g0 := int(group[0])
+	var prev: Dictionary = layout.placements[g0 - 1]
+	var con := layout.connector_to(g0)
+	if con.is_empty():
+		return {}
+	var target: Vector2i = (con.cells as Array).back()
+	var blocked := hole_cells.duplicate()
+	for p in layout.placements:
+		for c in p.cells:
+			blocked[c] = true
+	for c in walk:
+		blocked[c] = true
+	for c in door.get("cells", []):
+		blocked[c] = true
+	var cup: Vector2i = prev.cup_cell
+	var options: Array = []
+	for c in room:
+		if hole_cells.has(c) or walk.has(c) or (not door.is_empty() and c == door.cell):
+			continue
+		for d in DIRS:
+			if room.has(c + d):
+				continue
+			var cells: Array = []
+			var ok := true
+			for s in range(1, SHELL + 2):
+				var q: Vector2i = c + d * s
+				if room.has(q) or blocked.has(q):
+					ok = false
+					break
+				if s <= SHELL:
+					cells.append(q)
+			for q in cells:
+				var side := Vector2i(-d.y, d.x)
+				if room.has(q + side) or room.has(q - side):
+					ok = false
+			if ok:
+				options.append([absi(c.x - cup.x) + absi(c.y - cup.y), c.x, c.y, d.x, d.y, cells])
+	options.sort()
+	# Outside: round every hole, the other walks and every mound's walls.
+	var outside := blocked.duplicate()
+	outside.merge(layout.blocked_extra)
+	for k in layout.connectors:
+		if int(k.to) != g0:
+			for c in k.cells:
+				outside[c] = true
+	for c in room:
+		outside[c] = true
+	for c in shell:
+		outside[c] = true
+	var exits := ChapterLayout._exit_cells(prev, outside)
+	var starts := {}
+	var enters := {}
+	for e in exits:
+		starts[e.cell] = e.cost
+		enters[e.cell] = e.enter
+	for o in options.slice(0, 12):
+		var c := Vector2i(o[1], o[2])
+		var d := Vector2i(o[3], o[4])
+		var pass_cells: Array = o[5]
+		var mouth: Vector2i = c + d * (SHELL + 1)
+		var out_path := ChapterLayout.find_path_to(starts, {mouth: 0.0}, outside)
+		if out_path.path.is_empty():
+			continue
+		var in_path := ChapterLayout.find_path_to({c: 0.0}, {target: 0.0}, _outside(room, hole_cells, []))
+		if in_path.path.is_empty():
+			continue
+		var cells: Array = []
+		cells.append_array(out_path.path)
+		var rev := pass_cells.duplicate()
+		rev.reverse()
+		cells.append_array(rev)
+		cells.append_array(in_path.path)
+		# Heights: the outside walk eases from the cup to the ground, the
+		# passage ramps down to the room floor, then on to the tee.
+		var n_out: int = out_path.path.size()
+		var y_cup := ChapterLayout.level_y(int(con.level))
+		var y_ground := ChapterLayout.level_y(ground_level)
+		var y_in := ChapterLayout.level_y(roundi(layout.hole(g0).min_floor_y() / TileCatalog.STEP))
+		var y_tee := ChapterLayout.level_y(int(con.get("level_to", con.level)))
+		var ys: Array = []
+		for k in n_out:
+			ys.append(lerpf(y_cup, y_ground, float(k + 1) / n_out))
+		for k in rev.size():
+			ys.append(lerpf(y_ground, y_in, float(k + 1) / (rev.size() + 1)))
+		var n_in: int = in_path.path.size()
+		for k in n_in:
+			ys.append(lerpf(y_in, y_tee, float(k) / maxf(1.0, n_in - 1)))
+		var typed: Array[Vector2i] = []
+		typed.assign(cells)
+		return {"entrance": {"cell": c, "dir": d, "cells": pass_cells, "open": true},
+				"walk": {"cells": typed, "ys": ys, "enter": enters[out_path.path[0]]}}
+	return {}
 
 
 ## Cells beyond the shell that the earth dome also covers: pockets between
 ## its lobes (so it reads as one barrow, not a ring of banks) and a one-cell
 ## apron for the slope to run out on. Kept off holes, walks and the ground
 ## in front of the door.
-static func _dome_cells(layout: ChapterLayout, room: Dictionary, shell: Dictionary, door: Dictionary) -> Dictionary:
-	var used := {}
+static func _dome_cells(layout: ChapterLayout, room: Dictionary, shell: Dictionary, door: Dictionary,
+		entrance: Dictionary = {}, extra_used: Dictionary = {}) -> Dictionary:
+	var used := extra_used.duplicate()
 	for p in layout.placements:
 		for c in p.cells:
 			used[c] = true
 	for con in layout.connectors:
 		for c in con.cells:
 			used[c] = true
-	var mouth := Vector2i(1 << 20, 0)
-	if not door.is_empty():
-		mouth = (door.cells as Array).back() + door.dir
+	var mouths: Array = []
+	for w in [door, entrance]:
+		if not (w as Dictionary).get("cells", []).is_empty():
+			mouths.append((w.cells as Array).back() + w.dir)
 	var free := func(c: Vector2i) -> bool:
-		return not used.has(c) and maxi(absi(c.x - mouth.x), absi(c.y - mouth.y)) > 1
+		if used.has(c):
+			return false
+		for m: Vector2i in mouths:
+			if maxi(absi(c.x - m.x), absi(c.y - m.y)) <= 1:
+				return false
+		return true
 	var region := room.merged(shell)
 	var dome := {}
 	# Close the outline (grow 2, shrink 2): bays up to 4 cells wide between
@@ -154,6 +314,8 @@ static func blocking(plan: Dictionary) -> Dictionary:
 	if not (plan.door as Dictionary).is_empty():
 		for c in plan.door.cells:
 			door[c] = true
+	for c in (plan.get("entrance", {}) as Dictionary).get("cells", []):
+		door[c] = true
 	var blocked := {}
 	for c in plan.shell + plan.get("dome", []):
 		if not door.has(c):
@@ -166,16 +328,28 @@ static func blocking(plan: Dictionary) -> Dictionary:
 
 ## The surface round the hole after a mound (`k`, just placed), and the walk
 ## out of the mound to it.
-static func plan_surface(layout: ChapterLayout, mound: Dictionary, k: int, seed_value: int) -> Dictionary:
+## `next` is the mound the hole after this one is in (dug in from this
+## surface), or {}: its walls and the walk into it join this ground.
+static func plan_surface(layout: ChapterLayout, mound: Dictionary, k: int, seed_value: int, next: Dictionary = {}) -> Dictionary:
 	var h: HoleData = layout.hole(k)
 	var cells: Array = layout.placements[k].cells
 	var walks: Array = []
 	var con := layout.connector_to(k)
 	if not con.is_empty():
 		walks.append(_walk_of(con))
+	var mcells: Array = mound.room + mound.shell
+	var mroom: Array = mound.room.duplicate()
+	var dcells: Array = (mound.door.get("cells", []) as Array).duplicate()
+	if not next.is_empty():
+		mcells = mcells + next.room + next.shell
+		mroom.append_array(next.room)
+		dcells.append_array((next.get("entrance", {}) as Dictionary).get("cells", []))
+		var out := layout.connector_to(k + 1)
+		if not out.is_empty():
+			walks.append(_walk_of(out))
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for c in cells + mound.room + mound.shell:
+	for c in cells + mcells:
 		lo = lo.min(Vector2(c))
 		hi = hi.max(Vector2(c))
 	var sum := Vector3.ZERO
@@ -185,9 +359,9 @@ static func plan_surface(layout: ChapterLayout, mound: Dictionary, k: int, seed_
 		"kind": "surface", "id": "surface%d" % k, "holes": [k], "seed": seed_value,
 		"ground_y": h.min_floor_y() - SINK,
 		"hole_cells": _sorted(cells), "walks": walks,
-		"mound_cells": _sorted(mound.room + mound.shell), "mound_id": mound.id,
-		"mound_room": mound.room.duplicate(), "mound_floor_y": mound.floor_y,
-		"door_cells": (mound.door.get("cells", []) as Array).duplicate(),
+		"mound_cells": _sorted(mcells), "mound_id": mound.id, "next_mound": next.get("id", ""),
+		"mound_room": mroom, "mound_floor_y": mound.floor_y,
+		"door_cells": dcells,
 		"lo": Vector2i(lo), "hi": Vector2i(hi),
 		"tees": [{"pos": h.tee, "dir": h.tee_direction(), "cell": layout.placements[k].tee_cell, "hole": k}],
 		"mids": {k: Vector3(sum.x / cells.size(), max_floor_y(h), sum.z / cells.size())},
