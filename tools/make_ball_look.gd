@@ -32,6 +32,9 @@ func _initialize() -> void:
 	print("fire baked in ", Time.get_ticks_msec() - t, " ms")
 	var fe := ResourceSaver.save(ImageTexture.create_from_image(fire), BallFire.FIRE_PATH, ResourceSaver.FLAG_COMPRESS)
 	print("saved ", BallFire.FIRE_PATH, " err ", fe)
+	var fl := ResourceSaver.save(ImageTexture.create_from_image(BallFire.bake_flame()), BallFire.FLAME_PATH, ResourceSaver.FLAG_COMPRESS)
+	print("saved ", BallFire.FLAME_PATH, " err ", fl)
+	fe = fe if fe != OK else fl
 	var letters := BallFire.bake_letters()
 	if letters:
 		var le := ResourceSaver.save(ImageTexture.create_from_image(letters), BallFire.LETTERS_PATH, ResourceSaver.FLAG_COMPRESS)

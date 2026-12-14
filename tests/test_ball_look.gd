@@ -327,7 +327,10 @@ func _test_fire() -> void:
 	var corona := m.next_pass as ShaderMaterial
 	_check(corona != null and corona.shader.code.contains("blend_add") and corona.shader.code.contains("shadows_disabled"),
 		"one additive flame pass round the edge")
-	_check(ResourceLoader.exists(BallFire.FIRE_PATH) and ResourceLoader.exists(BallFire.LETTERS_PATH), "fire map and lettering are in the project")
+	_check(ResourceLoader.exists(BallFire.FIRE_PATH) and ResourceLoader.exists(BallFire.LETTERS_PATH)
+		and ResourceLoader.exists(BallFire.FLAME_PATH), "fire map, flame noise and lettering are in the project")
+	_check(m.shader.code.contains("blend_premul_alpha") and not m.shader.code.contains("screen_texture"), "see-through fire without reading the screen")
+	_check(corona.get_shader_parameter("flame_noise") == BallFire.flame_texture(), "the tongues use the tileable flame noise")
 	var img := BallFire.fire_texture().get_image()
 	_check(img.get_width() == BallFire.W and img.get_height() == BallFire.H and img.has_mipmaps(), "fire map size and mipmaps")
 	img.clear_mipmaps()
