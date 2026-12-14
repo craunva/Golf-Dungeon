@@ -35,6 +35,8 @@ const STYLES := [
 	{"name": "Red stripe", "color": Color(0.85, 0.12, 0.12), "stripe": true},
 	{"name": "Blue stripe", "color": Color(0.15, 0.35, 0.92), "stripe": true},
 	{"name": "Pink stripe", "color": Color(0.95, 0.38, 0.68), "stripe": true},
+	# Wood with knots and white jewels (BallWood), Casey 2026-12-14.
+	{"name": "Jewelled oak", "color": Color(0.8, 0.58, 0.34), "stripe": false, "wood": true},
 ]
 const STRIPE_HALF := 0.25
 ## Saved in user://settings.cfg [display] ball_style, next to the trail switch.
@@ -94,6 +96,20 @@ static func material(i := -1) -> StandardMaterial3D:
 	mat.roughness = 0.35
 	mat.emission_enabled = true
 	mat.emission_energy_multiplier = 0.25
+	if st.get("wood", false):
+		var tex := BallWood.albedo_texture()
+		mat.albedo_texture = tex
+		mat.roughness = 1.0
+		mat.roughness_texture = tex
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_ALPHA
+		mat.emission_texture = tex
+		mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		mat.emission = Color.WHITE
+		mat.emission_energy_multiplier = 0.2
+		mat.normal_enabled = true
+		mat.normal_texture = BallWood.normal_texture()
+		_mats[k] = mat
+		return mat   # no dimples: the wood has its own normal map
 	if st.stripe:
 		var tex := stripe_texture(st.color)
 		mat.albedo_texture = tex
