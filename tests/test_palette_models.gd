@@ -41,7 +41,8 @@ const HALL_MAX_TRIS := 45000
 ## stays small, and sits on the ground (no part under the floor).
 const HUB_PROPS := {"table_head": 2000, "table_part1": 1500, "table_part2": 1500, "table_wreck1": 800,
 		"table_wreck2": 800, "table_second": 2200, "hearth": 2000, "hearth_cold": 600, "hearth_fire": 1200,
-		"mead_barrels": 2500, "hall_floor": 4000}
+		"mead_barrels": 2500, "hall_floor": 4000, "continue_stone": 500, "guest_stone": 500, "challenge_board": 2000,
+		"cosmetics": 3000, "options_post": 1200, "hall_torches": 1500, "hall_banners": 3500}
 
 
 func _test_hub_props() -> void:
@@ -56,7 +57,8 @@ func _test_hub_props() -> void:
 		var low := INF
 		for v: Vector3 in m.pos:
 			low = minf(low, v.y)
-		_check(low > -0.08, "%s sits on the floor (lowest %.3f)" % [name, low])
+		# standing stones are set up to 0.12 m into the earth
+		_check(low > -0.15, "%s sits on the floor (lowest %.3f)" % [name, low])
 	print("  hub props: %d triangles" % total)
 
 
