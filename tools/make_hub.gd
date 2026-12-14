@@ -286,6 +286,8 @@ static func has_model(name: String) -> bool:
 ## Copy a Blender model (PaletteModels) into the mesh being built: its baked
 ## ambient occlusion is the vertex colour, as PaletteMesher.model does.
 func _model(xf: Transform3D, name: String) -> bool:
+	if not has_model(name):
+		return false
 	var m := PaletteModels.arrays(name)
 	if m.is_empty():
 		return false
@@ -331,14 +333,17 @@ func _hall() -> void:
 
 ## What stays code-built either way: barrels, the door torch brackets, the floor.
 func _hall_extras() -> void:
-	_mead_barrels(Vector3(-W / 2.0 + 0.5, 0, 4.9))
+	var barrels := Vector3(-W / 2.0 + 0.5, 0, 4.9)
+	if not _model(Transform3D(Basis.IDENTITY, barrels), "mead_barrels"):
+		_mead_barrels(barrels)
 	# Unlit torch brackets by the door (their flames come back with the banners).
 	for sx: float in TORCH_X:
 		var p := Vector3(sx, 1.9, L / 2.0 - 0.3)
 		box(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.55, -0.12)), Vector3(0.1, 0.08, 0.16), "iron", 1)
 		box(Transform3D(Basis(Vector3.RIGHT, -0.32), p - Vector3(0, 0.3, -0.06)), Vector3(0.06, 0.5, 0.06), "wood_dark", 1)
 		lathe(Transform3D(Basis.IDENTITY, p - Vector3(0, 0.12, 0)), [Vector2(0.03, 0.0), Vector2(0.11, 0.12), Vector2(0.12, 0.14), Vector2(0.0, 0.14)], "iron", 6)
-	_hall_floor()
+	if not _model(Transform3D.IDENTITY, "hall_floor"):
+		_hall_floor()
 
 
 ## Mead barrels against a wall: three standing, one lying on a cradle with a tap.
@@ -635,10 +640,12 @@ func _hearth_station(parent: Node) -> void:
 	var s := _station(parent, "Hearth", "hearth", "Hearth and\nready ring",
 			"Everyone stands in the gold ring to start.\nGuests arrive here. The host chooses.",
 			Vector3(0, 0, HEARTH_Z), 0.0, Vector3(0, 0, RING), 1.0, 2.5, RING)
-	for i in 12:
-		var a := TAU * i / 12.0
-		rock(Transform3D(Basis(Vector3.UP, a), Vector3(cos(a) * 0.9, -0.02, sin(a) * 0.9)), rng.randf_range(0.2, 0.3), 0.23, "stone", 1.0, 0.6, 6, 2)
-	face([Vector3(-0.7, 0.02, -0.7), Vector3(0.7, 0.02, -0.7), Vector3(0.7, 0.02, 0.7), Vector3(-0.7, 0.02, 0.7)], Vector3.UP, "paint_black", 2)
+	# A long hearth with a cauldron on its tripod (Blender), else a ring of rocks.
+	if not _model(Transform3D.IDENTITY, "hearth"):
+		for i in 12:
+			var a := TAU * i / 12.0
+			rock(Transform3D(Basis(Vector3.UP, a), Vector3(cos(a) * 0.9, -0.02, sin(a) * 0.9)), rng.randf_range(0.2, 0.3), 0.23, "stone", 1.0, 0.6, 6, 2)
+		face([Vector3(-0.7, 0.02, -0.7), Vector3(0.7, 0.02, -0.7), Vector3(0.7, 0.02, 0.7), Vector3(-0.7, 0.02, 0.7)], Vector3.UP, "paint_black", 2)
 	# The gold ready ring.
 	var n := 44
 	for i in n:
@@ -649,23 +656,25 @@ func _hearth_station(parent: Node) -> void:
 
 	# Cold until the first chapter is cleansed: charred logs, ash, a wisp of
 	# the corruption that put it out.
-	for i in 4:
-		var a := TAU * i / 4.0 + 0.5
-		box(Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12)), Vector3(cos(a) * 0.2, 0.09, sin(a) * 0.2)), Vector3(0.12, 0.12, 0.8), "paint_black", 1)
-	for i in 5:
-		blob(Transform3D(Basis.IDENTITY, Vector3(rng.randf_range(-0.45, 0.45), 0.05, rng.randf_range(-0.45, 0.45))), rng.randf_range(0.1, 0.18), "stone", 0.45, 5)
+	if not _model(Transform3D.IDENTITY, "hearth_cold"):
+		for i in 4:
+			var a := TAU * i / 4.0 + 0.5
+			box(Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12)), Vector3(cos(a) * 0.2, 0.09, sin(a) * 0.2)), Vector3(0.12, 0.12, 0.8), "paint_black", 1)
+		for i in 5:
+			blob(Transform3D(Basis.IDENTITY, Vector3(rng.randf_range(-0.45, 0.45), 0.05, rng.randf_range(-0.45, 0.45))), rng.randf_range(0.1, 0.18), "stone", 0.45, 5)
 	for p: Vector3 in [Vector3(0.5, 0.02, 0.35), Vector3(-0.42, 0.02, -0.3)]:
 		_mushroom(p, 0.07)
 	var cold := _mesh_node(s, "Cold", _take("hearth_cold"))
 	cold.set_meta("restore_until", 1)
 
 	# Burning from then on.
-	for i in 5:
-		var a := TAU * i / 5.0 + 0.3
-		var foot := Vector3(cos(a) * 0.5, 0.05, sin(a) * 0.5)
-		_beam(foot, Vector3(0, 0.5, 0), 0.11, 0.11, "wood_dark", 2)
-	for i in 8:
-		blob(Transform3D(Basis.IDENTITY, Vector3(rng.randf_range(-0.45, 0.45), 0.04, rng.randf_range(-0.4, 0.4))), rng.randf_range(0.05, 0.09), "ember", 0.5, 5)
+	if not _model(Transform3D.IDENTITY, "hearth_fire"):
+		for i in 5:
+			var a := TAU * i / 5.0 + 0.3
+			var foot := Vector3(cos(a) * 0.5, 0.05, sin(a) * 0.5)
+			_beam(foot, Vector3(0, 0.5, 0), 0.11, 0.11, "wood_dark", 2)
+		for i in 8:
+			blob(Transform3D(Basis.IDENTITY, Vector3(rng.randf_range(-0.45, 0.45), 0.04, rng.randf_range(-0.4, 0.4))), rng.randf_range(0.05, 0.09), "ember", 0.5, 5)
 	flame(Vector3(0, 0.08, 0), 0.8, 0.58, 0.0)
 	flame(Vector3(0.22, 0.05, 0.1), 0.5, 0.3, 0.0)
 	flame(Vector3(-0.2, 0.05, -0.08), 0.55, 0.34, 0.0)
@@ -779,6 +788,9 @@ func _map_table(parent: Node) -> void:
 func _table_part(z0: float, z1: float, trestles: Array, cx := 0.0) -> void:
 	var mid := (z0 + z1) / 2.0
 	var span := absf(z0 - z1)
+	if _model(Transform3D(Basis.IDENTITY, Vector3(cx, 0, 0)), _table_model(z0, cx)):
+		shadow_box(Vector3(cx, 0, mid), Vector2(1.5, span / 2.0), 0.35)
+		return
 	box(Transform3D(Basis.IDENTITY, Vector3(cx, TABLE_H - 0.04, mid)), Vector3(TABLE_W, 0.08, span - 0.02), "wood", rng.randi_range(0, 2))
 	for z: float in trestles:
 		box(Transform3D(Basis.IDENTITY, Vector3(cx, (TABLE_H - 0.08) / 2.0, z)), Vector3(TABLE_W - 0.2, TABLE_H - 0.08, 0.1), "wood_dark", 1)
@@ -789,6 +801,15 @@ func _table_part(z0: float, z1: float, trestles: Array, cx := 0.0) -> void:
 	for side: float in [-1.0, 1.0]:
 		box(Transform3D(Basis.IDENTITY, Vector3(cx + side * BENCH_X, 0.42, mid)), Vector3(0.34, 0.07, span - 0.04), "wood", 2)
 	shadow_box(Vector3(cx, 0, mid), Vector2(1.5, span / 2.0), 0.35)
+
+
+## The Blender model of the table stretch starting at z0 (tools/blender/hub_props.py).
+func _table_model(z0: float, cx: float) -> String:
+	if cx != 0.0:
+		return "table_second"
+	if is_zero_approx(z0):
+		return "table_head"
+	return "table_part1" if absf(z0 - float(TABLE_PARTS[1][0])) < 0.01 else "table_part2"
 
 
 ## Walk blockers for that stretch: the table and both benches.
@@ -805,6 +826,9 @@ func _table_cols(parent: Node3D, z0: float, z1: float, cx := 0.0) -> void:
 func _table_wreck(z0: float, z1: float) -> void:
 	var mid := (z0 + z1) / 2.0
 	var span := absf(z0 - z1)
+	if _model(Transform3D.IDENTITY, _table_model(z0, 0.0).replace("part", "wreck")):
+		_snow(Vector3(rng.randf_range(-0.3, 0.3), 0.0, mid), 0.6)
+		return
 	for i in 3:
 		var p := Vector3(rng.randf_range(-0.4, 0.4), 0.05 + i * 0.03, mid + rng.randf_range(-span * 0.25, span * 0.25))
 		box(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.35, 0.35)) * Basis(Vector3.BACK, rng.randf_range(-0.12, 0.12)), p), Vector3(0.34, 0.05, span * rng.randf_range(0.6, 0.9)), "wood", 2)

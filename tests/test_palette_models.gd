@@ -21,6 +21,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_runestone()
 	_test_hall()
+	_test_hub_props()
 	_test_mesher()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -36,6 +37,28 @@ func _check(ok: bool, what: String) -> void:
 ## prop, the hall's size, a budget the Quest can carry, and the roof patch
 ## that covers the ruined holes.
 const HALL_MAX_TRIS := 45000
+## The hall furniture and floor (tools/blender/hub_props.py): each loads,
+## stays small, and sits on the ground (no part under the floor).
+const HUB_PROPS := {"table_head": 2000, "table_part1": 1500, "table_part2": 1500, "table_wreck1": 800,
+		"table_wreck2": 800, "table_second": 2200, "hearth": 2000, "hearth_cold": 600, "hearth_fire": 1200,
+		"mead_barrels": 2500, "hall_floor": 4000}
+
+
+func _test_hub_props() -> void:
+	var total := 0
+	for name: String in HUB_PROPS:
+		var m := PaletteModels.arrays(name)
+		_check(not m.is_empty(), "%s.glb loads" % name)
+		if m.is_empty():
+			continue
+		total += m.tris
+		_check(m.tris <= int(HUB_PROPS[name]), "%s in budget (%d of %d)" % [name, m.tris, HUB_PROPS[name]])
+		var low := INF
+		for v: Vector3 in m.pos:
+			low = minf(low, v.y)
+		_check(low > -0.08, "%s sits on the floor (lowest %.3f)" % [name, low])
+	print("  hub props: %d triangles" % total)
+
 
 
 func _test_hall() -> void:

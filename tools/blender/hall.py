@@ -201,7 +201,7 @@ def log(p, base, top_y, r0, r1, key="wood", tone=1, bands=(), sides=8):
     return p.loft(rings, mats)
 
 
-def stone(p, centre, size, out, tone, key="stone", moss_top=False):
+def stone(p, centre, size, out, tone, key="stone", moss_top=False, depth=None):
     """A field stone in a dry wall, seen from one side: an irregular outline
     (corners knocked off by different amounts), a domed face, bevels back to
     the wall. `out` is the wall's inward normal."""
@@ -222,7 +222,7 @@ def stone(p, centre, size, out, tone, key="stone", moss_top=False):
         pts += [a, b] if cx * cy > 0 else [b, a]
     # order counter-clockwise starting bottom-right
     pts = sorted(pts, key=lambda q: math.atan2(q.y, q.x))
-    depth = min(w, h) * rng.uniform(0.25, 0.4)
+    depth = min(w, h) * rng.uniform(0.25, 0.4) if depth is None else depth
 
     def pt(q, dz):
         return tuple(c + side * (q.x + rng.uniform(-0.008, 0.008)) + up * (q.y + rng.uniform(-0.008, 0.008)) + n * dz)
@@ -676,10 +676,11 @@ def build():
     return shell.finish(), patch.finish()
 
 
-shell_obj, patch_obj = build()
-if bpy.app.background or "--export" in args:
-    out = os.path.join(palette.ROOT, "assets", "blender")
-    palette.export(shell_obj, os.path.join(out, "hall_shell.glb"), rays=24, reach=0.9)
-    palette.export(patch_obj, os.path.join(out, "hall_roof_patch.glb"), rays=24, reach=0.9)
-if "--blend" in args:
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.path.dirname(__file__), "hall.blend"))
+if __name__ == "__main__":
+    shell_obj, patch_obj = build()
+    if bpy.app.background or "--export" in args:
+        out = os.path.join(palette.ROOT, "assets", "blender")
+        palette.export(shell_obj, os.path.join(out, "hall_shell.glb"), rays=24, reach=0.9)
+        palette.export(patch_obj, os.path.join(out, "hall_roof_patch.glb"), rays=24, reach=0.9)
+    if "--blend" in args:
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.path.dirname(__file__), "hall.blend"))
