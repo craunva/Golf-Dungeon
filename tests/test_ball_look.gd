@@ -115,12 +115,12 @@ func _test_balls() -> void:
 
 
 func _test_styles() -> void:
-	_check(BallLook.STYLES.size() == 12 and BallLook.style == 0, "12 styles, white by default")
+	_check(BallLook.STYLES.size() == 13 and BallLook.style == 0, "13 styles, white by default")
 	var solid := 0
 	var striped := 0
 	for i in BallLook.STYLES.size():
 		var st: Dictionary = BallLook.STYLES[i]
-		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false) or st.get("garden", false) or st.get("snow", false):
+		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false) or st.get("garden", false) or st.get("snow", false) or st.get("fish", false):
 			continue
 		if st.stripe:
 			striped += 1
@@ -132,7 +132,7 @@ func _test_styles() -> void:
 		same = same and BallLook.STYLES[1 + i].color == BallLook.STYLES[4 + i].color
 	_check(same, "the stripes use the same three colours")
 	for i in BallLook.STYLES.size():
-		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false) or BallLook.STYLES[i].get("garden", false) or BallLook.STYLES[i].get("snow", false):
+		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false) or BallLook.STYLES[i].get("garden", false) or BallLook.STYLES[i].get("snow", false) or BallLook.STYLES[i].get("fish", false):
 			continue
 		var m: StandardMaterial3D = BallLook.material(i)
 		if not (m.normal_enabled and m.normal_texture == BallLook.normal_texture()):
@@ -143,6 +143,7 @@ func _test_styles() -> void:
 	_test_fire()
 	_test_garden()
 	_test_snow()
+	_test_fish()
 
 	# The stripe's share of the ball's surface: texel rows weighted by area.
 	var img := ((BallLook.material(4) as StandardMaterial3D).albedo_texture as Texture2D).get_image()
@@ -455,4 +456,48 @@ func _test_snow() -> void:
 	_check(ball._look_extra is BallSnow and ball._look_extra.get_child_count() == 2, "picking it puts the scene and snow in the ball")
 	BallLook.set_style(0)
 	_check(ball._look_extra == null, "another style takes them out")
+	ball.free()
+
+
+## The goldfish (Casey, 2026-12-14): upright whatever the ball does, swims
+## the way the ball travels, and circles slowly once the ball is still.
+func _test_fish() -> void:
+	var fi := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("fish", false):
+			fi = i
+	_check(fi >= 0, "there is a goldfish ball")
+	if fi < 0:
+		return
+	var m := BallLook.material(fi) as ShaderMaterial
+	_check(m == BallFish.material() and m.get_shader_parameter("clarity") == 1.0
+		and m.get_shader_parameter("dimples") == BallLook.normal_texture(), "its water is the water ball's shader, clearer")
+	var far := 0.0
+	for v: Vector3 in BallFish.fish_mesh(GolfBall.RADIUS).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		far = maxf(far, Vector2(v.x, v.z).length())
+	_check(far + BallFish.CIRCLE_R * GolfBall.RADIUS < GolfBall.RADIUS * 1.0, "the fish fits inside the ball while circling")
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(fi)
+	var f := ball._look_extra as BallFish
+	_check(f != null and f.top_level, "picking it puts a fish in the ball that ignores the ball's turn")
+	ball.rotation = Vector3(1.2, 0.3, 2.0)
+	var dt := 1.0 / 60.0
+	for k in 60:
+		f.step(Vector3(1.5 * k * dt, 0, 0), dt)
+	var fwd := -f.global_transform.basis.z
+	_check(fwd.dot(Vector3.RIGHT) > 0.95, "rolling along +x, the fish swims along +x (%.2f)" % fwd.dot(Vector3.RIGHT))
+	_check(f.global_transform.basis.y.dot(Vector3.UP) > 0.999, "and stays upright though the ball is turned")
+	_check(f.calm < 0.1, "it isn't calm while the ball moves")
+	var o0 := f.orbit
+	for k in 360:
+		f.step(Vector3(1.5, 0, 0), dt)
+	_check(f.calm > 0.99, "six seconds after the ball stops it is calm")
+	var off := f.global_position - Vector3(1.5, 0, 0)
+	_check(absf(Vector2(off.x, off.z).length() - BallFish.CIRCLE_R * f.radius) < f.radius * 0.03, "and swims round a circle")
+	_check(f.orbit > o0 and f.orbit - o0 < 2.0, "slowly (%.2f rad in six seconds)" % (f.orbit - o0))
+	var tangent := Vector3(-sin(f.orbit), 0, cos(f.orbit))
+	_check((-f.global_transform.basis.z).dot(tangent) > 0.9, "heading along the circle")
+	BallLook.set_style(0)
+	_check(ball._look_extra == null, "another style takes the fish out")
 	ball.free()

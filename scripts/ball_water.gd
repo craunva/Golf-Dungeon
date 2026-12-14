@@ -45,6 +45,8 @@ uniform float bubble_depth = 0.6;
 uniform float swirl_speed = 0.025;
 uniform float bubble_speed = -0.04;
 uniform float dimple_strength = 1.4;
+// 1 makes the water clearer, for a ball with something inside (the goldfish).
+uniform float clarity = 0.0;
 
 varying vec3 obj_pos;
 varying vec3 obj_cam;
@@ -90,7 +92,7 @@ void fragment() {
 	vec3 water = mix(shallow, deep, smoothstep(0.2, 1.0, 1.0 - facing));
 	vec3 col = water + vec3(0.75, 0.92, 1.0) * swirl * 0.8 + vec3(0.8, 0.95, 1.0) * (bub.x * 0.6 + bub.y);
 	ALBEDO = mix(col, vec3(0.85, 0.95, 1.0), fres * 0.6);
-	ALPHA = clamp(0.5 + fres * 0.5 + swirl * 0.25 + bub.x * 0.4 + bub.y * 0.5, 0.0, 1.0);
+	ALPHA = clamp(mix(0.5, 0.2, clarity) + fres * 0.5 + (swirl * 0.25 + bub.x * 0.4 + bub.y * 0.5) * (1.0 - 0.5 * clarity), 0.0, 1.0);
 	ROUGHNESS = 0.04;
 	SPECULAR = 0.8;
 	METALLIC = 0.0;

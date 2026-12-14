@@ -140,7 +140,7 @@ void vertex() {
 void fragment() {
 	// A round white flake (Casey: bigger, plain white).
 	float d = length(corner);
-	ALBEDO = vec3(0.97, 0.99, 1.0);
+	ALBEDO = vec3(1.0);
 	ALPHA = 1.0 - smoothstep(0.55, 1.0, d);
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 }
