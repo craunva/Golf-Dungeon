@@ -75,6 +75,8 @@ var restore_level := 0
 var near: Node3D = null
 var title_label: Label3D
 var _glide := {}
+var _walls: StaticBody3D
+var _restore_bodies: Array = []
 
 
 func _ready() -> void:
@@ -179,6 +181,28 @@ func _prepare_scenery() -> void:
 	Scenery.prepare(hall)
 	var floors := hall.get_node("SceneryFloor") as StaticBody3D
 	var walls := hall.get_node("SceneryWalls") as StaticBody3D
+	var inv0 := hall.global_transform.affine_inverse()
+	# Blockers that come and go with the restoration (the long table's parts,
+	# the second table) get a body each, switched by set_restore.
+	for n in world.find_children("*", "Node3D", true, false):
+		if not is_instance_valid(n) or not (n.has_meta("restore_from") or n.has_meta("restore_until")):
+			continue
+		if not n.get_children().any(func(c): return c.has_meta("collide_only")):
+			continue
+		var body := StaticBody3D.new()
+		body.name = "Restore" + String(n.name)
+		body.collision_layer = Scenery.WALL_LAYER
+		body.collision_mask = 0
+		for key in ["restore_from", "restore_until"]:
+			if n.has_meta(key):
+				body.set_meta(key, n.get_meta(key))
+		hall.add_child(body)
+		Scenery._collide(n, inv0 * (n as Node3D).global_transform, body, body)
+		for c in n.get_children():
+			if c.has_meta("collide_only"):
+				n.remove_child(c)
+				c.free()
+		_restore_bodies.append(body)
 	# Stations carry their own blockers (marked boxes), so they move with them.
 	var inv := hall.global_transform.affine_inverse()
 	for s in stations:
@@ -189,15 +213,34 @@ func _prepare_scenery() -> void:
 			n.free()
 	for l in world.find_children("*", "Light3D", true, false):
 		(l as Light3D).shadow_enabled = false
+	_walls = walls
+	_build_nav()
+
+
+## The walk grid from the hall's walls and whichever restoration blockers
+## stand now.
+func _build_nav() -> void:
 	var boxes := []
-	for c in walls.get_children():
-		var cs := c as CollisionShape3D
-		if cs and cs.shape is BoxShape3D:
-			boxes.append({"xf": walls.global_transform * cs.transform, "size": (cs.shape as BoxShape3D).size})
+	for body in [_walls] + _restore_bodies:
+		if (body as StaticBody3D).collision_layer == 0:
+			continue
+		for c in (body as Node).get_children():
+			var cs := c as CollisionShape3D
+			if cs and cs.shape is BoxShape3D:
+				boxes.append({"xf": (body as Node3D).global_transform * cs.transform, "size": (cs.shape as BoxShape3D).size})
 	var size: Vector2 = hall.get_meta("size", Vector2(13, 16))
 	var o := hall.global_position
 	nav = Nav.from_boxes(Rect2(o.x - size.x / 2.0, o.z - size.y / 2.0, size.x, size.y), boxes,
 			Scenery.WALL_CLEARANCE + 0.05, o.y)
+
+
+## Does something with restore metas show at restoration step `level`?
+static func shown_at(n: Node, level: int) -> bool:
+	if n.has_meta("restore_from") and level < int(n.get_meta("restore_from")):
+		return false
+	if n.has_meta("restore_until") and level >= int(n.get_meta("restore_until")):
+		return false
+	return true
 
 
 ## Chapters cleansed so far (each restores a part of the hall), or `--restore=N`.
@@ -216,10 +259,16 @@ func _start_restore() -> int:
 func set_restore(level: int) -> void:
 	restore_level = clampi(level, 0, MAX_RESTORE)
 	for n in world.find_children("*", "Node3D", true, false):
-		if n.has_meta("restore_from"):
-			(n as Node3D).visible = restore_level >= int(n.get_meta("restore_from"))
-		elif n.has_meta("restore_until"):
-			(n as Node3D).visible = restore_level < int(n.get_meta("restore_until"))
+		if n.has_meta("restore_from") or n.has_meta("restore_until"):
+			(n as Node3D).visible = shown_at(n, restore_level)
+	var changed := false
+	for body in _restore_bodies:
+		var layer := Scenery.WALL_LAYER if shown_at(body, restore_level) else 0
+		if (body as StaticBody3D).collision_layer != layer:
+			(body as StaticBody3D).collision_layer = layer
+			changed = true
+	if changed and _walls:
+		_build_nav()
 	var m: Dictionary = MOODS[restore_level]
 	var we := get_node_or_null("Environment") as WorldEnvironment
 	if we and we.environment:

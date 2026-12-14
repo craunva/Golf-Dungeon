@@ -196,7 +196,7 @@ func _test_hall() -> void:
 
 	# Restoration: what each cleansed chapter changes, within the light budget.
 	var feast: Node3D = table.get_node("Feast")
-	var tipped: Node3D = table.get_node("Tipped")
+	var tipped: Node3D = table.get_node("Tipped0")
 	var fire: Node3D = hearth.get_node("Fire")
 	var cold: Node3D = hearth.get_node("Cold")
 	var restore: Node3D = hub.world.get_node("Restore")
@@ -207,10 +207,36 @@ func _test_hall() -> void:
 		lit.append(hub.lit_lights())
 		shown.append(hub.world.find_children("*", "MeshInstance3D", true, false).filter(func(m): return (m as Node3D).is_visible_in_tree()).size())
 		match level:
-			0: _check(cold.visible and not fire.visible and restore.get_node("RuinedRoof").visible and not restore.get_node("Mended").visible and tipped.visible and not feast.visible, "ruined: cold hearth, holes in the roof, mugs knocked over")
+			0: _check(cold.visible and not fire.visible and restore.get_node("RuinedRoof").visible and not restore.get_node("Mended").visible and tipped.visible and not feast.visible and not table.get_node("Tipped1").visible, "ruined: cold hearth, holes in the roof, mugs knocked over")
 			1: _check(fire.visible and not cold.visible and hearth.get_node("HearthLight").visible, "one chapter cleansed: the hearth burns")
 			2: _check(restore.get_node("Mended").visible and not restore.get_node("RuinedRoof").visible and tipped.visible, "two: banners back, roof mended")
-			3: _check(feast.visible and not tipped.visible, "three: the feast is laid on the long table")
+			3: _check(feast.visible and not tipped.visible and restore.get_node("SecondTable").visible, "three: the feast is laid, a second table stands")
+	# The long table grows with the restoration, and its blockers with it.
+	var tz: float = table.global_position.z
+	var tx: float = table.global_position.x
+	var far_spot := Vector3(tx, fy, tz - 4.5)
+	var mid_spot := Vector3(tx, fy, tz - 2.8)
+	var second := Vector3(hub.hall.global_position.x - 4.4, fy, hub.hall.global_position.z - 0.7)
+	var free := []
+	for level in 4:
+		hub.set_restore(level)
+		free.append([hub.nav.is_free(mid_spot), hub.nav.is_free(far_spot), hub.nav.is_free(second)])
+	_check(free[0] == [true, true, true], "ruined: only the map end of the table stands")
+	_check(free[1] == [false, true, true], "one chapter: the middle of the table is mended")
+	_check(free[2] == [false, false, true], "two: the whole long table")
+	_check(free[3] == [false, false, false], "three: a second table stands in the west aisle")
+	hub.set_restore(0)
+	_check(table.get_node("Wreck2").visible and not table.get_node("Part2").visible, "the missing parts lie wrecked")
+	player.walk_place(far_spot + Vector3(0, 0, 0.6), 0.0, 0.0, true)
+	for i in 60:
+		player.step_walk(Vector2(0, 1), false, 1.0 / 60.0)
+	_check(player.walker_position().z < far_spot.z, "and can be walked over")
+	hub.set_restore(3)
+	player.walk_place(Vector3(second.x, fy, second.z + 3.6), 0.0, 0.0, true)
+	for i in 120:
+		player.step_walk(Vector2(0, 1), false, 1.0 / 60.0)
+	_check(player.walker_position().z > second.z + 2.0, "the second table stops a walker once it stands")
+	player.walk_place(sp, 0.0, 0.0, true)
 	_check(lit.max() <= hub.MAX_OMNI and lit[0] >= 1, "lights lit per step: %s (budget %d)" % [lit, hub.MAX_OMNI])
 	_check(shown.max() <= MESH_BUDGET, "hall meshes showing per step: %s (budget %d)" % [shown, MESH_BUDGET])
 	_check(hub.world.find_children("*", "Light3D", true, false).all(func(l): return not (l as Light3D).shadow_enabled), "no hall light casts shadows")
