@@ -87,7 +87,9 @@ void vertex() {
 void fragment() {
 	vec4 c = texture(atlas, UV);
 	// The snow below the island deepens to blue towards the bottom.
-	c.rgb = mix(c.rgb, deep_colour, smoothstep(0.0, 0.45, below));
+	// Subtle (Casey): at most about two thirds of the way to the blue, at the very bottom.
+	float blue = smoothstep(0.0, 1.0, below) * 0.65;
+	c.rgb = mix(c.rgb, deep_colour, blue);
 	ALBEDO = c.rgb;
 	// The snow fill is always solid (from a distance its mipmaps would take
 	// in the clear pixels round the snow and the scissor would cut it away).
@@ -96,7 +98,7 @@ void fragment() {
 	ROUGHNESS = 0.85;
 	bool lit = UV.x > window_rect.x && UV.y > window_rect.y && UV.x < window_rect.z && UV.y < window_rect.w;
 	// The cabin window glows warm; the rest has a little light of its own.
-	EMISSION = lit ? c.rgb * 2.5 : c.rgb * 0.3 * (1.0 - smoothstep(0.0, 0.45, below) * 0.7);
+	EMISSION = lit ? c.rgb * 2.5 : c.rgb * 0.3 * (1.0 - blue * 0.5);
 }
 """
 
@@ -136,13 +138,10 @@ void vertex() {
 }
 
 void fragment() {
-	// A six-pointed flake: bright white middle, a pale blue rim so it shows
-	// against the snow (Casey: bigger and easier to see).
+	// A round white flake (Casey: bigger, plain white).
 	float d = length(corner);
-	float a6 = atan(corner.y, corner.x) * 3.0;
-	float star = 0.55 + 0.45 * abs(cos(a6));
-	ALBEDO = mix(vec3(1.0), vec3(0.55, 0.75, 1.0), smoothstep(0.35, 0.8, d / star));
-	ALPHA = 1.0 - smoothstep(0.85, 1.0, d / star);
+	ALBEDO = vec3(0.97, 0.99, 1.0);
+	ALPHA = 1.0 - smoothstep(0.55, 1.0, d);
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 }
 """

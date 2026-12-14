@@ -28,8 +28,7 @@ const FLOWERS := 13
 const TUFTS := 8
 
 const TOP := Color(0.78, 0.62, 0.98)
-## Darker teal below (Casey, after the first look).
-const BOTTOM := Color(0.12, 0.5, 0.46)
+const BOTTOM := Color(0.62, 0.95, 0.86)
 
 ## Atlas regions (pixels): grass top, soil, and four 64x128 sprites.
 const GRASS_RECT := Rect2i(0, 0, 128, 128)
