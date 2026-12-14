@@ -1,6 +1,7 @@
 extends SceneTree
 ## Bakes the golf ball's dimple normal map to BallLook.NORMAL_PATH and the
-## wooden ball's textures (BallWood) and the water ball's inside map (BallWater).
+## wooden ball's textures (BallWood) the water ball's inside map (BallWater) and the
+## fireball's map and lettering (BallFire; lettering from tools/ball_letters).
 ##   godot --headless --path . -s res://tools/make_ball_look.gd
 
 
@@ -26,4 +27,19 @@ func _initialize() -> void:
 	print("saved ", BallWater.INSIDE_PATH, " err ", we)
 	if we != OK:
 		err = we
+	t = Time.get_ticks_msec()
+	var fire := BallFire.bake()
+	print("fire baked in ", Time.get_ticks_msec() - t, " ms")
+	var fe := ResourceSaver.save(ImageTexture.create_from_image(fire), BallFire.FIRE_PATH, ResourceSaver.FLAG_COMPRESS)
+	print("saved ", BallFire.FIRE_PATH, " err ", fe)
+	var letters := BallFire.bake_letters()
+	if letters:
+		var le := ResourceSaver.save(ImageTexture.create_from_image(letters), BallFire.LETTERS_PATH, ResourceSaver.FLAG_COMPRESS)
+		print("saved ", BallFire.LETTERS_PATH, " err ", le)
+		fe = fe if fe != OK else le
+	else:
+		print("no lettering source at ", BallFire.LETTERS_SOURCE)
+		fe = FAILED
+	if fe != OK:
+		err = fe
 	quit(0 if err == OK else 1)

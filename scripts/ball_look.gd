@@ -39,6 +39,8 @@ const STYLES := [
 	{"name": "Jewelled oak", "color": Color(0.8, 0.58, 0.34), "stripe": false, "wood": true},
 	# Translucent water with swirls and bubbles (BallWater), Casey 2026-12-14.
 	{"name": "Water", "color": Color(0.55, 0.85, 1.0), "stripe": false, "water": true},
+	# Burning, with dark K♥C lettering (BallFire), Casey 2026-12-14.
+	{"name": "Fireball", "color": Color(1.0, 0.45, 0.05), "stripe": false, "fire": true},
 ]
 const STRIPE_HALF := 0.25
 ## Saved in user://settings.cfg [display] ball_style, next to the trail switch.
@@ -94,6 +96,9 @@ static func material(i := -1) -> Material:
 	if _mats.has(k):
 		return _mats[k]
 	var st: Dictionary = STYLES[k]
+	if st.get("fire", false):
+		_mats[k] = BallFire.material()
+		return _mats[k]   # its own shader plus a flame pass
 	if st.get("water", false):
 		_mats[k] = BallWater.material()
 		return _mats[k]   # its own shader (translucent, dimpled, moving inside)
