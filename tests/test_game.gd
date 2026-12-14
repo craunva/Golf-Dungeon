@@ -224,6 +224,41 @@ func _test_twist_locked() -> void:
 	pose.call(-70.0, 20.0, 0.0)
 	var steep := rad_to_deg(s0.angle_to(vr.face_direction()))
 	_check(steep < 20.0, "controller 70 deg down, twisted 20 deg: face turns %.1f deg (under 20)" % steep)
+	# Pointing the club up and over: it follows smoothly all the way, with no
+	# jump at straight up, and comes back level.
+	vr.putter_stability = 0.0
+	pose.call(-45.0, 0.0, 0.0)
+	var level_x: Vector3 = vr.putter.global_basis.x
+	var last: Basis = vr.putter.global_basis
+	var jump := 0.0
+	var lean_err := 0.0
+	var up_shaft := Vector3.ZERO
+	var sweep: Array = range(-45, 131, 1) + range(130, -46, -1)
+	for i in sweep.size():
+		var pitch := float(sweep[i])
+		var twist := 25.0 * sin(i * 0.2)   # wrist rolling about all the while
+		hand.global_transform = Transform3D(vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(pitch)) * Basis(Vector3.BACK, deg_to_rad(twist)), vr.global_position + Vector3(0, 0.8, -0.2))
+		vr._smooth_putter(1.0 / 90.0)
+		var now: Basis = vr.putter.global_basis
+		jump = maxf(jump, rad_to_deg((last.inverse() * now).get_rotation_quaternion().get_angle()))
+		last = now
+		lean_err = maxf(lean_err, absf(rad_to_deg((-now.z).angle_to(-hand.global_basis.z)) - absf(vr.SHAFT_PITCH_DEG)))
+		if pitch == 90.0:
+			up_shaft = -now.z
+	_check(jump < 3.0, "sweeping the club up over the top and back in 1 deg steps, it never jumps (largest step %.1f deg)" % jump)
+	_check(lean_err < 0.5 and up_shaft.y > 0.8, "pointed straight up the club points up, still leaning %.0f deg off the controller" % absf(vr.SHAFT_PITCH_DEG))
+	_check(rad_to_deg(level_x.angle_to(vr.putter.global_basis.x)) < 1.0, "back down, the club is level again as it started")
+	# Left pointing backwards over the shoulder it stays put too.
+	pose.call(-45.0, 0.0, 0.0)
+	for pitch in range(-45, 151):
+		hand.global_transform = Transform3D(vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(float(pitch))), vr.global_position + Vector3(0, 0.8, -0.2))
+		vr._smooth_putter(1.0 / 90.0)
+	var rest: Basis = vr.putter.global_basis
+	for i in 90:
+		vr._smooth_putter(1.0 / 90.0)
+	_check(rad_to_deg((rest.inverse() * vr.putter.global_basis).get_rotation_quaternion().get_angle()) < 0.5, "resting back over the shoulder, the club holds still")
+	vr.putter_stability = 0.8
+	pose.call(-70.0, 20.0, 0.0)
 	# The longer blade: a ball in front of the face near the toe is hit.
 	var hb: Basis = vr.head.global_basis
 	var toe: Vector3 = vr.head.global_position + hb.x.normalized() * (vr.HEAD_SIZE.x * 0.5 - 0.003) + hb.y.normalized() * (vr.HEAD_SIZE.y * 0.5 + GolfBall.RADIUS)
@@ -280,12 +315,13 @@ func _test_swing_power_curve() -> void:
 		var roll := BallPhysics.roll_distance(minf(vr.hit_speed(h), BallPhysics.MAX_VR_PUTT_SPEED))
 		line += " %.2f->%.2fm" % [h, roll]
 	print("swing -> roll:" + line)
+	_check(is_equal_approx(vr.VR_POWER_SCALE, 1.5) and is_equal_approx(vr.hit_speed(1.0), 1.5), "VR: the ball leaves at 1.5 times the head speed (Casey 2026-12-14: VR felt weak)")
 	var tap := BallPhysics.roll_distance(vr.hit_speed(0.2))
-	_check(tap < 0.12, "a tiny 0.2 m/s tap rolls only a few cm (%.2f m)" % tap)
+	_check(tap < 0.2, "a tiny 0.2 m/s tap rolls only a few cm (%.2f m)" % tap)
 	var soft := BallPhysics.roll_distance(vr.hit_speed(0.5))
-	_check(soft > 0.15 and soft < 0.3, "a soft 0.5 m/s swing rolls 0.15-0.3 m (%.2f m)" % soft)
-	var full: float = vr.hit_speed(12.6)
-	_check(full > 11.5 and full < 12.5, "a 12.6 m/s full slam gives about 12 m/s, the VR cap (softening undone 2026-12-04) (%.1f m/s)" % full)
+	_check(soft > 0.3 and soft < 0.7, "a soft 0.5 m/s swing rolls 0.3-0.7 m (%.2f m)" % soft)
+	var full: float = vr.hit_speed(8.5)
+	_check(full > 11.5 and full < 12.5, "an 8.5 m/s full slam gives about 12 m/s, the VR cap (%.1f m/s)" % full)
 	_check(BallPhysics.roll_distance(vr.hit_speed(1.0)) < 4.0, "a medium 1 m/s swing stays under 4 m")
 	# Across the putting range (up to a 2 m/s swing), doubling the swing should
 	# much less than quadruple the roll. Above that is slam territory.
@@ -294,10 +330,9 @@ func _test_swing_power_curve() -> void:
 	for h in [0.5, 1.0]:
 		var r := BallPhysics.roll_distance(vr.hit_speed(h * 2)) / BallPhysics.roll_distance(vr.hit_speed(h))
 		_check(r < 3.0, "doubling a %.2f m/s swing multiplies the roll by %.2f (under 3, was 4)" % [h, r])
-	_check(vr.hit_speed(6.0) < BallPhysics.MAX_VR_PUTT_SPEED * 0.7, "a hard 6 m/s swing is well short of the VR cap (%.1f m/s)" % vr.hit_speed(6.0))
-	_check(vr.hit_speed(11.0) < BallPhysics.MAX_VR_PUTT_SPEED, "an 11 m/s swing is still under the VR cap (%.1f m/s)" % vr.hit_speed(11.0))
-	_check(vr.hit_speed(12.0) < BallPhysics.MAX_VR_PUTT_SPEED, "a 12 m/s swing is still under the VR cap (%.1f m/s)" % vr.hit_speed(12.0))
-	_check(vr.hit_speed(13.0) >= BallPhysics.MAX_VR_PUTT_SPEED, "a 13 m/s slam reaches the VR cap (%.1f m/s)" % vr.hit_speed(13.0))
+	_check(vr.hit_speed(4.0) < BallPhysics.MAX_VR_PUTT_SPEED * 0.7, "a hard 4 m/s swing is well short of the VR cap (%.1f m/s)" % vr.hit_speed(4.0))
+	_check(vr.hit_speed(8.0) < BallPhysics.MAX_VR_PUTT_SPEED, "an 8 m/s swing is still under the VR cap (%.1f m/s)" % vr.hit_speed(8.0))
+	_check(vr.hit_speed(9.0) >= BallPhysics.MAX_VR_PUTT_SPEED, "a 9 m/s slam reaches the VR cap (%.1f m/s)" % vr.hit_speed(9.0))
 	_check(vr.hit_speed(2.01) > vr.hit_speed(2.0) and absf(vr.hit_speed(2.001) - vr.hit_speed(1.999)) < 0.01, "the power curve has no step where it turns straight")
 
 

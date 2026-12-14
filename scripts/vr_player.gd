@@ -167,6 +167,8 @@ var _prev_head_target := Vector3.ZERO
 var _head_target_vel := Vector3.ZERO
 var _length := PutterModel.LENGTH
 var _floor_under_head := 0.0
+var _untwist := Basis.IDENTITY          # twist-free hand rotation, carried frame to frame
+var _untwist_set := false
 var _putter_offset := Transform3D.IDENTITY   # grip-pose -> putter, from the constants above
 var _vignette: MeshInstance3D
 var _vignette_radius := VIGNETTE_OPEN
@@ -271,11 +273,50 @@ func _attach_putter(hand: XRController3D) -> void:
 
 
 ## Where the putter would be if it were held rigidly, in origin space.
-func _putter_target() -> Transform3D:
+## With LOCK_TWIST the twist-free hand rotation is carried from frame to frame
+## (`carry_untwisted`), so the club can point anywhere, straight up included.
+func _putter_target(delta := 0.0) -> Transform3D:
 	var hand := putter_hand.transform
 	if LOCK_TWIST:
-		hand.basis = untwisted(hand.basis)
+		if not _untwist_set:
+			_untwist = untwisted(hand.basis)
+			_untwist_set = true
+		_untwist = carry_untwisted(_untwist, hand.basis, delta)
+		hand.basis = _untwist
 	return hand * _putter_offset
+
+
+## How fast the carried twist-free frame eases back to level (1/s). GUESS.
+const UNTWIST_LEVEL_RATE := 10.0
+
+
+## Follow the controller's pointing direction from the last twist-free frame
+## `prev` by the shortest turn (so twist never enters and no direction is
+## special), then ease the frame's right side back to level, the frame
+## `untwisted` gives. Pointing up there is no level heading to trust, so near
+## straight up the frame is only carried, and while the controller points
+## above the horizon a frame that came over the top is left the way it came
+## (Casey, 2026-12-14: the club freaked out and could not be pointed up).
+static func carry_untwisted(prev: Basis, hand: Basis, delta: float) -> Basis:
+	var b := hand.orthonormalized()
+	var f := -b.z
+	var from := -prev.z
+	var carried := prev
+	if from.dot(f) < 0.999999:
+		carried = Basis(Quaternion(from, f)) * prev
+	var z := -f
+	var x := carried.x - z * carried.x.dot(z)
+	if x.length_squared() < 1e-8:
+		return untwisted(b)
+	x = x.normalized()
+	var off := x.signed_angle_to(untwisted(b).x, f)
+	var trust := 1.0
+	if f.y > 0.0:
+		trust = smoothstep(0.3, 0.7, Vector2(f.x, f.z).length())
+		if absf(off) > PI / 2:
+			off -= signf(off) * PI
+	x = x.rotated(f, off * trust * (1.0 - exp(-UNTWIST_LEVEL_RATE * delta)))
+	return Basis(x, z.cross(x), z)
 
 
 ## The controller rotation with its twist around its own long axis (-Z) taken
@@ -300,6 +341,7 @@ static func untwisted(b: Basis) -> Basis:
 
 ## Put the putter exactly in the hand, with no smoothing.
 func snap_putter() -> void:
+	_untwist_set = false
 	putter.transform = _putter_target()
 	_prev_head_target = putter.transform * head.position
 	_head_target_vel = Vector3.ZERO
@@ -309,7 +351,7 @@ func snap_putter() -> void:
 ## Low-pass the putter toward the hand. The follow rate rises with how fast the
 ## head is moving, so small jitter is filtered but a swing is not damped.
 func _smooth_putter(delta: float) -> void:
-	var target := _putter_target()
+	var target := _putter_target(delta)
 	if putter_stability <= 0.0 or delta <= 0.0:
 		putter.transform = target
 		return
@@ -668,7 +710,13 @@ func _snap_turn(angle: float) -> void:
 ## on any swing over ~0.9 m/s, so the club visibly slid through the ball on
 ## medium putts. Casey (2026-12-04) chose to undo it: 1.0 = same as desktop
 ## (ball slower than head only above ~1.65 m/s). The 12 m/s cap takes ~12.6 m/s.
-const VR_POWER_SCALE := 1.0
+## Casey (2026-12-14): since the Walkabout felt, VR putts felt very weak; the
+## same swing in Walkabout sends the ball much further and harder. 1.5 now: the
+## ball leaves at one and a half times the head's speed, about what a real
+## putter gives a ball. GUESS (no head speeds could be measured from the
+## Walkabout clips). The 12 m/s cap now takes a ~8.5 m/s swing. Desktop's
+## mouse swing is unchanged.
+const VR_POWER_SCALE := 1.5
 
 
 ## Ball speed from putter head speed (m/s), before the VR speed cap.
