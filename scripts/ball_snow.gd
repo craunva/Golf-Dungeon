@@ -37,6 +37,8 @@ const MOUND := 0.12
 
 const TOP := Color(0.86, 0.94, 1.0)
 const BOTTOM := Color(0.6, 0.86, 0.96)
+## The snow inside darkens to this blue at the bottom of the ball (Casey).
+const DEEP := Color(0.08, 0.22, 0.55)
 
 ## Atlas regions (pixels).
 const SNOW_RECT := Rect2i(0, 0, 128, 128)
@@ -66,23 +68,35 @@ render_mode cull_disabled, depth_draw_opaque;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap;
 uniform vec4 window_rect;
+uniform float radius = 0.021335;
+uniform float horizon = -0.1;
+uniform float bottom = -0.965;
+uniform vec3 deep_colour : source_color;
+
+varying float below;
 
 void vertex() {
 	// Undo the ball's turn (it has no scale), so the scene stays upright.
 	mat3 back = transpose(mat3(MODEL_MATRIX));
+	// Upright height in radii: how far down the snow fill this point is.
+	below = clamp((horizon - VERTEX.y / radius) / (horizon - bottom), 0.0, 1.0);
 	VERTEX = back * VERTEX;
 	NORMAL = back * NORMAL;
 }
 
 void fragment() {
 	vec4 c = texture(atlas, UV);
+	// The snow below the island deepens to blue towards the bottom.
+	c.rgb = mix(c.rgb, deep_colour, smoothstep(0.0, 0.45, below));
 	ALBEDO = c.rgb;
-	ALPHA = c.a;
+	// The snow fill is always solid (from a distance its mipmaps would take
+	// in the clear pixels round the snow and the scissor would cut it away).
+	ALPHA = max(c.a, step(0.001, below));
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ROUGHNESS = 0.85;
 	bool lit = UV.x > window_rect.x && UV.y > window_rect.y && UV.x < window_rect.z && UV.y < window_rect.w;
 	// The cabin window glows warm; the rest has a little light of its own.
-	EMISSION = lit ? c.rgb * 2.5 : c.rgb * 0.3;
+	EMISSION = lit ? c.rgb * 2.5 : c.rgb * 0.3 * (1.0 - smoothstep(0.0, 0.45, below) * 0.7);
 }
 """
 
@@ -94,7 +108,7 @@ instance uniform float stir = 0.0;
 instance uniform float swirl = 0.0;
 uniform float radius = 0.021335;
 uniform float ground = -0.02;
-uniform float size = 0.022;
+uniform float size = 0.045;
 
 varying vec2 corner;
 
@@ -122,9 +136,13 @@ void vertex() {
 }
 
 void fragment() {
+	// A six-pointed flake: bright white middle, a pale blue rim so it shows
+	// against the snow (Casey: bigger and easier to see).
 	float d = length(corner);
-	ALBEDO = vec3(0.97, 0.99, 1.0);
-	ALPHA = 1.0 - smoothstep(0.55, 1.0, d);
+	float a6 = atan(corner.y, corner.x) * 3.0;
+	float star = 0.55 + 0.45 * abs(cos(a6));
+	ALBEDO = mix(vec3(1.0), vec3(0.55, 0.75, 1.0), smoothstep(0.35, 0.8, d / star));
+	ALPHA = 1.0 - smoothstep(0.85, 1.0, d / star);
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 }
 """
@@ -137,6 +155,9 @@ static func material() -> ShaderMaterial:
 		_glass.set_shader_parameter("top_colour", TOP)
 		_glass.set_shader_parameter("bottom_colour", BOTTOM)
 		_glass.set_shader_parameter("horizon", ISLAND_Y)
+		# Clearer glass, so the blue snow fill below shows through.
+		_glass.set_shader_parameter("low_alpha", 0.12)
+		_glass.set_shader_parameter("rim_alpha", 0.4)
 	return _glass
 
 
@@ -147,6 +168,10 @@ static func scene_material() -> ShaderMaterial:
 		_scene_mat = ShaderMaterial.new()
 		_scene_mat.shader = sh
 		_scene_mat.set_shader_parameter("atlas", atlas_texture())
+		_scene_mat.set_shader_parameter("radius", GolfBall.RADIUS)
+		_scene_mat.set_shader_parameter("horizon", ISLAND_Y)
+		_scene_mat.set_shader_parameter("bottom", -FILL_R)
+		_scene_mat.set_shader_parameter("deep_colour", DEEP)
 		var w := WINDOW_RECT
 		_scene_mat.set_shader_parameter("window_rect", Vector4(float(w.position.x) / ATLAS, float(w.position.y) / ATLAS,
 			float(w.end.x) / ATLAS, float(w.end.y) / ATLAS))
@@ -270,7 +295,9 @@ static func scene_mesh(radius: float) -> ArrayMesh:
 			var uvs := []
 			for p2: Vector2 in pts:
 				vs.append(Vector3(p2.x, mound_y(p2.length()), p2.y) * radius)
-				uvs.append(_uv(SNOW_RECT, p2.x / ISLAND_R * 0.5 + 0.5, p2.y / ISLAND_R * 0.5 + 0.5))
+				# Kept off the region's border: mipmaps there blend in the clear
+				# pixels next door and the alpha scissor would cut holes.
+				uvs.append(_uv(SNOW_RECT, p2.x / ISLAND_R * 0.4 + 0.5, p2.y / ISLAND_R * 0.4 + 0.5))
 			BallGarden._quad(st, vs, uvs, Vector3.UP)
 	# Solid snow filling the ball below the island: a bowl of FILL_R from the
 	# island's rim down to the bottom, seen through the glass.
@@ -290,7 +317,7 @@ static func scene_mesh(radius: float) -> ArrayMesh:
 			var uvs := []
 			for p: Vector3 in q:
 				vs.append(p * radius)
-				uvs.append(_uv(SNOW_RECT, p.x / FILL_R * 0.5 + 0.5, p.z / FILL_R * 0.5 + 0.5))
+				uvs.append(_uv(SNOW_RECT, p.x / FILL_R * 0.4 + 0.5, p.z / FILL_R * 0.4 + 0.5))
 			BallGarden._quad(st, vs, uvs, (q[0] + q[2]).normalized())
 	_cabin(st, Vector3(0.18, mound_y(0.2) - 0.02, 0.1), radius)
 	for pine: Array in [[-0.18, -0.1, 0.72], [-0.52, 0.12, 0.42], [0.62, -0.04, 0.42], [0.3, -0.45, 0.32]]:

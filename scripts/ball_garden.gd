@@ -28,7 +28,8 @@ const FLOWERS := 13
 const TUFTS := 8
 
 const TOP := Color(0.78, 0.62, 0.98)
-const BOTTOM := Color(0.62, 0.95, 0.86)
+## Darker teal below (Casey, after the first look).
+const BOTTOM := Color(0.12, 0.5, 0.46)
 
 ## Atlas regions (pixels): grass top, soil, and four 64x128 sprites.
 const GRASS_RECT := Rect2i(0, 0, 128, 128)
@@ -49,6 +50,10 @@ uniform vec3 top_colour : source_color;
 uniform vec3 bottom_colour : source_color;
 uniform float horizon = -0.12;
 uniform float dimple_strength = 1.5;
+// How see-through the glass is below the horizon and at the rim (the snow
+// globe clears them so its snow fill shows).
+uniform float low_alpha = 0.42;
+uniform float rim_alpha = 0.65;
 
 varying float world_up;
 
@@ -67,7 +72,7 @@ void fragment() {
 	vec3 tint = mix(bottom_colour, top_colour, t);
 	ALBEDO = tint;
 	// Clear enough to see the garden; the mint below is a little denser.
-	ALPHA = clamp(mix(0.42, 0.2, t) + fres * 0.65, 0.0, 1.0);
+	ALPHA = clamp(mix(low_alpha, 0.2, t) + fres * rim_alpha, 0.0, 1.0);
 	// Bright crescents on the dimple walls, tinted, and a soft glow.
 	EMISSION = tint * (0.12 + fres * 0.5);
 	NORMAL_MAP = texture(dimples, UV).xyz;
