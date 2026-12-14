@@ -52,8 +52,9 @@ const LOCK_TWIST := true
 ## Turn of the putter face about the vertical, counterclockwise seen from
 ## above for the right hand (mirrored for the left). Casey (2026-12-13): the
 ## head felt twisted a few degrees clockwise, making straight putts hard. Turns
-## the drawn head, its hit box and the face aim together. GUESS: 4.
-const FACE_YAW_DEG := 4.0
+## the drawn head, its hit box and the face aim together. 4 was still a bit
+## clockwise (Casey, 2026-12-14), so 6.
+const FACE_YAW_DEG := 6.0
 ## Controller pitch (sine of the angle below horizontal) past which the aim
 ## heading starts coming from the controller's top instead of its pointing
 ## direction, since pointing straight down has no heading. 0.87 = 60 degrees.
