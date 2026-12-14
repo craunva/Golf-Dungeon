@@ -107,6 +107,20 @@ static func _dome_cells(layout: ChapterLayout, room: Dictionary, shell: Dictiona
 		return not used.has(c) and maxi(absi(c.x - mouth.x), absi(c.y - mouth.y)) > 1
 	var region := room.merged(shell)
 	var dome := {}
+	# Close the outline (grow 2, shrink 2): bays up to 4 cells wide between
+	# lobes fill in, so the barrow is one mound, not a ring of banks.
+	var grown := _grow(region.keys(), 2)
+	for c: Vector2i in grown:
+		if region.has(c) or not free.call(c):
+			continue
+		var inside := true
+		for dx in range(-2, 3):
+			for dz in range(-2, 3):
+				if not grown.has(c + Vector2i(dx, dz)):
+					inside = false
+		if inside:
+			dome[c] = true
+	region.merge(dome)
 	for pass_i in 4:
 		var add: Array = []
 		for c: Vector2i in _grow(region.keys(), 1):

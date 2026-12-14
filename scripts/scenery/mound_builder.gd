@@ -402,10 +402,13 @@ func _wall_piece(c: Vector2i, d: Vector2i, open_h: float, niche := false) -> voi
 		var y := rng.randf_range(maxf(FOOT_H, y0) + 0.25, hgt - 0.35)
 		if y >= hgt - 0.3:
 			continue
+		# A wide flat stone bedded face-out: its base deep in the earth, its
+		# face a few cm proud of the bank (a nub poking out read as floating).
 		var w := e + along * u
-		var p := w + out * (0.28 - _lean(y) + _bump(w, y)) + Vector3(0, y, 0)
-		rock(Transform3D(Basis(Vector3(rng.randf(), rng.randf(), rng.randf()).normalized(), rng.randf_range(0, TAU)), p),
-				rng.randf_range(0.18, 0.3), rng.randf_range(0.14, 0.24), "stone", 1.0, 0.6, 6, 2)
+		var depth := rng.randf_range(0.22, 0.3)
+		var surf := w + out * (0.1 - _lean(y) + _bump(w, y)) + Vector3(0, y, 0)
+		var b := Basis(along, -out, along.cross(-out)).rotated(-out, rng.randf_range(0, TAU))
+		rock(Transform3D(b, surf + out * (depth - 0.07)), depth, rng.randf_range(0.2, 0.32), "stone", 0.7, 0.85, 6, 1)
 	if open_h > 0.0:
 		return
 	# Dry-stone footing, faces flush with the wall line.
@@ -1109,6 +1112,42 @@ func _dome() -> void:
 		var t := clampf(dv / 3.0, 0.0, 1.0)
 		var y := ground_y + rise * t * t * (3.0 - 2.0 * t) + minf(0.3 * maxf(dv - 3.0, 0.0), 2.0)
 		return maxf(y, top)
+	# Heights on the vertex grid (keys: vertex position x 2), then smoothed
+	# so the profile rounds into one dome instead of following the room's
+	# outline in terraces. The foot stays on the ground; the earth stays over
+	# the ceiling and the passage roof.
+	var hv := {}
+	var floor_min := {}
+	for c: Vector2i in region:
+		for i in 3:
+			for j in 3:
+				var k := Vector2i(c.x * 2 - 1 + i, c.y * 2 - 1 + j)
+				if hv.has(k):
+					continue
+				var v := Vector2(k) / 2.0
+				hv[k] = h.call(v)
+				var need := -INF
+				for o: Vector2 in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(-0.5, 0.5), Vector2(0.5, 0.5)]:
+					var cc := Vector2i(roundi(v.x + o.x), roundi(v.y + o.y))
+					if room.has(cc):
+						need = maxf(need, ceil_y + 0.4)
+					need = maxf(need, cheek.get(cc, -INF))
+				floor_min[k] = need
+	var foot_y := ground_y - 0.08
+	for pass_i in 4:
+		var next := {}
+		for k: Vector2i in hv:
+			if float(hv[k]) <= foot_y + 0.001:
+				next[k] = hv[k]
+				continue
+			var sum := 0.0
+			for dx in range(-1, 2):
+				for dz in range(-1, 2):
+					sum += float(hv.get(k + Vector2i(dx, dz), foot_y))
+			next[k] = maxf(sum / 9.0, float(floor_min[k]))
+		hv = next
+	var hs := func(v: Vector2) -> float:
+		return float(hv.get(Vector2i(roundi(v.x * 2.0), roundi(v.y * 2.0)), foot_y))
 	for c: Vector2i in region:
 		if door_cells.has(c):
 			continue
@@ -1118,7 +1157,7 @@ func _dome() -> void:
 				var z0 := c.y - 0.5 + j * 0.5
 				var pts := []
 				for v in [Vector2(x0, z0), Vector2(x0 + 0.5, z0), Vector2(x0 + 0.5, z0 + 0.5), Vector2(x0, z0 + 0.5)]:
-					var y: float = h.call(v)
+					var y: float = hs.call(v)
 					var lump := 0.0
 					if y > ground_y + 0.05:
 						lump = noise.get_noise_2d(v.x * 3.0, v.y * 3.0) * 0.25
@@ -1143,7 +1182,7 @@ func _dome() -> void:
 	for k in mini(10, foot.size()):
 		var c: Vector2i = foot[rng.randi() % foot.size()]
 		if true:
-			tuft(Vector3(c.x * 2.0, h.call(Vector2(c)) + 0.02, c.y * 2.0))
+			tuft(Vector3(c.x * 2.0, hs.call(Vector2(c)) + 0.02, c.y * 2.0))
 
 
 ## Floor boxes for a set of cells at height `y`, one per run along x.
