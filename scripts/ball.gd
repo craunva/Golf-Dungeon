@@ -90,10 +90,7 @@ func _init() -> void:
 	add_child(cs)
 
 	var mi := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = RADIUS
-	mesh.height = RADIUS * 2
-	mi.mesh = mesh
+	mi.mesh = BallLook.mesh(RADIUS)
 	var mat := StandardMaterial3D.new()
 	# Off-white with a faint glow so the ball never gets lost in crypt shadows.
 	mat.albedo_color = Color(0.97, 0.95, 0.9)
@@ -101,6 +98,7 @@ func _init() -> void:
 	mat.emission_enabled = true
 	mat.emission = Color(1, 0.97, 0.9)
 	mat.emission_energy_multiplier = 0.25
+	BallLook.add_dimples(mat)
 	mi.material_override = mat
 	add_child(mi)
 

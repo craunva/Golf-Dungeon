@@ -269,16 +269,14 @@ static func make_ghost(player_name: String, color: Color, alpha := 0.45) -> Node
 	var root := Node3D.new()
 	root.name = "Ghost_" + player_name.validate_node_name()
 	var mi := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = GolfBall.RADIUS
-	mesh.height = GolfBall.RADIUS * 2
-	mi.mesh = mesh
+	mi.mesh = BallLook.mesh(GolfBall.RADIUS)
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color = Color(color, alpha)
 	mat.emission_enabled = true
 	mat.emission = color
 	mat.emission_energy_multiplier = 0.4
+	BallLook.add_dimples(mat)
 	mi.material_override = mat
 	root.add_child(mi)
 	var label := Label3D.new()
