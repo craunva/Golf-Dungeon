@@ -65,6 +65,7 @@ var _wake_spot := Vector3.ZERO
 var puppet := false
 ## A puppet's speed as worked out from the stream (it has no physics speed).
 var puppet_velocity := Vector3.ZERO
+var _look: MeshInstance3D
 
 
 func _init() -> void:
@@ -91,16 +92,17 @@ func _init() -> void:
 
 	var mi := MeshInstance3D.new()
 	mi.mesh = BallLook.mesh(RADIUS)
-	var mat := StandardMaterial3D.new()
-	# Off-white with a faint glow so the ball never gets lost in crypt shadows.
-	mat.albedo_color = Color(0.97, 0.95, 0.9)
-	mat.roughness = 0.35
-	mat.emission_enabled = true
-	mat.emission = Color(1, 0.97, 0.9)
-	mat.emission_energy_multiplier = 0.25
-	BallLook.add_dimples(mat)
-	mi.material_override = mat
+	# The player's pick from BallLook.STYLES (shared materials, dimpled).
+	mi.material_override = BallLook.material()
+	_look = mi
+	add_to_group(BallLook.GROUP)
 	add_child(mi)
+
+
+## Repaint in the current BallLook style (called when the player picks one).
+func apply_look() -> void:
+	if _look:
+		_look.material_override = BallLook.material()
 
 
 ## Hit the ball. Direction is flattened to the ground plane. Speed is capped

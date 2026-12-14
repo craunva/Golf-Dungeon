@@ -4,6 +4,8 @@ extends SceneTree
 ## walls tilt toward the centre) with flat land between them, and the real
 ## ball and remote balls wear it while the collider stays a plain sphere.
 
+const TEST_SETTINGS := "user://test_ball_look_settings.cfg"
+
 var failures := 0
 
 
@@ -12,8 +14,13 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	BallLook.settings_path = TEST_SETTINGS
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	_test_map()
 	_test_balls()
+	_test_styles()
+	await _test_desktop_option()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -22,6 +29,10 @@ func _check(ok: bool, what: String) -> void:
 	print(("  ok   " if ok else "  FAIL ") + what)
 	if not ok:
 		failures += 1
+
+
+func _near(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) < 0.02
 
 
 ## Object-space normal the map gives at a sphere direction.
@@ -101,3 +112,88 @@ func _test_balls() -> void:
 	var gm: StandardMaterial3D = (ghost.get_child(0) as MeshInstance3D).material_override
 	_check(gm.normal_texture == BallLook.normal_texture(), "remote balls wear the same map (one texture shared)")
 	ghost.free()
+
+
+func _test_styles() -> void:
+	_check(BallLook.STYLES.size() == 7 and BallLook.style == 0, "7 styles, white by default")
+	var solid := 0
+	var striped := 0
+	for i in BallLook.STYLES.size():
+		var st: Dictionary = BallLook.STYLES[i]
+		if i == 0:
+			continue
+		if st.stripe:
+			striped += 1
+		else:
+			solid += 1
+	_check(solid == 3 and striped == 3, "three solid colours and three stripes")
+	var same := true
+	for i in 3:
+		same = same and BallLook.STYLES[1 + i].color == BallLook.STYLES[4 + i].color
+	_check(same, "the stripes use the same three colours")
+	for i in BallLook.STYLES.size():
+		var m := BallLook.material(i)
+		if not (m.normal_enabled and m.normal_texture == BallLook.normal_texture()):
+			_check(false, "%s has dimples" % BallLook.style_name(i))
+	_check(BallLook.material(2) == BallLook.material(2), "materials are shared, one per style")
+
+	# The stripe's share of the ball's surface: texel rows weighted by area.
+	var img := (BallLook.material(4).albedo_texture as Texture2D).get_image()
+	img.clear_mipmaps()
+	var col: Color = BallLook.STYLES[4].color
+	var area := 0.0
+	var total := 0.0
+	for y in img.get_height():
+		var v := (y + 0.5) / img.get_height()
+		var wgt := sin(PI * v)
+		var c := img.get_pixel(0, y)
+		var t := clampf((BallLook.WHITE.g - c.g) / (BallLook.WHITE.g - col.g), 0, 1)
+		area += t * wgt
+		total += wgt
+	_check(absf(area / total - 0.25) < 0.02, "the stripe covers a quarter of the ball (%.3f)" % (area / total))
+	var mid := img.get_pixel(0, img.get_height() / 2)
+	var top := img.get_pixel(0, 5)
+	_check(_near(mid, col) and _near(top, BallLook.WHITE), "coloured round the middle, white at the poles")
+
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(5)
+	_check(ball._look.material_override == BallLook.material(5), "picking a style repaints the ball at once")
+	var cfg := ConfigFile.new()
+	cfg.load(TEST_SETTINGS)
+	_check(int(cfg.get_value("display", "ball_style", -1)) == 5, "the pick is saved")
+	BallLook.style = 0
+	BallLook._loaded = false
+	BallLook.load_setting()
+	_check(BallLook.style == 5, "and read back next run")
+	BallLook.set_style(7)
+	_check(BallLook.style == 0, "cycling past the last style wraps to white")
+	var ghost := NetPlay.make_ghost("p2", Color.RED)
+	var gm: StandardMaterial3D = (ghost.get_child(0) as MeshInstance3D).material_override
+	BallLook.set_style(1)
+	_check(gm.albedo_color.b > 0.5 or gm.albedo_color == Color(Color.RED, gm.albedo_color.a), "remote balls keep their player colour")
+	ghost.free()
+	ball.free()
+	BallLook.set_style(0)
+
+
+func _test_desktop_option() -> void:
+	const DP := preload("res://scripts/desktop_player.gd")
+	DP.settings_path = TEST_SETTINGS
+	BallTrail.settings_path = TEST_SETTINGS
+	var main: Node = load("res://main.tscn").instantiate()
+	main.hole_path = "res://holes/crypt_sampler.json"
+	root.add_child(main)
+	for i in 10:
+		await process_frame
+	var p = main.player
+	if p == null or not ("_opt_ball" in p):
+		_check(false, "desktop player has a ball option")
+		main.free()
+		return
+	p.show_options(true)
+	(p._opt_ball as Button).pressed.emit()
+	_check(BallLook.style == 1 and (p._opt_ball as Button).text.begins_with("Ball: Red"), "the desktop option cycles the ball (%s)" % (p._opt_ball as Button).text)
+	_check(main.ball._look.material_override == BallLook.material(1), "and the ball in play changes")
+	main.free()
+	BallLook.set_style(0)

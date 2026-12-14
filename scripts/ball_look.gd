@@ -21,6 +21,114 @@ const BAKE_H := 512
 
 static var _tex: Texture2D
 
+## Ball styles the player picks from (Casey, 2026-12-14): plain white, three
+## solid colours, and the same three as one stripe round a white ball. The
+## stripe is the band |y| < STRIPE_HALF of the radius, which is exactly that
+## share of the ball's surface (a quarter). Only your own ball wears it;
+## other players' balls keep their player colour so you can tell them apart.
+const WHITE := Color(0.97, 0.95, 0.9)
+const STYLES := [
+	{"name": "White", "color": WHITE, "stripe": false},
+	{"name": "Red", "color": Color(0.85, 0.12, 0.12), "stripe": false},
+	{"name": "Blue", "color": Color(0.15, 0.35, 0.92), "stripe": false},
+	{"name": "Pink", "color": Color(0.95, 0.38, 0.68), "stripe": false},
+	{"name": "Red stripe", "color": Color(0.85, 0.12, 0.12), "stripe": true},
+	{"name": "Blue stripe", "color": Color(0.15, 0.35, 0.92), "stripe": true},
+	{"name": "Pink stripe", "color": Color(0.95, 0.38, 0.68), "stripe": true},
+]
+const STRIPE_HALF := 0.25
+## Saved in user://settings.cfg [display] ball_style, next to the trail switch.
+const SETTINGS_SECTION := "display"
+const SETTINGS_KEY := "ball_style"
+## Balls join this group so a new pick repaints them at once.
+const GROUP := "ball_look"
+
+static var style := 0
+## Tests and shot tools point this at a scratch file.
+static var settings_path := "user://settings.cfg"
+static var _loaded := false
+static var _mats := {}
+
+
+## Read the saved style once per run.
+static func load_setting() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	var cfg := ConfigFile.new()
+	if cfg.load(settings_path) == OK:
+		style = clampi(int(cfg.get_value(SETTINGS_SECTION, SETTINGS_KEY, 0)), 0, STYLES.size() - 1)
+
+
+static func style_name(i := -1) -> String:
+	return STYLES[style if i < 0 else i].name
+
+
+## Pick a style, save it and repaint every ball in the scene.
+static func set_style(i: int) -> void:
+	style = posmod(i, STYLES.size())
+	_loaded = true
+	var cfg := ConfigFile.new()
+	cfg.load(settings_path)   # keep any other saved settings
+	cfg.set_value(SETTINGS_SECTION, SETTINGS_KEY, style)
+	cfg.save(settings_path)
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree:
+		tree.call_group(GROUP, "apply_look")
+
+
+## The next style in the list (menus cycle through them).
+static func next_style() -> void:
+	set_style(style + 1)
+
+
+## The shared material for a style: dimples, colour (or the stripe texture)
+## and the faint glow that keeps the ball visible in crypt shadows.
+static func material(i := -1) -> StandardMaterial3D:
+	load_setting()
+	var k := style if i < 0 else clampi(i, 0, STYLES.size() - 1)
+	if _mats.has(k):
+		return _mats[k]
+	var st: Dictionary = STYLES[k]
+	var mat := StandardMaterial3D.new()
+	mat.roughness = 0.35
+	mat.emission_enabled = true
+	mat.emission_energy_multiplier = 0.25
+	if st.stripe:
+		var tex := stripe_texture(st.color)
+		mat.albedo_texture = tex
+		mat.emission_texture = tex   # the glow follows the stripe too
+		# The default operator adds the texture to the colour, which washed
+		# the stripe out to a pastel.
+		mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		mat.albedo_color = Color.WHITE
+		mat.emission = Color.WHITE
+	else:
+		mat.albedo_color = st.color
+		# White glows warm white; colours glow their own colour so it stays rich.
+		mat.emission = Color(1, 0.97, 0.9) if k == 0 else st.color
+	add_dimples(mat)
+	_mats[k] = mat
+	return mat
+
+
+## A white ball's colours with one band of `color` round the equator, laid
+## out on SphereMesh's v (4 x 256 texels, made once per striped style).
+static func stripe_texture(color: Color) -> Texture2D:
+	var h := 256
+	var img := Image.create(4, h, false, Image.FORMAT_RGB8)
+	for y in h:
+		var v := (y + 0.5) / h
+		# SphereMesh: height on the ball is cos(PI v). A one-texel soft edge.
+		var hy := cos(PI * v)
+		var edge := PI / h
+		var t := 1.0 - smoothstep(STRIPE_HALF - edge, STRIPE_HALF + edge, absf(hy))
+		var c := WHITE.lerp(color, t)
+		for x in 4:
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
 
 ## The dimple normal map, loaded or baked once and shared by every ball.
 static func normal_texture() -> Texture2D:

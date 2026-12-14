@@ -201,6 +201,7 @@ var _opt_cam: Button
 var _opt_wobble: Button
 var _opt_aim: Button
 var _opt_kick: Button
+var _opt_ball: Button
 var _opt_trail: Button
 var _opt_last: Label
 
@@ -1033,6 +1034,11 @@ func set_ball_trail(on: bool) -> void:
 	_refresh_options()
 
 
+func set_ball_style(i: int) -> void:
+	BallLook.set_style(i)
+	_refresh_options()
+
+
 func set_wobble(on: bool) -> void:
 	wobble = on
 	_save_settings()
@@ -1060,9 +1066,9 @@ func _build_options(layer: CanvasLayer) -> void:
 	options.anchor_bottom = 0.5
 	options.offset_left = -230
 	options.offset_right = 230
-	# Sits a little below centre, clear of the HUD text in the top left.
-	options.offset_top = -170
-	options.offset_bottom = 350
+	# Clear of the HUD text in the top left, and fits a 648 px tall window.
+	options.offset_top = -260
+	options.offset_bottom = 320
 	options.visible = false
 	layer.add_child(options)
 	var box := VBoxContainer.new()
@@ -1098,6 +1104,9 @@ func _build_options(layer: CanvasLayer) -> void:
 	_opt_trail = UIStyle.button("")
 	_opt_trail.pressed.connect(func(): set_ball_trail(not BallTrail.enabled))
 	box.add_child(_opt_trail)
+	_opt_ball = UIStyle.button("")
+	_opt_ball.pressed.connect(func(): set_ball_style(BallLook.style + 1))
+	box.add_child(_opt_ball)
 	_opt_last = UIStyle.label("", 16, UIStyle.MUTED, true)
 	box.add_child(_opt_last)
 	var close := UIStyle.button("Close (O)")
@@ -1120,6 +1129,7 @@ func _refresh_options() -> void:
 	_opt_aim.text = "Aim line: " + ("on" if show_aim_line else "off")
 	_opt_kick.text = "Camera kick on hard hits: " + ("on" if camera_kick else "off")
 	_opt_trail.text = "Ball trail: " + ("on" if BallTrail.enabled else "off")
+	_opt_ball.text = "Ball: %s  (%d of %d)" % [BallLook.style_name(), BallLook.style + 1, BallLook.STYLES.size()]
 	if last_swing.has("head"):
 		var t: float = last_swing.get("turn", 0.0)
 		var face := "face square" if absf(t) < 0.05 else "face %.1f° %s" % [absf(t), "closed (left)" if t > 0.0 else "open (right)"]

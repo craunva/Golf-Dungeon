@@ -18,6 +18,7 @@ func _run() -> void:
 			out = a.trim_prefix("--out=")
 	DP.settings_path = "user://ball_shots_settings.cfg"
 	BallTrail.settings_path = DP.settings_path
+	BallLook.settings_path = DP.settings_path
 	for hole in [["crypt", "res://holes/crypt_sampler.json"], ["styleA", "res://holes/style_test/style_a_palette.json"]]:
 		var main := await _load(hole[1])
 		var ball: Node3D = main.ball
@@ -51,7 +52,46 @@ func _run() -> void:
 		await _shot(out + hole[0] + "_rolling.png")
 		main.queue_free()
 		await process_frame
+	await _styles(out)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(DP.settings_path))
 	quit(0)
+
+
+## Every ball style on the Style A tee, close up, then all seven in a row.
+func _styles(out: String) -> void:
+	var main := await _load("res://holes/style_test/style_a_palette.json")
+	var ball: Node3D = main.ball
+	var dir: Vector3 = main.player.aim_direction()
+	var side := dir.cross(Vector3.UP).normalized()
+	var p := ball.global_position
+	var cam := Camera3D.new()
+	cam.fov = 40
+	main.add_child(cam)
+	cam.global_position = p + dir * 0.13 + side * 0.03 + Vector3(0, 0.05, 0)
+	cam.look_at(p)
+	cam.make_current()
+	for i in BallLook.STYLES.size():
+		BallLook.set_style(i)
+		await _shot(out + "style_%d.png" % i)
+	# A row of all seven, as the menu cycles through them.
+	for i in BallLook.STYLES.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = BallLook.mesh(GolfBall.RADIUS)
+		mi.material_override = BallLook.material(i)
+		main.add_child(mi)
+		mi.global_position = p + side * (0.06 * (i - 3)) + dir * 0.12
+		mi.rotation = Vector3(0.4 * i, 0.9 * i, 0.2)
+	ball.visible = false
+	cam.fov = 50
+	cam.global_position = p + dir * 0.45 + Vector3(0, 0.12, 0)
+	cam.look_at(p + dir * 0.12)
+	await _shot(out + "styles_row.png")
+	BallLook.set_style(5)
+	main.player.show_options(true)
+	await _shot(out + "options.png")
+	BallLook.set_style(0)
+	main.queue_free()
+	await process_frame
 
 
 func _load(path: String) -> Node:

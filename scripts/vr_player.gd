@@ -183,6 +183,7 @@ var pointer: VRPointer
 var _menu_score: Label
 var _menu_vignette: Button
 var _menu_trail: Button
+var _menu_ball: Button
 var _menu_continue: Button
 var _menu_reset: Button
 var _menu_leave: Button
@@ -415,6 +416,12 @@ func _on_button(button: String, hand: XRController3D) -> void:
 
 func toggle_ball_trail() -> void:
 	BallTrail.set_enabled(not BallTrail.enabled)
+	_refresh_menu()
+
+
+## Cycles the ball's look (BallLook.STYLES); the ball repaints at once.
+func next_ball_style() -> void:
+	BallLook.next_style()
 	_refresh_menu()
 
 
@@ -784,7 +791,7 @@ func _show_toast(text: String) -> void:
 # --- In-hole menu ------------------------------------------------------------------
 
 func _build_menu() -> void:
-	menu_panel = VRPanel.create(Vector2(400, 510), 0.6)
+	menu_panel = VRPanel.create(Vector2(400, 560), 0.6)
 	menu_panel.name = "Menu"
 	menu_panel.visible = false
 	# Parked out of reach of the pointer until opened.
@@ -803,6 +810,7 @@ func _build_menu() -> void:
 		["Reset hole", func(): close_menu(); _reset_hole.call_deferred()],
 		["Comfort vignette", toggle_vignette],
 		["Ball trail", toggle_ball_trail],
+		["Ball", next_ball_style],
 		["Swap putter hand", swap_putter_hand],
 		["Leave", func(): close_menu(); game.back_to_menu()],
 	]
@@ -816,6 +824,7 @@ func _build_menu() -> void:
 			"Reset hole": _menu_reset = b
 			"Comfort vignette": _menu_vignette = b
 			"Ball trail": _menu_trail = b
+			"Ball": _menu_ball = b
 			"Leave": _menu_leave = b
 	col.add_child(UIStyle.label("Point and pull the trigger.  Stick click closes.", 13, UIStyle.MUTED, true))
 	menu_panel.set_ui(frame)
@@ -827,6 +836,7 @@ func _refresh_menu() -> void:
 		return
 	_menu_vignette.text = "Comfort vignette: %s" % ("on" if vignette_enabled else "off")
 	_menu_trail.text = "Ball trail: %s" % ("on" if BallTrail.enabled else "off")
+	_menu_ball.text = "Ball: %s" % BallLook.style_name()
 	if game and game.get("hole"):
 		_menu_score.text = game.score_text()
 	# Labels depend on the match, which main.gd sets up after this player.
