@@ -437,6 +437,18 @@ func _test_snow() -> void:
 		fast.step(Vector3(2.5 * k * dt, 0, 0), dt)
 	_check(fast.stir > slow.stir * 2.0 and fast.stir > 0.5, "faster rolling stirs more snow (%.2f vs %.2f)" % [fast.stir, slow.stir])
 	var after := fast.stir
+	# Slowing down (still rolling at 0.4 m/s) already calms the flurry, slowly.
+	var slowing := BallSnow.make_node(GolfBall.RADIUS)
+	var x := 0.0
+	for k in 61:
+		x += 2.5 * dt
+		slowing.step(Vector3(x, 0, 0), dt)
+	var peak := slowing.stir
+	for k in 120:
+		x += 0.4 * dt
+		slowing.step(Vector3(x, 0, 0), dt)
+	_check(slowing.stir < peak * 0.8 and slowing.stir > 0.4 / 2.5, "the flurry settles as the ball slows (%.2f to %.2f)" % [peak, slowing.stir])
+	slowing.free()
 	for k in 120:
 		fast.step(Vector3(2.5, 0, 0), dt)
 	_check(fast.stir < after and fast.stir > after * 0.4, "two seconds after stopping it is still snowing (%.2f)" % fast.stir)

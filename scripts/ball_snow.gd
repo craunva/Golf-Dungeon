@@ -24,9 +24,13 @@ const SEED := 20261218
 const FLAKES := 160
 ## Seconds for a flurry to fall to about a third.
 const SETTLE := 4.5
-## How much a metre of travel and a metre per second of sudden velocity
-## change stir the snow (stir is 0..1).
-const STIR_PER_METRE := 0.45
+## The flurry follows the ball's speed (Casey: it settles as the ball slows):
+## FULL_SPEED m/s or more is a full flurry, slower is a share of it. Stir
+## rises to that level within about STIR_RISE seconds and, when the ball slows
+## or stops, sinks back towards it over SETTLE. A sudden change of velocity
+## (a hit, a wall) adds STIR_PER_KICK per m/s on top.
+const FULL_SPEED := 2.5
+const STIR_RISE := 0.35
 const STIR_PER_KICK := 0.22
 const ISLAND_Y := -0.1
 ## Casey: the inside below the snow plane is solid snow, a bowl just inside
@@ -58,6 +62,7 @@ static var _flake_mesh: ArrayMesh
 
 var stir := 0.0
 var swirl := 0.0
+var _target := 0.0
 var flakes: MeshInstance3D
 var _last := Vector3.INF
 var _last_v := Vector3.ZERO
@@ -223,11 +228,16 @@ func step(pos: Vector3, dt: float) -> void:
 		if v.length() > 15.0:
 			v = Vector3.ZERO   # a reset or a teleport, not a throw
 		var kick := (v - _last_v).length()
-		# Faster means more: distance rolled, plus every change of velocity.
-		stir += v.length() * dt * STIR_PER_METRE + kick * STIR_PER_KICK
+		var level := clampf(v.length() / FULL_SPEED, 0.0, 1.0)
+		if level > stir:
+			stir = lerpf(level, stir, exp(-dt / STIR_RISE))
+		stir = minf(1.0, stir + kick * STIR_PER_KICK)
+		_target = level
 		_last_v = v
 	_last = pos
-	stir = minf(1.0, stir) * exp(-dt / SETTLE)
+	# Above the speed's level the snow settles back down slowly.
+	if stir > _target:
+		stir = _target + (stir - _target) * exp(-dt / SETTLE)
 	swirl += dt * (0.12 + 2.2 * stir)
 	if flakes:
 		flakes.set_instance_shader_parameter("stir", stir)
