@@ -42,15 +42,18 @@ const FACE_ROLL_DEG := 90.0
 ## Keep the putter head's sole flat on the floor however the controller is
 ## tilted, so only the face direction follows the hand. Set false to have the
 ## head follow the controller rigidly.
-const KEEP_HEAD_LEVEL := true
+## Casey (2026-12-14): the putter is one rigid object on the controller that
+## can only lengthen; the head sits at a fixed angle to the grip always. So
+## both this and LOCK_TWIST are off. true brings the levelling back.
+const KEEP_HEAD_LEVEL := false
 ## Ignore the controller's twist around its own long axis, so rolling the wrist
 ## does not swing the head or turn the face (Casey, 2026-12-09: the head yawed
 ## left and right with every twist). The face then follows only where the
 ## controller points (turn the hand left or right to aim). false = the club
 ## follows the full controller rotation, twist included.
-const LOCK_TWIST := true
-## Turn of the putter face about the vertical, counterclockwise seen from
-## above for the right hand (mirrored for the left). Casey (2026-12-13): the
+const LOCK_TWIST := false
+## Fixed turn of the head about the shaft, counterclockwise seen from the
+## grip end for the right hand (mirrored for the left). Casey (2026-12-13): the
 ## head felt twisted a few degrees clockwise, making straight putts hard. Turns
 ## the drawn head, its hit box and the face aim together. 4 was still a bit
 ## clockwise (Casey, 2026-12-14), so 6.
@@ -267,7 +270,7 @@ func _attach_putter(hand: XRController3D) -> void:
 	var roll := FACE_ROLL_DEG if hand == right else -FACE_ROLL_DEG
 	# Euler order YXZ: roll around the shaft first, then tilt.
 	_putter_offset = Transform3D(Basis.from_euler(Vector3(deg_to_rad(SHAFT_PITCH_DEG), 0, deg_to_rad(roll))), Vector3.ZERO)
-	head.transform = Transform3D(Basis.IDENTITY, head.position)
+	head.transform = Transform3D(fixed_head_basis(hand != left), head.position)
 	snap_putter()
 	_last_head_local = to_local(head.global_position)
 
@@ -373,6 +376,12 @@ func _smooth_putter(delta: float) -> void:
 	var a_rot := 1.0 - exp(-rot_rate * delta)
 	var b := putter.transform.basis.get_rotation_quaternion().slerp(target.basis.get_rotation_quaternion(), a_rot)
 	putter.transform = Transform3D(Basis(b), putter.transform.origin.lerp(target.origin, a_pos))
+
+
+## The head's fixed rotation on the shaft: square to it, turned FACE_YAW_DEG
+## about it (+Z runs from the head up to the grip).
+static func fixed_head_basis(right_handed: bool) -> Basis:
+	return Basis(Vector3.BACK, deg_to_rad(FACE_YAW_DEG) * (1.0 if right_handed else -1.0))
 
 
 ## The way the putter face points (the swing direction it is set up for).

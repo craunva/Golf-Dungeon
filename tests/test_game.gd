@@ -73,7 +73,7 @@ func _run() -> void:
 
 	await _test_vr_swing()
 	await _test_shaft_tilt()
-	await _test_twist_locked()
+	await _test_rigid_putter()
 	await _test_vr_orbit()
 	_test_face_aim()
 	_test_swing_power_curve()
@@ -184,85 +184,53 @@ func _test_shaft_tilt() -> void:
 	await process_frame
 
 
-## Twisting the controller around its long axis does not turn the face or
-## move the head (LOCK_TWIST); turning the hand left or right still aims. The
-## longer blade's hit box reaches its toe.
-func _test_twist_locked() -> void:
+## The VR putter is one rigid object on the controller (Casey, 2026-12-14):
+## whatever the hand does, the shaft and head keep the same place and angle
+## relative to the grip; only the length changes. The longer blade's hit box
+## reaches its toe.
+func _test_rigid_putter() -> void:
 	var main := await _fresh_main()
 	var vr: Node = load("res://scripts/vr_player.gd").new()
 	vr.game = main
 	main.add_child(vr)
 	await physics_frame
 	var hand: Node3D = vr.right
-	var pose := func(pitch_deg: float, twist_deg: float, yaw_deg: float) -> void:
-		var b := Basis(Vector3.UP, deg_to_rad(yaw_deg)) * Basis(Vector3.RIGHT, deg_to_rad(pitch_deg)) * Basis(Vector3.BACK, deg_to_rad(twist_deg))
-		hand.global_transform = Transform3D(vr.global_basis * b, vr.global_position + Vector3(0, 0.8, -0.2))
-		vr.snap_putter()
-	for pitch in [-30.0, -45.0, -60.0]:
-		pose.call(pitch, 0.0, 0.0)
-		var face0: Vector3 = vr.head.global_basis.y
-		var head0: Vector3 = vr.head.global_position
-		var worst := 0.0
-		var moved := 0.0
-		for twist in [-35.0, 35.0]:
-			pose.call(pitch, twist, 0.0)
-			worst = maxf(worst, rad_to_deg(face0.angle_to(vr.head.global_basis.y)))
-			moved = maxf(moved, head0.distance_to(vr.head.global_position))
-		_check(worst < 0.5 and moved < 0.002, "controller %d deg down, twisted 35 deg: face turns %.2f deg, head moves %.1f mm" % [-pitch, worst, moved * 1000.0])
-	pose.call(-45.0, 0.0, 0.0)
-	var club: Vector3 = vr.face_direction() * Vector3(1, 0, 1)
-	var drawn: Vector3 = vr.head.global_basis.y * Vector3(1, 0, 1)
-	var yaw := rad_to_deg(club.signed_angle_to(drawn, Vector3.UP))
-	_check(absf(yaw - vr.FACE_YAW_DEG) < 0.2, "the head face is turned %.1f deg counterclockwise (FACE_YAW_DEG %.1f)" % [yaw, vr.FACE_YAW_DEG])
-	var f0: Vector3 = vr.face_direction()
-	pose.call(-45.0, 0.0, 10.0)
-	var turn := rad_to_deg(f0.signed_angle_to(vr.face_direction(), Vector3.UP))
-	_check(absf(turn - 10.0) < 0.5, "turning the hand 10 deg left turns the face %.1f deg" % turn)
-	# Steeper than 60 degrees twist can only be partly ignored, but it stays sane.
-	pose.call(-70.0, 0.0, 0.0)
-	var s0: Vector3 = vr.face_direction()
-	pose.call(-70.0, 20.0, 0.0)
-	var steep := rad_to_deg(s0.angle_to(vr.face_direction()))
-	_check(steep < 20.0, "controller 70 deg down, twisted 20 deg: face turns %.1f deg (under 20)" % steep)
-	# Pointing the club up and over: it follows smoothly all the way, with no
-	# jump at straight up, and comes back level.
 	vr.putter_stability = 0.0
-	pose.call(-45.0, 0.0, 0.0)
-	var level_x: Vector3 = vr.putter.global_basis.x
-	var last: Basis = vr.putter.global_basis
-	var jump := 0.0
-	var lean_err := 0.0
-	var up_shaft := Vector3.ZERO
-	var sweep: Array = range(-45, 131, 1) + range(130, -46, -1)
-	for i in sweep.size():
-		var pitch := float(sweep[i])
-		var twist := 25.0 * sin(i * 0.2)   # wrist rolling about all the while
-		hand.global_transform = Transform3D(vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(pitch)) * Basis(Vector3.BACK, deg_to_rad(twist)), vr.global_position + Vector3(0, 0.8, -0.2))
-		vr._smooth_putter(1.0 / 90.0)
-		var now: Basis = vr.putter.global_basis
-		jump = maxf(jump, rad_to_deg((last.inverse() * now).get_rotation_quaternion().get_angle()))
-		last = now
-		lean_err = maxf(lean_err, absf(rad_to_deg((-now.z).angle_to(-hand.global_basis.z)) - absf(vr.SHAFT_PITCH_DEG)))
-		if pitch == 90.0:
-			up_shaft = -now.z
-	_check(jump < 3.0, "sweeping the club up over the top and back in 1 deg steps, it never jumps (largest step %.1f deg)" % jump)
-	_check(lean_err < 0.5 and up_shaft.y > 0.8, "pointed straight up the club points up, still leaning %.0f deg off the controller" % absf(vr.SHAFT_PITCH_DEG))
-	_check(rad_to_deg(level_x.angle_to(vr.putter.global_basis.x)) < 1.0, "back down, the club is level again as it started")
-	# Left pointing backwards over the shoulder it stays put too.
-	pose.call(-45.0, 0.0, 0.0)
-	for pitch in range(-45, 151):
-		hand.global_transform = Transform3D(vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(float(pitch))), vr.global_position + Vector3(0, 0.8, -0.2))
-		vr._smooth_putter(1.0 / 90.0)
-	var rest: Basis = vr.putter.global_basis
-	for i in 90:
-		vr._smooth_putter(1.0 / 90.0)
-	_check(rad_to_deg((rest.inverse() * vr.putter.global_basis).get_rotation_quaternion().get_angle()) < 0.5, "resting back over the shoulder, the club holds still")
+	hand.global_transform = Transform3D(vr.global_basis, vr.global_position + Vector3(0, 0.8, -0.2))
+	vr.snap_putter()
+	var shaft0: Basis = hand.global_basis.inverse() * vr.putter.global_basis
+	var head0: Basis = hand.global_basis.inverse() * vr.head.global_basis
+	var worst := 0.0
+	var off_axis := 0.0
+	var lengths := {}
+	for pose in [[-30.0, 0.0, 0.0], [-45.0, 35.0, 0.0], [-45.0, -35.0, 20.0], [-60.0, 80.0, -40.0], [-85.0, 10.0, 0.0], [20.0, -50.0, 90.0], [90.0, 0.0, 0.0], [90.0, 120.0, 0.0], [150.0, 30.0, 10.0], [-45.0, 180.0, 0.0]]:
+		var b := Basis(Vector3.UP, deg_to_rad(pose[2])) * Basis(Vector3.RIGHT, deg_to_rad(pose[0])) * Basis(Vector3.BACK, deg_to_rad(pose[1]))
+		hand.global_transform = Transform3D(vr.global_basis * b, vr.global_position + Vector3(0, 0.8, -0.2))
+		for i in 3:
+			vr._process(1.0 / 90.0)
+		var hb: Basis = hand.global_basis.inverse()
+		worst = maxf(worst, rad_to_deg((shaft0.inverse() * (hb * vr.putter.global_basis)).get_rotation_quaternion().get_angle()))
+		worst = maxf(worst, rad_to_deg((head0.inverse() * (hb * vr.head.global_basis)).get_rotation_quaternion().get_angle()))
+		var to_head: Vector3 = vr.head.global_position - vr.putter.global_position
+		off_axis = maxf(off_axis, to_head.cross(-vr.putter.global_basis.z).length())
+		lengths[snappedf(to_head.length(), 0.01)] = true
+	_check(worst < 0.05, "pitched, twisted, turned, pointed up and over: shaft and head never turn against the grip (worst %.3f deg)" % worst)
+	_check(off_axis < 0.001 and lengths.size() > 1, "only the length changes: the head stays on the shaft line (%d lengths seen)" % lengths.size())
+	var turn := rad_to_deg(Vector3.UP.signed_angle_to(vr.head.basis.y, Vector3.BACK))
+	_check(absf(turn - vr.FACE_YAW_DEG) < 0.01 and absf(vr.head.basis.z.dot(Vector3.BACK) - 1.0) < 1e-5, "the head is square on the shaft, turned %.1f deg about it (FACE_YAW_DEG)" % turn)
+	# Twisting the wrist turns the face with it, as a real club would.
+	hand.global_transform = Transform3D(vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(-60.0)), vr.global_position + Vector3(0, 0.8, -0.2))
+	vr.snap_putter()
+	var f0: Vector3 = vr.head.global_basis.y * Vector3(1, 0, 1)
+	hand.global_basis = hand.global_basis * Basis(Vector3.BACK, deg_to_rad(15.0))
+	vr.snap_putter()
+	var f1: Vector3 = vr.head.global_basis.y * Vector3(1, 0, 1)
+	_check(rad_to_deg(f0.angle_to(f1)) > 8.0, "twisting the controller 15 deg turns the face with it (%.1f deg)" % rad_to_deg(f0.angle_to(f1)))
 	vr.putter_stability = 0.8
-	pose.call(-70.0, 20.0, 0.0)
 	# The longer blade: a ball in front of the face near the toe is hit.
-	var hb: Basis = vr.head.global_basis
-	var toe: Vector3 = vr.head.global_position + hb.x.normalized() * (vr.HEAD_SIZE.x * 0.5 - 0.003) + hb.y.normalized() * (vr.HEAD_SIZE.y * 0.5 + GolfBall.RADIUS)
-	_check(vr.HEAD_SIZE.x > 0.125 and vr.head_sweep_touches(vr.head.global_position, vr.head.global_position, hb, toe), "the %.1f cm blade's hit box reaches its toe" % (vr.HEAD_SIZE.x * 100.0))
+	var hb2: Basis = vr.head.global_basis
+	var toe: Vector3 = vr.head.global_position + hb2.x.normalized() * (vr.HEAD_SIZE.x * 0.5 - 0.003) + hb2.y.normalized() * (vr.HEAD_SIZE.y * 0.5 + GolfBall.RADIUS)
+	_check(vr.HEAD_SIZE.x > 0.125 and vr.head_sweep_touches(vr.head.global_position, vr.head.global_position, hb2, toe), "the %.1f cm blade's hit box reaches its toe" % (vr.HEAD_SIZE.x * 100.0))
 	main.queue_free()
 	await process_frame
 
@@ -384,6 +352,11 @@ func _test_vr_closed_face_swing() -> void:
 	var head_offset: Vector3 = vr.head.global_position - hand.global_position
 	var ball_pos: Vector3 = main.ball.global_position
 	var start := ball_pos + Vector3(0, 0, 0.25)
+	# Carry the club to the start first, so that move is not taken for a swing.
+	hand.global_position = start - head_offset
+	vr._cooldown = 0.05
+	for i in 3:
+		await physics_frame
 	for i in 40:
 		hand.global_position = start + Vector3(0, 0, -1.5 * i / Engine.physics_ticks_per_second) - head_offset
 		await physics_frame
