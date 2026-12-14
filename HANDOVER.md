@@ -17,7 +17,7 @@ A playable prototype for desktop and PC VR (Casey tests on Quest 3 over Virtual 
 - walk a generated burial mound round 3 random holes and out its door to a 4th hole on the surface (menu run row: "Barrow mound (prototype)");
 - compare two candidate art styles in the "Style Test holes" menu section (see Art style test).
 
-Not built yet: online play between two real PCs and on Quest (tested only as two copies on one PC), Steam sign-in and invites, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, generated scenery beyond the one-mound prototype, a Quest build.
+Not built yet: online play between two real PCs and on Quest (tested only as two copies on one PC), Steam sign-in and invites, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, generated scenery beyond the one-mound prototype. A standalone Quest APK builds (2026-12-14) but hasn't been run on a headset yet.
 
 Design docs (Casey's decisions are in these):
 - Hole generator: https://claude.ai/artifact/TGMxJFN7ptxiPFRQkLMghV
@@ -247,6 +247,13 @@ Each bullet says where the system lives and what you need to know before changin
   - The first hole of a session hitches 50-170 ms (shader and sound first use).
   - Never measured on a device.
 
+### Quest build (2026-12-14, `export_presets.cfg`, `tools/export_quest.ps1`)
+- `powershell -ExecutionPolicy Bypass -File tools/export_quest.ps1 [-Release] [-Install] [-NoBuild]` makes `builds/quest/golf_dungeon[_release].apk` (debug about 107 MB, release 88 MB; a rebuild takes about a minute) and with `-Install` puts it on a USB-connected Quest with adb and starts it. `-Release` uses the release template (closer to real perf), signed with the debug key.
+- Everything Android lives in `C:\Android`, outside AppData on purpose (this app's sandbox hides AppData writes from other programs): `jdk\jdk-17.0.21.1+2` (Microsoft OpenJDK 17, zip), `Sdk` (cmdline-tools, platform-tools, build-tools 35.0.1, android-35, CMake 3.10.2, NDK 28.1.13356709), `debug.keystore` (androiddebugkey / android), and `godot\`: a self-contained Godot 4.7.2 copy (`._sc_` file) whose `editor_data` holds the export templates and the JDK/SDK/keystore paths. The script uses that copy, so builds never touch Casey's editor settings. Casey's own editor still has empty Android paths; set them in Editor Settings > Export > Android only for one-click deploy from the editor.
+- The script mirrors the project into `builds/quest_src` (gitignored, keeps its import cache) without `addons/godot_ai`, tests, tools, docs and `android/`, strips the `_mcp_game_helper` autoload and the godot_ai plugin entry from the copy's project.godot, installs the Android build template there by hand (Godot's `--install-android-build-template` flag did nothing headless), and refuses to build if `shadow_splits.android=2` is missing. `GRADLE_OPTS=-Dorg.gradle.daemon=false`, or a left-over Gradle daemon holds the pipe and the script never returns.
+- Preset "Meta Quest": Gradle build, XR mode OpenXR, arm64 only, min SDK default (29), ships `*.json` and `*.cfg` (holes, chapters, `eos_credentials.cfg`), excludes godot_ai, tests, tools, docs, `*.md`. Godot 4.7's built-in Khronos loader handles Quest (pulled from Maven by Gradle), so no OpenXR vendors plugin. `test_perf` checks the preset.
+- Renderer stays Mobile (Vulkan). Godot's XR docs recommend Compatibility on Android XR; try it only if the Mobile renderer measures badly.
+
 ## Tests
 
 ```powershell
@@ -268,7 +275,8 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 ## Known issues and open questions
 
 Everything built since 2026-11-28 is still waiting on Casey's playtest or headset check unless it says otherwise; the constants marked GUESS in each script are the ones to tune from his feedback. Open items:
-- Exporting: the godot_ai plugin's autoload `_mcp_game_helper` runs in every launch. Leave it, `addons/godot_ai`, `tests/` and `tools/` out of Quest and Steam exports, and check the `.android` shadow override is still in project.godot.
+- Exporting: the godot_ai plugin's autoload `_mcp_game_helper` runs in every launch. `tools/export_quest.ps1` leaves it, `addons/godot_ai`, tests, tools and docs out of the Quest APK and checks the `.android` shadow override; a Steam export will need the same.
+- Quest APK (2026-12-14): built, never run on the headset. Untested there: OpenXR start, controller bindings, EOS init on Android, hand-tracking off, frame rate. Meta's OVR Metrics Tool overlay is the easy way to read FPS and GPU on the headset.
 - Chapters: hearts carry straight from hole 9 into 10 (no rest stop). A co-op guest's PC doesn't mark the chapter cleared. Handcrafted holes in a run get no scenery. A ball falling off an upper hole can land on a lower one when both are built. Chapter 1's difficulty 1-4 / progress 0-0.3 are GUESSes. Casey hasn't answered how chapters should pick their holes (a chapter file was my pick).
 - Generator profiles and sealed cups (2026-12-13) are untested by Casey: profile weights, the seal look, sealed par (+1 per two enemies) and co-op numbers are GUESSes. Only chapter 1 has a profile; the other two are examples for later chapters. A sealed combat hole sometimes gets only 2 enemies (placement fits fewer than planned).
 - Planner and bot never bank, time gates or knock enemies: generator par runs high (difficulty 4-5 nearly always par 5), and the bot is no judge of combat or gate holes. The bot is marginal on the Tile Showroom (9 of 10 strokes).

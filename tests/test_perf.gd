@@ -31,6 +31,7 @@ func _run() -> void:
 	_test_floor_baked_ahead()
 	await _test_zone_reuse()
 	_test_shadow_quality()
+	_test_quest_preset()
 	_test_pictures_ahead()
 	for path in ["res://holes/tile_showroom.json", "res://holes/sculpt_sampler.json", "res://holes/curve_sampler.json"]:
 		_test_one_felt(HoleData.load_json(path))
@@ -77,6 +78,22 @@ func _test_shadow_quality() -> void:
 	var moon := holder.get_node("Moonlight") as DirectionalLight3D
 	_check(moon.directional_shadow_mode == HoleTheme.shadow_mode(), "the hole's key light follows the setting")
 	holder.free()
+
+
+## Quest build (2026-12-14): the "Meta Quest" export preset is OpenXR with
+## Gradle, arm64 only, ships the hole JSON and leaves the dev tools out.
+func _test_quest_preset() -> void:
+	var cfg := ConfigFile.new()
+	_check(cfg.load("res://export_presets.cfg") == OK, "export_presets.cfg loads")
+	_check(cfg.get_value("preset.0", "name", "") == "Meta Quest" and cfg.get_value("preset.0", "platform", "") == "Android", "preset 0 is the Meta Quest Android preset")
+	var opt := "preset.0.options"
+	_check(cfg.get_value(opt, "xr_features/xr_mode", 0) == 1 and cfg.get_value(opt, "gradle_build/use_gradle_build", false), "Quest preset uses OpenXR and Gradle (the Khronos loader needs Gradle)")
+	_check(cfg.get_value(opt, "architectures/arm64-v8a", false) and not cfg.get_value(opt, "architectures/x86_64", true), "Quest preset is arm64 only")
+	var include := str(cfg.get_value("preset.0", "include_filter", ""))
+	_check(include.contains("*.json") and include.contains("*.cfg"), "Quest preset ships hole JSON and cfg files")
+	var exclude := str(cfg.get_value("preset.0", "exclude_filter", ""))
+	for folder in ["addons/godot_ai/*", "tests/*", "tools/*", "docs/*"]:
+		_check(exclude.contains(folder), "Quest preset leaves out " + folder)
 
 
 var _theme: HoleTheme
