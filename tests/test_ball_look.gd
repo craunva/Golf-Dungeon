@@ -115,12 +115,12 @@ func _test_balls() -> void:
 
 
 func _test_styles() -> void:
-	_check(BallLook.STYLES.size() == 10 and BallLook.style == 0, "10 styles, white by default")
+	_check(BallLook.STYLES.size() == 11 and BallLook.style == 0, "11 styles, white by default")
 	var solid := 0
 	var striped := 0
 	for i in BallLook.STYLES.size():
 		var st: Dictionary = BallLook.STYLES[i]
-		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false):
+		if i == 0 or st.get("wood", false) or st.get("water", false) or st.get("fire", false) or st.get("garden", false):
 			continue
 		if st.stripe:
 			striped += 1
@@ -132,7 +132,7 @@ func _test_styles() -> void:
 		same = same and BallLook.STYLES[1 + i].color == BallLook.STYLES[4 + i].color
 	_check(same, "the stripes use the same three colours")
 	for i in BallLook.STYLES.size():
-		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false):
+		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false) or BallLook.STYLES[i].get("fire", false) or BallLook.STYLES[i].get("garden", false):
 			continue
 		var m: StandardMaterial3D = BallLook.material(i)
 		if not (m.normal_enabled and m.normal_texture == BallLook.normal_texture()):
@@ -141,6 +141,7 @@ func _test_styles() -> void:
 	_test_wood()
 	_test_water()
 	_test_fire()
+	_test_garden()
 
 	# The stripe's share of the ball's surface: texel rows weighted by area.
 	var img := ((BallLook.material(4) as StandardMaterial3D).albedo_texture as Texture2D).get_image()
@@ -367,3 +368,38 @@ func _fire_at(img: Image, n: Vector3) -> Color:
 	var v := acos(clampf(n.y, -1, 1)) / PI
 	var u := fposmod(atan2(n.x, n.z) / TAU, 1.0)
 	return img.get_pixel(clampi(int(u * img.get_width()), 0, img.get_width() - 1), clampi(int(v * img.get_height()), 0, img.get_height() - 1))
+
+
+## The flower globe (Casey, 2026-12-14): glass whose colour follows world
+## height, and a garden inside that is added and removed with the style and
+## whose shader undoes the ball's turn, so only the dimples roll.
+func _test_garden() -> void:
+	var gi := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("garden", false):
+			gi = i
+	_check(gi >= 0, "there is a flower globe")
+	if gi < 0:
+		return
+	var m := BallLook.material(gi) as ShaderMaterial
+	_check(m != null and m == BallGarden.material() and m.get_shader_parameter("dimples") == BallLook.normal_texture(),
+		"the globe's glass is its own shared shader with the dimples")
+	_check(m.shader.code.contains("MODEL_MATRIX") and m.shader.code.contains("world_up"), "its colours follow the world's up, not the ball's")
+	var gm := BallGarden.garden_material()
+	_check(gm.shader.code.contains("transpose(mat3(MODEL_MATRIX))"), "the garden's shader undoes the ball's turn")
+	_check(ResourceLoader.exists(BallGarden.ATLAS_PATH), "the garden atlas is in the project")
+	var mesh := BallGarden.garden_mesh(GolfBall.RADIUS)
+	var far := 0.0
+	for v: Vector3 in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		far = maxf(far, v.length())
+	_check(far < GolfBall.RADIUS * 0.97, "the garden fits inside the ball (%.3f of the radius)" % (far / GolfBall.RADIUS))
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(gi)
+	var g := ball._look_extra as MeshInstance3D
+	_check(g != null and g.get_parent() == ball._look and g.material_override == gm
+		and g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "picking it puts the garden in the ball (no shadow)")
+	BallLook.set_style(0)
+	_check(ball._look_extra == null and ball._look.get_child_count() == 0, "another style takes the garden out again")
+	_check(ball.mass == GolfBall.new().mass, "weight unchanged")
+	ball.free()
