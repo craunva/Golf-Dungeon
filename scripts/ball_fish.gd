@@ -21,7 +21,8 @@ const LENGTH := 1.1         # nose to tail tip, in ball radii
 const MOVING := 0.03
 ## Seconds for the fish to settle into circling once the ball is still.
 const CALM_TIME := 2.5
-const CIRCLE_R := 0.2       # circle radius, in ball radii
+const CENTRE_SHIFT := 0.16  # mesh slid forward so it is centred, in ball radii
+const CIRCLE_R := 0.15      # circle radius, in ball radii
 const CIRCLE_SPEED := 0.35  # rad/s round the circle when calm
 const TURN_MOVING := 7.0    # rad/s it can turn to follow the ball
 const TURN_CALM := 1.5
@@ -50,7 +51,7 @@ uniform float radius = 0.021335;
 void vertex() {
 	// The back half of the fish sways side to side, more towards the tail.
 	float z = VERTEX.z / radius;
-	float w = smoothstep(-0.05, 0.6, z);
+	float w = smoothstep(-0.21, 0.44, z);
 	VERTEX.x += sin(swim_phase - z * 4.0) * wag * w * w * radius * 2.0;
 }
 
@@ -71,6 +72,9 @@ static func material() -> ShaderMaterial:
 	if _glass == null:
 		_glass = BallWater.material().duplicate()
 		_glass.set_shader_parameter("clarity", 1.0)
+		# A slightly more saturated blue than the plain water ball (Casey).
+		_glass.set_shader_parameter("deep", Color(0.01, 0.24, 0.62))
+		_glass.set_shader_parameter("shallow", Color(0.3, 0.72, 1.0))
 	return _glass
 
 
@@ -206,7 +210,15 @@ static func fish_mesh(r: float) -> ArrayMesh:
 				[Vector3(0, -0.03, 0), Vector3(0, 0, 0.03)], [Vector3(0, 0, 0.03), Vector3(0, 0.03, 0)]]:
 			_tri(st, [(e + Vector3(0.012 * sx, 0, 0)) * s, (e + q[0]) * s, (e + q[1]) * s], [dark, dark, dark],
 				Vector3(sx, 0, 0))
-	_mesh = st.commit()
+	# Built tail-heavy (nose 0.42 R ahead, tail fan 0.74 R back): slide it so
+	# nose and tail sit evenly about the ball's centre (Casey: tail cramped).
+	var arrs := st.commit_to_arrays()
+	var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+	for i in verts.size():
+		verts[i].z -= CENTRE_SHIFT * r
+	arrs[Mesh.ARRAY_VERTEX] = verts
+	_mesh = ArrayMesh.new()
+	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrs)
 	_mesh.set_meta("radius", r)
 	return _mesh
 

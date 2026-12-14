@@ -473,8 +473,13 @@ func _test_fish() -> void:
 	_check(m == BallFish.material() and m.get_shader_parameter("clarity") == 1.0
 		and m.get_shader_parameter("dimples") == BallLook.normal_texture(), "its water is the water ball's shader, clearer")
 	var far := 0.0
+	var z_min := 0.0
+	var z_max := 0.0
 	for v: Vector3 in BallFish.fish_mesh(GolfBall.RADIUS).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 		far = maxf(far, Vector2(v.x, v.z).length())
+		z_min = minf(z_min, v.z)
+		z_max = maxf(z_max, v.z)
+	_check(absf(z_max + z_min) < GolfBall.RADIUS * 0.06, "the fish is centred nose to tail (%.2f / %.2f R)" % [z_min / GolfBall.RADIUS, z_max / GolfBall.RADIUS])
 	_check(far + BallFish.CIRCLE_R * GolfBall.RADIUS < GolfBall.RADIUS * 1.0, "the fish fits inside the ball while circling")
 	var ball := GolfBall.new()
 	root.add_child(ball)
