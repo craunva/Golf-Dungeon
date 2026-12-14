@@ -312,6 +312,9 @@ func _test_stations() -> void:
 	hub.panel_button("QuickRun_easy").pressed.emit()
 	await process_frame
 	_check(launched.back()[0] == "run" and launched.back()[1].chapter == null and launched.back()[1].mode == "easy", "Quick play plays a 9-hole run")
+	hub.panel_button("FreePlay").pressed.emit()
+	await process_frame
+	_check(launched.back()[0] == "free_play", "the map also opens Free play, the full hole list")
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
 	esc.pressed = true

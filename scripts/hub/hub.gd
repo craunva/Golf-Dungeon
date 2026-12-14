@@ -774,6 +774,12 @@ func _map_panel(col: VBoxContainer) -> void:
 		col.add_child(_mode_row("Chapter_" + c.id, c))
 	col.add_child(UIStyle.label("Quick play: 9 random holes", 17, UIStyle.TEXT, true))
 	col.add_child(_mode_row("QuickRun", null))
+	# Every hole, the generator and the workshop: the flat menu's hole list
+	# (Casey, 2026-12-14: so nothing is out of reach from the hall).
+	var fp := UIStyle.button("Free play: any hole, generator, workshop", 17)
+	fp.name = "FreePlay"
+	fp.pressed.connect(func(): _launch("free_play"), CONNECT_DEFERRED)
+	col.add_child(fp)
 
 
 func _mode_row(prefix: String, c: ChapterDef) -> HBoxContainer:
