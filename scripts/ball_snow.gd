@@ -29,9 +29,11 @@ const SETTLE := 4.5
 const STIR_PER_METRE := 0.45
 const STIR_PER_KICK := 0.22
 const ISLAND_Y := -0.1
-const ISLAND_R := 0.88
+## Casey: the inside below the snow plane is solid snow, a bowl just inside
+## the glass (FILL_R) that the island's top meets.
+const FILL_R := 0.965
+const ISLAND_R := 0.96
 const MOUND := 0.12
-const SOIL := 0.08
 
 const TOP := Color(0.86, 0.94, 1.0)
 const BOTTOM := Color(0.6, 0.86, 0.96)
@@ -270,20 +272,26 @@ static func scene_mesh(radius: float) -> ArrayMesh:
 				vs.append(Vector3(p2.x, mound_y(p2.length()), p2.y) * radius)
 				uvs.append(_uv(SNOW_RECT, p2.x / ISLAND_R * 0.5 + 0.5, p2.y / ISLAND_R * 0.5 + 0.5))
 			BallGarden._quad(st, vs, uvs, Vector3.UP)
-	for si in segs:
-		var a0 := TAU * si / segs
-		var a1 := TAU * (si + 1) / segs
-		var p0 := Vector3(cos(a0), 0, sin(a0)) * ISLAND_R
-		var p1 := Vector3(cos(a1), 0, sin(a1)) * ISLAND_R
-		var top := Vector3(0, ISLAND_Y, 0)
-		var bot := Vector3(0, ISLAND_Y - SOIL, 0)
-		var u0 := float(si) / segs
-		var u1 := float(si + 1) / segs
-		BallGarden._quad(st, [(p0 + top) * radius, (p1 + top) * radius, (p1 + bot) * radius, (p0 + bot) * radius],
-			[_uv(EDGE_RECT, u0, 0.0), _uv(EDGE_RECT, u1, 0.0), _uv(EDGE_RECT, u1, 1.0), _uv(EDGE_RECT, u0, 1.0)],
-			((p0 + p1) * 0.5).normalized())
-		BallGarden._tri(st, [bot * radius, (p1 + bot) * radius, (p0 + bot) * radius],
-			[_uv(EDGE_RECT, 0.5, 0.9), _uv(EDGE_RECT, u1, 0.9), _uv(EDGE_RECT, u0, 0.9)], Vector3.DOWN)
+	# Solid snow filling the ball below the island: a bowl of FILL_R from the
+	# island's rim down to the bottom, seen through the glass.
+	var bands := 8
+	var y_top := ISLAND_Y
+	for bi in bands:
+		var y0 := lerpf(y_top, -FILL_R, float(bi) / bands)
+		var y1 := lerpf(y_top, -FILL_R, float(bi + 1) / bands)
+		var r0 := sqrt(maxf(0.0, FILL_R * FILL_R - y0 * y0))
+		var r1 := sqrt(maxf(0.0, FILL_R * FILL_R - y1 * y1))
+		for si in segs:
+			var a0 := TAU * si / segs
+			var a1 := TAU * (si + 1) / segs
+			var q := [Vector3(cos(a0) * r0, y0, sin(a0) * r0), Vector3(cos(a1) * r0, y0, sin(a1) * r0),
+				Vector3(cos(a1) * r1, y1, sin(a1) * r1), Vector3(cos(a0) * r1, y1, sin(a0) * r1)]
+			var vs := []
+			var uvs := []
+			for p: Vector3 in q:
+				vs.append(p * radius)
+				uvs.append(_uv(SNOW_RECT, p.x / FILL_R * 0.5 + 0.5, p.z / FILL_R * 0.5 + 0.5))
+			BallGarden._quad(st, vs, uvs, (q[0] + q[2]).normalized())
 	_cabin(st, Vector3(0.18, mound_y(0.2) - 0.02, 0.1), radius)
 	for pine: Array in [[-0.18, -0.1, 0.72], [-0.52, 0.12, 0.42], [0.62, -0.04, 0.42], [0.3, -0.45, 0.32]]:
 		var d := Vector2(pine[0], pine[1]).length()
