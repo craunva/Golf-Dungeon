@@ -82,12 +82,15 @@ func _ready() -> void:
 	if not _skipped_once or force_skip:
 		_skipped_once = true
 		if "--hub" in OS.get_cmdline_user_args() and not force_skip:
-			open_hub.call_deferred()   # straight into the mead hall grey-box
+			open_hub.call_deferred()   # straight into the mead hall
 			return
 		if force_skip or _cmdline_hole() != "":
 			# Deferred: at boot the root is still busy adding this scene, so
 			# adding the game right now fails and leaves a black screen in VR.
 			start_game.call_deferred(_cmdline_hole())
+			return
+		if boots_to_hub(OS.get_cmdline_user_args(), DisplayServer.get_name()):
+			open_hub.call_deferred()   # the mead hall is the main menu
 			return
 	entries = []
 	for sec in group_holes(list_holes()):
@@ -208,7 +211,13 @@ func open_workshop() -> Node:
 	return ws
 
 
-## Replace the menu with the hub mead hall (grey-box, scripts/hub/hub.gd).
+## Does the game start in the mead hall (scripts/hub/hub.gd)? Yes, unless
+## `--menu` asks for this flat menu, or there is no screen (headless tests).
+static func boots_to_hub(args: PackedStringArray, display: String) -> bool:
+	return display != "headless" and not "--menu" in args
+
+
+## Replace the menu with the hub mead hall (scripts/hub/hub.gd).
 func open_hub() -> void:
 	var tree := get_tree()
 	VRFade.change(tree, func(): tree.change_scene_to_file(HUB_SCENE))
@@ -216,6 +225,7 @@ func open_hub() -> void:
 
 ## Replace the menu with the multiplayer lobby.
 func open_lobby() -> void:
+	load("res://scripts/net/lobby.gd").back_scene = ""
 	get_tree().change_scene_to_file(LOBBY_SCENE)
 
 
@@ -258,7 +268,7 @@ func _build_list_panel() -> PanelContainer:
 	mp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mp.pressed.connect(open_lobby, CONNECT_DEFERRED)
 	row.add_child(mp)
-	var hb := UIStyle.button("Mead hall (grey-box)")
+	var hb := UIStyle.button("Mead hall")
 	hb.name = "HubButton"
 	hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.pressed.connect(open_hub, CONNECT_DEFERRED)

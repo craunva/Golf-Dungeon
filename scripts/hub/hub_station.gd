@@ -39,6 +39,12 @@ var active := false
 ## Show the blurb over the station once a visitor is at it (VR; the desktop
 ## HUD carries it instead).
 var show_blurb := true
+## What using the station does ("A: open the map"), under the blurb (VR).
+var prompt := "":
+	set(v):
+		prompt = v
+		if is_node_ready():
+			_refresh()
 var label: Label3D
 var _blurb: Label3D
 
@@ -84,8 +90,8 @@ func _refresh() -> void:
 	if label == null:
 		return
 	label.text = title if number <= 0 else "%s  [%d]" % [title, number]
-	_blurb.text = blurb
-	_blurb.visible = active and show_blurb and not blurb.is_empty()
+	_blurb.text = blurb + ("\n" + prompt if prompt != "" else "")
+	_blurb.visible = active and show_blurb and not _blurb.text.is_empty()
 
 
 ## How much the sign is scaled for a viewer whose eyes are at `eye`.

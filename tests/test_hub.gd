@@ -29,11 +29,15 @@ func _initialize() -> void:
 
 func _run() -> void:
 	DP.settings_path = "user://test_hub_settings.cfg"
+	ChapterDef.progress_path = "user://test_hub_progress.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ChapterDef.progress_path))
 	await _test_hall()
+	await _test_stations()
 	await _test_moved()
 	await _test_vr_spawn()
 	_test_menu()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(DP.settings_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ChapterDef.progress_path))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -243,7 +247,10 @@ func _test_hall() -> void:
 	hub.set_restore(9)
 	_check(hub.restore_level == hub.MAX_RESTORE, "steps past the last are clamped")
 
-	# The practice ball: holing it counts nothing and it comes back to the tee.
+	# The practice ball: holing it counts nothing, opens Free play, and it
+	# comes back to the tee.
+	var launched := []
+	hub.launch_hook = func(kind: String, data: Dictionary): launched.append([kind, data])
 	hub.strokes = 2
 	hub._on_cup_body_entered(hub.ball)
 	_check(hub.is_holed, "the practice ball can be holed")
@@ -251,8 +258,89 @@ func _test_hall() -> void:
 	for i in int((hub.GREEN_RESET_TIME + 0.5) * 90):
 		await physics_frame
 	_check(not hub.is_holed and hub.strokes == 0 and hub.ball.global_position.distance_to(tee) < 0.3, "and it is back on the tee a moment later")
+	_check(launched.size() == 1 and launched[0][0] == "free_play", "sinking it opens Free play")
 
 	print("\n" + hub.report_text() + "\n")
+	await _close(hub)
+
+
+## Each station does its thing: Continue plays the next chapter, the map and
+## options open panels whose buttons work, the guest stone opens the lobby,
+## the rest say what they will be.
+func _test_stations() -> void:
+	print("Stations")
+	var hub := await _open()
+	var player: Node = hub.player
+	var launched := []
+	hub.launch_hook = func(kind: String, data: Dictionary): launched.append([kind, data])
+	var chapters := ChapterDef.all()
+
+	# Continue, from where you load in: E plays the first chapter.
+	_check(hub.near == hub.station("continue"), "at the Continue stone when you load in")
+	_check(hub.hub_text().contains("E: play"), "the HUD says what E does there: %s" % hub.hub_text().get_slice("\n", 2))
+	var e := InputEventKey.new()
+	e.keycode = KEY_E
+	e.pressed = true
+	hub._unhandled_input(e)
+	_check(launched.size() == 1 and launched[0][0] == "run" and launched[0][1].mode == "normal"
+			and (chapters.is_empty() or launched[0][1].chapter.id == chapters[0].id), "E at Continue starts the first chapter on Normal")
+	if chapters.size() > 1:
+		ChapterDef.mark_cleared(chapters[0].id)
+		_check(hub.next_chapter().id == chapters[1].id, "once it is cleansed Continue goes on to the next")
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(ChapterDef.progress_path))
+	var d: RunDirector = hub.begin_run(chapters[0] if not chapters.is_empty() else null, "easy")
+	_check(d.return_scene == hub.HUB_SCENE, "a run started here comes back to the hall")
+	RunDirector.stop(self)
+
+	# The map: a click on its sign walks there and opens the panel.
+	launched.clear()
+	hub.go_and_use(hub.station("map"))
+	for i in 240:
+		await physics_frame
+		if hub.panel_id != "":
+			break
+	_check(hub.panel_id == "map" and hub.near == hub.station("map"), "a click on the map's sign walks there and opens the map")
+	var hard: Button = hub.panel_button("Chapter_%s_hard" % chapters[0].id) if not chapters.is_empty() else null
+	_check(chapters.is_empty() or hard != null, "the map lists the first chapter with its modes")
+	if chapters.size() > 1:
+		_check(hub.panel_button("Chapter_%s_normal" % chapters[1].id) == null, "and not the next one while it is locked")
+	if hard:
+		hard.pressed.emit()
+		await process_frame
+		_check(launched.size() == 1 and launched[0][1].mode == "hard" and launched[0][1].chapter.id == chapters[0].id and hub.last_mode == "hard",
+				"its Hard button plays it on Hard, and Continue remembers that")
+	hub.panel_button("QuickRun_easy").pressed.emit()
+	await process_frame
+	_check(launched.back()[0] == "run" and launched.back()[1].chapter == null and launched.back()[1].mode == "easy", "Quick play plays a 9-hole run")
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	hub._input(esc)
+	await process_frame
+	_check(hub.panel_id == "" and hub.panel_button("Close") == null, "Esc closes the panel")
+	hub.last_mode = "normal"
+
+	# Options.
+	hub.use_station(hub.station("options"))
+	var trail := BallTrail.enabled
+	hub.panel_button("Trail").pressed.emit()
+	await process_frame
+	_check(BallTrail.enabled != trail and hub.panel_button("Trail").text.contains("on" if BallTrail.enabled else "off"), "options: the ball trail switches and the button says so")
+	BallTrail.set_enabled(trail)
+	hub.panel_button("FlatMenu").pressed.emit()
+	await process_frame
+	_check(launched.back()[0] == "flat_menu", "options: Flat menu")
+	hub.panel_button("Close").pressed.emit()
+	await process_frame
+	_check(hub.panel_id == "", "Close closes it")
+
+	# The rest.
+	hub.use_station(hub.station("guests"))
+	_check(launched.back()[0] == "lobby", "the guest stone opens the multiplayer lobby")
+	for id in ["hearth", "challenges", "cosmetics"]:
+		hub.use_station(hub.station(id))
+		_check(hub.hub_text().contains(String(hub.NOT_YET[id]).get_slice(" ", 1)), "%s says what it will be" % id)
+	player.walk_place(hub.spawn_point, 0.0, 0.0, true)
 	await _close(hub)
 
 
@@ -295,6 +383,23 @@ func _test_vr_spawn() -> void:
 	look.y = 0
 	_check(look.normalized().dot(hub.spawn_dir) > 0.99, "facing down the hall")
 	_check(hub.leave_label() == "Flat menu", "the pause menu's last button reads Flat menu")
+	# A at a station uses it; the map's panel floats in front to point at.
+	var launched := []
+	hub.launch_hook = func(kind: String, data: Dictionary): launched.append(kind)
+	hub.is_vr = true
+	hub.player = vr
+	for i in 3:
+		await physics_frame
+	_check(hub.near == hub.station("continue") and vr._continue() and launched == ["run"], "A at the Continue stone plays on")
+	hub.use_station(hub.station("map"))
+	await process_frame
+	var panel: Node3D = vr.extra_panel
+	_check(panel != null and vr.menu_open and vr.pointer.enabled and not vr.putter.visible, "the map opens a board to point at, the putter put away")
+	_check(panel != null and (panel.global_position - vr.camera.global_position).dot(-vr.camera.global_basis.z) > 0.5, "in front of the headset")
+	vr.toggle_menu()   # stick click
+	await process_frame
+	await process_frame
+	_check(not is_instance_valid(panel) and not vr.menu_open and vr.putter.visible and hub.panel_id == "", "a stick click closes it")
 	await _close(hub)
 
 
@@ -306,4 +411,6 @@ func _test_menu() -> void:
 	var b := menu.find_child("HubButton", true, false) as Button
 	_check(b != null and menu.has_method("open_hub"), "the flat menu has a Mead hall button")
 	_check(ResourceLoader.exists(menu.HUB_SCENE), "and the scene it opens exists")
+	_check(menu.boots_to_hub(PackedStringArray(), "Windows") and not menu.boots_to_hub(PackedStringArray(["--menu"]), "Windows")
+			and not menu.boots_to_hub(PackedStringArray(), "headless"), "the game boots into the hall unless --menu")
 	menu.free()

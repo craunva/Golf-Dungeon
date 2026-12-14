@@ -869,7 +869,10 @@ func _refresh_menu() -> void:
 
 
 ## A/X or the menu's Continue once the hole is over: what Enter does on desktop.
+## In the hub, A uses the station you are at.
 func _continue() -> bool:
+	if game and game.has_method("use_station") and not menu_open:
+		return game.use_station()
 	var combat: Node = game.get("combat") if game else null
 	return combat != null and combat.continue_action()
 
@@ -899,7 +902,34 @@ func open_menu() -> void:
 	pointer.active = true
 
 
+## A panel of the game's own (the hub's station panels): floated in front of
+## the headset and pointed at like the menu; stick click or close_menu shuts
+## it (and frees it).
+var extra_panel: VRPanel
+
+
+func open_extra_panel(p: VRPanel) -> void:
+	close_menu()
+	extra_panel = p
+	add_child(p)
+	menu_open = true
+	var eye := camera.position
+	var fwd := -camera.transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	p.body.collision_layer = VRPanel.UI_LAYER
+	p.face(to_global(eye + fwd * (MENU_DISTANCE + 0.1) + Vector3.DOWN * MENU_DROP), to_global(eye))
+	putter.visible = false
+	pointer.enabled = true
+	pointer.active = true
+
+
 func close_menu() -> void:
+	if extra_panel:
+		if is_instance_valid(extra_panel):
+			extra_panel.body.collision_layer = 0
+			extra_panel.queue_free()
+		extra_panel = null
 	if not menu_open:
 		return
 	menu_open = false

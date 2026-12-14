@@ -437,9 +437,13 @@ func start_game() -> void:
 	session.start_match(h)
 
 
+## Where Back goes: the hub sets itself here when it opens the lobby.
+static var back_scene := ""
+
+
 func back_to_menu() -> void:
 	session.leave()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(back_scene if back_scene != "" else MENU_SCENE)
 
 
 func _cmdline_shortcuts() -> void:

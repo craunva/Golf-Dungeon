@@ -8,8 +8,21 @@ extends "res://scripts/main.gd"
 ## the door. The hall starts ruined and each cleansed chapter restores part
 ## of it.
 ##
-## This grey-box is for checking scale, sight lines and how quickly each
-## station is reached. Nothing in it opens a mode yet.
+## The hall is the main menu (Casey, 2026-12-14): the game boots into it
+## (hole_menu.gd, `--menu` for the flat one) and each station opens its mode.
+##   Continue stone   the next chapter still to cleanse, on the last mode
+##   Campaign map     a panel: every unlocked chapter and a quick 9-hole run,
+##                    each on Easy, Normal or Hard
+##   Practice cup     sinking a putt opens Free play (the flat hole list)
+##   Guest stone      the multiplayer lobby (its Back comes here)
+##   Options          a panel: ball, trail, comfort (VR), flat menu, quit
+##   Hearth, challenge board, cosmetics: a line saying what they will be
+## Runs started here come back here. Desktop: E uses the station you are at; a
+## click on a sign or keys 1-8 walk there and use it. VR: A at a station.
+## Everything that leaves the hall goes through `_launch` (tests hook it).
+##
+## It began as a grey-box for checking scale, sight lines and how quickly
+## each station is reached (`report()`).
 ##
 ## It is the game scene (main.gd) playing one hole, the practice green, with
 ## no rules (`practice`), so both players work as on any hole: the desktop
@@ -28,8 +41,9 @@ extends "res://scripts/main.gd"
 ##
 ## Run it: the menu's "Mead hall (grey-box)" button, or `-- --hub`.
 ## Desktop: WASD walks (Shift hurries, right-drag looks), a click on a
-## station's sign or keys 1-9 glide there, Tab goes to the practice ball,
-## [ and ] step the hall's restoration, M is the flat menu.
+## station's sign or keys 1-9 glide there and use it, E uses the station you
+## are at, Esc closes a panel, Tab goes to the practice ball, [ and ] step the
+## hall's restoration, M is the flat menu.
 
 const Nav := preload("res://scripts/hub/hub_nav.gd")
 const Station := preload("res://scripts/hub/hub_station.gd")
@@ -66,6 +80,27 @@ const MOODS := [
 ]
 const RESTORE_NAMES := ["ruined", "hearth relit", "banners back, roof mended", "feast table set"]
 
+const HUB_SCENE := "res://hub.tscn"
+const LOBBY := preload("res://scripts/net/lobby.gd")
+## How long a line from `tell` stays on the HUD (s).
+const MESSAGE_TIME := 5.0
+## What using each station does, as the prompt shows it.
+const PROMPTS := {
+	"map": "open the campaign map",
+	"options": "open the options",
+	"guests": "open the multiplayer lobby",
+	"green": "go to the practice ball",
+}
+## Stations that do not open anything yet, and what they say instead.
+const NOT_YET := {
+	"hearth": "The ready ring: in multiplayer the party gathers here and the host picks the course (not built yet).",
+	"challenges": "Challenge putts are not built yet.",
+	"cosmetics": "Cosmetics are not built yet.",
+}
+
+## The run mode last picked (Continue uses it).
+static var last_mode := "normal"
+
 var world: Node3D
 var hall: Node3D
 var stations: Array = []
@@ -77,6 +112,15 @@ var title_label: Label3D
 var _glide := {}
 var _walls: StaticBody3D
 var _restore_bodies: Array = []
+## func(kind: String, data: Dictionary): set by tests, called instead of
+## leaving the hall (see `_launch`).
+var launch_hook: Callable
+## The panel open now (a station's id), or "".
+var panel_id := ""
+var _panel_layer: CanvasLayer   # desktop
+var _vr_panel: VRPanel          # VR
+var _message := ""
+var _message_time := 0.0
 
 
 func _ready() -> void:
@@ -91,6 +135,9 @@ func _ready() -> void:
 			stations.append(n)
 	hole_data = _place_green()
 	practice = true
+	# The flat menu opened from here (Free play) shows its list rather than
+	# booting back into the hall, also when the hall was the first scene.
+	load("res://scripts/hole_menu.gd")._skipped_once = true
 	var sp := world.get_node("Spawn") as Node3D
 	var dir := -sp.global_basis.z
 	dir.y = 0
@@ -106,6 +153,7 @@ func _ready() -> void:
 	holed.connect(_on_green_holed)
 	for s in stations:
 		s.show_blurb = is_vr
+		s.prompt = ("A: " + station_prompt(s)) if is_vr and station_prompt(s) != "" else ""
 	if not is_vr:
 		for i in stations.size():
 			stations[i].number = i + 1
@@ -162,17 +210,20 @@ static func default_green() -> HoleData:
 	return h
 
 
+## Sinking a putt on the practice green opens Free play.
 func _on_green_holed(_strokes: int) -> void:
 	await get_tree().create_timer(GREEN_RESET_TIME).timeout
 	if is_inside_tree() and is_holed:
-		reset_hole()
+		_launch("free_play")
+		if is_inside_tree():
+			reset_hole()
 
 
-## The label over the cup. Sinking the ball here is to open Free play.
+## The label over the cup. Sinking the ball here opens Free play.
 func _plain_glance() -> String:
 	if is_holed:
-		return "In!  %d stroke%s\nFree play opens here (not built yet)" % [strokes, "" if strokes == 1 else "s"]
-	return "Free play cup" if strokes == 0 else "Free play cup\nStrokes: %d" % strokes
+		return "In!  %d stroke%s\nOpening Free play..." % [strokes, "" if strokes == 1 else "s"]
+	return "Free play cup\nSink a putt to pick any hole" if strokes == 0 else "Free play cup\nStrokes: %d" % strokes
 
 
 # --- Scenery: collision, lights, restoration ---------------------------------------
@@ -339,6 +390,15 @@ func _process(delta: float) -> void:
 		for s in stations:
 			s.face(cam.global_position)
 	_step_glide(delta)
+	if _message_time > 0.0:
+		_message_time -= delta
+		if _message_time <= 0.0:
+			_message = ""
+			_refresh_hud()
+	# A VR panel shut by the player (stick click) is gone: so is the panel.
+	if panel_id != "" and _panel_layer == null and not is_instance_valid(_vr_panel):
+		_vr_panel = null
+		panel_id = ""
 
 
 func _build_title() -> void:
@@ -359,7 +419,7 @@ func _build_title() -> void:
 
 ## Walk the desktop camera to a station along the clear way there. False when
 ## there is no way (or in VR, where you walk yourself).
-func glide_to(s: Node3D) -> bool:
+func glide_to(s: Node3D, use := false) -> bool:
 	if is_vr or player == null or s == null or nav == null:
 		return false
 	if not player.walking:
@@ -367,8 +427,19 @@ func glide_to(s: Node3D) -> bool:
 	var pts: PackedVector3Array = nav.path(player.walker_position(), s.stand_point())
 	if pts.size() < 2:
 		return false
-	_glide = {"pts": pts, "i": 1, "station": s}
+	_glide = {"pts": pts, "i": 1, "station": s, "use": use}
 	return true
+
+
+## A click on a station's sign (or its key): use it when you are there
+## already, else walk there and use it on arrival.
+func go_and_use(s: Node3D) -> void:
+	if s == null:
+		return
+	if station_at(visitor_point()) == s:
+		use_station(s)
+	elif not glide_to(s, true):
+		use_station(s)
 
 
 func is_gliding() -> bool:
@@ -428,8 +499,11 @@ func _step_glide(delta: float) -> void:
 		pitch = want_pitch
 	player.walk_place(pos, yaw, pitch)
 	if done:
+		var use: bool = _glide.get("use", false)
 		_glide = {}
-		if String(s.id) == "green":
+		if use:
+			use_station(s)
+		elif String(s.id) == "green":
 			player.end_walk()   # to the practice ball
 
 
@@ -453,25 +527,34 @@ func pick_station(from: Vector3, dir: Vector3) -> Node3D:
 	return best
 
 
+func _input(event: InputEvent) -> void:
+	# Esc closes a panel before the desktop player sees it.
+	if panel_id != "" and event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
+		close_panel()
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	super._unhandled_input(event)
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).keycode
-		if key == KEY_BRACKETLEFT:
+		if key == KEY_E and not is_vr and panel_id == "":
+			use_station()
+		elif key == KEY_BRACKETLEFT:
 			set_restore(restore_level - 1)
 		elif key == KEY_BRACKETRIGHT:
 			set_restore(restore_level + 1)
 		elif key >= KEY_1 and key <= KEY_9 and not is_vr:
 			var i := int(key - KEY_1)
 			if i < stations.size():
-				glide_to(stations[i])
+				go_and_use(stations[i])
 	elif event is InputEventMouseButton and not is_vr:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and player and player.walking:
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and player and player.walking and panel_id == "":
 			var cam: Camera3D = player.camera
 			var s := pick_station(cam.project_ray_origin(mb.position), cam.project_ray_normal(mb.position))
 			if s:
-				glide_to(s)
+				go_and_use(s)
 			get_viewport().set_input_as_handled()
 
 
@@ -479,11 +562,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## The desktop HUD line: where you are, and what you are standing at.
 func hub_text() -> String:
-	var text := "Golfhalla mead hall  (grey-box, %s)" % RESTORE_NAMES[restore_level]
+	var text := "Golfhalla mead hall  (%s)" % RESTORE_NAMES[restore_level]
 	if near:
 		text += "\n%s" % near.plain_title()
 		if String(near.blurb) != "":
 			text += ": " + String(near.blurb).replace("\n", " ")
+		var p := station_prompt(near)
+		if p != "" and not is_vr:
+			text += "\nE: " + p
+	if _message != "":
+		text += "\n" + _message
 	return text
 
 
@@ -498,7 +586,8 @@ func controls_text() -> String:
 	if is_vr:
 		return base
 	return "\n".join([
-		"Click a station's sign, or keys 1-%d  walk there" % stations.size(),
+		"Click a station's sign, or keys 1-%d  walk there and use it" % stations.size(),
+		"E  use the station you are at (Esc closes a panel)",
 		"WASD or arrows  walk (Shift to hurry, right-drag to look)",
 		"Tab  to the practice ball and back",
 		"[ and ]  step through the hall's restoration",
@@ -509,6 +598,217 @@ func controls_text() -> String:
 ## The VR pause menu's last button.
 func leave_label() -> String:
 	return "Flat menu"
+
+
+# --- Using the stations -------------------------------------------------------------
+
+## What using station `s` does, for its prompt ("" when it does nothing yet).
+func station_prompt(s: Node3D) -> String:
+	var id := String(s.id)
+	if id == "continue":
+		var c := next_chapter()
+		return "play %s (%s)" % [chapter_label(c) if c else "a 9-hole run", RunState.MODE_NAMES[last_mode]]
+	return PROMPTS.get(id, "")
+
+
+## The chapter Continue plays: the first unlocked one not cleansed yet, else
+## the last one. Null when there are no chapters (Continue plays a 9-hole run).
+static func next_chapter() -> ChapterDef:
+	var list := ChapterDef.all()
+	for i in list.size():
+		if ChapterDef.is_unlocked(list, i) and not ChapterDef.is_cleared(list[i].id):
+			return list[i]
+	return list[list.size() - 1] if not list.is_empty() else null
+
+
+static func chapter_label(c: ChapterDef) -> String:
+	return c.label(ChapterDef.all().map(func(x): return x.id).find(c.id) + 1)
+
+
+## Use station `s` (the one the visitor is at when null). False when there is
+## nothing there to use (VR then jumps to the ball, as A does on a hole).
+func use_station(s: Node3D = null) -> bool:
+	if s == null:
+		s = near
+	if s == null:
+		return false
+	var id := String(s.id)
+	match id:
+		"continue":
+			return _launch("run", {"chapter": next_chapter(), "mode": last_mode})
+		"map", "options":
+			open_panel(id)
+			return true
+		"guests":
+			return _launch("lobby")
+		"green":
+			if is_vr:
+				return false   # A then jumps to the practice ball
+			player.end_walk()
+			return true
+	if NOT_YET.has(id):
+		tell(NOT_YET[id])
+		return true
+	return false
+
+
+## A line on the HUD for a few seconds (a toast in VR).
+func tell(text: String) -> void:
+	_message = text
+	_message_time = MESSAGE_TIME
+	if is_vr and player and player.has_method("_show_toast"):
+		player._show_toast(text)
+	_refresh_hud()
+
+
+## Leave the hall for `kind`:
+##   run        a campaign chapter (data.chapter) or, with none, a 9-hole run,
+##              on data.mode; it comes back here when left or over
+##   lobby      the multiplayer lobby (its Back comes here)
+##   free_play  the flat hole list
+##   flat_menu  the flat menu
+##   quit       the game
+## With `launch_hook` set (tests) it is called instead.
+func _launch(kind: String, data := {}) -> bool:
+	if kind == "run":
+		last_mode = String(data.get("mode", last_mode))
+	if launch_hook.is_valid():
+		launch_hook.call(kind, data)
+		return true
+	close_panel()
+	var tree := get_tree()
+	match kind:
+		"run":
+			begin_run(data.get("chapter"), last_mode).start()
+		"lobby":
+			LOBBY.back_scene = HUB_SCENE
+			VRFade.change(tree, func(): tree.change_scene_to_file(NetSession.LOBBY_SCENE))
+		"free_play", "flat_menu":
+			VRFade.change(tree, func(): tree.change_scene_to_file(MENU_SCENE))
+		"quit":
+			tree.quit()
+	return true
+
+
+## A solo run that comes back to the hall (call start() on it).
+func begin_run(chapter: ChapterDef, mode: String) -> RunDirector:
+	var d := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, chapter)
+	d.return_scene = HUB_SCENE
+	return d
+
+
+## Open a station's panel: on the desktop a window over the view, in VR a
+## board in front of the headset to point at (the pause menu's pointer).
+func open_panel(id: String) -> void:
+	close_panel()
+	var ui := _panel_ui(id)
+	if ui == null:
+		return
+	panel_id = id
+	if is_vr or (player and player.has_method("open_extra_panel")):
+		_vr_panel = VRPanel.create(Vector2(460, 600), 0.8)
+		_vr_panel.name = "StationPanel"
+		_vr_panel.set_ui(ui)
+		player.open_extra_panel(_vr_panel)
+	else:
+		_panel_layer = CanvasLayer.new()
+		_panel_layer.name = "StationPanel"
+		_panel_layer.layer = 5
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_panel_layer.add_child(center)
+		center.add_child(ui)
+		add_child(_panel_layer)
+	_refresh_hud()
+
+
+func close_panel() -> void:
+	if _panel_layer:
+		_panel_layer.queue_free()
+		_panel_layer = null
+	if _vr_panel and is_instance_valid(_vr_panel):
+		if player and player.get("extra_panel") == _vr_panel:
+			player.close_menu()
+		else:
+			_vr_panel.queue_free()
+	_vr_panel = null
+	panel_id = ""
+
+
+## The panel's buttons, found by name (tests press them).
+func panel_button(button_name: String) -> Button:
+	var root: Node = _panel_layer if _panel_layer else (_vr_panel if _vr_panel and is_instance_valid(_vr_panel) else null)
+	return root.find_child(button_name, true, false) as Button if root else null
+
+
+func _panel_ui(id: String) -> Control:
+	var frame := UIStyle.frame(0.97)
+	frame.custom_minimum_size = Vector2(440, 0)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	frame.add_child(col)
+	match id:
+		"map": _map_panel(col)
+		"options": _options_panel(col)
+		_: return null
+	var close := UIStyle.button("Close" + ("" if is_vr else "  (Esc)"), 17)
+	close.name = "Close"
+	close.pressed.connect(close_panel, CONNECT_DEFERRED)
+	col.add_child(close)
+	return frame
+
+
+## Every chapter (locked ones greyed), then a quick 9-hole run, each with
+## its three modes.
+func _map_panel(col: VBoxContainer) -> void:
+	col.add_child(UIStyle.label("Campaign map", 28, UIStyle.GOLD))
+	var list := ChapterDef.all()
+	for i in list.size():
+		var c := list[i]
+		if not ChapterDef.is_unlocked(list, i):
+			col.add_child(UIStyle.label("Chapter %d: cleanse the one before to open it" % (i + 1), 15, UIStyle.MUTED, true))
+			continue
+		var cleared := ChapterDef.is_cleared(c.id)
+		col.add_child(UIStyle.label(c.label(i + 1) + ("  (cleansed: fresh random holes)" if cleared else ""), 17, UIStyle.TEXT, true))
+		col.add_child(_mode_row("Chapter_" + c.id, c))
+	col.add_child(UIStyle.label("Quick play: 9 random holes", 17, UIStyle.TEXT, true))
+	col.add_child(_mode_row("QuickRun", null))
+
+
+func _mode_row(prefix: String, c: ChapterDef) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	for mode in RunState.MODES:
+		var b := UIStyle.button("%s %d%s" % [RunState.MODE_NAMES[mode], RunState.MODES[mode], CombatPlay.HEART], 16, 38)
+		b.name = "%s_%s" % [prefix, mode]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): _launch("run", {"chapter": c, "mode": mode}), CONNECT_DEFERRED)
+		row.add_child(b)
+	return row
+
+
+func _options_panel(col: VBoxContainer) -> void:
+	col.add_child(UIStyle.label("Options", 28, UIStyle.GOLD))
+	var items := [
+		["Trail", "Ball trail: %s" % ("on" if BallTrail.enabled else "off"), func(): BallTrail.set_enabled(not BallTrail.enabled)],
+		["Ball", "Ball: %s" % BallLook.style_name(), func(): BallLook.next_style()],
+	]
+	if is_vr and player:
+		items.append(["Vignette", "Comfort vignette: %s" % ("on" if player.vignette_enabled else "off"), func(): player.vignette_enabled = not player.vignette_enabled])
+		items.append(["SwapHand", "Swap putter hand", func(): player.swap_putter_hand()])
+	for it in items:
+		var b := UIStyle.button(it[1], 18)
+		b.name = it[0]
+		var act: Callable = it[2]
+		b.pressed.connect(func(): act.call(); open_panel("options"), CONNECT_DEFERRED)
+		col.add_child(b)
+	for it in [["FlatMenu", "Flat menu (hole list, workshop, LAN)", "flat_menu"], ["Quit", "Quit the game", "quit"]]:
+		var b := UIStyle.button(it[1], 18)
+		b.name = it[0]
+		var kind: String = it[2]
+		b.pressed.connect(func(): _launch(kind), CONNECT_DEFERRED)
+		col.add_child(b)
 
 
 # --- The grey-box report: walk times and sight lines -------------------------------
