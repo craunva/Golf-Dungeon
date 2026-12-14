@@ -40,6 +40,8 @@ uniform sampler2D dimples : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D inside : filter_linear_mipmap, repeat_enable;
 uniform vec3 deep : source_color;
 uniform vec3 shallow : source_color;
+// How far the rim fades to pale glass (1) or stays the water colour (0).
+uniform float rim_white = 1.0;
 uniform float swirl_depth = 0.82;
 uniform float bubble_depth = 0.6;
 uniform float swirl_speed = 0.025;
@@ -91,13 +93,13 @@ void fragment() {
 	// Light gathers toward the middle like a lens, deeper blue at the edge.
 	vec3 water = mix(shallow, deep, smoothstep(0.2, 1.0, 1.0 - facing));
 	vec3 col = water + vec3(0.75, 0.92, 1.0) * swirl * 0.8 + vec3(0.8, 0.95, 1.0) * (bub.x * 0.6 + bub.y);
-	ALBEDO = mix(col, vec3(0.85, 0.95, 1.0), fres * 0.6);
+	ALBEDO = mix(col, vec3(0.85, 0.95, 1.0), fres * 0.6 * rim_white);
 	ALPHA = clamp(mix(0.5, 0.2, clarity) + fres * 0.5 + (swirl * 0.25 + bub.x * 0.4 + bub.y * 0.5) * (1.0 - 0.5 * clarity), 0.0, 1.0);
 	ROUGHNESS = 0.04;
 	SPECULAR = 0.8;
 	METALLIC = 0.0;
 	// A soft glow so it still reads in dark crypts, brightest on the rims.
-	EMISSION = (shallow * 0.12 + vec3(0.6, 0.85, 1.0) * (fres * 0.35 + swirl * 0.25 + bub.y * 0.3));
+	EMISSION = (shallow * 0.12 + mix(shallow, vec3(0.6, 0.85, 1.0), rim_white) * (fres * 0.35 + swirl * 0.25 + bub.y * 0.3));
 }
 """
 

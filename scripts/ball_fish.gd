@@ -22,6 +22,7 @@ const MOVING := 0.03
 ## Seconds for the fish to settle into circling once the ball is still.
 const CALM_TIME := 2.5
 const CENTRE_SHIFT := 0.16  # mesh slid forward so it is centred, in ball radii
+const TAIL_ROLL := 0.75    # tail fans rolled this far (rad) from vertical, each side
 const CIRCLE_R := 0.15      # circle radius, in ball radii
 const CIRCLE_SPEED := 0.35  # rad/s round the circle when calm
 const TURN_MOVING := 7.0    # rad/s it can turn to follow the ball
@@ -62,7 +63,7 @@ void fragment() {
 	// Fins are thin and catch the light; the body is glossy scales.
 	ROUGHNESS = 0.35;
 	SPECULAR = 0.5;
-	EMISSION = c * 0.5;
+	EMISSION = c * 0.75;
 }
 """
 
@@ -71,10 +72,12 @@ void fragment() {
 static func material() -> ShaderMaterial:
 	if _glass == null:
 		_glass = BallWater.material().duplicate()
-		_glass.set_shader_parameter("clarity", 1.0)
-		# A slightly more saturated blue than the plain water ball (Casey).
-		_glass.set_shader_parameter("deep", Color(0.01, 0.24, 0.62))
-		_glass.set_shader_parameter("shallow", Color(0.3, 0.72, 1.0))
+		_glass.set_shader_parameter("clarity", 0.85)
+		_glass.set_shader_parameter("rim_white", 0.2)
+		# Bluer than the plain water ball (Casey, twice); the fish glows a little
+		# more so its orange still reads through it.
+		_glass.set_shader_parameter("deep", Color(0.0, 0.32, 0.85))
+		_glass.set_shader_parameter("shallow", Color(0.05, 0.6, 1.0))
 	return _glass
 
 
@@ -183,17 +186,19 @@ static func fish_mesh(r: float) -> ArrayMesh:
 	var fin_tip := Color(1.0, 0.78, 0.55)
 	# Tail: a wide double fan, flowing back and down like the picture.
 	var root := Vector3(0, 0.0, 0.16)
-	var lobes := [[0.25, 1.0], [-0.35, 1.0]]
-	for lobe in lobes:
-		var tilt: float = lobe[0]
+	# A fancy double tail: two fans splayed left and right (rolled ROLL off the
+	# vertical) so it reads from above too (Casey: wider tail from above).
+	for sx: float in [-1.0, 1.0]:
+		var u := Vector3(sx * sin(TAIL_ROLL), cos(TAIL_ROLL), 0.0)
+		var nrm := u.cross(Vector3.BACK).normalized()
 		var steps := 6
 		for k in steps:
-			var a0 := tilt + (k - steps * 0.5) / steps * 0.9
-			var a1 := tilt + (k + 1 - steps * 0.5) / steps * 0.9
-			var len0 := 0.46 * (0.8 + 0.2 * sin(k * 1.7))
-			var p0 := root + Vector3(0, sin(a0), cos(a0)) * len0
-			var p1 := root + Vector3(0, sin(a1), cos(a1)) * len0
-			_tri(st, [root * s, p0 * s, p1 * s], [fin, fin_tip, fin_tip], Vector3.RIGHT)
+			var a0 := -0.05 + (k - steps * 0.5) / steps * 1.1
+			var a1 := -0.05 + (k + 1 - steps * 0.5) / steps * 1.1
+			var len0 := 0.48 * (0.8 + 0.2 * sin(k * 1.7 + sx))
+			var p0 := root + (u * sin(a0) + Vector3.BACK * cos(a0)) * len0
+			var p1 := root + (u * sin(a1) + Vector3.BACK * cos(a1)) * len0
+			_tri(st, [root * s, p0 * s, p1 * s], [fin, fin_tip, fin_tip], nrm)
 	# Dorsal fin.
 	_tri(st, [Vector3(0, 0.14, -0.1) * s, Vector3(0, 0.33, 0.04) * s, Vector3(0, 0.12, 0.14) * s],
 		[fin, fin_tip, fin], Vector3.RIGHT)

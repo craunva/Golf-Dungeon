@@ -482,7 +482,7 @@ func _test_fish() -> void:
 	if fi < 0:
 		return
 	var m := BallLook.material(fi) as ShaderMaterial
-	_check(m == BallFish.material() and m.get_shader_parameter("clarity") == 1.0
+	_check(m == BallFish.material() and m.get_shader_parameter("clarity") > 0.5
 		and m.get_shader_parameter("dimples") == BallLook.normal_texture(), "its water is the water ball's shader, clearer")
 	var far := 0.0
 	var z_min := 0.0
