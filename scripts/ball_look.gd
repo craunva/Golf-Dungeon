@@ -37,6 +37,8 @@ const STYLES := [
 	{"name": "Pink stripe", "color": Color(0.95, 0.38, 0.68), "stripe": true},
 	# Wood with knots and white jewels (BallWood), Casey 2026-12-14.
 	{"name": "Jewelled oak", "color": Color(0.8, 0.58, 0.34), "stripe": false, "wood": true},
+	# Translucent water with swirls and bubbles (BallWater), Casey 2026-12-14.
+	{"name": "Water", "color": Color(0.55, 0.85, 1.0), "stripe": false, "water": true},
 ]
 const STRIPE_HALF := 0.25
 ## Saved in user://settings.cfg [display] ball_style, next to the trail switch.
@@ -86,12 +88,15 @@ static func next_style() -> void:
 
 ## The shared material for a style: dimples, colour (or the stripe texture)
 ## and the faint glow that keeps the ball visible in crypt shadows.
-static func material(i := -1) -> StandardMaterial3D:
+static func material(i := -1) -> Material:
 	load_setting()
 	var k := style if i < 0 else clampi(i, 0, STYLES.size() - 1)
 	if _mats.has(k):
 		return _mats[k]
 	var st: Dictionary = STYLES[k]
+	if st.get("water", false):
+		_mats[k] = BallWater.material()
+		return _mats[k]   # its own shader (translucent, dimpled, moving inside)
 	var mat := StandardMaterial3D.new()
 	mat.roughness = 0.35
 	mat.emission_enabled = true

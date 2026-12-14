@@ -115,12 +115,12 @@ func _test_balls() -> void:
 
 
 func _test_styles() -> void:
-	_check(BallLook.STYLES.size() == 8 and BallLook.style == 0, "8 styles, white by default")
+	_check(BallLook.STYLES.size() == 9 and BallLook.style == 0, "9 styles, white by default")
 	var solid := 0
 	var striped := 0
 	for i in BallLook.STYLES.size():
 		var st: Dictionary = BallLook.STYLES[i]
-		if i == 0 or st.get("wood", false):
+		if i == 0 or st.get("wood", false) or st.get("water", false):
 			continue
 		if st.stripe:
 			striped += 1
@@ -132,16 +132,17 @@ func _test_styles() -> void:
 		same = same and BallLook.STYLES[1 + i].color == BallLook.STYLES[4 + i].color
 	_check(same, "the stripes use the same three colours")
 	for i in BallLook.STYLES.size():
-		var m := BallLook.material(i)
-		if BallLook.STYLES[i].get("wood", false):
+		if BallLook.STYLES[i].get("wood", false) or BallLook.STYLES[i].get("water", false):
 			continue
+		var m: StandardMaterial3D = BallLook.material(i)
 		if not (m.normal_enabled and m.normal_texture == BallLook.normal_texture()):
 			_check(false, "%s has dimples" % BallLook.style_name(i))
 	_check(BallLook.material(2) == BallLook.material(2), "materials are shared, one per style")
 	_test_wood()
+	_test_water()
 
 	# The stripe's share of the ball's surface: texel rows weighted by area.
-	var img := (BallLook.material(4).albedo_texture as Texture2D).get_image()
+	var img := ((BallLook.material(4) as StandardMaterial3D).albedo_texture as Texture2D).get_image()
 	img.clear_mipmaps()
 	var col: Color = BallLook.STYLES[4].color
 	var area := 0.0
@@ -247,3 +248,59 @@ func _texel_at(n: Vector3) -> Vector2i:
 	var v := acos(clampf(n.y, -1, 1)) / PI
 	var u := fposmod(atan2(n.x, n.z) / TAU, 1.0)
 	return Vector2i(clampi(int(u * BallWood.W), 0, BallWood.W - 1), clampi(int(v * BallWood.H), 0, BallWood.H - 1))
+
+
+## The water ball (Casey, 2026-12-14): its own translucent shader that still
+## wears the shared dimples, an inside map baked up to date, and swirls and
+## bubbles actually in that map.
+func _test_water() -> void:
+	var wi := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("water", false):
+			wi = i
+	_check(wi >= 0, "there is a water ball")
+	if wi < 0:
+		return
+	var m := BallLook.material(wi) as ShaderMaterial
+	_check(m != null and m == BallWater.material(), "the water ball wears its own shared shader")
+	if m == null:
+		return
+	_check(m.get_shader_parameter("dimples") == BallLook.normal_texture(), "and the same dimple map as every ball")
+	_check(m.get_shader_parameter("inside") == BallWater.inside_texture(), "and the baked inside map")
+	_check(m.shader.code.contains("blend_mix") and not m.shader.code.contains("SCREEN_TEXTURE") \
+		and not m.shader.code.contains("screen_texture"), "translucent without reading the screen (cheap on Quest)")
+	_check(ResourceLoader.exists(BallWater.INSIDE_PATH), "the inside map is in the project")
+	var img := BallWater.inside_texture().get_image()
+	_check(img.get_width() == BallWater.W and img.get_height() == BallWater.H and img.has_mipmaps(), "inside map size and mipmaps")
+	img.clear_mipmaps()
+	var stale := 0
+	var swirl := 0
+	var ring := 0
+	for i in 300:
+		var x := (i * 7919) % BallWater.W
+		var y := (i * 104729) % BallWater.H
+		var c := BallWater.sample(x, y)
+		var f := img.get_pixel(x, y)
+		if absf(c.r - f.r) + absf(c.g - f.g) + absf(c.b - f.b) > 0.03:
+			stale += 1
+	_check(stale == 0, "the baked inside matches BallWater.sample() (rerun tools/make_ball_look.gd; %d stale)" % stale)
+	for y in range(0, BallWater.H, 2):
+		for x in range(0, BallWater.W, 2):
+			var c := img.get_pixel(x, y)
+			if c.r > 0.5:
+				swirl += 1
+			if c.g > 0.5:
+				ring += 1
+	_check(swirl > 50 and ring > 50, "the inside has swirl lines (%d) and bubbles (%d)" % [swirl, ring])
+	var ball := GolfBall.new()
+	root.add_child(ball)
+	BallLook.set_style(wi)
+	_check(ball._look.material_override == m, "picking Water repaints the ball")
+	var shape: Shape3D = null
+	for c in ball.get_children():
+		if c is CollisionShape3D:
+			shape = (c as CollisionShape3D).shape
+	_check(shape is SphereShape3D and is_equal_approx((shape as SphereShape3D).radius, GolfBall.RADIUS)
+		and ball.mass == GolfBall.new().mass, "and its collider and weight are unchanged")
+	ball.free()
+	BallLook.set_style(0)
