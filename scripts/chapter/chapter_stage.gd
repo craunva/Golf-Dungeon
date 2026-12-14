@@ -128,12 +128,45 @@ func _sync_scenery(from: int) -> void:
 			continue
 		if not layout.scenery_built.has(id):
 			layout.scenery_built[id] = MoundBuilder.build(want[id])   # not built ahead (co-op guest, tests)
-		var n := MoundBuilder.make_node(layout.scenery_built[id])
+		var n: Node3D
+		if String(want[id].kind) == "course":
+			n = make_course(want[id], layout)
+			if n == null:
+				continue
+		else:
+			n = MoundBuilder.make_node(layout.scenery_built[id])
 		add_child(n)
 		scenery_nodes[id] = n
 	if _outside < 0.0 and not scenery_nodes.is_empty():
 		_outside = 1.0 if _camera_outside() else 0.0
 		_apply_mood()
+
+
+## The course backdrop (Course) for a "course" scenery entry, placed at the
+## arranged block's origin, its ground under every placed green, dropping
+## away where the barrow chain stands (the stand-in barrow only shows when
+## there is no chain). Null if the course scene is missing.
+static func make_course(e: Dictionary, lay: ChapterLayout) -> Course:
+	var c := Course.instance(String(e.course))
+	if c == null:
+		return null
+	c.name = "Course"
+	c.show_spots = false
+	c.show_arrival = bool(e.get("arrival", false))
+	var origin: Vector3 = e.origin
+	var placed: Array = []
+	for k in e.holes:
+		if lay.arranged.has(int(k)):
+			placed.append(lay.arranged[int(k)].hole)   # arrangement space = course space
+			continue
+		var h := lay.hole(int(k))   # co-op guest: only the holes made so far
+		if h:
+			placed.append(ChapterLayout.shifted(h, Vector3i(-roundi(origin.x / TileCatalog.CELL), -roundi(origin.y / TileCatalog.STEP), -roundi(origin.z / TileCatalog.CELL))))
+	c.pads = Course.pads_from(placed)
+	c.keep_out = e.get("keep", [])
+	c.keep_y = float(e.get("keep_y", 0.0))
+	c.position = origin
+	return c
 
 
 ## How low the ball may fall at hole `i` when generated scenery stands round
@@ -165,7 +198,7 @@ func _camera_outside() -> bool:
 	var any_surface := false
 	for id in scenery_nodes:
 		var b: Dictionary = layout.scenery_built.get(id, {})
-		if b.get("kind", "") == "surface":
+		if b.get("kind", "") == "surface" or b.get("kind", "") == "course":
 			any_surface = true
 		elif (b.get("room", {}) as Dictionary).has(c) and p.y < float(b.ceil_y) + 0.5:
 			return false

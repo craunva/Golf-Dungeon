@@ -18,6 +18,9 @@ extends RefCounted
 ##    "arrangement": [{"offset": [x, y, z], "rot": r}, ...]}   optional: where
 ##        each handcrafted hole sits in one walkable course (ChapterArrangement,
 ##        set in the chapter map); without it they are chained like random holes
+##    "course": "barrow_valley"}   optional: the land the handcrafted holes are
+##        played in (Course, res://scenery/courses/<id>.tscn, 2026-12-14); its
+##        space is the arrangement's space
 ## A hole path that is empty or does not load becomes a generated placeholder
 ## (see RunState.make_polished), so a chapter is playable before all 9 exist.
 ## Handcrafted holes keep the par saved in their file (Casey sets it by hand).
@@ -40,6 +43,8 @@ var holes: Array[String] = []
 var path := ""
 ## The handcrafted holes laid out by hand (null: chained as made).
 var arrangement: ChapterArrangement = null
+## The handcrafted holes' course backdrop id (Course), "" = none.
+var course := ""
 ## The random holes' generator profile, ready to use (HoleGenerator.profile_from).
 var generator: Dictionary = HoleGenerator.profile_from(null)
 
@@ -59,6 +64,8 @@ static func from_dict(d: Dictionary, file := "") -> ChapterDef:
 		c.progress = Vector2(clampf(float(pr[0]), 0.0, 1.0), clampf(float(pr[1]), 0.0, 1.0))
 	c.random_holes = clampi(int(d.get("random_holes", RANDOM_HOLES)), 1, RANDOM_HOLES)
 	c.generator = HoleGenerator.profile_from(d.get("generator", null))
+	var cid := String(d.get("course", ""))
+	c.course = cid if Course.exists(cid) else ""
 	for p in d.get("holes", []):
 		if c.holes.size() < POLISHED_HOLES:
 			c.holes.append(String(p) if p is String else "")
@@ -202,6 +209,18 @@ static func all() -> Array[ChapterDef]:
 
 
 ## Short name for menus and the HUD ("Chapter 1: The Barrow").
+## The chapter (and slot 0-8) a handcrafted hole file belongs to, for the
+## hole builder's course view: {chapter, slot} or {} when no chapter lists it.
+static func owning(hole_path: String) -> Dictionary:
+	if hole_path == "":
+		return {}
+	for c in all():
+		var k := c.holes.find(hole_path)
+		if k >= 0:
+			return {"chapter": c, "slot": k}
+	return {}
+
+
 func label(number: int) -> String:
 	return "Chapter %d: %s" % [number, title]
 

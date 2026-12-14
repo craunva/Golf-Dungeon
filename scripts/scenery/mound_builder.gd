@@ -75,6 +75,9 @@ var niche_edges := {}     # [cell, dir] -> true
 ## Plan entry in, {main, glow, tris, glow_tris, boxes, kind, id, room, ceil_y,
 ## floor_y, light, mood} out. Thread-safe.
 static func build(p: Dictionary) -> Dictionary:
+	if p.kind == "course":
+		# A chapter's course backdrop is a scene (Course), made by ChapterStage.
+		return {"kind": "course", "id": p.id, "holes": p.holes, "entry": p}
 	var b := MoundBuilder.new(int(p.seed))
 	b.plan = p
 	if p.kind == "mound":

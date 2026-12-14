@@ -1,0 +1,188 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/scenery/course.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/scenery/course_shape.gd" id="2"]
+
+[sub_resource type="Curve3D" id="Curve3D_1"]
+_data = {
+"points": PackedVector3Array(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 26.0, 0.0, -52.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 27.0, 0.0, -38.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 28.0, 0.0, -24.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 28.0, 0.0, -10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 27.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 22.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 12.0, 0.0, 16.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -4.0, 0.0, 26.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -6.0, 0.0, 34.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -8.0, 0.0, 44.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -10.0, 0.0, 62.0),
+"tilts": PackedFloat32Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 12
+
+[node name="BarrowValley" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Shapes" type="Node3D" parent="."]
+
+[node name="Arrival" type="Marker3D" parent="Shapes"]
+transform = Transform3D(-0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, -0.707107, -24, 14, -58)
+script = ExtResource("2")
+kind = 5
+size = Vector2(10, 8)
+note = "Out of the chieftain's barrow"
+
+[node name="Terrace10" type="Marker3D" parent="Shapes"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -10, 13, -46)
+script = ExtResource("2")
+kind = 0
+size = Vector2(12, 16)
+hole = 10
+note = "in the stone ship"
+dressing = "ship_stones"
+
+[node name="Terrace11" type="Marker3D" parent="Shapes"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 4, 11.5, -34)
+script = ExtResource("2")
+kind = 0
+size = Vector2(14, 16)
+hole = 11
+note = "down the terrace"
+
+[node name="Terrace12" type="Marker3D" parent="Shapes"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 14, 10, -16)
+script = ExtResource("2")
+kind = 0
+size = Vector2(12, 14)
+hole = 12
+note = "by the culverts"
+dressing = "culverts"
+
+[node name="Terrace13" type="Marker3D" parent="Shapes"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 38, 9, -14)
+script = ExtResource("2")
+kind = 0
+size = Vector2(12, 14)
+hole = 13
+note = "through the farmstead gate"
+dressing = "palisade,longhouse"
+
+[node name="Terrace14" type="Marker3D" parent="Shapes"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 26, 7.5, 4)
+script = ExtResource("2")
+kind = 0
+size = Vector2(10, 20)
+hole = 14
+note = "over the stream"
+
+[node name="Terrace15" type="Marker3D" parent="Shapes"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 2, 6, 4)
+script = ExtResource("2")
+kind = 0
+size = Vector2(12, 16)
+hole = 15
+note = "along the bank"
+
+[node name="Terrace16" type="Marker3D" parent="Shapes"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -6, 4.5, 22)
+script = ExtResource("2")
+kind = 0
+size = Vector2(8, 20)
+hole = 16
+note = "over the falls"
+
+[node name="Terrace17" type="Marker3D" parent="Shapes"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 14, 3, 30)
+script = ExtResource("2")
+kind = 0
+size = Vector2(10, 14)
+hole = 17
+note = "the last cursed cairn"
+dressing = "cairn_ring"
+
+[node name="BossChamber" type="Marker3D" parent="Shapes"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 34, 4, 26)
+script = ExtResource("2")
+kind = 2
+size = Vector2(20, 16)
+hole = 18
+note = "boss chamber"
+
+[node name="Jetty" type="Marker3D" parent="Shapes"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 34, 1, 52)
+script = ExtResource("2")
+kind = 3
+size = Vector2(8, 20)
+
+[node name="MoundWest" type="Marker3D" parent="Shapes"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -46, 9, -22)
+script = ExtResource("2")
+kind = 1
+size = Vector2(18, 18)
+height = 7
+
+[node name="MoundNorthEast" type="Marker3D" parent="Shapes"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 60, 10.5, -44)
+script = ExtResource("2")
+kind = 1
+size = Vector2(16, 16)
+
+[node name="MoundShore" type="Marker3D" parent="Shapes"]
+transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, -34, 3, 36)
+script = ExtResource("2")
+kind = 1
+size = Vector2(20, 20)
+height = 7.5
+
+[node name="MoundEast" type="Marker3D" parent="Shapes"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 64, 6, 14)
+script = ExtResource("2")
+kind = 1
+size = Vector2(14, 14)
+height = 6
+
+[node name="SpotSpring" type="Marker3D" parent="Shapes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 26, 0, -46)
+script = ExtResource("2")
+kind = 4
+size = Vector2(4, 4)
+note = "Spring: culverts or a stream lane"
+
+[node name="SpotDrop" type="Marker3D" parent="Shapes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, -24)
+script = ExtResource("2")
+kind = 4
+size = Vector2(4, 4)
+note = "Terrace drop: steps or a ramp down"
+
+[node name="SpotBridge" type="Marker3D" parent="Shapes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 26, 0, 4)
+script = ExtResource("2")
+kind = 4
+size = Vector2(4, 4)
+hole = 14
+note = "Stream crossing: bridge a lane over it"
+
+[node name="SpotFalls" type="Marker3D" parent="Shapes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1, 0, 23)
+script = ExtResource("2")
+kind = 4
+size = Vector2(4, 4)
+hole = 16
+note = "Falls: jump the ball over"
+
+[node name="SpotMound" type="Marker3D" parent="Shapes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -36, 0, -22)
+script = ExtResource("2")
+kind = 4
+size = Vector2(4, 4)
+note = "A lane could tunnel through this mound"
+
+[node name="SpotBoss" type="Marker3D" parent="Shapes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 0, 22)
+script = ExtResource("2")
+kind = 4
+size = Vector2(4, 4)
+hole = 18
+note = "Boss fight, then one long lane down to the pier"
+
+[node name="SpotPier" type="Marker3D" parent="Shapes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 0, 38)
+script = ExtResource("2")
+kind = 4
+size = Vector2(4, 4)
+hole = 18
+note = "Way down to the pier"
+
+[node name="Stream" type="Path3D" parent="."]
+curve = SubResource("Curve3D_1")

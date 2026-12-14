@@ -11,8 +11,11 @@ extends Node3D
 ## where they are put here (ChapterLayout). Play tries it at once from the
 ## picked hole, unsaved changes included, and comes back here.
 ##
-## Room for scenery: the map is built under `table` / `content`; a backdrop
-## around the course (Casey's next step) can go under `content` too.
+## The chapter's course backdrop (Course, 2026-12-14) stands under `content`
+## at the arrangement's origin, with its terraces and hole spots labelled, so
+## holes are laid out on the land they will be played in. It is rebuilt a
+## moment after holes move (the ground drops under every green). "Fit to
+## terraces" puts each hole on the terrace marked for it; "Course" hides it.
 ##
 ## Desktop: left drag a hole to move it, Q / E turn, R / F raise / lower,
 ## arrows nudge one cell, Tab / Shift+Tab next / previous hole, right drag
@@ -76,6 +79,10 @@ var content: Node3D
 var _holders: Array = []            # Node3D per hole
 var _labels: Array = []
 var _walks: Node3D
+var course_node: Course
+var show_course := true
+var _course_timer: Timer
+var _course_button: Button
 var _outline: MeshInstance3D
 var _drag := {}                     # {hole, plane_y, start_hit, start_off}
 
@@ -136,6 +143,11 @@ func _ready() -> void:
 	om.no_depth_test = true
 	_outline.material_override = om
 	content.add_child(_outline)
+	_course_timer = Timer.new()
+	_course_timer.one_shot = true
+	_course_timer.wait_time = 0.6
+	_course_timer.timeout.connect(_build_course)
+	add_child(_course_timer)
 	_build_ui()
 	if is_vr:
 		_build_vr()
@@ -188,6 +200,7 @@ func open_chapter(i: int, resume := false) -> void:
 		dirty = true
 	_build_holes()
 	_replan()
+	_build_course()
 	if not resume:
 		_set_status("No arrangement saved yet: laid out in a chain to start from" if def.arrangement == null else "")
 
@@ -230,6 +243,42 @@ func _place_holder(k: int, off: Vector3i, rot: int) -> void:
 			Vector3(off.x * TileCatalog.CELL, off.y * TileCatalog.STEP, off.z * TileCatalog.CELL))
 
 
+## The course backdrop for the holes where they stand now (none if the
+## chapter has no course or it is switched off).
+func _build_course() -> void:
+	if course_node:
+		course_node.queue_free()
+		course_node = null
+	if def == null or def.course == "" or not show_course:
+		return
+	course_node = Course.instance(def.course)
+	if course_node == null:
+		return
+	course_node.name = "Course"
+	course_node.label_range = 0.0
+	course_node.collide = false
+	course_node.pads = Course.pads_from(plan.holes.map(func(e): return e.hole))
+	content.add_child(course_node)
+
+
+func toggle_course() -> void:
+	show_course = not show_course
+	_build_course()
+	_refresh_ui()
+
+
+## Each hole onto the course terrace marked with its number (undoable).
+func fit_to_course() -> void:
+	if def == null or def.course == "":
+		_set_status("This chapter has no course to fit to")
+		return
+	_push_undo()
+	arr = ChapterArrangement.fit_to_course(holes, Course.plan_of(Course.path_for(def.course)), arr, def.random_holes + 1)
+	_replan()
+	_build_course()
+	_set_status("Holes put on their terraces")
+
+
 ## Walkways and problems again (after every change).
 func _replan() -> void:
 	plan = arr.plan(holes, def.random_holes + 1)
@@ -243,6 +292,8 @@ func _replan() -> void:
 		_place_holder(k, arr.entries[k].offset, int(arr.entries[k].rot))
 	_draw_outlines()
 	_refresh_ui()
+	if course_node and _course_timer:
+		_course_timer.start()
 
 
 func problem_holes() -> Dictionary:
@@ -598,8 +649,16 @@ func _build_ui() -> void:
 	col.add_child(_save_button)
 	col.add_child(_button("Play from the picked hole", func(): play_from(selected), 17, 38))
 	col.add_child(_button("Play all nine", func(): play_from(0), 17, 38))
+	var arow := HBoxContainer.new()
 	_auto_button = _button("Lay out in a chain", auto_arrange, 15, 34)
-	col.add_child(_auto_button)
+	_auto_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arow.add_child(_auto_button)
+	var fit := _button("Fit to terraces", fit_to_course, 15, 34)
+	fit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	arow.add_child(fit)
+	_course_button = _button("Course", toggle_course, 15, 34)
+	arow.add_child(_course_button)
+	col.add_child(arow)
 	col.add_child(UIStyle.label("Problems", 15, UIStyle.MUTED))
 	_problems = UIStyle.label("", 14, UIStyle.TEXT, true)
 	_problems.custom_minimum_size = Vector2(0, 70)
@@ -652,6 +711,8 @@ func _refresh_ui() -> void:
 	_problems.text = "None: every hole is clear and joined by a walkway" if lines.is_empty() else "\n".join(lines)
 	_problems.add_theme_color_override("font_color", UIStyle.TEXT if lines.is_empty() else Color(1, 0.55, 0.45))
 	_save_button.text = "Save *" if dirty else "Save (saved)"
+	if _course_button:
+		_course_button.text = "Course: on" if show_course and def.course != "" else "Course: off"
 	_auto_button.text = "Sure? Press again" if _auto_armed else "Lay out in a chain"
 	_status.text = _status_text
 

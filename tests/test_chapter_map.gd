@@ -53,14 +53,15 @@ func _test_desktop() -> void:
 	cm.end_drag()
 	_check(cm.selected == 3 and cm.arr.entries[3].offset == before + Vector3i(2, 0, 0), "carrying it 4 m east moves it two cells")
 	var mid: Vector2i = cm._middle_cell(3)
+	var turned := (int(cm.arr.entries[3].rot) + 1) % 4
 	cm.turn_selected(1)
-	_check(int(cm.arr.entries[3].rot) == 1 and cm.plan.holes[3].cells.has(mid), "Turn left turns it a quarter and it stays over its middle cell")
+	_check(int(cm.arr.entries[3].rot) == turned and cm.plan.holes[3].cells.has(mid), "Turn left turns it a quarter and it stays over its middle cell")
 	cm.raise_selected(2)
 	_check((cm.arr.entries[3].offset as Vector3i).y == before.y + 2, "Raise twice lifts it 1 m")
 	var w: Dictionary = cm.plan.holes[3].walk
 	_check(w.is_empty() or int(w.level_to) == int(cm.plan.holes[3].tee_level), "its walkway ends at its raised tee")
 	cm.undo()
-	_check((cm.arr.entries[3].offset as Vector3i).y == before.y and int(cm.arr.entries[3].rot) == 1, "undo takes the raise back")
+	_check((cm.arr.entries[3].offset as Vector3i).y == before.y and int(cm.arr.entries[3].rot) == turned, "undo takes the raise back")
 	cm.redo()
 	_check((cm.arr.entries[3].offset as Vector3i).y == before.y + 2, "redo puts it back")
 	_check(cm.dirty and cm._save_button.text.contains("*"), "unsaved changes show on Save")
@@ -80,7 +81,7 @@ func _test_desktop() -> void:
 	cm.save()
 	var again := ChapterDef.load_file(tmp)
 	_check(not cm.dirty and again.arrangement != null and again.arrangement.entries[3].offset == cm.arr.entries[3].offset
-			and int(again.arrangement.entries[3].rot) == 1, "Save writes the arrangement into the chapter file")
+			and int(again.arrangement.entries[3].rot) == turned, "Save writes the arrangement into the chapter file")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	# Play from hole 16: a connected run of 16-18 in this layout, back here after.
 	var old_delay := RunDirector.next_delay

@@ -1,0 +1,137 @@
+extends SceneTree
+## Course backdrops (2026-12-14): the land a chapter's handcrafted holes are
+## played in (Course, res://scenery/courses/*.tscn).
+##   godot --headless --fixed-fps 90 --path . -s res://tests/test_course.gd
+## Chapter 1's course reads its shapes and stream; fitting puts each hole on
+## its terrace with no walk problems (and the saved arrangement is that fit);
+## the build stays in budget, keeps the ground under every green and the
+## stream running downhill; the hole-to-course transform matches how
+## ChapterLayout turns holes; in a run the arranged block gets a course entry
+## and the stage builds the course at the block's origin.
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _run() -> void:
+	var def := ChapterDef.load_file("res://chapters/chapter_1.json")
+	_check(def.course == "barrow_valley" and Course.exists(def.course), "chapter 1 names its course and the scene exists")
+	var plan := Course.plan_of(Course.path_for(def.course))
+	var numbered := {}
+	for s in Course.shapes_of(plan, "terrace") + Course.shapes_of(plan, "chamber"):
+		if int(s.hole) > 0:
+			numbered[int(s.hole)] = s
+	_check(numbered.size() == 9 and numbered.has(10) and numbered.has(18), "a terrace (or the chamber) for each of holes 10-18")
+	_check(Course.shapes_of(plan, "arrival").size() == 1 and Course.shapes_of(plan, "jetty").size() == 1
+			and (plan.stream as PackedVector2Array).size() > 20, "an arrival, a jetty and a stream")
+	_test_xf()
+	var holes := def.load_holes()
+	var arr := ChapterArrangement.fit_to_course(holes, plan)
+	var fit_plan := arr.plan(holes, 10)
+	_check(fit_plan.problems.is_empty(), "fitted to the terraces: no overlaps, every walk found")
+	var on_terrace := true
+	for k in 9:
+		var s: Dictionary = numbered[10 + k]
+		var w: HoleData = fit_plan.holes[k].hole
+		var mid := Vector2.ZERO
+		for c in fit_plan.holes[k].cells:
+			mid += Vector2(c) * TileCatalog.CELL
+		mid /= (fit_plan.holes[k].cells as Array).size()
+		var l := Course._Builder._local(s, mid.x, mid.y)
+		on_terrace = on_terrace and absf(l.x) <= (s.size as Vector2).x / 2.0 and absf(l.y) <= (s.size as Vector2).y / 2.0 \
+				and absf(w.min_floor_y() - (s.pos as Vector3).y) < 0.01
+	_check(on_terrace, "each hole's middle is on its own terrace, its lowest floor at the terrace height")
+	_check(def.arrangement != null and def.arrangement.to_array() == arr.to_array(), "chapter 1's saved arrangement is the fit")
+	# The build.
+	var placed: Array = fit_plan.holes.map(func(e): return e.hole)
+	var t0 := Time.get_ticks_msec()
+	var built := Course.build(plan, {"pads": Course.pads_from(placed), "spots": true, "arrival": true})
+	var ms := Time.get_ticks_msec() - t0
+	_check(int(built.tris) > 10000 and int(built.tris) < 70000, "course in budget: %d triangles (built in %d ms)" % [built.tris, ms])
+	var under := true
+	var worst := ""
+	for w in placed:
+		for c: Vector2i in ChapterLayout.footprint(w):
+			for o: Vector2 in [Vector2(0, 0), Vector2(-0.9, -0.9), Vector2(0.9, 0.9), Vector2(-0.9, 0.9), Vector2(0.9, -0.9)]:
+				var x := c.x * TileCatalog.CELL + o.x
+				var z := c.y * TileCatalog.CELL + o.y
+				var g := Course.ground_at(built, x, z)
+				if g > (w as HoleData).min_floor_y() - 0.01:
+					under = false
+					worst = "%s at (%.1f, %.1f): ground %.2f, floor %.2f" % [w.hole_name, x, z, g, w.min_floor_y()]
+	_check(under, "the ground stays under every green " + worst)
+	var down := true
+	var water: Array = built.water
+	for i in range(1, water.size()):
+		down = down and float(water[i].y) <= float(water[i - 1].y) + 0.001
+	_check(down and water.size() > 20, "the stream only ever runs downhill (%d samples)" % water.size())
+	_check((built.labels as Array).size() >= 9 and (built.floor_faces as PackedVector3Array).size() > 1000 and (built.walls as Array).size() > 10,
+			"labels for the spots and terraces, walk floor, chamber walls")
+	var bare := Course.build(plan, {"pads": Course.pads_from(placed), "spots": false, "arrival": false})
+	var arrival: Dictionary = Course.shapes_of(plan, "arrival")[0]
+	var yaw := float(arrival.yaw)
+	var behind: Vector3 = (arrival.pos as Vector3) + Vector3(sin(yaw), 0, cos(yaw)) * 15.0
+	var raised := Course.ground_at(built, behind.x, behind.z) - Course.ground_at(bare, behind.x, behind.z)
+	_check((bare.labels as Array).is_empty() and raised > 4.0, "in play: no spot signs, no stand-in barrow (%d labels, barrow %.1f m)" % [(bare.labels as Array).size(), raised])
+	await _test_run(def)
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+## placement_xf puts a hole's points where ChapterLayout.placed does.
+func _test_xf() -> void:
+	var h := HoleData.load_json("res://holes/dungeon/c1_10_longship.json")
+	var ok := true
+	for r in 4:
+		var o := Vector3i(3, 2, -5)
+		var w := ChapterLayout.placed(h, o, r)
+		var xf := Course.placement_xf(o, r)
+		ok = ok and (xf * h.tee).is_equal_approx(w.tee) and (xf * h.cup).is_equal_approx(w.cup)
+	_check(ok, "the hole-to-course transform matches ChapterLayout's quarter turns")
+
+
+## A chapter run's arranged block: a course entry at the block's origin,
+## built by the stage round the handcrafted holes.
+func _test_run(def: ChapterDef) -> void:
+	var layout := ChapterLayout.new()
+	layout.course = def.course
+	var arranged := def.arranged_plan()
+	layout.set_arranged(1, arranged)
+	var hs := def.load_holes()
+	var gen := HoleGenerator.new()
+	var ok := layout.place_next(gen.generate(1, 5)) != null
+	for k in 3:
+		ok = ok and layout.place_next(hs[k]) != null
+	var entry: Dictionary = {}
+	for e in layout.scenery:
+		if e.kind == "course":
+			entry = e
+	var b := layout.block
+	_check(ok and not entry.is_empty() and (entry.origin as Vector3).is_equal_approx(Vector3(b.x * 2.0, b.y * 0.5, b.z * 2.0))
+			and (entry.holes as Array).size() == 9 and (entry.keep as Array).size() > 0,
+			"the arranged block gets a course entry at its origin, round all nine, keeping off the hole before")
+	var world := Node3D.new()
+	root.add_child(world)
+	var stage := ChapterStage.new()
+	stage.layout = layout
+	stage.theme = HoleTheme.get_theme("dungeon")
+	world.add_child(stage)
+	stage.show_hole(1)
+	await process_frame
+	var c := stage.get_node_or_null("Course") as Course
+	_check(c != null and c.position.is_equal_approx(entry.origin) and int(c.stats.get("tris", 0)) > 0 and not c.show_spots,
+			"the stage builds the course at the block's origin, without design notes")
+	var hit := world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+			layout.hole(1).tee + Vector3(3.0, 20, 3.0), layout.hole(1).tee + Vector3(3.0, -40, 3.0), ChapterStage.WALK_LAYER))
+	_check(not hit.is_empty(), "the course floor is walkable (walk layer)")
+	_check(not is_nan(stage.scenery_floor_y(1)), "a ball off a course hole falls out below its base")
+	world.queue_free()

@@ -1,0 +1,843 @@
+@tool
+class_name Course
+extends Node3D
+## A course backdrop (2026-12-14, Casey: "build the holes around the
+## scenery"): the land a chapter's nine handcrafted holes are played in, laid
+## out by hand in the editor and built procedurally as a grey-box in the
+## style A palette. Chapter 1's is `res://scenery/courses/barrow_valley.tscn`:
+## out of the chieftain's barrow, down a dusk valley along a stream to a
+## jetty on the fjord, with the boss chamber above the pier.
+##
+## The scene's own space is the chapter arrangement's space (ChapterArrangement:
+## cell (x, z) is centred on (2x, 2z) m, height step y is 0.5 y m), so a hole
+## the chapter map puts at offset o sits on the course where o says.
+##
+## Editing: move, turn and size the `CourseShape` markers under `Shapes`
+## (terraces, mounds, the chamber, the jetty, the arrival, hole spots) and
+## the points of the `Stream` Path3D; in the editor the course rebuilds about
+## half a second after a change. Valley-wide numbers are the exports below.
+## Nothing built is saved into the scene (the build is a child with no owner).
+##
+## Building: `read_plan()` turns the scene into plain data, `build(plan, opts)`
+## makes mesh arrays and collision faces (no nodes; plain data), `make_nodes`
+## adds them. Opts: `pads` (cells of the placed holes, so the ground always
+## sits just under every green and never pokes through one), `keep_out`
+## (cells the generated barrow chain already uses in a run: the ground there
+## drops under theirs and holds no props), `spots` (design notes shown),
+## `arrival` (the stand-in barrow shown; a run hides it when the real
+## chieftain's barrow stands there).
+##
+## Looks and walking only: the ball never touches it (walk collision on
+## ChapterStage.WALK_LAYER, chamber walls on Scenery.WALL_LAYER).
+
+## The playable land is this rectangle (course metres); the sea, mountains
+## and the sky river lie beyond it.
+@export var area := Rect2(-91, -101, 192, 182)
+## Valley floor: `top_y` at `north_z` falling to `shore_y` at `shore_z`; past
+## the shore the sea bed drops under the water (y 0).
+@export var north_z := -80.0
+@export var top_y := 16.0
+@export var shore_z := 40.0
+@export var shore_y := 0.6
+## The valley floor is this wide (m) round `valley_x`; the sides rise past it.
+@export var valley_x := 6.0
+@export var half_width := 52.0
+@export var side_rise := 0.2
+@export var seed_value := 7
+## Designing aids (spots, terrace labels, the stand-in barrow).
+@export var show_spots := true
+@export var show_arrival := true
+## Spot and terrace labels fade out past this distance (m); 0 = always shown
+## and drawn over everything (the chapter map's small model).
+@export var label_range := 60.0
+## Walk collision (off on the chapter map's and the workshop's small models).
+@export var collide := true
+## Set before the node enters the tree (ChapterStage, chapter map, workshop).
+var pads: Array = []
+var keep_out: Array = []
+var keep_y := 0.0
+## What the last build made: {tris, ms, spots}.
+var stats := {}
+
+const GROUND_SINK := 0.03      # ground under a green (m), as the mounds
+const STREAM_W := 2.2
+const WATER := 0.0
+const BUILT := "Built"
+
+var _last_sig := 0
+var _poll := 0.0
+
+
+func _ready() -> void:
+	rebuild()
+
+
+func _process(delta: float) -> void:
+	if not Engine.is_editor_hint():
+		set_process(false)
+		return
+	_poll += delta
+	if _poll < 0.5:
+		return
+	_poll = 0.0
+	var sig := hash(read_plan())
+	if sig != _last_sig:
+		rebuild()
+
+
+## Build (again) from the scene as it stands.
+func rebuild() -> void:
+	var t0 := Time.get_ticks_msec()
+	var plan := read_plan()
+	_last_sig = hash(plan)
+	var old := get_node_or_null(BUILT)
+	if old:
+		remove_child(old)
+		old.queue_free()
+	var built := build(plan, {"pads": pads, "keep_out": keep_out, "keep_y": keep_y,
+			"spots": show_spots, "arrival": show_arrival})
+	var node := make_nodes(built, label_range, collide)
+	node.name = BUILT
+	add_child(node)
+	stats = {"tris": int(built.tris), "ms": Time.get_ticks_msec() - t0, "spots": (built.labels as Array).size()}
+
+
+## The scene as plain data (course metres).
+func read_plan() -> Dictionary:
+	var shapes: Array = []
+	for n in find_children("*", "Marker3D", true, false):
+		if n is CourseShape:
+			shapes.append((n as CourseShape).to_plain(self))
+	var stream := PackedVector2Array()
+	var path := get_node_or_null("Stream") as Path3D
+	if path and path.curve and path.curve.point_count > 1:
+		var pts := path.curve.tessellate_even_length(5, 1.0)
+		for p in pts:
+			var q := path.transform * p
+			stream.append(Vector2(q.x, q.z))
+	return {"area": area, "north_z": north_z, "top_y": top_y, "shore_z": shore_z, "shore_y": shore_y,
+			"valley_x": valley_x, "half_width": half_width, "side_rise": side_rise, "seed": seed_value,
+			"shapes": shapes, "stream": stream}
+
+
+## The shapes of one kind ("terrace", ...), from a plan.
+static func shapes_of(plan: Dictionary, kind: String) -> Array:
+	return (plan.shapes as Array).filter(func(s): return s.kind == kind)
+
+
+## A course scene's plan without keeping the scene (tools, tests).
+static func plan_of(path: String) -> Dictionary:
+	var ps := load(path) as PackedScene
+	if ps == null:
+		return {}
+	var c := ps.instantiate() as Course
+	if c == null:
+		return {}
+	var p := c.read_plan()
+	c.free()
+	return p
+
+
+static func path_for(id: String) -> String:
+	return "res://scenery/courses/%s.tscn" % id
+
+
+static func exists(id: String) -> bool:
+	return Scenery.valid_id(id) and ResourceLoader.exists(path_for(id))
+
+
+## A new course node for `id` (not built until it enters the tree), or null.
+static func instance(id: String) -> Course:
+	if not exists(id):
+		return null
+	return (load(path_for(id)) as PackedScene).instantiate() as Course
+
+
+## The transform that puts hole-local space onto the course for an
+## arrangement entry (offset cells / height steps, quarter turns): the hole's
+## point p lands on the course at xf * p. ChapterLayout.placed turns
+## (x, z) -> (z, -x) per quarter turn, then shifts.
+static func placement_xf(offset: Vector3i, rot: int) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, posmod(rot, 4) * PI / 2.0),
+			Vector3(offset.x * TileCatalog.CELL, offset.y * TileCatalog.STEP, offset.z * TileCatalog.CELL))
+
+
+## Pads for `build` from placed holes (course space): [{cells, y}].
+static func pads_from(holes: Array) -> Array:
+	var out: Array = []
+	for h in holes:
+		if h == null:
+			continue
+		out.append({"cells": ChapterLayout.footprint(h), "y": (h as HoleData).min_floor_y()})
+	return out
+
+
+# ============================================================ build
+
+## Mesh arrays and collision for a plan (plain data; no nodes).
+## {main, glow, tris, floor_faces: PackedVector3Array, walls: [[pos, size, yaw]],
+##  labels: [[text, pos]], ground: Callable-free height samples for tests}
+static func build(plan: Dictionary, opts := {}) -> Dictionary:
+	var b := _Builder.new(int(plan.get("seed", 7)))
+	b.setup(plan, opts)
+	b.run()
+	var out := b.commit()
+	out.floor_faces = b.floor_faces
+	out.walls = b.walls
+	out.labels = b.labels
+	out.heights = b.heights
+	out.grid = {"x0": b.x0, "z0": b.z0, "nx": b.nx, "nz": b.nz}
+	out.water = b.water_samples
+	return out
+
+
+## Main thread: nodes for a build.
+static func make_nodes(built: Dictionary, label_range := 60.0, collide := true) -> Node3D:
+	var root := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.name = "Mesh"
+	mi.mesh = PaletteMesher.make_mesh(built)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	var floors := StaticBody3D.new()
+	floors.name = "CourseFloor"
+	floors.collision_layer = ChapterStage.WALK_LAYER
+	floors.collision_mask = 0
+	if collide and (built.floor_faces as PackedVector3Array).size() > 0:
+		var shape := CollisionShape3D.new()
+		var cps := ConcavePolygonShape3D.new()
+		cps.set_faces(built.floor_faces)
+		cps.backface_collision = true
+		shape.shape = cps
+		floors.add_child(shape)
+	root.add_child(floors)
+	var walls := StaticBody3D.new()
+	walls.name = "CourseWalls"
+	walls.collision_layer = Scenery.WALL_LAYER
+	walls.collision_mask = 0
+	for w in (built.walls if collide else []):
+		var shape := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = w[1]
+		shape.shape = bs
+		shape.transform = Transform3D(Basis(Vector3.UP, float(w[2])), w[0])
+		walls.add_child(shape)
+	root.add_child(walls)
+	for l in built.labels:
+		var lab := Label3D.new()
+		lab.text = String(l[0])
+		lab.position = l[1]
+		lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lab.fixed_size = true
+		lab.pixel_size = 0.0012
+		lab.font_size = 28
+		lab.outline_size = 8
+		lab.no_depth_test = label_range <= 0.0
+		if label_range > 0.0:
+			lab.visibility_range_end = label_range
+			lab.visibility_range_end_margin = 10.0
+			lab.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		lab.modulate = Color("#fff1c8")
+		lab.outline_modulate = Color("#1d1a24")
+		root.add_child(lab)
+	return root
+
+
+## Ground height of a build at (x, z) (bilinear on its grid), tests.
+static func ground_at(built: Dictionary, x: float, z: float) -> float:
+	var g: Dictionary = built.grid
+	var fx := clampf((x - float(g.x0)) / 2.0, 0.0, float(g.nx) - 1.001)
+	var fz := clampf((z - float(g.z0)) / 2.0, 0.0, float(g.nz) - 1.001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var h: PackedFloat32Array = built.heights
+	var nx := int(g.nx)
+	var a := lerpf(h[iz * nx + ix], h[iz * nx + ix + 1], tx)
+	var c := lerpf(h[(iz + 1) * nx + ix], h[(iz + 1) * nx + ix + 1], tx)
+	return lerpf(a, c, tz)
+
+
+class _Builder extends PaletteMesher:
+	var plan: Dictionary
+	var opts: Dictionary
+	var x0 := 0.0
+	var z0 := 0.0
+	var nx := 0
+	var nz := 0
+	var heights := PackedFloat32Array()
+	var floor_faces := PackedVector3Array()
+	var walls: Array = []
+	var labels: Array = []
+	var water_samples: Array = []        # [Vector3] along the stream
+	var _pad_y := {}                     # corner Vector2i (odd metres / 2) -> y
+	var _pad_cells := {}                 # cell -> y
+	var _keep := {}                      # cell -> true
+	var _stream: PackedVector2Array
+	var _wl := PackedFloat32Array()      # water level per stream sample
+	var _clear: Array = []               # [Vector2 centre, radius] kept free of props
+	var _buckets := {}                   # Vector2i (8 m) -> stream sample indices
+
+	func setup(p: Dictionary, o: Dictionary) -> void:
+		plan = p
+		opts = o
+		var a: Rect2 = p.area
+		x0 = a.position.x
+		z0 = a.position.y
+		nx = int(a.size.x / 2.0) + 1
+		nz = int(a.size.y / 2.0) + 1
+		for pad in o.get("pads", []):
+			for c: Vector2i in pad.cells:
+				_pad_cells[c] = minf(float(_pad_cells.get(c, INF)), float(pad.y))
+		for c in o.get("keep_out", []):
+			_keep[c] = true
+		_stream = p.get("stream", PackedVector2Array())
+		for i in _stream.size():
+			var bk := Vector2i(floori(_stream[i].x / 8.0), floori(_stream[i].y / 8.0))
+			if not _buckets.has(bk):
+				_buckets[bk] = []
+			_buckets[bk].append(i)
+
+	func run() -> void:
+		_water_levels()
+		_terrain()
+		_stream_water()
+		_sea_and_backdrop()
+		for s in plan.shapes:
+			match String(s.kind):
+				"mound":
+					_mound(s)
+				"chamber":
+					_chamber(s)
+				"jetty":
+					_jetty(s)
+				"arrival":
+					if opts.get("arrival", true):
+						_arrival(s)
+				"spot":
+					if opts.get("spots", false):
+						_spot(s)
+				"terrace":
+					_terrace_dressing(s)
+		_trees()
+
+	# ---------------------------------------------------------------- heights
+
+	## The valley before anything is cut into it.
+	func _base(x: float, z: float) -> float:
+		var t := clampf((z - float(plan.north_z)) / (float(plan.shore_z) - float(plan.north_z)), 0.0, 1.0)
+		var h := lerpf(float(plan.top_y), float(plan.shore_y), t)
+		h -= 3.5 * smoothstep(float(plan.shore_z) - 1.0, float(plan.shore_z) + 12.0, z)
+		var side := maxf(0.0, absf(x - float(plan.valley_x)) - float(plan.half_width))
+		h += pow(side, 1.3) * float(plan.side_rise)
+		h += maxf(0.0, float(plan.north_z) - z) * 0.4
+		h += noise.get_noise_2d(x * 0.9, z * 0.9) * 1.4
+		return h
+
+	## Shape-local (across, forward) of a point.
+	static func _local(s: Dictionary, x: float, z: float) -> Vector2:
+		var d := Vector2(x - (s.pos as Vector3).x, z - (s.pos as Vector3).z)
+		var yaw := float(s.yaw)
+		return Vector2(d.x * cos(yaw) - d.y * sin(yaw), -(d.x * sin(yaw) + d.y * cos(yaw)))
+
+	## 1 inside a shape's rectangle, falling to 0 `blend` m outside it.
+	static func _rect_w(s: Dictionary, x: float, z: float, blend: float, grow := 0.0) -> float:
+		var l := _local(s, x, z)
+		var half: Vector2 = (s.size as Vector2) / 2.0 + Vector2(grow, grow)
+		var dx := maxf(0.0, absf(l.x) - half.x)
+		var dz := maxf(0.0, absf(l.y) - half.y)
+		var d := sqrt(dx * dx + dz * dz)
+		return 1.0 - smoothstep(0.0, blend, d)
+
+	## Ground with terraces, mounds and the holes' pads, before the stream.
+	func _shaped(x: float, z: float) -> float:
+		var h := _base(x, z)
+		for s in plan.shapes:
+			var k := String(s.kind)
+			if k == "terrace" or k == "chamber" or k == "arrival":
+				var w := _rect_w(s, x, z, 7.0, 0.5)
+				if w > 0.0:
+					h = lerpf(h, (s.pos as Vector3).y - GROUND_SINK, w)
+		for s in plan.shapes:
+			if String(s.kind) == "mound":
+				h += _dome(s, x, z)
+			elif String(s.kind) == "arrival" and opts.get("arrival", true):
+				h += _dome(_arrival_mound(s), x, z)
+		# The placed holes: the ground sits just under every green.
+		if not _pad_cells.is_empty():
+			var c := Vector2i(roundi(x / 2.0), roundi(z / 2.0))
+			var best := INF
+			for dx in range(-2, 3):
+				for dz in range(-2, 3):
+					var q := c + Vector2i(dx, dz)
+					if not _pad_cells.has(q):
+						continue
+					var e := maxf(0.0, maxf(absf(x - q.x * 2.0), absf(z - q.y * 2.0)) - 1.0)
+					best = minf(best, float(_pad_cells[q]) - GROUND_SINK + e * 0.7)
+			h = minf(h, best)
+		return h
+
+	## A mound's rise over the ground at (x, z): a smooth dome, steeper
+	## near the top than at the foot (kerb stones sit round the foot).
+	static func _dome(s: Dictionary, x: float, z: float) -> float:
+		var p: Vector3 = s.pos
+		var r := (s.size as Vector2).x / 2.0
+		var d := Vector2(x - p.x, z - p.z).length() / r
+		if d >= 1.0:
+			return 0.0
+		return float(s.height) * pow(1.0 - d * d, 0.9)
+
+	## The stand-in barrow sits behind the arrival marker.
+	static func _arrival_mound(s: Dictionary) -> Dictionary:
+		var yaw := float(s.yaw)
+		var back := Vector3(sin(yaw), 0, cos(yaw))
+		var r := 14.0
+		return {"pos": (s.pos as Vector3) + back * (r + 1.0), "size": Vector2(r * 2.0, r * 2.0), "height": 7.0, "yaw": yaw}
+
+	func _water_levels() -> void:
+		_wl.resize(_stream.size())
+		var prev := INF
+		for i in _stream.size():
+			var p := _stream[i]
+			var g := _shaped(p.x, p.y) - 0.4
+			prev = minf(prev, g)
+			_wl[i] = maxf(prev, WATER)
+			water_samples.append(Vector3(p.x, _wl[i], p.y))
+
+	## Nearest stream sample within about 8 m: [distance, index] (INF, -1 if none).
+	func _near_stream(x: float, z: float) -> Array:
+		var best := INF
+		var bi := -1
+		var bk := Vector2i(floori(x / 8.0), floori(z / 8.0))
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for i in _buckets.get(bk + Vector2i(dx, dz), []):
+					var d := (_stream[i] - Vector2(x, z)).length_squared()
+					if d < best:
+						best = d
+						bi = i
+		return [sqrt(best), bi]
+
+	func height(x: float, z: float) -> float:
+		var h := _shaped(x, z)
+		if _stream.size() > 1:
+			var ns := _near_stream(x, z)
+			if float(ns[0]) < 3.4:
+				var bed := float(_wl[int(ns[1])]) - 0.45
+				h = minf(h, lerpf(bed, h, smoothstep(1.0, 3.4, float(ns[0]))))
+		if not _keep.is_empty():
+			var c := Vector2i(roundi(x / 2.0), roundi(z / 2.0))
+			var near := false
+			for dx in range(-2, 3):
+				for dz in range(-2, 3):
+					if _keep.has(c + Vector2i(dx, dz)):
+						near = true
+			if near:
+				h = minf(h, float(opts.get("keep_y", 0.0)) - 0.4)
+		return h
+
+	# ---------------------------------------------------------------- ground
+
+	func _terrain() -> void:
+		heights.resize(nx * nz)
+		for iz in nz:
+			for ix in nx:
+				heights[iz * nx + ix] = height(x0 + ix * 2.0, z0 + iz * 2.0)
+		tint = _grass_tint
+		for iz in nz - 1:
+			for ix in nx - 1:
+				var p := [_v(ix, iz), _v(ix + 1, iz), _v(ix + 1, iz + 1), _v(ix, iz + 1)]
+				for tri in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]:
+					var a: Vector3 = tri[0]
+					var b: Vector3 = tri[1]
+					var c: Vector3 = tri[2]
+					var nn := (c - a).cross(b - a).normalized()
+					if nn.y < 0:
+						nn = -nn
+					var my := (a.y + b.y + c.y) / 3.0
+					var key := "moss"
+					if my < float(plan.shore_y) + 0.5 and (a.z + b.z + c.z) / 3.0 > float(plan.shore_z) - 8.0:
+						key = "sack"
+					elif nn.y < 0.55:
+						key = "earth"
+					face(tri, nn, key, 1)
+					floor_faces.append_array(PackedVector3Array([a, c, b]))
+		tint = Callable()
+
+	func _v(ix: int, iz: int) -> Vector3:
+		return Vector3(x0 + ix * 2.0, heights[iz * nx + ix], z0 + iz * 2.0)
+
+	func _g(x: float, z: float) -> float:
+		var fx := clampf((x - x0) / 2.0, 0.0, nx - 1.001)
+		var fz := clampf((z - z0) / 2.0, 0.0, nz - 1.001)
+		var ix := int(fx)
+		var iz := int(fz)
+		var a := lerpf(heights[iz * nx + ix], heights[iz * nx + ix + 1], fx - ix)
+		var c := lerpf(heights[(iz + 1) * nx + ix], heights[(iz + 1) * nx + ix + 1], fx - ix)
+		return lerpf(a, c, fz - iz)
+
+	func _grass_tint(p: Vector3, n: Vector3) -> Color:
+		var drift := noise.get_noise_2d(p.x * 0.05 + 300.0, p.z * 0.05) * 0.5 + 0.5
+		var c := Color(1.04, 1.02, 0.9).lerp(Color(0.92, 1.0, 1.02), drift)
+		var k := 0.95 + noise.get_noise_2d(p.x * 0.11, p.z * 0.11 + 90.0) * 0.06
+		var bare := smoothstep(0.92, 0.6, n.y) if n.y >= 0.55 else 0.0
+		c = c.lerp(Color(1.12, 0.92, 0.72), bare * 0.7)
+		return Color(c.r * k, c.g * k, c.b * k)
+
+	# ---------------------------------------------------------------- water
+
+	func _stream_water() -> void:
+		if _stream.size() < 2:
+			return
+		tint = func(_p: Vector3, _n: Vector3) -> Color: return Color(0.85, 0.92, 0.6)
+		for i in _stream.size() - 1:
+			var a := Vector3(_stream[i].x, _wl[i], _stream[i].y)
+			var b := Vector3(_stream[i + 1].x, _wl[i + 1], _stream[i + 1].y)
+			if a.y <= WATER + 0.01 and b.y <= WATER + 0.01:
+				continue
+			var d := (b - a)
+			d.y = 0
+			if d.length() < 0.01:
+				continue
+			var side := Vector3(-d.z, 0, d.x).normalized() * STREAM_W / 2.0
+			face([a - side, a + side, b + side, b - side], Vector3.UP, "paint_blue", 2)
+			if a.y - b.y > 0.2:
+				# A little fall: a sheet of water down the step.
+				face([b - side + Vector3(0, a.y - b.y, 0), b + side + Vector3(0, a.y - b.y, 0), b + side, b - side],
+						(a - b).normalized(), "paint_blue", 1)
+		tint = Callable()
+		# Bank stones.
+		for i in range(0, _stream.size(), 3):
+			var p := _stream[i]
+			for s: float in [-1.0, 1.0]:
+				if rng.randf() < 0.5:
+					continue
+				var dir := (_stream[mini(i + 1, _stream.size() - 1)] - _stream[maxi(i - 1, 0)]).normalized()
+				var o := Vector2(-dir.y, dir.x) * s * rng.randf_range(1.3, 2.0)
+				var q := p + o
+				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(q.x, _g(q.x, q.y) - 0.1, q.y)),
+						rng.randf_range(0.2, 0.5), rng.randf_range(0.3, 0.6), "stone", 1.0, 0.6, 6, 1)
+
+	func _sea_and_backdrop() -> void:
+		var a: Rect2 = plan.area
+		var sz := float(plan.shore_z) - 6.0
+		tint = func(_p: Vector3, _n: Vector3) -> Color: return Color(0.78, 0.86, 0.5)
+		face([Vector3(a.position.x - 400, WATER, sz), Vector3(a.end.x + 400, WATER, sz),
+				Vector3(a.end.x + 400, WATER, sz + 900), Vector3(a.position.x - 400, WATER, sz + 900)], Vector3.UP, "paint_blue", 3)
+		tint = Callable()
+		# Mountains down both sides of the fjord, and a ridge behind the barrow.
+		for k in 30:
+			var left := k % 2 == 0
+			var z := rng.randf_range(-40.0, 520.0)
+			var x := (a.position.x - rng.randf_range(20, 70) - maxf(0.0, z) * 0.25) if left else (a.end.x + rng.randf_range(20, 70) + maxf(0.0, z) * 0.25)
+			var hh := rng.randf_range(40, 90) * (0.8 + maxf(0.0, z) / 900.0)
+			var r := rng.randf_range(40, 75)
+			lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(x, -6, z)),
+					[Vector2(r, 0), Vector2(r * 0.45, hh * 0.55), Vector2(0, hh)], "rune" if k % 3 else "stone", 6, [], false)
+		for k in 9:
+			var x := lerpf(a.position.x - 60, a.end.x + 60, k / 8.0) + rng.randf_range(-15, 15)
+			var hh := rng.randf_range(30, 55)
+			lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(x, float(plan.top_y) - 4, a.position.y - rng.randf_range(30, 60))),
+					[Vector2(rng.randf_range(45, 70), 0), Vector2(0, hh)], "moss", 6, [], false)
+		_sky_river()
+
+	## The pale cloud river the longships climb towards Valhalla (stand-in:
+	## Casey wants it to look better in the final version).
+	func _sky_river() -> void:
+		var pts := [Vector3(70, 0.05, 120), Vector3(110, 2, 200), Vector3(118, 18, 270), Vector3(92, 50, 335),
+				Vector3(52, 92, 385), Vector3(15, 140, 425), Vector3(-10, 185, 455)]
+		var c := Curve3D.new()
+		for p in pts:
+			c.add_point(p)
+		var samples := 48
+		var prev_l := Vector3.ZERO
+		var prev_r := Vector3.ZERO
+		var length := c.get_baked_length()
+		for i in samples + 1:
+			var t := float(i) / samples
+			var p := c.sample_baked(t * length)
+			var q := c.sample_baked(minf(length, t * length + 1.0))
+			var d := (q - p)
+			d.y = 0
+			d = d.normalized() if d.length() > 0.001 else Vector3.FORWARD
+			var side := Vector3(-d.z, 0, d.x) * lerpf(9.0, 26.0, t)
+			var l := p - side
+			var r := p + side
+			if i > 0:
+				face([prev_l, prev_r, r, l], Vector3.UP, "bone", 2)
+				face([l, r, prev_r, prev_l], Vector3.DOWN, "flag", 2)
+			prev_l = l
+			prev_r = r
+			if i % 3 == 1:
+				for s: float in [-1.0, 1.0]:
+					blob(Transform3D(Basis.IDENTITY, p + side * s * 1.05 - Vector3(0, 2, 0)), rng.randf_range(5, 10) * (1.0 + t), "flag", 0.4, 6)
+			if i % 6 == 3:
+				_longship(Transform3D(Basis.looking_at(d), p + Vector3(0, 0.3, 0)), 1.6 + t)
+		var top := c.sample_baked(length)
+		# The hall on the clouds.
+		var hall := Transform3D(Basis(Vector3.UP, 0.6), top + Vector3(0, 4, 10))
+		box(hall * Transform3D(Basis.IDENTITY, Vector3(0, 5, 0)), Vector3(60, 10, 18), "wood_dark", 1)
+		box(hall * Transform3D(Basis(Vector3.RIGHT, 0.0), Vector3(0, 13, 0)), Vector3(62, 6, 14), "wood", 1)
+		for k in 14:
+			blob(Transform3D(Basis.IDENTITY, top + Vector3(rng.randf_range(-50, 50), rng.randf_range(-8, 2), rng.randf_range(-20, 40))),
+					rng.randf_range(10, 22), "flag", 0.35, 7)
+		# Ships waiting on the fjord, and one coming in for the players.
+		for e in [[Vector3(52, 0.2, 84), 0.6], [Vector3(80, 0.2, 98), 2.2], [Vector3(40, 0.2, 110), 0.3], [Vector3(66, 0.2, 128), 1.0]]:
+			_longship(Transform3D(Basis(Vector3.UP, float(e[1])), e[0]), 1.5)
+
+	## A blockout longship along its -Z.
+	func _longship(xf: Transform3D, s: float) -> void:
+		var k := xf * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3.ZERO)
+		box(k * Transform3D(Basis.IDENTITY, Vector3(0, 0.45, 0)), Vector3(2.4, 0.9, 11), "wood_dark", 1)
+		box(k * Transform3D(Basis.IDENTITY, Vector3(0, 0.2, 0)), Vector3(1.4, 0.5, 13), "wood_dark", 2)
+		for e: float in [-1.0, 1.0]:
+			box(k * Transform3D(Basis(Vector3.RIGHT, e * 0.5), Vector3(0, 1.6, e * 6.6)), Vector3(0.3, 2.4, 0.3), "wood_dark", 1)
+		box(k * Transform3D(Basis.IDENTITY, Vector3(0, 3.6, 0)), Vector3(0.18, 6, 0.18), "wood", 1)
+		box(k * Transform3D(Basis.IDENTITY, Vector3(0, 4.2, 0)), Vector3(3.8, 3.0, 0.08), "paint_cream", 0)
+		for x: float in [-1.2, 0.0, 1.2]:
+			box(k * Transform3D(Basis.IDENTITY, Vector3(x, 4.2, 0.05)), Vector3(0.5, 3.0, 0.06), "paint_red", 1)
+		for z in range(-4, 5, 2):
+			for sx: float in [-1.0, 1.0]:
+				box(k * Transform3D(Basis.IDENTITY, Vector3(sx * 1.22, 0.75, z)), Vector3(0.06, 0.6, 0.6),
+						["paint_cream", "paint_blue", "paint_red"][posmod(z, 3)], 1)
+
+	# ---------------------------------------------------------------- shapes
+
+	func _shape_xf(s: Dictionary) -> Transform3D:
+		return Transform3D(Basis(Vector3.UP, float(s.yaw)), s.pos)
+
+	func _mound(s: Dictionary) -> void:
+		var p: Vector3 = s.pos
+		var r := (s.size as Vector2).x / 2.0
+		_clear.append([Vector2(p.x, p.z), r + 2.0])
+		# Kerb stones round the foot.
+		var n := int(r * 2.2)
+		for k in n:
+			var a := TAU * k / n
+			var q := p + Vector3(cos(a), 0, sin(a)) * (r - 0.3)
+			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
+		_door(s, r)
+
+	## A dark door in a stone frame on a dome's -Z side.
+	func _door(s: Dictionary, r: float) -> void:
+		var yaw := float(s.yaw)
+		var f := Vector3(-sin(yaw), 0, -cos(yaw))
+		var side := Vector3(cos(yaw), 0, -sin(yaw))
+		var d: Vector3 = (s.pos as Vector3) + f * (r * 0.9)
+		d.y = _g(d.x, d.z)
+		var b := Basis(side, Vector3.UP, -f)
+		face([d - side * 0.9 + Vector3(0, 0.0, 0), d + side * 0.9, d + side * 0.9 + Vector3(0, 2.1, 0), d - side * 0.9 + Vector3(0, 2.1, 0)], f, "dark", 2)
+		for k: float in [-1.0, 1.0]:
+			box(Transform3D(b, d + side * k * 1.3 + Vector3(0, 1.2, 0)), Vector3(0.6, 2.6, 0.8), "stone", 1)
+		box(Transform3D(b, d + Vector3(0, 2.7, 0)), Vector3(3.6, 0.6, 1.0), "stone", 1)
+		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 3.0, 3.5])
+
+	func _arrival(s: Dictionary) -> void:
+		var m := _arrival_mound(s)
+		var p: Vector3 = m.pos
+		var r := (m.size as Vector2).x / 2.0
+		_clear.append([Vector2(p.x, p.z), r + 2.0])
+		var n := int(r * 2.2)
+		for k in n:
+			var a := TAU * k / n
+			var q := p + Vector3(cos(a), 0, sin(a)) * (r - 0.3)
+			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.7, 0.5, "stone", 0.7, 0.8, 5, 1)
+		_door(m, r * 0.98)
+		_clear.append([Vector2((s.pos as Vector3).x, (s.pos as Vector3).z), 6.0])
+
+	## The open boss chamber: dry-stone wall round a flat floor, a wide gap
+	## down to the pier at -Z, a narrow way in at +Z, a high seat inside.
+	func _chamber(s: Dictionary) -> void:
+		var xf := _shape_xf(s)
+		var half: Vector2 = (s.size as Vector2) / 2.0
+		var y := (s.pos as Vector3).y
+		_clear.append([Vector2((s.pos as Vector3).x, (s.pos as Vector3).z), half.length() + 2.0])
+		var segs: Array = []
+		# Edges in shape space: (across, forward) from a to b.
+		segs.append([Vector2(-half.x, -half.y), Vector2(half.x, -half.y), 7.0])     # front (-Z): wide gap
+		segs.append([Vector2(-half.x, half.y), Vector2(half.x, half.y), 2.5])       # back: way in
+		segs.append([Vector2(-half.x, -half.y), Vector2(-half.x, half.y), 0.0])
+		segs.append([Vector2(half.x, -half.y), Vector2(half.x, half.y), 0.0])
+		for e in segs:
+			var a: Vector2 = e[0]
+			var b: Vector2 = e[1]
+			var gap := float(e[2])
+			var len := (b - a).length()
+			var steps := int(len / 1.6)
+			for k in steps:
+				var t := (k + 0.5) / steps
+				var m := a.lerp(b, t)
+				if gap > 0.0 and absf(m.x) < gap / 2.0:
+					continue
+				var hh := 1.3 + 0.5 * (noise.get_noise_2d(m.x * 0.7, m.y * 0.7) + 0.5)
+				if rng.randf() < 0.12:
+					hh *= 0.45   # tumbled
+				var p := xf * Vector3(m.x, 0, -m.y)
+				p.y = y
+				var along := (b - a).normalized()
+				var yaw := float(s.yaw) + atan2(along.y, along.x)
+				box(Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0, hh / 2.0 - 0.05, 0)), Vector3(1.65, hh, 0.9), "stone", 1)
+				walls.append([p + Vector3(0, 1.0, 0), Vector3(1.65, 2.0, 0.9), yaw])
+		# Corner stones and the high seat at the back.
+		for c in [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(-half.x, half.y), Vector2(half.x, half.y)]:
+			var p := xf * Vector3(c.x, 0, -c.y)
+			p.y = y
+			rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), 3.0, 0.6, "stone", 0.6, 0.8, 6, 2)
+		var seat := xf * Vector3(0, 0, half.y - 1.6)
+		seat.y = y
+		var sb := Basis(Vector3.UP, float(s.yaw))
+		box(Transform3D(sb, seat + Vector3(0, 0.3, 0)), Vector3(3.2, 0.6, 2.2), "stone", 1)
+		box(Transform3D(sb, seat + Vector3(0, 1.6, 0.8)), Vector3(3.0, 2.6, 0.5), "stone", 2)
+		box(Transform3D(sb, seat + Vector3(0, 0.75, 0.1)), Vector3(1.6, 0.3, 1.2), "fur", 1)
+
+	func _jetty(s: Dictionary) -> void:
+		var xf := _shape_xf(s)
+		var half: Vector2 = (s.size as Vector2) / 2.0
+		var y := (s.pos as Vector3).y
+		var b := Basis(Vector3.UP, float(s.yaw))
+		var n := int(s.size.y / 0.5)
+		for k in n:
+			var f := -half.y + (k + 0.5) * 0.5
+			var p := xf * Vector3(0, 0, -f)
+			p.y = y - 0.12
+			box(Transform3D(b, p), Vector3(s.size.x, 0.2, 0.46), "wood" if k % 3 else "wood_dark", 1)
+		for f in range(int(-half.y), int(half.y) + 1, 3):
+			for sx: float in [-1.0, 1.0]:
+				var p := xf * Vector3(sx * (half.x - 0.2), 0, -f)
+				var bottom := minf(_g(p.x, p.z), WATER - 1.5)
+				var top := y + 0.5
+				box(Transform3D(b, Vector3(p.x, (top + bottom) / 2.0, p.z)), Vector3(0.32, top - bottom, 0.32), "wood_dark", 1)
+		# The carved gate at the far end and the beacon basket.
+		var end := xf * Vector3(0, 0, -half.y + 1.0)
+		end.y = y
+		var side := b * Vector3(1, 0, 0)
+		for sx: float in [-1.0, 1.0]:
+			box(Transform3D(b, end + side * sx * 3.0 + Vector3(0, 3.0, 0)), Vector3(0.6, 6.0, 0.6), "wood_dark", 1)
+		box(Transform3D(b, end + Vector3(0, 6.2, 0)), Vector3(7.0, 0.6, 0.7), "wood", 1)
+		var beacon := xf * Vector3(half.x - 0.6, 0, -half.y + 2.5)
+		beacon.y = y
+		box(Transform3D(b, beacon + Vector3(0, 1.4, 0)), Vector3(0.14, 2.8, 0.14), "iron", 1)
+		lathe(Transform3D(Basis.IDENTITY, beacon + Vector3(0, 2.8, 0)), [Vector2(0.25, 0), Vector2(0.55, 0.55)], "iron", 6, [], false)
+
+	func _spot(s: Dictionary) -> void:
+		var p: Vector3 = s.pos
+		p.y = _g(p.x, p.z)
+		box(Transform3D(Basis.IDENTITY, p + Vector3(0, 0.6, 0)), Vector3(0.12, 1.2, 0.12), "wood_dark", 1)
+		box(Transform3D(Basis(Vector3.UP, float(s.yaw)), p + Vector3(0, 1.2, 0)), Vector3(0.8, 0.45, 0.06), "paint_cream", 0)
+		var txt := String(s.note)
+		if int(s.hole) > 0:
+			txt = "%d: %s" % [int(s.hole), txt]
+		labels.append([txt, p + Vector3(0, 1.9, 0)])
+
+	func _terrace_dressing(s: Dictionary) -> void:
+		var xf := _shape_xf(s)
+		var half: Vector2 = (s.size as Vector2) / 2.0
+		var y := (s.pos as Vector3).y
+		if opts.get("spots", false) and int(s.hole) > 0:
+			var lab := "Hole %d" % int(s.hole)
+			if String(s.note) != "":
+				lab += ": " + String(s.note)
+			labels.append([lab, xf * Vector3(-half.x, 0, half.y) + Vector3(0, 1.2, 0)])
+		for d in String(s.dressing).split(",", false):
+			_dressing(s, d.strip_edges(), xf, half, y)
+
+	func _dressing(s: Dictionary, d: String, xf: Transform3D, half: Vector2, y: float) -> void:
+		match d:
+			"ship_stones":
+				# A ship-shaped ring of standing stones round the terrace.
+				var n := 24
+				for k in n:
+					var a := TAU * k / n
+					var l := Vector2(cos(a) * (half.y + 3.0), sin(a) * (half.x + 2.0) * (1.0 - 0.55 * pow(absf(cos(a)), 6)))
+					var p := xf * Vector3(l.y, 0, -l.x)
+					var tall := 2.6 if absf(cos(a)) > 0.97 else 1.1 + 0.5 * (1.0 - absf(cos(a)))
+					rock(Transform3D(Basis(Vector3.UP, a), Vector3(p.x, _g(p.x, p.z) - 0.1, p.z)), tall, 0.38, "stone", 0.55, 0.75, 5, 1)
+			"palisade":
+				for k in range(-int(half.x) - 4, int(half.x) + 5):
+					if absf(k) < 1.6:
+						continue
+					var p := xf * Vector3(k * 0.65, 0, 0)
+					var hh := rng.randf_range(1.8, 2.3)
+					lathe(Transform3D(Basis.IDENTITY, Vector3(p.x, _g(p.x, p.z) - 0.1, p.z)), [Vector2(0.17, 0), Vector2(0.17, hh), Vector2(0, hh + 0.3)], "wood", 5, [], true)
+				var b := Basis(Vector3.UP, float(s.yaw))
+				for sx: float in [-1.0, 1.0]:
+					var gp := xf * Vector3(sx * 1.35, 0, 0)
+					box(Transform3D(b, Vector3(gp.x, y + 1.4, gp.z)), Vector3(0.35, 2.8, 0.35), "wood_dark", 1)
+				var top := xf * Vector3(0, 0, 0)
+				box(Transform3D(b, Vector3(top.x, y + 2.85, top.z)), Vector3(3.4, 0.3, 0.35), "wood_dark", 1)
+			"longhouse":
+				var c := xf * Vector3(half.x + 9.0, 0, 0)
+				c.y = _g(c.x, c.z)
+				var b := Basis(Vector3.UP, float(s.yaw) + 0.2)
+				box(Transform3D(b, c + Vector3(0, 1.0, 0)), Vector3(6, 2, 14), "wood", 1)
+				var w := [c + b * Vector3(-3.6, 1.9, 0), c + b * Vector3(0, 4.2, 0), c + b * Vector3(3.6, 1.9, 0)]
+				var dz := b * Vector3(0, 0, 7.4)
+				face([w[0] - dz, w[1] - dz, w[1] + dz, w[0] + dz], (b * Vector3(-1, 1.5, 0)).normalized(), "moss", 1)
+				face([w[1] - dz, w[2] - dz, w[2] + dz, w[1] + dz], (b * Vector3(1, 1.5, 0)).normalized(), "moss", 1)
+				_clear.append([Vector2(c.x, c.z), 9.0])
+			"cairn_ring":
+				for k in 14:
+					var a := TAU * k / 14
+					var p := xf * Vector3(cos(a) * (half.x + 1.8), 0, sin(a) * (half.y + 1.8))
+					rock(Transform3D(Basis(Vector3.UP, a), Vector3(p.x, _g(p.x, p.z) - 0.1, p.z)), rng.randf_range(1.0, 1.9), 0.42, "rune", 0.6, 0.8, 5, 2)
+				var t := xf * Vector3(-half.x - 3.0, 0, -half.y + 2.0)
+				t.y = _g(t.x, t.z)
+				lathe(Transform3D(Basis.IDENTITY, t), [Vector2(0.22, 0), Vector2(0.1, 3.6), Vector2(0, 3.8)], "root", 5, [], false)
+				for k in 6:
+					var q := xf * Vector3(rng.randf_range(-half.x, half.x), 0, rng.randf_range(-half.y, half.y) + half.y + 2.0)
+					blob(Transform3D(Basis.IDENTITY, Vector3(q.x, _g(q.x, q.z) + 0.08, q.z)), 0.14, "paint_blue", 0.6, 5)
+			"culverts":
+				for k in 3:
+					var p := xf * Vector3(half.x + 1.5, 0, -half.y + 2.0 + k * 3.0)
+					p.y = _g(p.x, p.z)
+					box(Transform3D(Basis(Vector3.UP, float(s.yaw)), p + Vector3(0, 0.5, 0)), Vector3(1.2, 1.0, 1.6), "stone", 1)
+					face([p + Vector3(-0.4, 0.15, -0.81), p + Vector3(0.4, 0.15, -0.81), p + Vector3(0.4, 0.75, -0.81), p + Vector3(-0.4, 0.75, -0.81)], Vector3.FORWARD, "dark", 2)
+
+	# ---------------------------------------------------------------- trees
+
+	func _trees() -> void:
+		var a: Rect2 = plan.area
+		var pad_hits := func(x: float, z: float) -> bool:
+			var c := Vector2i(roundi(x / 2.0), roundi(z / 2.0))
+			for dx in range(-2, 3):
+				for dz in range(-2, 3):
+					if _pad_cells.has(c + Vector2i(dx, dz)) or _keep.has(c + Vector2i(dx, dz)):
+						return true
+			return false
+		for k in 900:
+			var x := rng.randf_range(a.position.x, a.end.x)
+			var z := rng.randf_range(a.position.y, minf(a.end.y, float(plan.shore_z) - 2.0))
+			var off := absf(x - float(plan.valley_x)) / float(plan.half_width)
+			if rng.randf() > lerpf(0.18, 1.0, smoothstep(0.35, 1.0, off)):
+				continue
+			if _blocked(x, z) or pad_hits.call(x, z):
+				continue
+			var p := Vector3(x, _g(x, z) - 0.05, z)
+			if p.y < WATER + 0.3:
+				continue
+			if rng.randf() < 0.8:
+				_tree(p, rng.randf_range(0.9, 1.8))
+			else:
+				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), rng.randf_range(0.5, 1.3), rng.randf_range(0.5, 1.0), "stone", 1.0, 0.6, 6, 2)
+
+	func _blocked(x: float, z: float) -> bool:
+		for s in plan.shapes:
+			var k := String(s.kind)
+			if k == "terrace" or k == "chamber" or k == "jetty" or k == "spot":
+				if _rect_w(s, x, z, 0.01, 4.0) > 0.0:
+					return true
+		for c in _clear:
+			if (Vector2(x, z) - (c[0] as Vector2)).length() < float(c[1]):
+				return true
+		if _stream.size() > 1 and float(_near_stream(x, z)[0]) < 3.5:
+			return true
+		return false
+
+	func _tree(p: Vector3, s: float) -> void:
+		lathe(Transform3D(Basis.IDENTITY, p), [Vector2(0.16 * s, 0.0), Vector2(0.12 * s, 1.4 * s), Vector2(0.0, 1.5 * s)], "wood_dark", 5, [], false)
+		for k in 3:
+			var y := (1.0 + k * 0.9) * s
+			var r := (1.3 - k * 0.32) * s
+			lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p + Vector3(0, y, 0)), [Vector2(r, 0.0), Vector2(0.0, 1.4 * s)],
+					"leaf" if k % 2 == 0 else "moss", 6, [], true)

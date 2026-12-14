@@ -231,7 +231,14 @@ func _build_ui() -> void:
 	# Backdrop room shown around the hole when it is played (Scenery).
 	_scenery_button = _button("", func(): edit.set_scenery(Scenery.next_id(edit.hole.scenery)), 15, 36)
 	_scenery_button.name = "SceneryButton"
-	hole_page.add_child(_scenery_button)
+	var srow := HBoxContainer.new()
+	hole_page.add_child(srow)
+	_scenery_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	srow.add_child(_scenery_button)
+	# The chapter course round the hole (Course), for building holes in it.
+	_course_button = _button("Course: off", func(): show_course(course_view == null), 15, 36)
+	_course_button.name = "CourseButton"
+	srow.add_child(_course_button)
 	hole_page.add_child(_button("New blank hole", new_blank, 15, 36))
 	var gen_row := HBoxContainer.new()
 	hole_page.add_child(gen_row)

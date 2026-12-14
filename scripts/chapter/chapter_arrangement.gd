@@ -33,7 +33,7 @@ static func from_array(a: Array) -> ChapterArrangement:
 		var o: Array = e.get("offset", [0, 0, 0])
 		if o.size() != 3:
 			o = [0, 0, 0]
-		out.entries.append({"offset": Vector3i(clampi(int(o[0]), -200, 200), clampi(int(o[1]), -20, 20), clampi(int(o[2]), -200, 200)),
+		out.entries.append({"offset": Vector3i(clampi(int(o[0]), -200, 200), clampi(int(o[1]), -60, 60), clampi(int(o[2]), -200, 200)),
 				"rot": posmod(int(e.get("rot", 0)), 4)})
 	return out
 
@@ -171,3 +171,44 @@ static func height_range(h: HoleData) -> Vector2:
 	if lo == INF:
 		return Vector2.ZERO
 	return Vector2(lo, hi)
+
+
+## Put each hole on the course terrace marked for it (Course plan; a
+## terrace or the chamber whose `hole` is the hole's play number, 10-18 for
+## slots 0-8): turned so tee-to-cup runs the terrace's forward way, centred on
+## it, its lowest floor on the terrace's height. Holes with no terrace keep
+## the entry in `keep` (or sit at the origin). `first_number`: the number of slot 0.
+static func fit_to_course(holes: Array, plan: Dictionary, keep: ChapterArrangement = null, first_number := 10) -> ChapterArrangement:
+	var out := ChapterArrangement.new()
+	var spots := {}
+	for s in plan.get("shapes", []):
+		if (s.kind == "terrace" or s.kind == "chamber") and int(s.hole) > 0:
+			spots[int(s.hole)] = s
+	for k in holes.size():
+		var h: HoleData = holes[k]
+		var old: Dictionary = keep.entries[k] if keep and k < keep.entries.size() else {"offset": Vector3i.ZERO, "rot": 0}
+		var s: Variant = spots.get(first_number + k, null)
+		if h == null or s == null:
+			out.entries.append(old.duplicate())
+			continue
+		var yaw := float(s.yaw)
+		var fwd := Vector2(-sin(yaw), -cos(yaw))
+		var best := -INF
+		var pick := {}
+		for r in 4:
+			var w := ChapterLayout.placed(h, Vector3i.ZERO, r)
+			var run := Vector2(w.cup.x - w.tee.x, w.cup.z - w.tee.z)
+			var lo := Vector2(INF, INF)
+			var hi := Vector2(-INF, -INF)
+			for c in ChapterLayout.footprint(w):
+				lo = Vector2(minf(lo.x, c.x), minf(lo.y, c.y))
+				hi = Vector2(maxf(hi.x, c.x), maxf(hi.y, c.y))
+			var score := run.normalized().dot(fwd) if run.length() > 0.01 else 0.0
+			if score > best:
+				best = score
+				pick = {"r": r, "mid": (lo + hi) * TileCatalog.CELL / 2.0, "low": w.min_floor_y()}
+		var p: Vector3 = s.pos
+		var o := Vector3i(roundi((p.x - pick.mid.x) / TileCatalog.CELL), roundi(p.y / TileCatalog.STEP) - roundi(float(pick.low) / TileCatalog.STEP),
+				roundi((p.z - pick.mid.y) / TileCatalog.CELL))
+		out.entries.append({"offset": o, "rot": int(pick.r)})
+	return out

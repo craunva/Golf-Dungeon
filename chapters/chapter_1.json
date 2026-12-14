@@ -3,8 +3,9 @@
 	"title": "The Barrow",
 	"theme": "dungeon",
 	"difficulty": [1, 4],
-	"progress": [0.0, 0.3],
+	"progress": [0, 0.3],
 	"generator": "rolling_barrow",
+	"course": "barrow_valley",
 	"holes": [
 		"res://holes/dungeon/c1_10_longship.json",
 		"res://holes/dungeon/c1_11_barrow_steps.json",
@@ -15,5 +16,16 @@
 		"res://holes/dungeon/c1_16_valkyrie_leap.json",
 		"res://holes/dungeon/c1_17_draugr_crypt.json",
 		"res://holes/dungeon/c1_18_golfhalla.json"
+	],
+	"arrangement": [
+		{"offset": [-5, 26, -22], "rot": 0},
+		{"offset": [4, 23, -20], "rot": 2},
+		{"offset": [6, 20, -6], "rot": 0},
+		{"offset": [19, 18, -9], "rot": 2},
+		{"offset": [16, 15, 2], "rot": 1},
+		{"offset": [2, 12, -1], "rot": 2},
+		{"offset": [-7, 9, 11], "rot": 3},
+		{"offset": [7, 6, 13], "rot": 2},
+		{"offset": [20, 8, 9], "rot": 2}
 	]
 }

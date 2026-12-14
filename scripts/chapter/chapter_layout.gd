@@ -87,6 +87,10 @@ var ground_levels := {}
 ## group keeps off (all that's placed, grown so the mound never covers it).
 var dig_levels := {}
 var reserve := {}
+## The handcrafted holes' course backdrop (Course id, ChapterDef.course): when
+## the arranged block is placed, a "course" scenery entry puts the course at
+## the block's origin (its space is the arrangement's space).
+var course := ""
 ## Built scenery per entry id (MoundBuilder.build results), kept while the
 ## run lasts so a mound is built once. Not in to_dict or copy.
 var scenery_built := {}
@@ -485,6 +489,34 @@ func add(result: Dictionary) -> void:
 	holes[i] = result.hole
 	sources[i] = result.source
 	_plan_scenery(i)
+	if result.has("block") and course != "":
+		_plan_course()
+
+
+## The course entry for the arranged block: where it goes, which holes it
+## stands round, and the cells the generated barrow chain already uses
+## (course-local), where its ground drops away and grows nothing.
+func _plan_course() -> void:
+	var b2 := Vector2i(block.x, block.z)
+	var keep: Array = []
+	var seen := {}
+	for e in scenery:
+		for key in ["room", "shell", "dome", "cells"]:
+			for c in e.get(key, []):
+				if c is Vector2i and not seen.has(c):
+					seen[c] = true
+					keep.append(c - b2)
+	for k in placements.size() - 1:
+		for c in placements[k].cells:
+			if not seen.has(c):
+				seen[c] = true
+				keep.append(c - b2)
+	var ks: Array = arranged.keys()
+	ks.sort()
+	var ground := level_y(int(placements[-2].cup_level)) if placements.size() > 1 else level_y(block.y)
+	scenery.append({"id": "course", "kind": "course", "course": course, "holes": ks,
+			"origin": Vector3(block.x * TileCatalog.CELL, block.y * TileCatalog.STEP, block.z * TileCatalog.CELL),
+			"keep": keep, "keep_y": ground - block.y * TileCatalog.STEP, "arrival": scenery.is_empty()})
 
 
 ## After hole `i` is kept: a mound round its group when it ends one, the

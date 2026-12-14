@@ -289,6 +289,9 @@ var _status: Label
 var _par_label: Label
 var _clear_button: Button
 var _scenery_button: Button
+var _course_button: Button
+## The chapter course shown round the hole (Course), when switched on.
+var course_view: Course
 var _brush_buttons := {}
 var _tool_buttons := {}
 var _snap_button: Button
@@ -348,7 +351,60 @@ func set_hole(h: HoleData, save_path := "") -> void:
 	edit.changed.connect(_on_changed)
 	layer = 0
 	_centre_table()
+	if course_view:
+		show_course(true)
 	_on_changed()
+
+
+## The chapter course round the hole (2026-12-14, Casey: build the holes
+## around the scenery): when the hole's file is one of a chapter's handcrafted
+## holes and that chapter has a course and an arrangement, the course is
+## shown placed so this hole sits where the chapter map puts it. Returns
+## false (and says why) when there is none. The land under the hole is made
+## from the hole as it is when switched on.
+func show_course(on: bool) -> bool:
+	if course_view:
+		course_view.queue_free()
+		course_view = null
+	if not on:
+		_refresh_course_button()
+		return true
+	var own := ChapterDef.owning(edit.path)
+	var why := ""
+	if own.is_empty():
+		why = "This hole isn't one of a chapter's nine (open it from its file)"
+	elif (own.chapter as ChapterDef).course == "":
+		why = "Its chapter has no course"
+	elif (own.chapter as ChapterDef).arrangement == null:
+		why = "Its chapter has no arrangement yet (lay it out in the chapter map)"
+	if why != "":
+		_set_status(why)
+		_refresh_course_button()
+		return false
+	var def: ChapterDef = own.chapter
+	var slot := int(own.slot)
+	var others := def.load_holes()
+	var placed: Array = []
+	for k in others.size():
+		var e: Dictionary = def.arrangement.entries[k]
+		var h: HoleData = edit.hole if k == slot else others[k]
+		if h:
+			placed.append(ChapterLayout.placed(h, e.offset, int(e.rot)))
+	var mine: Dictionary = def.arrangement.entries[slot]
+	course_view = Course.instance(def.course)
+	course_view.name = "Course"
+	course_view.collide = false
+	course_view.pads = Course.pads_from(placed)
+	course_view.transform = Course.placement_xf(mine.offset, int(mine.rot)).affine_inverse()
+	content.add_child(course_view)
+	_set_status("Showing %s round hole %d" % [Scenery.display_name(def.course), def.random_holes + slot + 1])
+	_refresh_course_button()
+	return true
+
+
+func _refresh_course_button() -> void:
+	if _course_button:
+		_course_button.text = "Course: on" if course_view else "Course: off"
 
 
 func _on_changed() -> void:
