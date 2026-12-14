@@ -81,7 +81,7 @@ func _run() -> void:
 	var c := CombatPlay.make_cairn("Bob", at, cp.zone_reach(at, CombatRules.REVIVE_RADIUS), main.get_world_3d().direct_space_state)
 	main.add_child(c)
 	c.global_position = at
-	var g := NetPlay.make_ghost("Ann", NetPlay.COLORS[1], 0.95)
+	var g := GhostBall.make("Ann", GhostBall.COLORS[1], 0.95)
 	main.add_child(g)
 	g.global_position = at + Vector3(-0.3, GolfBall.RADIUS, 0.2)
 	_look(at + Vector3(-1.6, 1.4, 1.6), at)

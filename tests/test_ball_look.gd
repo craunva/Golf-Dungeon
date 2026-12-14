@@ -108,19 +108,19 @@ func _test_balls() -> void:
 		"the collider is still a plain sphere of the ball's radius")
 	_check(mat != null and mat.normal_enabled and mat.normal_texture == BallLook.normal_texture(), "the ball wears the dimples")
 	ball.queue_free()
-	var ghost := NetPlay.make_ghost("p2", Color.RED)
+	var ghost := GhostBall.make("p2", Color.RED)
 	var gm: StandardMaterial3D = (ghost.get_child(0) as MeshInstance3D).material_override
 	_check(gm.normal_texture == BallLook.normal_texture(), "remote balls wear the same map (one texture shared)")
 	ghost.free()
 
 
 func _test_styles() -> void:
-	_check(BallLook.STYLES.size() == 7 and BallLook.style == 0, "7 styles, white by default")
+	_check(BallLook.STYLES.size() == 8 and BallLook.style == 0, "8 styles, white by default")
 	var solid := 0
 	var striped := 0
 	for i in BallLook.STYLES.size():
 		var st: Dictionary = BallLook.STYLES[i]
-		if i == 0:
+		if i == 0 or st.get("wood", false):
 			continue
 		if st.stripe:
 			striped += 1
@@ -133,9 +133,12 @@ func _test_styles() -> void:
 	_check(same, "the stripes use the same three colours")
 	for i in BallLook.STYLES.size():
 		var m := BallLook.material(i)
+		if BallLook.STYLES[i].get("wood", false):
+			continue
 		if not (m.normal_enabled and m.normal_texture == BallLook.normal_texture()):
 			_check(false, "%s has dimples" % BallLook.style_name(i))
 	_check(BallLook.material(2) == BallLook.material(2), "materials are shared, one per style")
+	_test_wood()
 
 	# The stripe's share of the ball's surface: texel rows weighted by area.
 	var img := (BallLook.material(4).albedo_texture as Texture2D).get_image()
@@ -166,9 +169,9 @@ func _test_styles() -> void:
 	BallLook._loaded = false
 	BallLook.load_setting()
 	_check(BallLook.style == 5, "and read back next run")
-	BallLook.set_style(7)
+	BallLook.set_style(BallLook.STYLES.size())
 	_check(BallLook.style == 0, "cycling past the last style wraps to white")
-	var ghost := NetPlay.make_ghost("p2", Color.RED)
+	var ghost := GhostBall.make("p2", Color.RED)
 	var gm: StandardMaterial3D = (ghost.get_child(0) as MeshInstance3D).material_override
 	BallLook.set_style(1)
 	_check(gm.albedo_color.b > 0.5 or gm.albedo_color == Color(Color.RED, gm.albedo_color.a), "remote balls keep their player colour")
@@ -197,3 +200,50 @@ func _test_desktop_option() -> void:
 	_check(main.ball._look.material_override == BallLook.material(1), "and the ball in play changes")
 	main.free()
 	BallLook.set_style(0)
+
+
+func _test_wood() -> void:
+	var wi := -1
+	for i in BallLook.STYLES.size():
+		if BallLook.STYLES[i].get("wood", false):
+			wi = i
+	_check(wi >= 0, "there is a wooden ball")
+	var m := BallLook.material(wi)
+	_check(m.albedo_texture == BallWood.albedo_texture() and m.normal_texture == BallWood.normal_texture() \
+		and m.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_ALPHA, "the wooden ball wears its baked textures")
+	_check(ResourceLoader.exists(BallWood.ALBEDO_PATH) and ResourceLoader.exists(BallWood.NORMAL_PATH), "wood textures are in the project")
+	var a := BallWood.albedo_texture().get_image()
+	var nm := BallWood.normal_texture().get_image()
+	var stale := 0
+	for i in 60:
+		var x := (i * 7919) % BallWood.W
+		var y := (i * 104729) % BallWood.H
+		var s := BallWood.sample(x, y)
+		if not _near(a.get_pixel(x, y), s[0]) or absf(a.get_pixel(x, y).a - s[0].a) > 0.01 or not _near(nm.get_pixel(x, y), s[1]):
+			stale += 1
+	_check(stale == 0, "the baked wood matches BallWood.sample() (rerun tools/make_ball_look.gd; %d stale)" % stale)
+	var ks := BallWood.knots()
+	var jewels := 0
+	var sizes := {}
+	for k in ks:
+		if k.jewel > 0.0:
+			jewels += 1
+			sizes[snappedf(k.jewel, 0.01)] = true
+	_check(ks.size() >= 12, "lots of knots (%d)" % ks.size())
+	_check(jewels >= ks.size() / 2 and jewels < ks.size(), "most knots hold a jewel, not all (%d of %d)" % [jewels, ks.size()])
+	_check(sizes.size() >= 4, "jewels come in different sizes (%d)" % sizes.size())
+	# A jewel's middle: white and glossy; plain wood: brown and matte.
+	var j: Dictionary = {}
+	for k in ks:
+		if k.jewel > 0.0:
+			j = k
+			break
+	var jc := _texel_at(j.dir)
+	var jx: Color = BallWood.sample(jc.x, jc.y)[0]
+	_check(jx.r > 0.85 and jx.b > 0.85 and jx.a < 0.2, "a jewel is white and glossy")
+
+
+func _texel_at(n: Vector3) -> Vector2i:
+	var v := acos(clampf(n.y, -1, 1)) / PI
+	var u := fposmod(atan2(n.x, n.z) / TAU, 1.0)
+	return Vector2i(clampi(int(u * BallWood.W), 0, BallWood.W - 1), clampi(int(v * BallWood.H), 0, BallWood.H - 1))

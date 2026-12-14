@@ -567,11 +567,16 @@ func _sync_me(round_start: bool) -> void:
 
 
 func _sync_remote() -> void:
+	for id in _remote.keys():
+		if rules.player(id).is_empty():
+			# A golfer who came back under a new id (rejoin): the new id gets a fresh ghost.
+			(_remote[id].node as Node3D).queue_free()
+			_remote.erase(id)
 	for p in rules.players:
 		if p.id == my_id():
 			continue
 		if not _remote.has(p.id):
-			var node := NetPlay.make_ghost(p.name, _color(p.id), 0.95)
+			var node := GhostBall.make(p.name, _color(p.id), 0.95)
 			var trail := BallTrail.new()
 			trail.style = TrailStyle.default_style().tinted(_color(p.id).lerp(Color.WHITE, 0.3))
 			node.add_child(trail)
@@ -609,7 +614,7 @@ func remote_ball(id: int) -> Node3D:
 func _color(id: int) -> Color:
 	for i in rules.players.size():
 		if rules.players[i].id == id:
-			return NetPlay.COLORS[i % NetPlay.COLORS.size()]
+			return GhostBall.COLORS[i % GhostBall.COLORS.size()]
 	return Color.WHITE
 
 
@@ -1407,7 +1412,7 @@ func continue_action() -> bool:
 	if run_state():
 		run_continue()
 	elif rules.wiped:
-		session.start_match(session.hole, true)
+		session.start_match(session.hole)
 	else:
 		session.back_to_lobby()
 	return true

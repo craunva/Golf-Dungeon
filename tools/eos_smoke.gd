@@ -1,10 +1,10 @@
 extends SceneTree
 ## Online (EOS) smoke test with real credentials (eos_credentials.cfg), through
 ## NetSession like the lobby. Not in the test suite: it goes on the internet.
-##   godot --headless --path . -s res://tools/eos_smoke.gd -- --host
-##       host online, print the join code, wait up to 120 s for a guest to say hello
-##   godot --headless --path . -s res://tools/eos_smoke.gd -- --join=123456 --eos-new-user
-##       join by code (--eos-new-user: a second copy on the same PC)
+##   godot --headless --path . -s res://tools/eos_smoke.gd -- --host [--room=GOLF42]
+##       host online, print the room name, wait up to 120 s for a guest to say hello
+##   godot --headless --path . -s res://tools/eos_smoke.gd -- --join=GOLF42 --eos-new-user
+##       join by room name (--eos-new-user: a second copy on the same PC)
 
 ## Sizes the host sends after hello (a hole JSON is tens of KB).
 const BIG: Array[int] = [500, 1100, 1300, 5000, 60000]
@@ -42,7 +42,11 @@ func _run() -> void:
 		await _wait(func(): return false, 2.0)
 		quit(0 if ok else 1)
 		return
-	var e: String = await s.host_async(null, "Host")
+	var room := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--room="):
+			room = a.trim_prefix("--room=")
+	var e: String = await s.host_async(room, "Host")
 	_say("host_async -> '%s' code=%s" % [e, s.transport.join_code() if s.transport else ""])
 	if e != "":
 		quit(1)

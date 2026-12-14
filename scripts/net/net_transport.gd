@@ -10,7 +10,7 @@ extends RefCounted
 ##
 ##   ENet (EnetTransport): LAN / direct IP, built into Godot. Always works,
 ##        kept as the fallback.
-##   EOS (EosTransport): online through Epic Online Services (EOSG plugin):
+##   EOS (eos_transport.gd): online through Epic Online Services (EOSG plugin):
 ##        lobbies found by a join code, P2P with Epic's relays, PC and Quest.
 ##        Steam is only a way to sign in to it (and later friends / invites),
 ##        so there is one network path for every platform (Casey, 2026-12-13).
@@ -26,7 +26,9 @@ static func create(kind: String) -> NetTransport:
 		"enet":
 			return EnetTransport.new()
 		"eos":
-			return EosTransport.new()
+			# By path, not class name: the EOS plugin's scripts only compile
+			# once its autoloads exist (see OnlineRooms).
+			return load("res://scripts/net/eos_transport.gd").new()
 	return null
 
 

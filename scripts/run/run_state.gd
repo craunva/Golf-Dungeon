@@ -155,6 +155,25 @@ func player(id: int) -> Dictionary:
 	return {}
 
 
+## Late join: a golfer the run does not know yet starts with full hearts.
+func add_player(id: int, name: String) -> void:
+	if player(id).is_empty():
+		players.append({"id": id, "name": name, "hearts": start_hearts, "max_hearts": start_hearts, "gone": false})
+
+
+## Rejoin: golfer `old_id` is back as `new_id`; their hearts and scores so far follow them.
+func rename_player(old_id: int, new_id: int) -> void:
+	var p := player(old_id)
+	if p.is_empty() or not player(new_id).is_empty():
+		return
+	p.id = new_id
+	p.gone = false
+	for r in results:
+		if (r.scores as Dictionary).has(old_id):
+			r.scores[new_id] = r.scores[old_id]
+			r.scores.erase(old_id)
+
+
 ## What a golfer starts the current hole with, for CombatRules.setup:
 ## {id, name, hearts, max_hearts}. Someone the run does not know starts fresh.
 func entry(id: int, name: String) -> Dictionary:

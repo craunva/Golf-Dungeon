@@ -33,11 +33,9 @@ var is_vr := false
 var player: Node
 ## What the last hit sounded like (PuttSound.params), for tests.
 var last_putt_sound := {}
-## Multiplayer glue when a match is on (NetSession.in_play), else null.
-var net: NetPlay = null
 ## The hole's rules: hearts, rounds and its enemies (CombatPlay). Every hole
-## has one (Casey, 2026-12-01: combat is part of the hole), except a turn
-## based match, which has `net` instead.
+## has one (Casey, 2026-12-01: combat is part of the hole); in a match it is
+## also the multiplayer glue (combat.session).
 var combat: CombatPlay = null
 ## Solo setup passed to CombatPlay (tests): {enemies (overrides the hole's), hearts}.
 var combat_options := {}
@@ -106,15 +104,9 @@ func _ready() -> void:
 	add_child(player)
 
 	var session := NetSession.current(get_tree())
-	if session and session.in_play() and hole_data == null and session.combat_mode:
+	if session and session.in_play() and hole_data == null:
 		combat = CombatPlay.new()
 		combat.session = session
-	elif session and session.in_play() and hole_data == null:
-		net = NetPlay.new()
-		net.name = "NetPlay"
-		net.game = self
-		net.session = session
-		add_child(net)
 	else:
 		combat = CombatPlay.new()
 		combat.solo_enemies = combat_options.get("enemies", null)
@@ -258,8 +250,6 @@ func take_putt(direction: Vector3, speed: float, max_speed := BallPhysics.MAX_PU
 		stage.drop_behind()   # the party is on the new hole: the one behind goes
 	ball.putt(direction, speed, max_speed)
 	last_putt_sound = PuttSound.play(self, ball.global_position, minf(speed, max_speed))
-	if net:
-		net.on_local_putt(minf(speed, max_speed))
 	if combat:
 		combat.on_local_putt(minf(speed, max_speed))
 	stroke_taken.emit(strokes)
@@ -281,8 +271,7 @@ func player_near_ball() -> bool:
 
 
 func can_putt() -> bool:
-	return not is_holed and ball.at_rest and not ball.puppet and (net == null or net.is_my_turn()) \
-			and (combat == null or combat.can_putt())
+	return not is_holed and ball.at_rest and not ball.puppet and (combat == null or combat.can_putt())
 
 
 ## The ball's start: the tee, or the workshop's chosen spot.
@@ -296,7 +285,7 @@ func run_state() -> RunState:
 
 
 func reset_hole() -> void:
-	if net or (combat and combat.session) or run_state():
+	if (combat and combat.session) or run_state():
 		return   # no resets in a match (the host keeps the score) or a run (a wipe ends it)
 	strokes = 0
 	is_holed = false
@@ -317,7 +306,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func back_to_menu() -> void:
-	var s: NetSession = net.session if net else (combat.session if combat else null)
+	var s: NetSession = combat.session if combat else null
 	var tree := get_tree()
 	if s:
 		s.leave()
@@ -335,12 +324,8 @@ func _on_cup_body_entered(body: Node, index := 0) -> void:
 	# In a match only our own putt can hole the ball. Without this, taking the
 	# ball back from another player's stream while it sat in the cup (they
 	# holed out) counted as us holing, and we could never putt again.
-	if net and not net.is_shooting():
-		return
 	if combat and combat.session and not combat.is_shooting():
 		return
-	if net:
-		net.on_holed()
 	if combat:
 		combat.on_holed()
 	is_holed = true
@@ -355,8 +340,8 @@ func _on_ball_fell_out() -> void:
 
 
 ## The ball got wedged and could not settle: it is back where it was hit
-## from and the stroke does not count (Casey, 2026-12-13). CombatPlay and
-## NetPlay take it off the referee's count too.
+## from and the stroke does not count (Casey, 2026-12-13). CombatPlay takes
+## it off the referee's count too.
 func _on_ball_stuck() -> void:
 	strokes = maxi(0, strokes - 1)
 	_refresh_hud()
@@ -365,8 +350,6 @@ func _on_ball_stuck() -> void:
 ## Everything about the hole's state: the full scoreboard, enemies and news.
 ## The VR pause menu and the desktop help panel show this.
 func score_text() -> String:
-	if net:
-		return net.status_text()
 	var text := combat.status_text() if combat else glance_text()
 	var run := run_state()
 	if run:
@@ -378,8 +361,6 @@ func score_text() -> String:
 ## hole, par and strokes, whose turn, hearts in combat, and the result.
 ## Shown on the desktop HUD and on the label over the cup (desktop and VR).
 func glance_text() -> String:
-	if net:
-		return net.status_text(false)
 	if combat and combat.session:
 		return combat.status_text(false)
 	var text := _plain_glance()
@@ -423,8 +404,8 @@ func help_details() -> String:
 ## The player's control help, adapted to a match or a combat hole.
 func controls_text() -> String:
 	var help: String = player.help_text() if player and player.has_method("help_text") else ""
-	if net or (combat and combat.session):
-		help = NetPlay.adapt_help(help)
+	if combat and combat.session:
+		help = NetSession.adapt_help(help)
 	elif combat:
 		help = help.replace("R  reset the ball", "R  restart the hole")
 	return help
@@ -518,7 +499,7 @@ func _refresh_hud() -> void:
 		_hud_3d.text = glance_text() if not run_over else run.scoreboard_text() + "\n" + combat.run_next_line()
 	if _hud_label:
 		var text := glance_text()
-		if is_holed and net == null and (combat == null or combat.session == null) and run == null:
+		if is_holed and (combat == null or combat.session == null) and run == null:
 			text += "\nR: play again   M: hole menu"
 		_hud_label.text = text
 	if run_over and run_panel == null and _hud_label:

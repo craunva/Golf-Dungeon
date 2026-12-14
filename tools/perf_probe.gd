@@ -427,7 +427,6 @@ func _coop_scenario() -> void:
 		OS.kill(pid)
 		return
 	var h := busy_hole()
-	session.combat_mode = true
 	var entries := []
 	for id in session.join_order:
 		entries.append({"id": id, "name": session.player_name(id)})

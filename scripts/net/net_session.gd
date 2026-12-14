@@ -5,27 +5,33 @@ extends Node
 ## this one node, because its path is the same on every machine at all times.
 ##
 ## Who owns what (map designer doc, "Who owns what"):
-##   - The host is the referee. It keeps the player list and the TurnManager
-##     (turn, strokes, ball spots) and sends the whole state to everyone after
-##     every change. Clients never change it, they report and ask.
+##   - The host is the referee. It keeps the player list and the
+##     CombatReferee (rounds, strokes, hearts, enemies, ball spots) and sends
+##     the whole state to everyone after every change. Clients never change
+##     it, they report and ask.
 ##   - The hole: the host sends the hole JSON when a match starts, so random
 ##     and custom holes need no files on the other machines (no seed sharing).
 ##   - The ball in play: the shooter simulates their own putt (Jolt does not
 ##     give the same result on two machines) and streams the ball to the
-##     others, then reports where it stopped. The host only accepts reports
-##     from the player whose turn it is, quoting the current shot number.
+##     others, then reports where it stopped, quoting the round. Everyone
+##     putts at once in the player phase; the report includes the cutouts the
+##     ball knocked over (CombatPlay).
 ##   - Moving parts: the host's clock, sent with every state and once a second.
-##   - Combat holes (combat_mode): the host's CombatReferee keeps hearts,
-##     enemies and phases instead of the TurnManager. Everyone putts at once
-##     in the player phase; each shooter streams and reports their own ball,
-##     including the cutouts it knocked over (CombatPlay).
+##   - Late join and rejoin (Casey, 2026-12-13): a player may join a match in
+##     progress (they sit out the current round, then play) and someone who
+##     dropped out comes back as themselves (same name, strokes, hearts and
+##     ball), recognised by the key in their hello (this install's id plus
+##     their name). The host sends them the hole they are on (`late`).
 ##
-## The connection itself comes from a NetTransport (ENet now, Steam later).
+## The turn-based mode (TurnManager, NetPlay) was removed 2026-12-13: every
+## match plays in rounds. The connection comes from a NetTransport (ENet on
+## the network, EOS online).
 
-const PROTOCOL := 8   # 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
+const PROTOCOL := 9   # 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
+const SETTINGS := "user://settings.cfg"
 ## The host sends its moving-part clock this often (seconds).
 const CLOCK_INTERVAL := 1.0
 ## A client's moving-part clock is only corrected when it is this many
@@ -39,7 +45,7 @@ signal joined
 signal failed(reason: String)
 ## The session closed (host left, or we left).
 signal ended(reason: String)
-## New match state from the host (TurnManager.to_dict() plus "clock").
+## New match state from the host (CombatReferee.state() plus "clock" and "run").
 signal state_changed(state: Dictionary)
 ## A ball position streamed by the shooter (t = shooter's clock, seconds).
 signal ball_sample(from_id: int, t: float, pos: Vector3, rot: Quaternion, hidden: bool)
@@ -64,16 +70,10 @@ var join_order: Array[int] = []
 var local_name := "Player"
 var hole: HoleData
 var in_match := false
-var order_mode := TurnManager.Order.FARTHEST
-## Rounds with hearts and the hole's enemies (CombatReferee) instead of
-## turns. The lobby always sets it; the turn-based mode stays for tests.
-var combat_mode := false
-## Host, combat: the referee. Clients get its state.
+## Host: the referee. Clients get its state.
 var referee: CombatReferee
-## Combat: latest copy of the rules (host and clients).
+## Latest copy of the rules (host and clients).
 var combat: CombatRules
-## Host: the referee. Clients: the latest copy from the host.
-var turns: TurnManager
 ## A 9-hole run (RunState): the host's RunDirector keeps it, clients get a
 ## copy with every state ("run" in the state dict). Null outside a run.
 var run: RunState
@@ -88,6 +88,11 @@ var state := {}
 var switch_scenes := true
 var _accepted := false
 var _loaded := {}
+## Host: each player's key from their hello (peer id -> key).
+var _keys := {}
+## Host: players who dropped out of the match, by key -> {id, name}, so they
+## can rejoin as themselves. Cleared when the match ends.
+var _dropped := {}
 var _clock_timer := 0.0
 
 
@@ -141,14 +146,15 @@ func host(where: Variant = null, player_name_text := "", kind := "enet") -> Stri
 	return _hosting(transport.host(where), player_name_text)
 
 
-## Host over a transport that has to wait (online: sign in, make a lobby).
-## Returns "" on success (the join code is then `transport.join_code()`).
-func host_async(where: Variant = null, player_name_text := "", kind := "eos") -> String:
+## Host over a transport that has to wait (online: sign in, make a room).
+## `room`: the room name to use ("" = a random one). Returns "" on success
+## (the room name is then `transport.join_code()`).
+func host_async(room := "", player_name_text := "", kind := "eos") -> String:
 	leave()
 	transport = NetTransport.create(kind)
 	if transport == null:
 		return "That connection type is not available yet."
-	var peer: MultiplayerPeer = await transport.host_async(where if where != null else _clean_name(player_name_text))
+	var peer: MultiplayerPeer = await transport.host_async({"name": _clean_name(player_name_text), "room": room})
 	return _hosting(peer, player_name_text)
 
 
@@ -216,11 +222,12 @@ func _close() -> void:
 	players.clear()
 	join_order.clear()
 	in_match = false
-	turns = null
 	combat = null
 	_drop_referee()
 	state = {}
 	_loaded.clear()
+	_keys.clear()
+	_dropped.clear()
 	_end_run()
 
 
@@ -258,7 +265,20 @@ func _on_peer_connected(_id: int) -> void:
 
 
 func _on_connected() -> void:
-	_hello.rpc_id(1, PROTOCOL, local_name)
+	_hello.rpc_id(1, PROTOCOL, local_name, player_key(local_name))
+
+
+## Who this player is across a dropped connection: this install's id plus
+## the name (two copies on one PC with different names are different players).
+static func player_key(name_text: String) -> String:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS)
+	var install := str(cfg.get_value("net", "install_id", ""))
+	if install == "":
+		install = "%x%x" % [randi(), Time.get_ticks_usec()]
+		cfg.set_value("net", "install_id", install)
+		cfg.save(SETTINGS)
+	return "%s:%s" % [install, name_text.strip_edges().left(20)]
 
 
 func _on_connection_failed() -> void:
@@ -274,34 +294,29 @@ func _on_server_disconnected() -> void:
 func _on_peer_disconnected(id: int) -> void:
 	if not is_host() or not players.has(id):
 		return
+	if in_match and _keys.has(id):
+		_dropped[_keys[id]] = {"id": id, "name": player_name(id)}   # may rejoin
 	players.erase(id)
 	join_order.erase(id)
 	_loaded.erase(id)
+	_keys.erase(id)
 	if in_match and referee:
 		if referee.rules.phase == CombatRules.PHASE_WAITING:
 			referee.rules.remove_player(id)
 			_maybe_start()
 		else:
 			referee.remove_player(id)
-	elif in_match and turns:
-		if turns.phase == TurnManager.PHASE_WAITING:
-			turns.remove_player(id)
-			_maybe_start()
-		elif turns.remove_player(id):
-			_broadcast_state()
 	_send_players()
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _hello(protocol: int, name_text: String) -> void:
+func _hello(protocol: int, name_text: String, key := "") -> void:
 	if not is_host():
 		return
 	var id := multiplayer.get_remote_sender_id()
 	var refuse := ""
 	if protocol != PROTOCOL:
 		refuse = "The host is running a different version of the game."
-	elif in_match:
-		refuse = "That game has already started."
 	elif players.size() >= NetTransport.MAX_PLAYERS:
 		refuse = "That game is full."
 	if refuse != "":
@@ -310,9 +325,48 @@ func _hello(protocol: int, name_text: String) -> void:
 			if multiplayer.multiplayer_peer:
 				multiplayer.multiplayer_peer.disconnect_peer(id))
 		return
+	if key != "":
+		_keys[id] = key
+	if in_match and key != "" and _dropped.has(key):
+		# Back after a drop: the same golfer under their new peer id.
+		var was: Dictionary = _dropped[key]
+		_dropped.erase(key)
+		players[id] = {"name": _unique_name(String(was.name))}
+		join_order.append(id)
+		rejoin_player(int(was.id), id)
+		_send_players()
+		_send_begin(id)
+		return
 	players[id] = {"name": _unique_name(_clean_name(name_text))}
 	join_order.append(id)
+	if in_match:
+		add_late_player(id)
 	_send_players()
+	if in_match:
+		_send_begin(id)
+
+
+## Host: a player joined during the match. They sit out the current round
+## and play from the next; a run adds them for the holes still to come.
+func add_late_player(id: int) -> void:
+	var entry := {"id": id, "name": player_name(id)}
+	if run:
+		run.add_player(id, player_name(id))
+		entry = run.entry(id, player_name(id))
+	if referee and not referee.rules.is_finished():
+		referee.add_player(entry)
+
+
+## Host: golfer `old` came back as peer `id`: they keep their strokes,
+## hearts and ball (in the run too).
+func rejoin_player(old: int, id: int) -> void:
+	if run:
+		run.rename_player(old, id)
+	if referee and not referee.rules.player(old).is_empty():
+		referee.rejoin_player(old, id)
+	elif referee and not referee.rules.is_finished():
+		# They dropped on an earlier hole: they join this one like a late joiner.
+		referee.add_player(run.entry(id, player_name(id)) if run else {"id": id, "name": player_name(id)})
 
 
 func _unique_name(n: String) -> String:
@@ -353,57 +407,63 @@ func _players(list: Dictionary, order: Array) -> void:
 
 # ---------------------------------------------------------------- the match
 
-## Host: everyone plays `h`. Players load it, then the first turn starts.
-## `with_combat` (default: `combat_mode`) plays it in rounds with the hole's
-## enemies and hearts, the host running the referee. `entries` (combat):
-## [{id, name, hearts, max_hearts}] when hearts carry over (a run); default
-## everyone in join order with full hearts.
-func start_match(h: HoleData, with_combat: Variant = null, entries: Array = [], chapter_at := -1) -> void:
+## Host: everyone plays `h` in rounds with the hole's enemies and hearts, the
+## host running the referee. Players load it, then the first round starts.
+## `entries`: [{id, name, hearts, max_hearts}] when hearts carry over (a run);
+## default everyone in join order with full hearts. `chapter_at`: the
+## connected run's hole index (-1: not a chapter).
+func start_match(h: HoleData, entries: Array = [], chapter_at := -1) -> void:
 	if not is_host():
 		return
 	hole = h
 	in_match = true
-	combat_mode = combat_mode if with_combat == null else bool(with_combat)
 	_loaded.clear()
 	if entries.is_empty():
 		for id in join_order:
 			entries.append({"id": id, "name": player_name(id)})
 	_drop_referee()
-	turns = null
 	combat = null
-	if combat_mode:
-		referee = CombatReferee.new()
-		referee.name = "Referee"
-		add_child(referee)
-		# Later holes of a connected run start while everyone walks over.
-		referee.setup(entries, h, CombatRules.DEFAULT_HEARTS, null, Vector3.INF, chapter_at > 0 and chapter != null)
-		referee.changed.connect(func(_d): _broadcast_state())
-		combat = referee.rules
-		state = referee.state()
-	else:
-		turns = TurnManager.new()
-		turns.setup(entries, h.tee, h.cup, h.par, order_mode)
-		state = turns.to_dict()
-	# A connected run sends the chapter's plan and the holes it needs (this one
-	# and the next, as their own JSON) instead of the world-space hole; after
-	# its first hole nobody changes scene.
-	var payload := {}
-	if chapter_at >= 0 and chapter:
-		chapter_index = chapter_at
-		var holes := {}
-		for k in [chapter_at, chapter_at + 1]:
-			if chapter.sources.has(k):
-				holes[str(k)] = chapter.sources[k]
-		payload = {"layout": chapter.to_dict(), "index": chapter_at, "holes": holes}
-	_begin.rpc("" if not payload.is_empty() else h.to_json(), combat_mode, payload)
+	referee = CombatReferee.new()
+	referee.name = "Referee"
+	add_child(referee)
+	# Later holes of a connected run start while everyone walks over.
+	referee.setup(entries, h, CombatRules.DEFAULT_HEARTS, null, Vector3.INF, chapter_at > 0 and chapter != null)
+	referee.changed.connect(func(_d): _broadcast_state())
+	combat = referee.rules
+	state = referee.state()
+	chapter_index = chapter_at if chapter_at >= 0 and chapter else -1
+	var args := _begin_args()
+	_begin.rpc(args[0], args[1], false)
 	if chapter_at > 0 and chapter:
 		hole_moved.emit(chapter_at)
 	elif switch_scenes:
 		_go(GAME_SCENE, true)
 
 
+## What _begin carries for the hole being played: [hole JSON, chapter payload].
+## A connected run sends the chapter's plan and the holes it needs (this one
+## and the next, as their own JSON) instead of the world-space hole; after
+## its first hole nobody changes scene.
+func _begin_args() -> Array:
+	if chapter_index >= 0 and chapter:
+		var holes := {}
+		for k in [chapter_index, chapter_index + 1]:
+			if chapter.sources.has(k):
+				holes[str(k)] = chapter.sources[k]
+		return ["", {"layout": chapter.to_dict(), "index": chapter_index, "holes": holes}]
+	return [hole.to_json(), {}]
+
+
+## Host: send a late or returning player the hole the match is on.
+func _send_begin(id: int) -> void:
+	var args := _begin_args()
+	_begin.rpc_id(id, args[0], args[1], true)
+
+
+## `late`: we joined a match in progress, so load the game scene even for a
+## later hole of a connected run.
 @rpc("authority", "call_remote", "reliable")
-func _begin(hole_json: String, with_combat := false, payload := {}) -> void:
+func _begin(hole_json: String, payload := {}, late := false) -> void:
 	var index := -1
 	if not payload.is_empty():
 		index = int(payload.index)
@@ -420,17 +480,15 @@ func _begin(hole_json: String, with_combat := false, payload := {}) -> void:
 		_end("The host's hole could not be read.")
 		return
 	in_match = true
-	combat_mode = with_combat
-	turns = null
 	combat = null
 	state = {}
-	if index > 0:
+	if index > 0 and not late:
 		hole_moved.emit(index)
 	elif switch_scenes:
 		_go(GAME_SCENE, true)
 
 
-## Called by NetPlay once this machine has the hole built.
+## Called by CombatPlay once this machine has the hole built.
 func report_loaded() -> void:
 	if is_host():
 		_on_loaded(1)
@@ -447,37 +505,28 @@ func _loaded_rpc() -> void:
 func _on_loaded(id: int) -> void:
 	_loaded[id] = true
 	if referee and referee.rules.phase != CombatRules.PHASE_WAITING:
-		_broadcast_state()
-	elif turns and turns.phase != TurnManager.PHASE_WAITING:
 		_broadcast_state()   # a late loader still gets the state
 	else:
 		_maybe_start()
 
 
 func _maybe_start() -> void:
-	if referee:
-		if referee.rules.phase != CombatRules.PHASE_WAITING:
-			return
-	elif turns == null or turns.phase != TurnManager.PHASE_WAITING:
+	if referee == null or referee.rules.phase != CombatRules.PHASE_WAITING:
 		return
 	for id in join_order:
 		if not _loaded.has(id):
 			return
-	if referee:
-		referee.start()   # its changed signal broadcasts
-	else:
-		turns.start()
-		_broadcast_state()
+	referee.start()   # its changed signal broadcasts
 
 
 ## Host: send the match state (and the run, if any) to everyone again.
 func broadcast_state() -> void:
-	if is_host() and (referee or turns):
+	if is_host() and referee:
 		_broadcast_state()
 
 
 func _broadcast_state() -> void:
-	var d := referee.state() if referee else turns.to_dict()
+	var d := referee.state()
 	if run:
 		d["run"] = run.to_dict()
 	d["clock"] = Engine.get_physics_frames() - MovingPart.clock_origin
@@ -488,10 +537,7 @@ func _broadcast_state() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _state(d: Dictionary) -> void:
-	if String(d.get("mode", "")) == "combat":
-		combat = CombatRules.from_dict(d)
-	else:
-		turns = TurnManager.from_dict(d)
+	combat = CombatRules.from_dict(d)
 	if d.has("run"):
 		run = RunState.from_dict(d.run)
 	state = d
@@ -536,13 +582,12 @@ func _shot_start(shot_no: int, speed: float) -> void:
 		shot_started.emit(id, shot_no, speed)
 
 
-## Whose ball samples to accept: the current player's in turns, anyone still
-## in the match in combat (everyone putts at once).
+## Whose ball samples to accept: anyone still in the match (everyone putts at once).
 func _may_stream(id: int) -> bool:
-	if combat:
-		var p := combat.player(id)
-		return not p.is_empty() and not p.gone
-	return turns != null and turns.current == id
+	if combat == null:
+		return false
+	var p := combat.player(id)
+	return not p.is_empty() and not p.gone
 
 
 ## Shooter: one ball sample (unreliable: a lost one is just skipped).
@@ -570,25 +615,6 @@ func send_club(club: Node3D) -> void:
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _club(xf: Transform3D, shown: bool, length: float) -> void:
 	club_pose.emit(multiplayer.get_remote_sender_id(), xf, shown, length)
-
-
-## Shooter: the stroke is over. `pos` is the floor point under the ball.
-func report_shot(shot_no: int, pos: Vector3, holed: bool, penalties: int) -> void:
-	if is_host():
-		_on_shot(1, shot_no, pos, holed, penalties)
-	else:
-		_shot_rpc.rpc_id(1, shot_no, pos, holed, penalties)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _shot_rpc(shot_no: int, pos: Vector3, holed: bool, penalties: int) -> void:
-	if is_host():
-		_on_shot(multiplayer.get_remote_sender_id(), shot_no, pos, holed, penalties)
-
-
-func _on_shot(id: int, shot_no: int, pos: Vector3, holed: bool, penalties: int) -> void:
-	if turns and turns.shot_done(id, shot_no, pos, holed, penalties):
-		_broadcast_state()
 
 
 ## We reached our ball on this hole (connected runs: the last-golfer timer
@@ -670,11 +696,11 @@ func _to_lobby() -> void:
 
 func _to_lobby_local() -> void:
 	in_match = false
-	turns = null
 	combat = null
 	_drop_referee()
 	state = {}
 	_loaded.clear()
+	_dropped.clear()
 	_end_run()
 	if switch_scenes:
 		_go(LOBBY_SCENE)
@@ -688,3 +714,8 @@ func _go(path: String, reload := false) -> void:
 		VRFade.change(tree, func(): tree.reload_current_scene.call_deferred())   # play it again
 		return
 	VRFade.change(tree, func(): tree.change_scene_to_file.call_deferred(path))
+
+
+## The player's control help, adapted to a match (no resets, M leaves).
+static func adapt_help(help: String) -> String:
+	return help.replace("R  reset the ball\n", "").replace("M  hole menu", "M  leave the game")

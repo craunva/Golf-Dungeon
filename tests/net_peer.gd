@@ -1,20 +1,26 @@
 extends SceneTree
 ## The second player for test_net.gd: a separate copy of the game that joins
-## the test's host on 127.0.0.1, plays its turns with HolePlanner shots, then
+## the test's host on 127.0.0.1, plays its rounds with HolePlanner shots, then
 ## follows the host back to the lobby, leaves, and writes what it saw to a
 ## JSON file for the host test to check. Not a suite on its own (the runner
 ## only picks up test_*.gd).
 ##
-##   godot --headless --fixed-fps 90 --path . -s res://tests/net_peer.gd -- --port=24680 --name=Bot --result=user://net_peer_result.json [--leave-after=1] [--vr]
+##   godot --headless --fixed-fps 90 --path . -s res://tests/net_peer.gd -- --port=24680 --name=Bot --result=user://net_peer_result.json [--leave-after=1 [--rejoin]] [--vr]
 ##
+## --leave-after=N: leave the match when N of our putts are done (a player
+## dropping out). With --rejoin it joins again straight away and plays on
+## (rejoin keeps its strokes and hearts).
 ## --vr (cross-play): each combat hole swaps the desktop player for the VR
 ## player (no headset, so its hands stay still), so the host sees a VR club
 ## and the VR shaft shows the hearts. The bot still putts through take_putt.
 
 const TIMEOUT_MS := 60000
 
-var result := {"joined": false, "my_turns": 0, "samples": 0, "ghosts": 0, "puppet_moved": false,
-		"finished": false, "final": {}, "lobby": false, "hole_name": "", "left_mid_hole": false, "log": []}
+var result := {"joined": false, "my_turns": 0, "samples": 0, "puppet_moved": false,
+		"finished": false, "final": {}, "lobby": false, "hole_name": "", "left_mid_hole": false,
+		"rejoined": false, "log": []}
+## Leave the match when this many of our putts are done.
+var _leave_after := 999
 
 
 func _initialize() -> void:
@@ -33,25 +39,27 @@ func _log(t: String) -> void:
 	print(t)
 
 
-func _run() -> void:
-	var port := int(_arg("port", "24680"))
-	# Leave the match when this many of our turns are done (tests a player dropping out).
-	var leave_after := int(_arg("leave-after", "999"))
-	var out := _arg("result", "user://net_peer_result.json")
-	var session := NetSession.instance(self)
-	var err := session.join("127.0.0.1:%d" % port, _arg("name", "Bot"))
+func _join(session: NetSession) -> bool:
+	var err := session.join("127.0.0.1:%d" % int(_arg("port", "24680")), _arg("name", "Bot"))
 	if err != "":
 		_log("join failed: " + err)
+		return false
+	var t0 := Time.get_ticks_msec()
+	while not session._accepted and Time.get_ticks_msec() - t0 < 15000:
+		await process_frame
+	return session._accepted
+
+
+func _run() -> void:
+	_leave_after = int(_arg("leave-after", "999"))
+	var out := _arg("result", "user://net_peer_result.json")
+	var session := NetSession.instance(self)
+	result.joined = await _join(session)
+	_log("joined: %s" % result.joined)
+	if not result.joined:
 		_write(out)
 		return
 	var start := Time.get_ticks_msec()
-	while not session._accepted and Time.get_ticks_msec() - start < 15000:
-		await process_frame
-	result.joined = session._accepted
-	_log("joined: %s" % result.joined)
-
-	var planner: HolePlanner = null
-	var tee_seen := Vector3.INF
 	while Time.get_ticks_msec() - start < TIMEOUT_MS:
 		await process_frame
 		if not session.active:
@@ -59,46 +67,22 @@ func _run() -> void:
 			break
 		var game := current_scene
 		if game and game.get("combat") != null:
-			_combat_step(game)
-			continue
-		if game == null or game.get("net") == null:
-			if result.finished and game and game.name == "Lobby":
-				result.lobby = true
-				break
-			continue
-		var net: NetPlay = game.net
-		result.hole_name = game.hole.hole_name
-		result.samples = maxi(result.samples, net.samples_received)
-		result.ghosts = maxi(result.ghosts, net.ghost_count())
-		var ball: GolfBall = game.ball
-		if ball.puppet and net.turns and net.turns.phase == TurnManager.PHASE_PLAY:
-			if tee_seen == Vector3.INF:
-				tee_seen = ball.global_position
-			elif ball.global_position.distance_to(tee_seen) > 0.3:
-				result.puppet_moved = true
-		if net.turns and net.turns.is_finished():
-			if not result.finished:
-				result.finished = true
-				result.final = net.turns.to_dict()
-				result.final.erase("cup")
-				for p in result.final.players:
-					p.erase("pos")
-				_log("finished")
-			continue
-		if game.can_putt():
-			if result.my_turns >= leave_after:
-				_log("leaving in the middle of the hole")
-				result.left_mid_hole = true
-				break
-			if planner == null:
-				planner = HolePlanner.new(game.hole)
-			var at: Vector3 = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
-			var shot := planner.next_shot(at)
-			var dir: Vector3 = shot.dir if not shot.is_empty() else (game.hole.cup - at)
-			var speed: float = shot.speed if not shot.is_empty() else 2.0
-			if game.take_putt(dir, speed):
-				result.my_turns += 1
-				_log("putt %d at %.2f m/s" % [result.my_turns, speed])
+			if _combat_step(game):
+				continue
+			# Leaving in the middle of the hole.
+			session.leave()
+			if "--rejoin" in OS.get_cmdline_user_args() and not result.rejoined:
+				for i in 20:
+					await process_frame
+				_leave_after = 999
+				result.rejoined = await _join(session)
+				_log("rejoined: %s" % result.rejoined)
+				_combat_game = null
+				continue
+			break
+		if result.finished and game and game.name == "Lobby":
+			result.lobby = true
+			break
 	session.leave()
 	_write(out)
 
@@ -111,7 +95,7 @@ var _stuck_at := 0
 
 
 ## One frame of a combat match: putt whenever the rules let us (everyone
-## putts at once), record what we saw.
+## putts at once), record what we saw. False: leave the match now.
 func _combat_step(game: Node) -> bool:
 	var cp: CombatPlay = game.combat
 	if game != _combat_game or game.hole != _combat_hole:
@@ -167,7 +151,7 @@ func _combat_step(game: Node) -> bool:
 		return true
 	# The first putt of the match gets stuck (as if wedged): the host must
 	# take the stroke back and let us putt again in the same round.
-	if result.my_turns == 1 and result.holes == 1 and not result.has("stuck_round") and cp.is_shooting():
+	if result.my_turns == 1 and result.holes == 1 and not result.has("stuck_round") and cp.is_shooting() and _arg("leave-after", "") == "":
 		result.stuck_round = cp.rules.round
 		game.ball.unstick()
 		_stuck_at = Time.get_ticks_msec()
@@ -179,6 +163,10 @@ func _combat_step(game: Node) -> bool:
 			result.stuck_refunded = true
 		elif Time.get_ticks_msec() - _stuck_at < 5000:
 			return true   # wait for the host's word before putting again
+	if game.can_putt() and result.my_turns >= _leave_after:
+		_log("leaving in the middle of the hole")
+		result.left_mid_hole = true
+		return false
 	if game.can_putt():
 		if _combat_planner == null:
 			_combat_planner = HolePlanner.new(game.hole)

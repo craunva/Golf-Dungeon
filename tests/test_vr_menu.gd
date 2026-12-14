@@ -226,6 +226,14 @@ func _test_vr_lobby() -> void:
 	for k in ["1", "9", "2", "dot", "1", "6", "8", "dot", "0", "dot", "4", "2"]:
 		await _click(p, _over(panel, keypad.get_node("Key_" + k)))
 	_check(lobby._address_edit.text == "192.168.0.42", "the VR keypad types the host's IP (\"%s\")" % lobby._address_edit.text)
+	# Point at the room field, then type a room name with letters.
+	lobby._room_edit.text = ""
+	await _click(p, _over(panel, lobby._room_edit))
+	for k in ["G", "O", "L", "F", "4", "2", "7"]:
+		await _click(p, _over(panel, keypad.get_node("Key_" + k)))
+	_check(lobby._room_edit.text == "GOLF42" and lobby._address_edit.text == "192.168.0.42",
+			"pointing at the room field makes the keypad type a room name there, 6 characters at most (\"%s\")" % lobby._room_edit.text)
+	lobby._room_edit.text = ""
 
 	var session := NetSession.instance(self)
 	var port := 40000 + randi() % 4000

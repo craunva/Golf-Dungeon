@@ -389,6 +389,40 @@ func next_round() -> void:
 	_check_finish()
 
 
+## A golfer joined during the match (late join): their ball starts at the
+## tee. They sit out a player phase already under way (it would wait on
+## them while they load), and play from the next round.
+func add_player(e: Dictionary) -> bool:
+	if not player(int(e.id)).is_empty():
+		return false
+	var h := int(e.get("hearts", DEFAULT_HEARTS))
+	players.append({"id": int(e.id), "name": String(e.name), "strokes": 0, "pos": tee if tee != Vector3.INF else cup,
+			"hearts": h, "max_hearts": int(e.get("max_hearts", h)), "start_hearts": h, "lost": 0,
+			"holed": false, "cleared": false, "picked_up": false, "fallen": false,
+			"cairn": Vector3.ZERO, "cairn_reach": [], "gone": false, "shot": phase == PHASE_PLAYER, "safe": false})
+	news.append("%s joined" % String(e.name))
+	version += 1
+	return true
+
+
+## A golfer who left came back under a new peer id (rejoin): same strokes,
+## hearts and ball. Like a late joiner they sit out a phase under way.
+func rejoin_player(old_id: int, new_id: int) -> bool:
+	var p := player(old_id)
+	if p.is_empty() or not player(new_id).is_empty():
+		return false
+	p.id = new_id
+	p.gone = false
+	if phase == PHASE_PLAYER:
+		p.shot = true
+	for m in marks:
+		if int(m.get("target", 0)) == old_id:
+			m.target = new_id
+	news.append("%s is back" % p.name)
+	version += 1
+	return true
+
+
 ## A golfer left the match.
 func remove_player(id: int) -> bool:
 	var p := player(id)

@@ -61,7 +61,7 @@ var _stuck_time := 0.0
 var _from_putt := false
 var _wake_spot := Vector3.ZERO
 ## Multiplayer: someone else is putting this ball. It runs no physics or rules
-## of its own and only shows where the shooter's stream puts it (NetPlay).
+## of its own and only shows where the shooter's stream puts it (CombatPlay).
 var puppet := false
 ## A puppet's speed as worked out from the stream (it has no physics speed).
 var puppet_velocity := Vector3.ZERO

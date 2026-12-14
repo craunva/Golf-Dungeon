@@ -111,6 +111,22 @@ func shot_void(id: int, round_no: int, falls := 0, knocked: Array = []) -> bool:
 	return true
 
 
+## Late join (see CombatRules.add_player).
+func add_player(e: Dictionary) -> void:
+	if rules.add_player(e):
+		_after_change()
+
+
+## Rejoin: golfer `old_id` is back as `new_id` (see CombatRules.rejoin_player).
+func rejoin_player(old_id: int, new_id: int) -> void:
+	_rolling.erase(old_id)
+	if away.has(old_id):
+		away.erase(old_id)
+		away[new_id] = true
+	if rules.rejoin_player(old_id, new_id):
+		_after_change()
+
+
 func remove_player(id: int) -> void:
 	_rolling.erase(id)
 	if rules.remove_player(id):

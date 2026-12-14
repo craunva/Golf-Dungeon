@@ -467,7 +467,7 @@ func _test_solo_zone_and_hole() -> void:
 	var game: Node = await _game(_hole([[CombatRules.SLIME, Vector3(-0.7, 0, -1.6), 0]]))
 	var cp: CombatPlay = game.combat
 	_check(CombatSound.played == ["mark"], "a sound cue when the slime marks its zone")
-	_check(cp != null and game.net == null and cp.referee != null, "solo: a local referee, no network")
+	_check(cp != null and cp.session == null and cp.referee != null, "solo: a local referee, no network")
 	_check(cp.cutouts.size() == 1 and cp.cutouts.has(game.hole.objects.size() - 1) and cp.mark_count() == 1,
 			"the hole's slime was built with the hole (id = its object index) and its zone is marked before the first putt")
 	_check(game.glance_text().contains(CombatPlay.hearts_text(3, 3)) and not game.glance_text().contains("Enemies standing")

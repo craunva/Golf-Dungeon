@@ -1,14 +1,14 @@
 extends SceneTree
 ## Multiplayer tests:
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_net.gd
-## Turn rules (TurnManager), the ENet transport, the moving-part clock sync,
-## then real matches against a second copy of the game (tests/net_peer.gd)
-## joining over 127.0.0.1: a turn-based guest who drops out in the middle of
-## a hole (the host finishes alone), and a match in rounds (what the lobby
-## plays): both putt at the same time each round, enemy phases run on the
-## host, both sides end with the same strokes and hearts, back to the lobby.
-## (The turn-based full match was dropped 2026-12-01 when the tests were
-## trimmed: the lobby no longer offers turns.)
+## The ENet and online (EOS) transports, room names, ChunkedPeer, the
+## moving-part clock sync, late join and rejoin rules, then real matches
+## against a second copy of the game (tests/net_peer.gd) joining over
+## 127.0.0.1: a match in rounds (what the lobby plays: both putt at the same
+## time each round, enemy phases run on the host, both sides end with the
+## same strokes and hearts, back to the lobby), and a guest who joins a match
+## already under way, drops out mid-hole and comes back as themselves.
+## (The turn-based mode and its tests were removed 2026-12-13.)
 
 var failures := 0
 
@@ -18,19 +18,15 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	_test_turns_rotation()
-	_test_turns_farthest()
-	_test_turns_rules()
-	_test_turns_leaving()
-	_test_turns_round_trip()
 	_test_transport()
+	_test_room_names()
+	_test_late_rules()
 	await _test_eos_transport()
 	await _test_chunked_peer()
 	_test_clock_sync()
 	await _test_status_text()
-	await _test_guest_holes_first()
-	await _test_drop_out()
 	await _test_combat_match()
+	await _test_late_join_and_rejoin()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -39,91 +35,6 @@ func _check(ok: bool, what: String) -> void:
 	print(("  ok   " if ok else "  FAIL ") + what)
 	if not ok:
 		failures += 1
-
-
-func _three(order := TurnManager.Order.ROTATION) -> TurnManager:
-	var t := TurnManager.new()
-	t.setup([{"id": 1, "name": "A"}, {"id": 5, "name": "B"}, {"id": 9, "name": "C"}],
-			Vector3.ZERO, Vector3(0, 0, -10), 3, order)
-	return t
-
-
-func _test_turns_rotation() -> void:
-	var t := _three()
-	_check(t.phase == TurnManager.PHASE_WAITING and t.current == 0, "nobody plays until everyone has loaded")
-	t.start()
-	_check(t.current == 1 and t.shot == 1 and t.round == 1, "first player in join order tees off")
-	_check(t.shot_done(1, 1, Vector3(0, 0, -4), false, 0), "the shooter's report is taken")
-	_check(t.current == 5 and t.player(1).strokes == 1 and t.player(1).pos == Vector3(0, 0, -4), "stroke and ball spot recorded, next player up")
-	t.shot_done(5, 2, Vector3(0, 0, -2), false, 0)
-	t.shot_done(9, 3, Vector3(0, 0, -1), false, 0)
-	_check(t.current == 1 and t.round == 2, "rotation wraps to the first player and starts round 2")
-	t.shot_done(1, 4, Vector3.ZERO, true, 0)
-	_check(t.player(1).holed and t.player(1).pos == t.cup and t.current == 5, "holed player is done, turn moves on")
-	t.shot_done(5, 5, Vector3(0, 0, -9), false, 0)
-	_check(t.current == 9, "holed players are skipped")
-	var before: int = t.player(9).strokes
-	t.shot_done(9, 6, Vector3(0, 0, -1), false, -1)
-	_check(t.player(9).strokes == before and t.current == 5, "a stuck ball's stroke (penalties -1) is refunded and the turn moves on")
-
-
-func _test_turns_farthest() -> void:
-	var t := _three(TurnManager.Order.FARTHEST)
-	t.start()
-	_check(t.current == 1, "farthest: everyone on the tee, join order breaks the tie")
-	t.shot_done(1, 1, Vector3(0, 0, -8), false, 0)   # 2 m from the cup
-	_check(t.current == 5, "farthest: the players still on the tee go next")
-	t.shot_done(5, 2, Vector3(0, 0, -5), false, 0)   # 5 m
-	_check(t.current == 9, "farthest: C still on the tee (10 m)")
-	t.shot_done(9, 3, Vector3(3, 0, -9), false, 0)   # ~3.2 m
-	_check(t.current == 5, "farthest: B at 5 m is farthest now")
-
-
-func _test_turns_rules() -> void:
-	var t := _three()
-	t.start()
-	_check(not t.shot_done(5, 1, Vector3.ZERO, true, 0), "a report from someone whose turn it is not is refused")
-	_check(not t.shot_done(1, 7, Vector3.ZERO, true, 0), "a report quoting the wrong shot number is refused")
-	_check(t.current == 1 and t.player(1).strokes == 0, "refused reports change nothing")
-	t.shot_done(1, 1, Vector3(0, 0, -3), false, 2)
-	_check(t.player(1).strokes == 3, "falling off adds a penalty stroke each time")
-	# Pick-up at par + 3 (6 strokes here).
-	var u := TurnManager.new()
-	u.setup([{"id": 1, "name": "A"}], Vector3.ZERO, Vector3(0, 0, -10), 3, TurnManager.Order.ROTATION)
-	u.start()
-	for i in 5:
-		u.shot_done(1, u.shot, Vector3(0, 0, -1), false, 0)
-	_check(u.phase == TurnManager.PHASE_PLAY and u.player(1).strokes == 5, "still playing on 5 strokes")
-	u.shot_done(1, u.shot, Vector3(0, 0, -1), false, 1)
-	_check(u.player(1).picked_up and u.player(1).strokes == u.stroke_limit() and u.is_finished(), "ball picked up at the stroke limit (par + 3), hole over")
-	_check(u.current == 0, "nobody's turn once finished")
-	var shot_at_end := u.shot
-	u.remove_player(1)
-	_check(u.shot == shot_at_end and u.is_finished(), "finishing happens once (later changes do not start a new turn)")
-
-
-func _test_turns_leaving() -> void:
-	var t := _three()
-	t.start()
-	t.shot_done(1, 1, Vector3(0, 0, -3), false, 0)
-	_check(t.current == 5, "B's turn")
-	var shot_before := t.shot
-	_check(t.remove_player(5) and t.player(5).gone and t.current == 9 and t.shot == shot_before + 1, "the shooter leaving moves the turn on (new shot number)")
-	_check(t.remove_player(1) and t.current == 9, "someone else leaving keeps the turn")
-	_check(not t.remove_player(1), "leaving twice changes nothing")
-	t.remove_player(9)
-	_check(t.is_finished(), "everyone gone: hole over")
-
-
-func _test_turns_round_trip() -> void:
-	var t := _three(TurnManager.Order.FARTHEST)
-	t.start()
-	t.shot_done(1, 1, Vector3(1, 0, -4), false, 1)
-	var d := t.to_dict()
-	var bytes := var_to_bytes(d)   # what an RPC carries
-	var c := TurnManager.from_dict(bytes_to_var(bytes))
-	_check(c.to_dict() == d, "state survives the trip over the network")
-	_check(c.order == TurnManager.Order.FARTHEST and c.player(1).pos == Vector3(1, 0, -4) and c.player(1).strokes == 2, "copy keeps order, spots and strokes")
 
 
 func _test_transport() -> void:
@@ -144,46 +55,45 @@ func _test_transport() -> void:
 ## Online (EOS) transport without the plugin: join codes, credentials file,
 ## clear messages, and NetSession stays idle so LAN play still works.
 func _test_eos_transport() -> void:
-	_check(NetTransport.create("eos") is EosTransport, "the online transport is EOS")
+	_check(NetTransport.create("eos").kind() == "eos", "the online transport is EOS")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var codes_ok := true
 	for i in 50:
-		var c := EosTransport.make_code(rng)
-		codes_ok = codes_ok and c.length() == EosTransport.CODE_DIGITS and c[0] != "0" and c.is_valid_int()
-	_check(codes_ok, "join codes are 6 digits, never starting with 0")
-	_check(EosTransport.clean_code(" 482 913 ") == "482913" and EosTransport.clean_code("48291") == "" and EosTransport.clean_code("4829134") == "", "typed codes are cleaned; wrong lengths refused")
-	_check(EosTransport.bucket_for("482913") == "golfdungeon-p%d-482913" % NetSession.PROTOCOL, "the lobby bucket carries the protocol, so mismatched builds never meet")
-	var Lobby := load("res://scripts/net/lobby.gd")
-	_check(Lobby.is_join_code("482913") and not Lobby.is_join_code("127.0.0.1") and not Lobby.is_join_code("10.0.0.5:30001"), "the join field tells codes from IP addresses")
+		var c := OnlineRooms.make_code(rng)
+		codes_ok = codes_ok and c.length() == OnlineRooms.CODE_LENGTH and OnlineRooms.clean_code(c) == c
+		for ch in c:
+			codes_ok = codes_ok and OnlineRooms.CODE_ALPHABET.contains(ch)
+	_check(codes_ok, "random room names are 6 letters or digits without 0, O, 1 or I")
+	_check(OnlineRooms.bucket_for("GOLF42") == "golfdungeon-p%d-GOLF42" % NetSession.PROTOCOL, "the lobby bucket carries the protocol, so mismatched builds never meet")
 	# Credentials file: the example has the keys but no values.
-	var ex := EosTransport.load_credentials(["res://eos_credentials.example.cfg"] as Array[String])
-	_check(ex.size() == EosTransport.CREDENTIAL_KEYS.size() and EosTransport.missing_keys(ex).size() == EosTransport.CREDENTIAL_KEYS.size(), "the example credentials file lists every key, all empty")
+	var ex := OnlineRooms.load_credentials(["res://eos_credentials.example.cfg"] as Array[String])
+	_check(ex.size() == OnlineRooms.CREDENTIAL_KEYS.size() and OnlineRooms.missing_keys(ex).size() == OnlineRooms.CREDENTIAL_KEYS.size(), "the example credentials file lists every key, all empty")
 	var path := "user://test_eos_creds.cfg"
 	var cfg := ConfigFile.new()
-	for k in EosTransport.CREDENTIAL_KEYS:
+	for k in OnlineRooms.CREDENTIAL_KEYS:
 		cfg.set_value("eos", k, "x")
 	cfg.set_value("eos", "client_secret", "")
 	cfg.save(path)
-	var got := EosTransport.load_credentials([path] as Array[String])
-	_check(", ".join(EosTransport.missing_keys(got)) == "client_secret", "a missing value is named")
+	var got := OnlineRooms.load_credentials([path] as Array[String])
+	_check(", ".join(OnlineRooms.missing_keys(got)) == "client_secret", "a missing value is named")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-	_check(EosTransport.load_credentials(["user://no_such_file.cfg"] as Array[String]).is_empty(), "no file, no credentials")
-	_check(EosTransport.plugin_installed(), "the EOS plugin is loaded (EOSGMultiplayerPeer and its autoloads)")
-	if not EosTransport.missing_keys(EosTransport.load_credentials()).is_empty():
+	_check(OnlineRooms.load_credentials(["user://no_such_file.cfg"] as Array[String]).is_empty(), "no file, no credentials")
+	_check(OnlineRooms.plugin_installed(), "the EOS plugin is loaded (EOSGMultiplayerPeer and its autoloads)")
+	if not OnlineRooms.missing_keys(OnlineRooms.load_credentials()).is_empty():
 		print("  (no eos_credentials.cfg: checking the offline messages)")
 	else:
 		print("  (eos_credentials.cfg present: skipping the offline checks, nothing goes online in tests)")
 		return
-	var t := EosTransport.new()
+	var t := NetTransport.create("eos")
 	_check(not t.available() and t.last_error.contains("eos_credentials.cfg"), "without credentials, online says which file it needs")
-	var peer: MultiplayerPeer = await t.host_async("A")
+	var peer: MultiplayerPeer = await t.host_async({"name": "A", "room": ""})
 	_check(peer == null and t.join_code() == "", "online hosting fails cleanly without credentials")
 	peer = await t.join_async("12")
-	_check(peer == null and t.last_error.contains("6 digits"), "a short code is refused before going online")
+	_check(peer == null and t.last_error.contains("6 letters"), "a short room name is refused before going online")
 	var s := NetSession.new()
 	root.add_child(s)
-	var err: String = await s.host_async(null, "A")
+	var err: String = await s.host_async("", "A")
 	_check(err.contains("eos_credentials") and not s.active and s.transport == null, "NetSession reports the reason and stays offline")
 	err = await s.join_async("482913", "B")
 	_check(err != "" and not s.active, "joining online without credentials fails with a message")
@@ -191,6 +101,56 @@ func _test_eos_transport() -> void:
 	s.leave()
 	s.queue_free()
 
+
+
+## Room names: the host may pick one (6 letters or digits, any case), guests
+## type it in the same field as an IP address; the VR keypad has letters.
+func _test_room_names() -> void:
+	_check(OnlineRooms.clean_code(" golf 42 ") == "GOLF42" and OnlineRooms.clean_code("G-O-L-F-4-2") == "GOLF42", "typed room names are upper-cased, spaces and dashes dropped")
+	_check(OnlineRooms.clean_code("GOLF4") == "" and OnlineRooms.clean_code("GOLF423") == "" and OnlineRooms.clean_code("") == "", "room names of the wrong length are refused")
+	var Lobby := load("res://scripts/net/lobby.gd")
+	_check(Lobby.is_join_code("golf42") and Lobby.is_join_code("482913") and not Lobby.is_join_code("127.0.0.1")
+			and not Lobby.is_join_code("10.0.0.5:30001") and not Lobby.is_join_code("localhost"), "the join field tells room names from IP addresses")
+	var k1 := NetSession.player_key("Casey")
+	_check(k1 == NetSession.player_key(" Casey ") and k1 != NetSession.player_key("Bob") and k1.ends_with(":Casey"),
+			"the rejoin key is this install's id plus the name, the same every time")
+
+
+## Late join and rejoin, the rules side: a late golfer sits out the round
+## under way and starts at the tee; a returning golfer keeps strokes, hearts
+## and ball under the new id, in the hole and in the run.
+func _test_late_rules() -> void:
+	var r := CombatRules.new()
+	r.setup([{"id": 1, "name": "A"}, {"id": 5, "name": "B"}], Vector3(0, 0, 0), Vector3(0, 0, -10), 3, [])
+	r.start()
+	r.shot_done(1, 1, Vector3(0, 0, -3), false)
+	_check(r.add_player({"id": 9, "name": "Late", "hearts": 2}) and not r.add_player({"id": 9, "name": "Late"}), "a late golfer is added once")
+	var late := r.player(9)
+	_check(late.pos == r.tee and late.hearts == 2 and late.shot and not r.can_shoot(9), "the late golfer starts at the tee and sits out the round under way")
+	_check(Array(r.waiting_on()) == [5], "the round only waits on golfers who were there (%s)" % [r.waiting_on()])
+	r.shot_done(5, 1, Vector3(0, 0, -4), false)
+	r.enemy_phase()
+	r.next_round()
+	_check(r.can_shoot(9), "the late golfer plays from the next round")
+	r.shot_done(5, 2, Vector3(0, 0, -6), false)
+	var b := r.player(5)
+	var hearts: int = b.hearts
+	r.remove_player(5)
+	_check(r.player(5).gone and not r.is_finished(), "a golfer drops out")
+	_check(r.rejoin_player(5, 12) and r.player(5).is_empty(), "they come back under their new id")
+	var back := r.player(12)
+	_check(not back.gone and back.strokes == 2 and back.hearts == hearts and back.pos == Vector3(0, 0, -6) and back.name == "B",
+			"back with the same strokes, hearts, ball spot and name")
+	_check(not r.rejoin_player(99, 13), "nobody to rejoin as: refused")
+	var run := RunState.new()
+	run.setup("normal", [{"id": 1, "name": "A"}, {"id": 5, "name": "B"}], 3, 3)
+	run.players[1].hearts = 1
+	run.results.append({"name": "H1", "par": 3, "scores": {1: {"strokes": 3}, 5: {"strokes": 4}}})
+	run.rename_player(5, 12)
+	_check(run.player(5).is_empty() and run.entry(12, "B").hearts == 1 and run.results[0].scores.has(12) and not run.results[0].scores.has(5),
+			"the run moves their hearts and scores to the new id")
+	run.add_player(20, "New")
+	_check(run.entry(20, "New").hearts == run.start_hearts, "a late golfer starts the run on full hearts")
 
 ## Online packets hold 1170 bytes: ChunkedPeer splits bigger messages and
 ## joins them again (a hole's JSON is tens of KB).
@@ -285,7 +245,7 @@ func _test_status_text() -> void:
 	game.hole_path = "res://holes/test_hole.json"
 	root.add_child(game)
 	await process_frame
-	_check(game.net == null, "single player has no network glue")
+	_check(game.combat != null and game.combat.session == null, "single player has combat rules but no network glue")
 	game.queue_free()
 	await process_frame
 
@@ -301,113 +261,6 @@ func _wait_players(session: NetSession, n: int) -> bool:
 	while session.join_order.size() != n and Time.get_ticks_msec() - t0 < 20000:
 		await process_frame
 	return session.join_order.size() == n
-
-
-## A guest leaves in the middle of a hole: the host takes them out of the
-## turns (it was their turn) and finishes alone.
-func _test_drop_out() -> void:
-	var session := NetSession.instance(self)
-	var port := 41000 + randi() % 5000
-	_check(session.host(port, "Host") == "", "hosting again")
-	var pid := _spawn_peer(port, ["--name=Quitter", "--leave-after=1", "--result=user://net_peer_quit.json"])
-	if not await _wait_players(session, 2):
-		_check(false, "second guest joined")
-		OS.kill(pid)
-		return
-	var guest: int = session.join_order[1]
-	session.order_mode = TurnManager.Order.FARTHEST
-	session.start_match(HoleData.load_json("res://holes/crypt_sampler.json"))
-	var planner: HolePlanner = null
-	var t0 := Time.get_ticks_msec()
-	var game: Node = null
-	while Time.get_ticks_msec() - t0 < 45000:
-		await process_frame
-		game = current_scene
-		if game == null or game.get("net") == null:
-			continue
-		var turns := session.turns
-		if turns == null or turns.phase == TurnManager.PHASE_WAITING:
-			continue
-		if turns.is_finished():
-			break
-		if game.can_putt():
-			if planner == null:
-				planner = HolePlanner.new(game.hole)
-			var at: Vector3 = game.ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
-			var shot := planner.next_shot(at)
-			game.take_putt(shot.dir if not shot.is_empty() else game.hole.cup - at, shot.speed if not shot.is_empty() else 2.0)
-	var turns := session.turns
-	_check(turns != null and turns.player(guest).get("gone", false), "the guest who left is marked as gone")
-	_check(turns != null and turns.is_finished() and turns.player(1).holed, "the host finished the hole alone")
-	_check(game != null and game.score_text().contains("left"), "the scoreboard says who left")
-	var t1 := Time.get_ticks_msec()
-	while OS.is_process_running(pid) and Time.get_ticks_msec() - t1 < 10000:
-		await process_frame
-	if OS.is_process_running(pid):
-		OS.kill(pid)
-	var r: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://net_peer_quit.json"))
-	_check(r is Dictionary and r.left_mid_hole and int(r.my_turns) == 1, "the guest putted once, then left on its next turn")
-	session.leave()
-
-
-## Casey's bug (2026-12-01): when the guest holed out first, the host could
-## not putt any more. The host's ball had been replaying the guest's putt into
-## the cup; handing it back to the host's physics at the cup made the cup
-## sensor count it as holed. One process: the host plays for real, a pretend
-## guest (id 7) streams a putt into the cup and reports it holed.
-func _test_guest_holes_first() -> void:
-	var session := NetSession.instance(self)
-	var port := 46000 + randi() % 3000
-	if session.host(port, "Host") != "":
-		_check(false, "hosting for the hole-out test")
-		return
-	session.switch_scenes = false
-	var h := HoleData.load_json("res://holes/test_hole.json")
-	session.hole = h
-	session.in_match = true
-	session.turns = TurnManager.new()
-	session.turns.setup([{"id": 1, "name": "Host"}, {"id": 7, "name": "Guest"}], h.tee, h.cup, h.par, TurnManager.Order.ROTATION)
-	var game: Node = load("res://main.tscn").instantiate()
-	root.add_child(game)
-	for i in 10:
-		await physics_frame
-	_check(game.net != null and game.can_putt(), "host's turn first")
-	# Host: a soft putt that stays short of the cup.
-	game.take_putt(h.cup - h.tee, 0.8)
-	var t0 := Time.get_ticks_msec()
-	while session.turns.current != 7 and Time.get_ticks_msec() - t0 < 10000:
-		await physics_frame
-	_check(session.turns.current == 7 and not game.can_putt(), "guest's turn, host can't putt")
-	# Guest streams a putt from the tee into the cup, then reports it holed.
-	var shot: int = session.turns.shot
-	session.shot_started.emit(7, shot, 2.0)
-	var top := h.cup + Vector3(0, GolfBall.RADIUS, 0)
-	var hid_seen := false
-	for i in 30:
-		var k := i / 29.0
-		# Samples 8-13 say the ball is inside a hidden pipe: the watcher hides it.
-		session.ball_sample.emit(7, i / 90.0, (h.tee + Vector3(0, GolfBall.RADIUS, 0)).lerp(top, k), Quaternion.IDENTITY, i >= 8 and i <= 13)
-		await physics_frame
-		hid_seen = hid_seen or not game.ball.visible
-	for i in 10:
-		await physics_frame
-	_check(hid_seen and game.ball.visible, "a guest's ball in a hidden pipe vanishes on the host's screen and comes back out")
-	for i in 15:   # drop into the cup
-		session.ball_sample.emit(7, (30 + i) / 90.0, h.cup + Vector3(0, GolfBall.RADIUS - 0.004 * i, 0), Quaternion.IDENTITY, false)
-		await physics_frame
-	for i in 20:
-		await physics_frame
-	_check(game.ball.puppet and game.ball.global_position.distance_to(h.cup) < 0.1, "host's screen shows the guest's ball in the cup")
-	session._on_shot(7, shot, h.cup, true, 0)
-	for i in 30:
-		await physics_frame
-	_check(session.turns.current == 1 and session.turns.player(7).holed, "guest holed out, back to the host")
-	_check(not game.is_holed and game.can_putt(), "the host can still putt after the guest holed out")
-	_check(game.ball.global_position.distance_to(session.turns.player(1).pos) < 0.1, "host's ball is back where it stopped")
-	game.queue_free()
-	session.leave()
-	session.switch_scenes = true
-	await process_frame
 
 
 ## Combat co-op over the network, as a 2-hole run (what the lobby's "9-hole
@@ -437,7 +290,6 @@ func _test_combat_match() -> void:
 	for e in CombatRules.place_enemies(h, 5, [CombatRules.SLIME, CombatRules.CASTER]):
 		h.objects.append(CombatRules.enemy_object(e))   # enemies are part of the hole
 	var holes := [h, HoleData.load_json("res://holes/test_hole.json")]
-	session.combat_mode = true
 	var entries := []
 	for id in session.join_order:
 		entries.append({"id": id, "name": session.player_name(id)})
@@ -478,7 +330,7 @@ func _test_combat_match() -> void:
 			last_phase = rules.phase
 		if rules.is_finished():
 			if first.is_empty():
-				first = {"rules": rules, "glue": game.net == null, "samples": cp.samples_received, "cutouts": cp.cutouts.size(),
+				first = {"rules": rules, "glue": game.combat.session == session, "samples": cp.samples_received, "cutouts": cp.cutouts.size(),
 						"text": game.score_text()}
 			continue
 		if cp._clubs.has(guest):
@@ -509,7 +361,7 @@ func _test_combat_match() -> void:
 		OS.kill(pid)
 		return
 	var rules: CombatRules = first.rules
-	_check(first.glue, "the host plays the hole with combat glue, no turn glue")
+	_check(first.glue, "the host plays the hole with the match's network glue")
 	_check(enemy_phases >= 1 and rules.round >= 2, "enemy phases ran between rounds (%d, %d rounds)" % [enemy_phases, rules.round])
 	_check(overlap, "both golfers putted in the same player phase (the guest's ball rolled while ours did)")
 	_check(guest_moved and first.samples > 5, "the guest's ball streamed to the host (%d samples)" % first.samples)
@@ -564,3 +416,73 @@ func _test_combat_match() -> void:
 	CombatReferee.enemy_phase_time = old[0]
 	CombatReferee.settle_time = old[1]
 	RunDirector.next_delay = old[2]
+
+
+## A guest joins a match already under way (it gets the hole and plays from
+## the next round), putts once, drops out mid-hole, joins again and finishes
+## as the same golfer (strokes kept, under the new peer id).
+func _test_late_join_and_rejoin() -> void:
+	var session := NetSession.instance(self)
+	var port := 43000 + randi() % 3000
+	var result_path := "user://net_peer_late.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(result_path))
+	_check(session.host(port, "Host") == "", "hosting for late join")
+	session.start_match(HoleData.load_json("res://holes/crypt_sampler.json"))   # long enough not to hole in one
+	var t0 := Time.get_ticks_msec()
+	while (session.combat == null or session.combat.phase == CombatRules.PHASE_WAITING) and Time.get_ticks_msec() - t0 < 10000:
+		await process_frame
+	_check(session.combat != null and session.combat.phase == CombatRules.PHASE_PLAYER, "the host's match is under way alone")
+	var pid := _spawn_peer(port, ["--name=Late", "--leave-after=1", "--rejoin", "--result=" + result_path])
+	var first_id := 0
+	var second_id := 0
+	var dropped := false
+	var strokes_before := -1
+	var strokes_back := -1
+	var planner: HolePlanner = null
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 60000:
+		await process_frame
+		var rules := session.combat
+		var game := current_scene
+		if rules == null or game == null or game.get("combat") == null:
+			continue
+		for p in rules.players:
+			if p.name == "Late":
+				if first_id == 0:
+					first_id = p.id
+				elif p.id != first_id and second_id == 0:
+					second_id = p.id
+					strokes_back = p.strokes
+				if p.id == first_id and p.gone and not dropped:
+					dropped = true
+					strokes_before = p.strokes
+		if rules.is_finished():
+			break
+		# The host putts only while the guest is in (so the hole waits for
+		# them), and only nudges its ball until the guest is back (holing out
+		# would leave the guest alone, and the hole would end when they drop).
+		var guest := rules.player(second_id if second_id else first_id)
+		if not guest.is_empty() and not guest.gone and game.can_putt():
+			if second_id == 0:
+				game.take_putt(game.hole.cup - game.ball.global_position, 0.35)
+				continue
+			if planner == null:
+				planner = HolePlanner.new(game.hole)
+			var at: Vector3 = game.ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
+			var shot := planner.next_shot(at)
+			game.take_putt(shot.dir if not shot.is_empty() else game.hole.cup - at, shot.speed if not shot.is_empty() else 2.0)
+	_check(first_id != 0, "the late guest was added to the match under way")
+	_check(dropped and strokes_before >= 1, "the guest putted, then dropped out (%d strokes)" % strokes_before)
+	_check(second_id != 0 and strokes_back == strokes_before, "the guest came back as themselves with the same strokes (%d)" % strokes_back)
+	var rules := session.combat
+	_check(rules != null and rules.is_finished() and rules.player(first_id).is_empty() and not rules.player(second_id).get("gone", true),
+			"the hole finished with the returned guest in it once")
+	session.back_to_lobby()
+	t0 = Time.get_ticks_msec()
+	while OS.is_process_running(pid) and Time.get_ticks_msec() - t0 < 15000:
+		await process_frame
+	if OS.is_process_running(pid):
+		OS.kill(pid)
+	var r: Variant = JSON.parse_string(FileAccess.get_file_as_string(result_path))
+	_check(r is Dictionary and r.joined and r.rejoined and int(r.my_turns) >= 2, "the guest's side: joined late, rejoined, putted again")
+	session.leave()

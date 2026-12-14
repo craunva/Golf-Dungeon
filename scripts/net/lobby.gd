@@ -1,10 +1,13 @@
 extends Control
-## Multiplayer lobby. Host a game or join one by IP, see who is in, and (host)
-## pick the hole, then start.
+## Multiplayer lobby. Host a game on the network or online, join by IP or by
+## online room name, see who is in, and (host) pick the hole, then start.
+## Online rooms: the host may type a 6-character room name (blank = random);
+## the join field takes an IP address or a room name (`is_join_code`).
 ##
 ## VR (2026-12-02, so a headset player can play with a desktop player): the
 ## same panel floats in a VRMenuRoom and is used with the laser pointer. A
-## keypad under the IP field types the address (no keyboard in the headset),
+## keypad (digits, letters, dot) types into the room or join field, whichever
+## was pointed at last (no keyboard in the headset),
 ## and the hole choice is a < > stepper instead of a drop-down. The name comes
 ## from the settings file (type it once on the desktop lobby; "VR player" if
 ## none was saved).
@@ -12,6 +15,7 @@ extends Control
 ## Same-PC testing: run the game twice, host in one, join 127.0.0.1 in the
 ## other. Command line shortcuts for that: `-- --name=Casey --host` or
 ## `-- --name=Bob --join=127.0.0.1` (add `--desktop` with a headset plugged in).
+## Online: `--host-online [--room=GOLF42]`, `--join=GOLF42 --eos-new-user`.
 ##
 ## The connection lives in NetSession, so coming back here after a hole keeps
 ## everyone connected.
@@ -22,6 +26,10 @@ const SETTINGS := "user://settings.cfg"
 var session: NetSession
 var _name_edit: LineEdit
 var _address_edit: LineEdit
+## Online room name the host wants ("" = random).
+var _room_edit: LineEdit
+## VR keypad types into this field (the one last pointed at).
+var _key_target: LineEdit
 var _connect_box: Control
 var _room_box: Control
 var _host_box: Control
@@ -43,6 +51,10 @@ var _hole_label: Label   # VR stepper's readout
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	if NetSession.current(get_tree()) == null and Engine.get_process_frames() == 0:
+		# Started as the first scene (godot res://lobby.tscn): the root is busy
+		# adding us and refuses new children until the first frame.
+		await get_tree().process_frame
 	session = NetSession.instance(get_tree())
 	session.players_changed.connect(_refresh)
 	session.joined.connect(func(): _set_status("Joined. Waiting for the host to start."); _refresh())
@@ -69,7 +81,7 @@ func _build() -> void:
 	if is_vr:
 		# The 2D canvas is not drawn in the headset: the panel goes on a quad.
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		room = VRMenuRoom.create(Vector2(520, 600), 0.85)
+		room = VRMenuRoom.create(Vector2(520, 700), 0.85)
 		add_child(room)
 		room.panel.set_ui(panel)
 	else:
@@ -86,7 +98,7 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 	col.add_child(UIStyle.label("Multiplayer", 34, UIStyle.GOLD))
-	col.add_child(UIStyle.label("Play together: everyone putts at once, then the hole's enemies act. A 9-hole run carries your hearts from hole to hole. Same network, or online with a join code.", 15, UIStyle.MUTED, true))
+	col.add_child(UIStyle.label("Play together: everyone putts at once, then the hole's enemies act. A 9-hole run carries your hearts from hole to hole. Same network, or online in a named room.", 15, UIStyle.MUTED, true))
 
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS)
@@ -112,17 +124,31 @@ func _build() -> void:
 	hrow.add_child(host_b)
 	hrow.add_child(online_b)
 	cbox.add_child(hrow)
-	_address_edit = _line(cfg.get_value("net", "address", "127.0.0.1"), "Host's IP address or join code")
+	_room_edit = _line(cfg.get_value("net", "room", ""), "Online room name (blank: random)")
+	_room_edit.name = "RoomEdit"
+	_room_edit.max_length = OnlineRooms.CODE_LENGTH
+	_room_edit.text_changed.connect(func(t):
+		var c := _room_edit.caret_column
+		_room_edit.text = t.to_upper()
+		_room_edit.caret_column = c)
+	cbox.add_child(_row("Room", _room_edit))
+	_address_edit = _line(cfg.get_value("net", "address", "127.0.0.1"), "Host's IP address or room name")
 	var join_b := UIStyle.button("Join")
 	join_b.name = "JoinButton"
 	join_b.custom_minimum_size = Vector2(110, 44)
 	join_b.pressed.connect(join_game)
-	var jrow := _row("IP or code", _address_edit)
+	var jrow := _row("Join", _address_edit)
 	jrow.add_child(join_b)
 	cbox.add_child(jrow)
+	_key_target = _address_edit
 	if is_vr:
+		for e in [_room_edit, _address_edit]:
+			e.focus_entered.connect(func(): _key_target = e)
+			e.gui_input.connect(func(ev):
+				if ev is InputEventMouseButton and ev.pressed:
+					_key_target = e)
 		cbox.add_child(_build_keypad())
-	cbox.add_child(UIStyle.label("Online: type the host's 6-digit join code. Same PC: 127.0.0.1. Same network: the host's local IP (ipconfig, IPv4 address).", 13, UIStyle.MUTED, true))
+	cbox.add_child(UIStyle.label("Online: host with a room name (or a random one), others join by typing it. Same PC: 127.0.0.1. Same network: the host's local IP (ipconfig, IPv4 address).", 13, UIStyle.MUTED, true))
 
 	# Connected: who is here.
 	var rbox := VBoxContainer.new()
@@ -171,15 +197,20 @@ func _build() -> void:
 		col.add_child(UIStyle.label("Point and pull the trigger.  A brings this panel in front of you.", 13, UIStyle.MUTED, true))
 
 
-## VR: digits, dot and delete for the host's IP address.
+## VR: digits, letters, dot and delete for an IP address or room name. It
+## types into the field last pointed at (the join field to start with).
 func _build_keypad() -> Control:
 	var grid := GridContainer.new()
 	grid.name = "Keypad"
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	for k in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "Del"]:
-		var b := UIStyle.button(k, 18, 38)
+	grid.columns = 10
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	var keys: Array[String] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+	for ch in "QWERTYUIOPASDFGHJKLZXCVBNM":
+		keys.append(ch)
+	keys.append_array([".", "Del"])
+	for k in keys:
+		var b := UIStyle.button(k, 16, 34)
 		b.name = "Key_" + ("dot" if k == "." else k)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -189,12 +220,13 @@ func _build_keypad() -> Control:
 	return grid
 
 
-## VR keypad press: add a digit or dot to the IP field, or delete the last one.
+## VR keypad press: add a character to the target field, or delete the last one.
 func type_key(k: String) -> void:
+	var e := _key_target if _key_target else _address_edit
 	if k == "Del":
-		_address_edit.text = _address_edit.text.left(-1)
-	elif _address_edit.text.length() < 15:
-		_address_edit.text += k
+		e.text = e.text.left(-1)
+	elif e.text.length() < (OnlineRooms.CODE_LENGTH if e == _room_edit else 15):
+		e.text += k
 
 
 ## VR: "<  hole name  >" in place of the drop-down.
@@ -284,7 +316,7 @@ func _refresh() -> void:
 		if b:
 			b.disabled = _busy
 	var code := session.transport.join_code() if connected and session.transport else ""
-	_code_label.text = "Join code: %s" % code if code != "" else ""
+	_code_label.text = "Room: %s" % code if code != "" else ""
 	_code_label.visible = code != ""
 	_name_edit.editable = not connected and not is_vr
 	_room_box.visible = connected
@@ -310,6 +342,7 @@ func _save_settings() -> void:
 	cfg.load(SETTINGS)
 	cfg.set_value("net", "name", _name_edit.text.strip_edges())
 	cfg.set_value("net", "address", _address_edit.text.strip_edges())
+	cfg.set_value("net", "room", _room_edit.text.strip_edges())
 	cfg.save(SETTINGS)
 
 
@@ -321,7 +354,7 @@ func host_game(port: Variant = null) -> String:
 	return err
 
 
-## Host online (EOS). Signs in and makes a lobby, then shows the join code.
+## Host online (EOS). Signs in and makes a room (the typed name or a random one), then shows its name.
 func host_online() -> String:
 	if _busy:
 		return ""
@@ -329,26 +362,26 @@ func host_online() -> String:
 	_busy = true
 	_set_status("Going online...")
 	_refresh()
-	var err: String = await session.host_async(null, _name_edit.text)
+	var err: String = await session.host_async(_room_edit.text, _name_edit.text)
 	_busy = false
-	_set_status(err if err != "" else "Online. Others join with code %s." % session.transport.join_code())
+	_set_status(err if err != "" else "Online in room %s. Others join by typing that name." % session.transport.join_code())
 	_refresh()
 	return err
 
 
-## Whether the join field holds an online join code rather than an IP address.
+## Whether the join field holds an online room name rather than an IP address.
 static func is_join_code(text: String) -> bool:
-	return not text.contains(".") and not text.contains(":") and EosTransport.clean_code(text) != ""
+	return not text.contains(".") and not text.contains(":") and OnlineRooms.clean_code(text) != ""
 
 
-## Join by IP (LAN) or by a 6-digit join code (online).
+## Join by IP (LAN) or by a 6-character room name (online).
 func join_game() -> String:
 	_save_settings()
 	if is_join_code(_address_edit.text):
 		if _busy:
 			return ""
 		_busy = true
-		_set_status("Looking for game %s..." % EosTransport.clean_code(_address_edit.text))
+		_set_status("Looking for room %s..." % OnlineRooms.clean_code(_address_edit.text))
 		_refresh()
 		var e: String = await session.join_async(_address_edit.text, _name_edit.text)
 		_busy = false
@@ -367,9 +400,7 @@ func start_game() -> void:
 		return
 	var e: Dictionary = _holes[maxi(_hole_pick.selected, 0)]
 	# Every match plays in rounds: everyone putts at once, then the hole's
-	# enemies act (Casey's player phase / enemy phase). The turn-based
-	# TurnManager mode is still in NetSession (tests use it) but not offered.
-	session.combat_mode = true
+	# enemies act (Casey's player phase / enemy phase).
 	if e.has("run"):
 		# A run: hearts carry across 9 holes that get harder. The RunDirector
 		# makes each hole and starts its match (NetSession.start_match).
@@ -415,6 +446,8 @@ func _cmdline_shortcuts() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--name="):
 			_name_edit.text = arg.trim_prefix("--name=")
+		elif arg.begins_with("--room="):
+			_room_edit.text = arg.trim_prefix("--room=").to_upper()
 	if session.active:
 		return
 	for arg in OS.get_cmdline_user_args():
