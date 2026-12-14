@@ -723,9 +723,10 @@ func _snap_turn(angle: float) -> void:
 ## same swing in Walkabout sends the ball much further and harder. 1.5 now: the
 ## ball leaves at one and a half times the head's speed, about what a real
 ## putter gives a ball. GUESS (no head speeds could be measured from the
-## Walkabout clips). The 12 m/s cap now takes a ~8.5 m/s swing. Desktop's
-## mouse swing is unchanged.
-const VR_POWER_SCALE := 1.5
+## Walkabout clips). Casey the same day: 1.5 is a big first step, try 1.2.
+## The 12 m/s cap now takes a ~10.5 m/s swing. Desktop's mouse swing is
+## unchanged.
+const VR_POWER_SCALE := 1.2
 
 
 ## Ball speed from putter head speed (m/s), before the VR speed cap.
