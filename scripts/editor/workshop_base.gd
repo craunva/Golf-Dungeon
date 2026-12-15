@@ -297,6 +297,7 @@ static var course_wanted := false
 var _course_others: Array = []      # the chapter's other holes, placed
 var _course_pads_sig := 0
 var _course_timer: Timer
+var _notes_at := 0.0                # table scale the course's notes were last sized for
 ## The hole's chapter slot: {chapter, slot, xf (hole to course space),
 ## terrace} or {} (ChapterDef.owning; xf and terrace only with a course).
 var slot_info := {}
@@ -437,9 +438,18 @@ func show_course(on: bool) -> bool:
 	course_view.transform = (slot_info.xf as Transform3D).affine_inverse()
 	course_view.show_notes_for(hole_number())
 	content.add_child(course_view)
+	course_view.rebuilt.connect(_size_notes)
+	_size_notes()
 	_set_status("Showing %s round hole %d" % [Scenery.display_name(def.course), hole_number()])
 	_refresh_course_button()
 	return true
+
+
+## The course's design notes, readable at any zoom of the bench.
+func _size_notes() -> void:
+	_notes_at = table_scale()
+	if course_view:
+		Course.size_labels(course_view.find_children("*", "Label3D", true, false), 0.0005, _notes_at)
 
 
 ## The pads of the chapter's holes, this one as it is now.

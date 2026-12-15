@@ -159,6 +159,14 @@ func show_notes_for(number: int) -> void:
 	_filter_labels()
 
 
+## Keep fixed-size labels the same size to the eye when their model is scaled
+## down: Godot multiplies a fixed-size label by its node's scale, so on a
+## tabletop model (VR map, builder bench) they were too small to see.
+static func size_labels(labels: Array, pixel: float, model_scale: float) -> void:
+	for l in labels:
+		(l as Label3D).pixel_size = pixel / maxf(model_scale, 0.0001)
+
+
 func _filter_labels() -> void:
 	var node := get_node_or_null(BUILT)
 	if node == null:

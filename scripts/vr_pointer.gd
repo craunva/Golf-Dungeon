@@ -46,6 +46,7 @@ func _ready() -> void:
 	mat.albedo_color = RAY_COLOR
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color.a = 0.7
+	mat.render_priority = VRPanel.PANEL_PRIORITY + 1   # ray and dot show over the panel
 	var box := BoxMesh.new()
 	box.size = Vector3(0.003, 0.003, 1.0)
 	_ray = MeshInstance3D.new()

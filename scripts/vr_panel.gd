@@ -13,6 +13,7 @@ const UI_LAYER := 1 << 19        # physics layer 20
 ## The UI is laid out at `logical_size` and drawn this many times larger, so
 ## text stays sharp in the headset while sizes match the desktop menu.
 const UI_SCALE := 2.0
+const PANEL_PRIORITY := 20
 
 var viewport: SubViewport
 ## Put the menu's Controls in here; it is `logical_size` big.
@@ -63,6 +64,9 @@ func _build() -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_texture = viewport.get_texture()
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	# Over guides that ignore depth (the builder's terrace edge, map labels),
+	# which showed through the wrist panel (2026-12-15).
+	mat.render_priority = PANEL_PRIORITY
 	mesh.material_override = mat
 	add_child(mesh)
 

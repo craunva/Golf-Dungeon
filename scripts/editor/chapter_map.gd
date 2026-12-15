@@ -260,6 +260,7 @@ func _build_holes() -> void:
 		_holders.append(holder)
 		_labels.append(label)
 		_place_holder(k, arr.entries[k].offset, int(arr.entries[k].rot))
+	_size_labels()
 
 
 func _place_holder(k: int, off: Vector3i, rot: int) -> void:
@@ -285,8 +286,8 @@ func _build_course() -> void:
 	course_node.pads = _pads()
 	course_node.show_notes_for(_notes_number())
 	content.add_child(course_node)
-	_small_notes()
-	course_node.rebuilt.connect(_small_notes)
+	_size_labels()
+	course_node.rebuilt.connect(_size_labels)
 
 
 func _pads() -> Array:
@@ -301,10 +302,16 @@ func _update_course() -> void:
 		course_node.rebuild_soon(_pads())
 
 
-## Design notes at half size, so they stay off each other on the map.
-func _small_notes() -> void:
-	for l in course_node.find_children("*", "Label3D", true, false):
-		(l as Label3D).pixel_size = 0.0008
+var _labels_at := 0.0               # table scale the labels were last sized for
+
+
+## Hole numbers and design notes, sized for the map's zoom (smaller notes, so
+## they stay off each other).
+func _size_labels() -> void:
+	_labels_at = table.scale.x
+	Course.size_labels(_labels, 0.0008 if is_vr else 0.001, _labels_at)
+	if course_node:
+		Course.size_labels(course_node.find_children("*", "Label3D", true, false), 0.0005 if is_vr else 0.0008, _labels_at)
 
 
 func _notes_number() -> int:
@@ -739,9 +746,9 @@ func _build_ui() -> void:
 	panel.size = PANEL_SIZE
 	_ui = panel
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
+	col.add_theme_constant_override("separation", 6)
 	panel.add_child(col)
-	col.add_child(UIStyle.label("Chapter map", 28, UIStyle.GOLD))
+	col.add_child(UIStyle.label("Chapter map", 22, UIStyle.GOLD))
 	var crow := HBoxContainer.new()
 	crow.add_child(_button("<", func(): _step_chapter(-1), 20, 40))
 	_title = UIStyle.label("", 18)
@@ -779,13 +786,18 @@ func _build_ui() -> void:
 	_notes_button = view[1]
 	col.add_child(UIStyle.label("Problems", 15, UIStyle.MUTED))
 	_problems = UIStyle.label("", 14, UIStyle.TEXT, true)
-	_problems.custom_minimum_size = Vector2(0, 70)
-	col.add_child(_problems)
+	_problems.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Takes the height that is left and scrolls when there are many, so the
+	# buttons under it always stay on the panel.
+	var pscroll := ScrollContainer.new()
+	pscroll.name = "Problems"
+	pscroll.custom_minimum_size = Vector2(0, 60)
+	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pscroll.add_child(_problems)
+	col.add_child(pscroll)
 	_status = UIStyle.label("", 14, UIStyle.MUTED, true)
 	col.add_child(_status)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(spacer)
 	_row(col, [["Hole builder", func(): guard_unsaved(exit_to.bind(WORKSHOP_SCENE))], ["Main menu", func(): guard_unsaved(exit_to.bind(MENU_SCENE))]])
 	# Shown instead of the buttons while asking about unsaved changes.
 	_main_col = col
@@ -935,6 +947,8 @@ func _place_camera() -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_equal_approx(table.scale.x, _labels_at):
+		_size_labels()
 	if is_vr or desk_camera == null:
 		return
 	var v := Vector2.ZERO

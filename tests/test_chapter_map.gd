@@ -134,6 +134,30 @@ func _test_vr() -> void:
 	cm.fake_input = {}
 	await physics_frame
 	_check(int(cm.arr.entries[2].rot) == 3, "VR: stick right turns it a quarter clockwise")
+	# The whole panel is on the wrist (VR can't scroll it), also with a long
+	# problem list (2026-12-15: the bottom buttons were cut off).
+	var lines: Array = []
+	for i in 12:
+		lines.append("• Holes %d and %d are in each other's way and more words to wrap the line" % [i, i + 1])
+	cm._problems.text = "\n".join(lines)
+	cm._set_status("A status line that is long enough to need two whole lines on the wrist panel")
+	for i in 3:
+		await process_frame
+	var need: Vector2 = cm._ui.get_combined_minimum_size()
+	_check(need.x <= ChapterMap.PANEL_SIZE.x and need.y <= ChapterMap.PANEL_SIZE.y, "VR: every button stays on the panel with twelve problems (needs %s)" % need)
+	# Hole numbers and notes were scaled away with the table model.
+	var seen := func() -> bool:
+		var all: Array = cm._labels + cm.course_node.find_children("*", "Label3D", true, false)
+		return all.size() > 9 and all.all(func(l): return l.pixel_size * l.global_basis.get_scale().x > 0.0004 and l.pixel_size * l.global_basis.get_scale().x < 0.0012)
+	var first: bool = seen.call()
+	cm.table.scale *= 3.0
+	for i in 2:
+		await process_frame
+	_check(first and seen.call(), "VR: hole numbers and notes keep a readable size at any zoom")
+	var ray_p: int = (cm.pointer._ray.material_override as Material).render_priority
+	var dot_p: int = (cm.pointer._dot.material_override as Material).render_priority
+	var panel_p: int = (cm.palette.mesh.material_override as Material).render_priority
+	_check(panel_p > 5 and ray_p > panel_p and dot_p > panel_p, "VR: the panel covers the builder's guides, the pointer shows over the panel")
 	ChapterMap.force_vr = false
 	cm.queue_free()
 	ChapterMap.session = {}

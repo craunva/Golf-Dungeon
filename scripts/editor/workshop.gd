@@ -530,6 +530,8 @@ func _floor_k(k: int, xz: Vector2, scs: Array[Sculpt], lay: HoleLayout) -> float
 
 
 func _process(delta: float) -> void:
+	if course_view and not is_equal_approx(table_scale(), _notes_at):
+		_size_notes()
 	if is_vr or desk_camera == null:
 		return
 	_desk_keys_pan(delta)
