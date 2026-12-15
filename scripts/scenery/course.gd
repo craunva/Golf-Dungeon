@@ -810,7 +810,7 @@ class _Builder extends PaletteMesher:
 			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
 		_door(s, r)
 
-	const LOOP_DOOR_W := 5.2      # the single wide doorway (m)
+	const LOOP_DOOR_W := 2.6      # the single doorway: a 2 m hole lane and its rails (m)
 	const LOOP_DOOR_H := 2.0
 
 	## A hollow grass dome over a flat floor, open at the front (-Z) in one wide

@@ -11,7 +11,7 @@ Writes into assets/blender/, each in its own frame (Godot coordinates, front
         ground, the opening 1.8 m wide and 2.1 m high.
   course_slab_a / _b     an upright passage slab, 1 m tall (course.gd scales
         it to the cut's height), 0.4 m thick, 1.15 m along z.
-  course_loop_door       the loop mound's single wide doorway (5.2 m, 2.0 m
+  course_loop_door       the loop mound's single doorway (2.6 m wide, 2.0 m
         high), open behind (the hole runs on inside).
   course_wall_a / _b     a 1.65 m run of the boss chamber's dry-stone wall,
         big rough blocks, 1.6 m high (course.gd scales the height).
@@ -102,13 +102,14 @@ def course_slab(name, lean):
 
 def course_loop_door():
     """The doorway into the small mound a hole goes into and back out of
-    (Casey, 2026-12-15: one single wide door, no middle post): two jambs and
-    one long capstone, 5.2 m wide, 2.0 m high, open behind."""
+    (Casey, 2026-12-15: one door, no middle post, not too wide): two jambs
+    and one capstone, 2.6 m wide (a 2 m hole lane and its rails), 2.0 m
+    high, open behind."""
     p = Piece("course_loop_door")
-    half = 2.6
+    half = 1.3
     for s in (-1, 1):
         block(p, (s * (half + 0.25), -0.05, 0.0), (0.75, 2.4, 0.9), rng.choice([1, 2]), yaw=rng.uniform(-0.05, 0.05))
-    block(p, (0.0, 2.25, 0.02), (6.7, 0.65, 1.1), 1, moss=True, rough=0.05, taper=0.08)
+    block(p, (0.0, 2.25, 0.02), (4.1, 0.65, 1.1), 1, moss=True, rough=0.05, taper=0.08)
     return p.finish()
 
 
