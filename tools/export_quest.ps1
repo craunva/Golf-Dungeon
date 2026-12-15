@@ -40,7 +40,7 @@ if (-not $NoBuild) {
 
 	Write-Host "Copying project to $src ..."
 	# /MIR keeps the copy's .godot import cache between builds, so only changed files reimport.
-	robocopy $root $src /MIR /NFL /NDL /NJH /NJS /NP /XD (Join-Path $root "builds") (Join-Path $root ".git") (Join-Path $root "addons\godot_ai") (Join-Path $root "addons\godot_mcp") (Join-Path $root "tests") (Join-Path $root "tools") (Join-Path $root "docs") (Join-Path $root "android") /XF "*.tmp" | Out-Null
+	robocopy $root $src /MIR /NFL /NDL /NJH /NJS /NP /XD (Join-Path $root "builds") (Join-Path $root ".git") (Join-Path $root "addons\godot_ai") (Join-Path $root "addons\godot_mcp") (Join-Path $root "tests") (Join-Path $root "tools") (Join-Path $root "docs") (Join-Path $root "android") (Join-Path $src "android") /XF "*.tmp" | Out-Null
 	if ($LASTEXITCODE -ge 8) { Stop-Build "robocopy failed ($LASTEXITCODE)" }
 
 	# Strip godot_ai from the copy's project.godot: its autoload and its editor plugin entry.
@@ -57,7 +57,8 @@ if (-not $NoBuild) {
 
 	Write-Host "Importing ..."
 	& $godot --headless --path $src --import 2>&1 | ForEach-Object { "$_" } | Out-File -Encoding utf8 $log
-	if (-not (Test-Path (Join-Path $src "android\build"))) {
+	if (-not (Test-Path (Join-Path $src "android\build\build.gradle"))) {
+		Remove-Item -Recurse -Force (Join-Path $src "android") -ErrorAction SilentlyContinue
 		# What Project > Install Android Build Template does: unpack android_source.zip into
 		# android/build, hide it from the importer and stamp the template version.
 		Write-Host "Installing the Android build template ..."
@@ -67,6 +68,55 @@ if (-not $NoBuild) {
 		Expand-Archive $zip -DestinationPath (Join-Path $src "android\build") -Force
 		Set-Content -NoNewline -Encoding ascii (Join-Path $src "android\build\.gdignore") ""
 		Set-Content -NoNewline -Encoding ascii (Join-Path $src "android\.build_version") (Get-Content (Join-Path $templates "version.txt") -Raw).Trim()
+	}
+
+	# Epic Online Services on Android (the EOSG README's manual steps; its export plugin only
+	# handles desktop): the EOS SDK aar and the androidx libraries it needs, the login scheme
+	# built from the client id, and loading + initialising libEOSSDK.so before Godot starts.
+	$gradle = Join-Path $src "android\build\build.gradle"
+	$g = Get-Content $gradle -Raw
+	$clientId = ""
+	$cred = Join-Path $src "eos_credentials.cfg"
+	if (Test-Path $cred) {
+		$m = Select-String -Path $cred -Pattern '^\s*client_id\s*=\s*"([^"]*)"' | Select-Object -First 1
+		if ($m) { $clientId = $m.Matches[0].Groups[1].Value }
+	}
+	if (-not $clientId) { Write-Host "WARNING: no client_id in eos_credentials.cfg, online play won't sign in" }
+	if ($g -notmatch "EOS SDK dependencies") {
+		$deps = @"
+dependencies {
+    // EOS SDK dependencies (export_quest.ps1)
+    implementation 'androidx.appcompat:appcompat:1.5.1'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'androidx.security:security-crypto:1.0.0'
+    implementation 'androidx.browser:browser:1.4.0'
+    implementation 'androidx.webkit:webkit:1.7.0'
+    implementation files('../../addons/epic-online-services-godot/bin/android/eossdk-StaticSTDC-release.aar')
+
+"@
+		$g = ([regex]'(?m)^dependencies \{\r?\n').Replace($g, $deps.Replace("`r`n", "`n"), 1)
+		$g = $g.Replace("        missingDimensionStrategy 'products', 'template'", "        missingDimensionStrategy 'products', 'template'`n`n        // EOS login scheme (export_quest.ps1)`n        resValue('string', 'eos_login_protocol_scheme', 'eos.' + 'EOS_CLIENT_ID'.toLowerCase())")
+	}
+	if ($g -notmatch "coreLibraryDesugaringEnabled") {
+		# The EOS aar needs core library desugaring (its AAR metadata check fails the build otherwise).
+		$g = $g.Replace("        targetCompatibility versions.javaVersion`n    }", "        targetCompatibility versions.javaVersion`n        coreLibraryDesugaringEnabled true`n    }")
+		$g = $g.Replace("        targetCompatibility versions.javaVersion`r`n    }", "        targetCompatibility versions.javaVersion`r`n        coreLibraryDesugaringEnabled true`r`n    }")
+		$g = $g.Replace("    // EOS SDK dependencies (export_quest.ps1)", "    // EOS SDK dependencies (export_quest.ps1)`n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'")
+		if (-not ($g.Contains("coreLibraryDesugaringEnabled true") -and $g.Contains("desugar_jdk_libs"))) { Stop-Build "could not enable desugaring in build.gradle" }
+	}
+	$g = $g -replace "'eos\.' \+ '[^']*'\.toLowerCase\(\)", ("'eos.' + '" + $clientId + "'.toLowerCase()")
+	[IO.File]::WriteAllText($gradle, $g)
+	if (-not ($g.Contains("eossdk-StaticSTDC-release.aar") -and $g.Contains("eos_login_protocol_scheme"))) { Stop-Build "could not patch build.gradle for EOS" }
+
+	$app = Join-Path $src "android\build\src\main\java\com\godot\game\GodotApp.java"
+	$j = Get-Content $app -Raw
+	if ($j -notmatch "EOSSDK") {
+		$j = $j.Replace("import org.godotengine.godot.GodotActivity;", "import org.godotengine.godot.GodotActivity;`nimport com.epicgames.mobile.eossdk.EOSSDK;")
+		$j = $j.Replace("public class GodotApp extends GodotActivity {`n	static {", "public class GodotApp extends GodotActivity {`n	static {`n		System.loadLibrary(`"EOSSDK`");")
+		$j = $j.Replace("public class GodotApp extends GodotActivity {`r`n	static {", "public class GodotApp extends GodotActivity {`r`n	static {`r`n		System.loadLibrary(`"EOSSDK`");")
+		$j = ([regex]'EdgeToEdge\.enable\(this\);').Replace($j, "EdgeToEdge.enable(this);`n		EOSSDK.init(this);", 1)
+		[IO.File]::WriteAllText($app, $j)
+		if (-not ($j.Contains('System.loadLibrary("EOSSDK")') -and $j.Contains("EOSSDK.init(this)"))) { Stop-Build "could not patch GodotApp.java for EOS" }
 	}
 	Write-Host "Exporting (first Gradle build downloads dependencies and takes a few minutes) ..."
 	if (Test-Path $apk) { Remove-Item $apk }
