@@ -1283,6 +1283,9 @@ class _Walk:
 	func _bank_room(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
 		var e: int = [0, 2][rng.randi() % 2]
 		var g := _grid(cell, from, h, 3, 3, e)
+		if g.is_empty():   # try entering from the other side
+			e = 2 - e
+			g = _grid(cell, from, h, 3, 3, e)
 		if g.is_empty():
 			return {}
 		_lay_room(g, level)
@@ -1296,9 +1299,16 @@ class _Walk:
 		return {"cell": last + g.fv, "from": last, "heading": h, "level": level, "cells": 3}
 
 	## 3x3 with a curved wall in the middle, its round side to the door: ride
-	## round it either way.
+	## round it either way. Entered in the middle if it fits, else from a side
+	## column (it was middle only and often did not fit, so curved rooms were
+	## rare even when weighted up).
 	func _curve_room(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
-		var g := _grid(cell, from, h, 3, 3, 1)
+		var g := {}
+		var entries := [1, 0, 2] if rng.randf() < 0.5 else [1, 2, 0]
+		for e in entries:
+			g = _grid(cell, from, h, 3, 3, e)
+			if not g.is_empty():
+				break
 		if g.is_empty():
 			return {}
 		_lay_room(g, level)
@@ -1321,7 +1331,16 @@ class _Walk:
 	## Casey, 2026-12-13), often banked like a bobsled run: a banked curved
 	## wall laid over the tile's rail. In ahead, out to the side.
 	func _bobsled(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
-		var side: String = HoleGenerator.TURN_LEFT[h] if rng.randf() < 0.5 else HoleGenerator.TURN_RIGHT[h]
+		var sides := [HoleGenerator.TURN_LEFT[h], HoleGenerator.TURN_RIGHT[h]]
+		if rng.randf() < 0.5:
+			sides.reverse()
+		for side in sides:   # the picked turn, else the other way
+			var res := _bobsled_turn(cell, from, h, level, side)
+			if not res.is_empty():
+				return res
+		return {}
+
+	func _bobsled_turn(cell: Vector2i, from: Vector2i, h: String, level: int, side: String) -> Dictionary:
 		var def := TileCatalog.get_def("bend")
 		for r in [0, 90, 180, 270]:
 			var entry := {}
@@ -1369,8 +1388,14 @@ class _Walk:
 	## dips and bowls. Never the cell you come in on.
 	func _bumpy_room(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
 		var d := rng.randi_range(2, 3)
-		var entry := rng.randi_range(0, 2)
-		var g := _grid(cell, from, h, 3, d, entry)
+		var first := rng.randi_range(0, 2)
+		var entry := first
+		var g := {}
+		for i in 3:   # the picked entry column, then the others
+			entry = (first + i) % 3
+			g = _grid(cell, from, h, 3, d, entry)
+			if not g.is_empty():
+				break
 		if g.is_empty():
 			return {}
 		var keys: Array = g.cells.keys().filter(func(k): return k != Vector2i(entry, 0))
