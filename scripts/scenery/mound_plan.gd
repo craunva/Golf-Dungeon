@@ -66,6 +66,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int, ran
 	var top := -INF
 	var tees: Array = []
 	var mids := {}
+	var cuts: Array = []      # cups and pipe mouths: the floor leaves them open
 	for k in group:
 		var h: HoleData = layout.hole(k)
 		var bottom := h.min_floor_y() - HoleBuilder.BASE_THICKNESS
@@ -73,6 +74,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int, ran
 		top = maxf(top, max_floor_y(h))
 		var sum := Vector3.ZERO
 		var lay := HoleLayout.new(h)
+		cuts.append_array(HoleBuilder._cut_spots(h, lay))
 		for c in layout.placements[k].cells:
 			hole_cells[c] = [bottom, k, minf(h.min_floor_y(), lowest_in_cell(lay, c))]
 			green_lo = minf(green_lo, float(hole_cells[c][2]))
@@ -110,7 +112,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int, ran
 		"kind": "mound", "id": "mound%d" % group[0], "holes": group.duplicate(), "seed": seed_value,
 		"theme": THEMES[theme_i],
 		"room": _sorted(room.keys()), "shell": _sorted(shell.keys()),
-		"plinths": _plinths(hole_cells), "walks": walks, "tees": tees, "mids": mids,
+		"plinths": _plinths(hole_cells), "walks": walks, "tees": tees, "mids": mids, "cuts": cuts,
 		"floor_y": floor_y, "ceil_y": top + HEADROOM, "exit_y": layout.hole(group[-1]).cup.y,
 		"ground_level": ground_level,
 		"ground_y": ground_level * TileCatalog.STEP - SINK,

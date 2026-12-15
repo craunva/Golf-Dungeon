@@ -294,6 +294,109 @@ func glow_quad(pts: Array, col: Color) -> void:
 	glow_tris += 2
 
 
+## Half-width of the square left out of scenery ground under a cup or pipe
+## mouth: wider than the cup (so the earth never caps it), narrower than the
+## cup's dark bottom plate (so nothing shows through past it).
+const CUP_GAP := HoleBuilder.CUP_RADIUS + 0.03
+
+
+## A ground quad split round cups: `pts` are the corners (x0,z0), (x1,z0),
+## (x1,z1), (x0,z1) of an axis-aligned square; `cuts` are cup centres.
+## Returns the quads (same corner order, heights bilinear, so the outer edges
+## match the whole quad's) that cover it with a CUP_GAP square left open at
+## each cut that lies in it and would sit lower than the ground (a cup above
+## the ground, on a bridge, keeps it whole). [pts] when nothing is cut.
+static func cut_quad(pts: Array, cuts: Array) -> Array:
+	var a: Vector3 = pts[0]
+	var c: Vector3 = pts[2]
+	var x0 := minf(a.x, c.x)
+	var x1 := maxf(a.x, c.x)
+	var z0 := minf(a.z, c.z)
+	var z1 := maxf(a.z, c.z)
+	var hy := func(x: float, z: float) -> float:
+		var u := (x - a.x) / (c.x - a.x)
+		var v := (z - a.z) / (c.z - a.z)
+		return lerpf(lerpf((pts[0] as Vector3).y, (pts[1] as Vector3).y, u), lerpf((pts[3] as Vector3).y, (pts[2] as Vector3).y, u), v)
+	var gaps: Array = []
+	for q: Vector3 in cuts:
+		if q.x + CUP_GAP <= x0 or q.x - CUP_GAP >= x1 or q.z + CUP_GAP <= z0 or q.z - CUP_GAP >= z1:
+			continue
+		var g := float(hy.call(clampf(q.x, x0, x1), clampf(q.z, z0, z1)))
+		if g < q.y - HoleBuilder.CUP_DEPTH - 0.05:
+			continue
+		gaps.append(Rect2(q.x - CUP_GAP, q.z - CUP_GAP, CUP_GAP * 2.0, CUP_GAP * 2.0))
+	if gaps.is_empty():
+		return [pts]
+	var xs := [x0, x1]
+	var zs := [z0, z1]
+	for r: Rect2 in gaps:
+		for x in [r.position.x, r.end.x]:
+			if x > x0 and x < x1 and not xs.has(x):
+				xs.append(x)
+		for z in [r.position.y, r.end.y]:
+			if z > z0 and z < z1 and not zs.has(z):
+				zs.append(z)
+	xs.sort()
+	zs.sort()
+	var out: Array = []
+	for i in xs.size() - 1:
+		for j in zs.size() - 1:
+			var mid := Vector2((xs[i] + xs[i + 1]) / 2.0, (zs[j] + zs[j + 1]) / 2.0)
+			var open := false
+			for r: Rect2 in gaps:
+				open = open or r.has_point(mid)
+			if open:
+				continue
+			var sx: Array = [xs[i], xs[i + 1], xs[i + 1], xs[i]]
+			var sz: Array = [zs[j], zs[j], zs[j + 1], zs[j + 1]]
+			# Keep the winding of the corners given.
+			if a.x > c.x:
+				sx = [xs[i + 1], xs[i], xs[i], xs[i + 1]]
+			if a.z > c.z:
+				sz = [zs[j + 1], zs[j + 1], zs[j], zs[j]]
+			var q: Array = []
+			for k in 4:
+				q.append(Vector3(sx[k], hy.call(sx[k], sz[k]), sz[k]))
+			out.append(q)
+	return out
+
+
+## Whether any triangle of built `arrays` (commit's "main") passes over
+## (x, z) between heights `lo` and `hi` (tests: nothing caps a cup).
+static func covers(arrays: Array, x: float, z: float, lo: float, hi: float) -> bool:
+	if arrays.is_empty():
+		return false
+	var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx = arrays[Mesh.ARRAY_INDEX]
+	var n: int = (idx as PackedInt32Array).size() if idx != null else v.size()
+	var p := Vector2(x, z)
+	for t in range(0, n, 3):
+		var a := v[idx[t]] if idx != null else v[t]
+		var b := v[idx[t + 1]] if idx != null else v[t + 1]
+		var c := v[idx[t + 2]] if idx != null else v[t + 2]
+		if minf(a.y, minf(b.y, c.y)) > hi or maxf(a.y, maxf(b.y, c.y)) < lo:
+			continue
+		if minf(a.x, minf(b.x, c.x)) > x or maxf(a.x, maxf(b.x, c.x)) < x \
+				or minf(a.z, minf(b.z, c.z)) > z or maxf(a.z, maxf(b.z, c.z)) < z:
+			continue
+		var bc := Geometry2D.point_is_inside_triangle(p, Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z))
+		if not bc:
+			continue
+		# Height of the face at p (barycentric).
+		var v0 := Vector2(b.x - a.x, b.z - a.z)
+		var v1 := Vector2(c.x - a.x, c.z - a.z)
+		var v2 := p - Vector2(a.x, a.z)
+		var den := v0.x * v1.y - v1.x * v0.y
+		if absf(den) < 1e-9:
+			continue
+		var s := (v2.x * v1.y - v1.x * v2.y) / den
+		var u := (v0.x * v2.y - v2.x * v0.y) / den
+		var y := a.y + s * (b.y - a.y) + u * (c.y - a.y)
+		if y >= lo and y <= hi:
+			return true
+	return false
+
+
 ## The built surfaces as plain arrays (thread-safe): {main, glow, tris, glow_tris}.
 func commit() -> Dictionary:
 	var out := {"tris": tris, "glow_tris": glow_tris, "main": [], "glow": []}

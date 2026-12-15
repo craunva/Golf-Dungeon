@@ -1093,9 +1093,11 @@ func _floor() -> void:
 		var x0 := c.x * 2.0 - 1.0
 		var z0 := c.y * 2.0 - 1.0
 		if hole_cells.has(c):
-			# Under the green: one quad, it only shows round the tiles' edges.
-			face([Vector3(x0, y, z0), Vector3(x0 + 2.0, y, z0), Vector3(x0 + 2.0, y, z0 + 2.0), Vector3(x0, y, z0 + 2.0)],
-					Vector3.UP, "earth", 2, 0.35)
+			# Under the green: one quad, it only shows round the tiles' edges
+			# and down the cups, so it leaves the cups open (Casey, 2026-12-15).
+			for q in cut_quad([Vector3(x0, y, z0), Vector3(x0 + 2.0, y, z0), Vector3(x0 + 2.0, y, z0 + 2.0), Vector3(x0, y, z0 + 2.0)],
+					plan.get("cuts", [])):
+				face(q, Vector3.UP, "earth", 2, 0.35)
 			continue
 		for i in 4:
 			for j in 4:

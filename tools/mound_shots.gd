@@ -80,6 +80,13 @@ func _run() -> void:
 		await _wait(0.5)
 		await _shot(out + "runestone%d.png" % ri, "runestone %d" % ri)
 		ri += 1
+	# Down into each cup in the mound (the floor must not cap it).
+	for k in m.holes:
+		var cup: Vector3 = layout.hole(int(k)).cup
+		cam.global_position = cup + Vector3(0.22, 0.32, 0.22)
+		cam.look_at(cup + Vector3(0, -0.06, 0))
+		await _wait(0.3)
+		await _shot(out + "cup%d.png" % (int(k) + 1), "down into hole %d's cup" % (int(k) + 1))
 	# High inside (as the overhead camera might be).
 	cam.global_position = mid + Vector3(0, float(m.ceil_y) - fy - 1.6, 6.0)
 	cam.look_at(mid)

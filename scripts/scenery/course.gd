@@ -173,7 +173,8 @@ static func pads_from(holes: Array) -> Array:
 	for h in holes:
 		if h == null:
 			continue
-		out.append({"cells": ChapterLayout.footprint(h), "y": (h as HoleData).min_floor_y()})
+		out.append({"cells": ChapterLayout.footprint(h), "y": (h as HoleData).min_floor_y(),
+				"cuts": HoleBuilder._cut_spots(h, HoleLayout.new(h))})
 	return out
 
 
@@ -278,6 +279,7 @@ class _Builder extends PaletteMesher:
 	var water_samples: Array = []        # [Vector3] along the stream
 	var _pad_y := {}                     # corner Vector2i (odd metres / 2) -> y
 	var _pad_cells := {}                 # cell -> y
+	var _cuts := {}                      # grid square Vector2i -> [cup centres] left open
 	var _keep := {}                      # cell -> true
 	var _stream: PackedVector2Array
 	var _wl := PackedFloat32Array()      # water level per stream sample
@@ -295,6 +297,16 @@ class _Builder extends PaletteMesher:
 		for pad in o.get("pads", []):
 			for c: Vector2i in pad.cells:
 				_pad_cells[c] = minf(float(_pad_cells.get(c, INF)), float(pad.y))
+			# Cups and pipe mouths: the ground under a green leaves them open
+			# (it sits 3 cm under the felt, the cup is 10 cm deep).
+			for q: Vector3 in pad.get("cuts", []):
+				for sx in [floori((q.x - PaletteMesher.CUP_GAP - x0) / 2.0), floori((q.x + PaletteMesher.CUP_GAP - x0) / 2.0)]:
+					for sz in [floori((q.z - PaletteMesher.CUP_GAP - z0) / 2.0), floori((q.z + PaletteMesher.CUP_GAP - z0) / 2.0)]:
+						var k := Vector2i(sx, sz)
+						if not _cuts.has(k):
+							_cuts[k] = []
+						if not (_cuts[k] as Array).has(q):
+							_cuts[k].append(q)
 		for c in o.get("keep_out", []):
 			_keep[c] = true
 		_stream = p.get("stream", PackedVector2Array())
@@ -509,6 +521,16 @@ class _Builder extends PaletteMesher:
 		for iz in nz - 1:
 			for ix in nx - 1:
 				var p := [_v(ix, iz), _v(ix + 1, iz), _v(ix + 1, iz + 1), _v(ix, iz + 1)]
+				var pieces: Array = cut_quad(p, _cuts[Vector2i(ix, iz)]) if _cuts.has(Vector2i(ix, iz)) else []
+				if pieces.size() > 1:
+					# A cup over this square: the looks leave it open, the walk floor stays whole.
+					for tri in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]:
+						floor_faces.append_array(PackedVector3Array([tri[0], tri[2], tri[1]]))
+					for q in pieces:
+						for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]:
+							var nn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
+							face(tri, -nn if nn.y < 0 else nn, "moss", 1)
+					continue
 				for tri in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]:
 					var a: Vector3 = tri[0]
 					var b: Vector3 = tri[1]

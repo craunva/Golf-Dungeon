@@ -141,6 +141,12 @@ func _test_build(layout: ChapterLayout) -> void:
 				boxed = true
 		level = level and boxed
 	_check(level, "the floor and its walk collision are level with every hole's green")
+	# Casey (2026-12-15): the earth 3 cm under the greens capped the cups.
+	var open := true
+	for q: Vector3 in m.cuts:
+		for o: Vector2 in [Vector2.ZERO, Vector2(0.06, 0), Vector2(0, -0.06), Vector2(-0.05, 0.05)]:
+			open = open and not PaletteMesher.covers(b.main, q.x + o.x, q.z + o.y, q.y - HoleBuilder.CUP_DEPTH + 0.005, q.y - 0.002)
+	_check(open and (m.cuts as Array).size() >= (m.holes as Array).size(), "the floor leaves every cup open (%d cups)" % (m.cuts as Array).size())
 	# A shaped dip goes below its tile's level: the earth under it drops too.
 	var dh := HoleData.new()
 	dh.tiles.append({"t": "dip", "x": 0, "y": 0, "z": 0, "r": 0})

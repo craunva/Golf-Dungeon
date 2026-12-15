@@ -1,7 +1,8 @@
 extends SceneTree
 ## Renders a chapter's course backdrop (Course) with its handcrafted holes
 ## where the arrangement puts them, for checking by eye: the arrival, a high
-## view, the stream crossing, the boss chamber and pier, the loop mound, and a top view.
+## view, the stream crossing, the boss chamber and pier, the loop mound, a top
+## view, and down into each cup.
 ##   godot --path . -s res://tools/course_shots.gd -- [--chapter=chapter_1] [--out=<prefix>] [--no-spots]
 ## Needs a window (not --headless).
 
@@ -60,6 +61,10 @@ func _run() -> void:
 		await _inspect(out, plan)
 		quit(0)
 		return
+	# Down into each hole's cup (the ground must not cap it).
+	for k in placed.size():
+		var cup: Vector3 = (placed[k] as HoleData).cup
+		await _shot(out + "cup%d.png" % (10 + k), cup + Vector3(0.22, 0.32, 0.22), cup + Vector3(0, -0.06, 0), 60)
 	await _shot(out + "arrival.png", ap - af * 2.0 + Vector3(0, 2.4, 0), ap + af * 30.0 + Vector3(0, -8, 0), 70)
 	await _shot(out + "high.png", Vector3(70, 45, -75), Vector3(10, 0, 5), 60)
 	await _shot(out + "stream.png", Vector3(40, 15, -8), Vector3(22, 6, 8), 62)

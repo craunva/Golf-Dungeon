@@ -69,6 +69,19 @@ func _run() -> void:
 					under = false
 					worst = "%s at (%.1f, %.1f): ground %.2f, floor %.2f" % [w.hole_name, x, z, g, w.min_floor_y()]
 	_check(under, "the ground stays under every green " + worst)
+	# Casey (2026-12-15): the ground 3 cm under a green capped its cups. It
+	# leaves every cup (and pipe mouth) open down to the cup's bottom.
+	var open := true
+	var n_cups := 0
+	var capped := ""
+	for pad in Course.pads_from(placed):
+		for q: Vector3 in pad.cuts:
+			n_cups += 1
+			for o: Vector2 in [Vector2.ZERO, Vector2(0.06, 0), Vector2(0, -0.06), Vector2(-0.05, 0.05)]:
+				if PaletteMesher.covers(built.main, q.x + o.x, q.z + o.y, q.y - HoleBuilder.CUP_DEPTH + 0.005, q.y - 0.002):
+					open = false
+					capped = "(capped at %.1f, %.1f)" % [q.x, q.z]
+	_check(open and n_cups >= 9, "no ground caps a cup: %d cups and pipe mouths open %s" % [n_cups, capped])
 	# Background land runs out to the horizon (Casey, 2026-12-15: not a diorama),
 	# with nothing hanging in the sky (the cloud river was taken out).
 	var verts: PackedVector3Array = (built.main as Array)[Mesh.ARRAY_VERTEX]
