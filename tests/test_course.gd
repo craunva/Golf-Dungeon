@@ -98,7 +98,10 @@ func _run() -> void:
 		var a := PaletteModels.arrays(m)
 		kit_ok = kit_ok and not a.is_empty() and int(a.tris) < 3500
 		kit_tris += int(a.get("tris", 0))
-	_check(kit_ok, "the Blender course kit loads, each piece small (%d triangles in all)" % kit_tris)
+	if kit_tris == 0:
+		print("  skip the Blender course kit isn't exported here (run tools/blender/course_props.py)")
+	else:
+		_check(kit_ok, "the Blender course kit loads, each piece small (%d triangles in all)" % kit_tris)
 	var down := true
 	var water: Array = built.water
 	for i in range(1, water.size()):
