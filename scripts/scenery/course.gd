@@ -442,7 +442,7 @@ class _Builder extends PaletteMesher:
 				var p: Vector3 = s.pos
 				var r := (s.size as Vector2).x / 2.0
 				var d := Vector2(x - p.x, z - p.z).length()
-				var w := 1.0 - smoothstep(r + 2.0, r + 9.0, d)
+				var w := 1.0 - smoothstep(r - 0.5, r + 3.5, d)
 				if w > 0.0:
 					h = lerpf(h, p.y - GROUND_SINK, w)
 		for s in plan.shapes:
@@ -900,48 +900,78 @@ class _Builder extends PaletteMesher:
 	## single doorway (Casey, 2026-12-15: no middle post). Inside is
 	## dark earth. No collision on the shell (the hole brings its own walls).
 	func _loop_mound(s: Dictionary, r: float) -> void:
+		# Shaped like the solid mounds (Casey, 2026-12-15: "less artificial"):
+		# the same dome profile, an uneven outline and surface, a skirt that
+		# sinks into the ground instead of a crisp edge, and the doorway set
+		# back at the end of a short stone-lined passage.
 		var p: Vector3 = s.pos
 		p.y -= GROUND_SINK
 		var hh := float(s.height)
 		var yaw := float(s.yaw)
 		var f := Vector3(-sin(yaw), 0, -cos(yaw))
 		var side := Vector3(cos(yaw), 0, -sin(yaw))
-		var sides := 24
-		var rings := 7
+		var sides := 32
 		var front := atan2(f.z, f.x)
-		var half_open := asin(clampf(LOOP_DOOR_W / 2.0 / r, 0.0, 1.0))
+		# Radius fraction per ring, foot to top; ring 0 is the buried skirt.
+		var ts: Array[float] = [1.22, 1.0, 0.86, 0.72, 0.58, 0.44, 0.28, 0.0]
+		var top := LOOP_DOOR_H + 0.85        # the lintel's top
+		var t_door := sqrt(maxf(0.0, 1.0 - pow(top / maxf(hh, top + 0.3), 1.0 / 0.9)))
+		var rd := r * t_door                  # where the doorway stands
+		var lane := LOOP_DOOR_W / 2.0 + 0.35  # passage half width
+		var seed_o := (p.x * 13.1 + p.z * 7.7)
 		var pt := func(i: int, j: int) -> Vector3:
-			var phi := PI / 2.0 * j / rings
 			var a := front + TAU * i / sides
-			var rr := r * cos(phi)
-			return p + Vector3(cos(a) * rr, hh * pow(sin(phi), 0.8), sin(a) * rr)
+			var t: float = ts[j]
+			var wob := 1.0 + noise.get_noise_2d(seed_o + cos(a) * 40.0, sin(a) * 40.0) * 0.16
+			var rr := r * t * (wob if t > 0.0 else 1.0)
+			var y := -0.45 if t > 1.0 else hh * pow(maxf(0.0, 1.0 - t * t), 0.9)
+			if t > 0.0 and t <= 1.0:
+				y += noise.get_noise_2d(seed_o + cos(a) * rr * 3.0, sin(a) * rr * 3.0) * 0.35 * t
+			return p + Vector3(cos(a) * rr, y, sin(a) * rr)
 		tint = _grass_tint
-		for j in rings:
+		for j in ts.size() - 1:
 			for i in sides:
 				var q0: Vector3 = pt.call(i, j)
 				var q1: Vector3 = pt.call(i + 1, j)
 				var q2: Vector3 = pt.call(i + 1, j + 1)
 				var q3: Vector3 = pt.call(i, j + 1)
-				var mid_a := TAU * (i + 0.5) / sides
-				var off := absf(wrapf(mid_a, -PI, PI))
-				if off < half_open + PI / sides and (q0.y + q3.y) / 2.0 - p.y < LOOP_DOOR_H + 0.3:
-					continue
 				var c := (q0 + q1 + q2 + q3) / 4.0
-				var n := (c - p).normalized()
-				var pts := [q0, q3, q2, q1] if j < rings - 1 else [q0, q3, q1]
+				# Leave out the passage: in front of the door, within the lane.
+				var rel := c - p
+				var u := rel.dot(f)
+				var v := absf(rel.dot(side))
+				if u > rd - 0.2 and v < lane + 0.5 and rel.y < top - 0.2:
+					continue
+				var n := (c - p - Vector3(0, -2.0, 0)).normalized()
+				var pts := [q0, q3, q2, q1] if j < ts.size() - 2 else [q0, q3, q1]
 				face(pts, n, "moss", 1)
-				# The inside, dark earth.
-				var inner := pts.duplicate()
-				inner.reverse()
-				face(inner, -n, "earth", 3)
+				if ts[j] <= 1.0:
+					var inner := pts.duplicate()
+					inner.reverse()
+					face(inner, -n, "earth", 3)
 		tint = Callable()
-		# The doorway: two jambs and a long lintel.
-		var d := p + f * (r * cos(asin(clampf(LOOP_DOOR_W / 2.0 / r, 0.0, 1.0))) - 0.2)
+		# The doorway at the end of the passage, at ground level.
+		var d := p + f * rd
+		d.y = p.y
 		var b := Basis(side, Vector3.UP, -f)
 		if not model(Transform3D(b, d + Vector3(0, -0.02, 0)), "course_loop_door"):
 			_loop_door_boxes(d, b, side)
-		_loop_kerb(s, p, r, front, half_open)
-		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 4.0, 5.0])
+		# Slabs lining the passage, stepping down with the mound to its foot.
+		var steps := int(ceilf((r * 1.05 - rd) / 1.15))
+		for i in steps:
+			var u := rd + 0.75 + i * 1.15
+			for k: float in [-1.0, 1.0]:
+				var q := p + f * u + side * k * (lane + 0.2)
+				var tt := u / r
+				var h := hh * pow(maxf(0.0, 1.0 - tt * tt), 0.9) + 0.25
+				if h < 0.35:
+					continue
+				var g := _g(q.x, q.z)
+				var slab := Transform3D(b.scaled_local(Vector3(1.6, h + 0.2, 1)), Vector3(q.x, g - 0.1, q.z))
+				if not model(slab, "course_slab_a" if (i + int(k > 0)) % 2 == 0 else "course_slab_b"):
+					box(Transform3D(b, Vector3(q.x, g + h / 2.0 - 0.1, q.z)), Vector3(0.6, h + 0.2, 1.15), "stone", 1)
+		_loop_kerb(s, p, r, front, asin(clampf((lane + 0.6) / r, 0.0, 1.0)))
+		_clear.append([Vector2(p.x, p.z) + Vector2(f.x, f.z) * (r + 4.0), 5.0])
 
 	func _loop_door_boxes(d: Vector3, b: Basis, side: Vector3) -> void:
 		for k: float in [-1.0, 1.0]:
