@@ -91,6 +91,14 @@ func _run() -> void:
 		for o: Vector2 in [Vector2(0, 0), Vector2(3, 3), Vector2(-4, 2), Vector2(2, -4)]:
 			flat = flat and absf(Course.ground_at(built, lp.x + o.x, lp.z + o.y) - lp.y) < 0.15
 	_check(flat, "one loop mound, hollow with a flat floor inside")
+	# The Blender kit (tools/blender/course_props.py) is there and small.
+	var kit_ok := true
+	var kit_tris := 0
+	for m in ["course_door", "course_slab_a", "course_slab_b", "course_loop_door", "course_wall_a", "course_wall_b", "course_wall_low", "course_jetty"]:
+		var a := PaletteModels.arrays(m)
+		kit_ok = kit_ok and not a.is_empty() and int(a.tris) < 3500
+		kit_tris += int(a.get("tris", 0))
+	_check(kit_ok, "the Blender course kit loads, each piece small (%d triangles in all)" % kit_tris)
 	var down := true
 	var water: Array = built.water
 	for i in range(1, water.size()):

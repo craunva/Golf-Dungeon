@@ -412,7 +412,7 @@ class _Builder extends PaletteMesher:
 			var u := (x - p.x) * -sin(yaw) + (z - p.z) * -cos(yaw)
 			var v := (x - p.x) * cos(yaw) + (z - p.z) * -sin(yaw)
 			var ud := _door_reach(s)
-			var cut := (1.0 - smoothstep(PASSAGE_HALF, PASSAGE_HALF + 0.6, absf(v))) * smoothstep(ud - 0.5, ud, u)
+			var cut := (1.0 - smoothstep(PASSAGE_HALF, PASSAGE_HALF + 0.6, absf(v))) * smoothstep(ud - 1.1, ud - 0.5, u)
 			h *= 1.0 - cut
 		return h
 
@@ -855,11 +855,19 @@ class _Builder extends PaletteMesher:
 		# The doorway: two jambs, the middle post between the lanes, a lintel.
 		var d := p + f * (r * cos(asin(clampf(LOOP_DOOR_W / 2.0 / r, 0.0, 1.0))) - 0.2)
 		var b := Basis(side, Vector3.UP, -f)
+		if not model(Transform3D(b, d + Vector3(0, -0.02, 0)), "course_loop_door"):
+			_loop_door_boxes(d, b, side)
+		_loop_kerb(s, p, r, front, half_open)
+		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 4.0, 5.0])
+
+	func _loop_door_boxes(d: Vector3, b: Basis, side: Vector3) -> void:
 		for k: float in [-1.0, 0.0, 1.0]:
 			var w := 0.45 if k == 0.0 else 0.7
 			box(Transform3D(b, d + side * k * (LOOP_DOOR_W / 2.0 + (0.0 if k == 0.0 else 0.2)) + Vector3(0, LOOP_DOOR_H / 2.0 + 0.15, 0)),
 					Vector3(w, LOOP_DOOR_H + 0.3, 0.9), "stone", 1)
 		box(Transform3D(b, d + Vector3(0, LOOP_DOOR_H + 0.55, 0)), Vector3(LOOP_DOOR_W + 2.0, 0.6, 1.1), "stone", 1)
+
+	func _loop_kerb(s: Dictionary, p: Vector3, r: float, front: float, half_open: float) -> void:
 		# Kerb stones round the foot, leaving the doorway open.
 		var n := int(r * 2.2)
 		for k in n:
@@ -868,7 +876,6 @@ class _Builder extends PaletteMesher:
 				continue
 			var q := p + Vector3(cos(front + a), 0, sin(front + a)) * (r + 0.3)
 			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
-		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 4.0, 5.0])
 
 	## A dark door in a stone frame on a dome's -Z side. Mounds get it at the
 	## end of their entrance passage (see _dome), lined with stone slabs; the
@@ -882,10 +889,11 @@ class _Builder extends PaletteMesher:
 		var d: Vector3 = (s.pos as Vector3) + f * reach
 		d.y = _g(d.x, d.z)
 		var b := Basis(side, Vector3.UP, -f)
-		face([d - side * 0.9 - f * 0.3, d + side * 0.9 - f * 0.3, d + side * 0.9 + Vector3(0, 2.1, 0) - f * 0.3, d - side * 0.9 + Vector3(0, 2.1, 0) - f * 0.3], f, "dark", 2)
-		for k: float in [-1.0, 1.0]:
-			box(Transform3D(b, d + side * k * 1.3 + Vector3(0, 1.2, 0)), Vector3(0.6, 2.6, 0.8), "stone", 1)
-		box(Transform3D(b, d + Vector3(0, 2.7, 0)), Vector3(3.6, 0.6, 1.0), "stone", 1)
+		if not model(Transform3D(b, d), "course_door"):
+			face([d - side * 0.9 - f * 0.3, d + side * 0.9 - f * 0.3, d + side * 0.9 + Vector3(0, 2.1, 0) - f * 0.3, d - side * 0.9 + Vector3(0, 2.1, 0) - f * 0.3], f, "dark", 2)
+			for k: float in [-1.0, 1.0]:
+				box(Transform3D(b, d + side * k * 1.3 + Vector3(0, 1.2, 0)), Vector3(0.6, 2.6, 0.8), "stone", 1)
+			box(Transform3D(b, d + Vector3(0, 2.7, 0)), Vector3(3.6, 0.6, 1.0), "stone", 1)
 		if passage:
 			# Upright slabs lining the cut, stepping down with the mound.
 			var r2 := (s.size as Vector2).x / 2.0
@@ -898,7 +906,9 @@ class _Builder extends PaletteMesher:
 					if top < 0.25:
 						continue
 					var g := _g(q.x, q.z)
-					box(Transform3D(b, Vector3(q.x, g + top / 2.0 - 0.1, q.z)), Vector3(0.4, top + 0.2, 1.15), "stone", 1)
+					var slab := Transform3D(b.scaled_local(Vector3(1, top + 0.2, 1)), Vector3(q.x, g - 0.1, q.z))
+					if not model(slab, "course_slab_a" if (i + int(k > 0)) % 2 == 0 else "course_slab_b"):
+						box(Transform3D(b, Vector3(q.x, g + top / 2.0 - 0.1, q.z)), Vector3(0.4, top + 0.2, 1.15), "stone", 1)
 		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 5.0, 6.5])
 
 	func _arrival(s: Dictionary) -> void:
@@ -945,7 +955,11 @@ class _Builder extends PaletteMesher:
 				p.y = y
 				var along := (b - a).normalized()
 				var yaw := float(s.yaw) + atan2(along.y, along.x)
-				box(Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0, hh / 2.0 - 0.05, 0)), Vector3(1.65, hh, 0.9), "stone", 1)
+				var wb := Basis(Vector3.UP, yaw)
+				var wname := "course_wall_low" if hh < 1.0 else ("course_wall_a" if k % 2 == 0 else "course_wall_b")
+				var wxf := Transform3D(wb.scaled_local(Vector3(1, hh / (0.7 if hh < 1.0 else 1.6), 1)), p + Vector3(0, -0.05, 0))
+				if not model(wxf, wname):
+					box(Transform3D(wb, p + Vector3(0, hh / 2.0 - 0.05, 0)), Vector3(1.65, hh, 0.9), "stone", 1)
 				walls.append([p + Vector3(0, 1.0, 0), Vector3(1.65, 2.0, 0.9), yaw])
 		# Corner stones and the high seat at the back.
 		for c in [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(-half.x, half.y), Vector2(half.x, half.y)]:
@@ -964,6 +978,11 @@ class _Builder extends PaletteMesher:
 		var half: Vector2 = (s.size as Vector2) / 2.0
 		var y := (s.pos as Vector3).y
 		var b := Basis(Vector3.UP, float(s.yaw))
+		if (s.size as Vector2).is_equal_approx(Vector2(8, 20)):
+			var c := xf.origin
+			c.y = y
+			if model(Transform3D(b, c), "course_jetty"):
+				return
 		var n := int(s.size.y / 0.5)
 		for k in n:
 			var f := -half.y + (k + 0.5) * 0.5
