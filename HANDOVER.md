@@ -18,7 +18,7 @@ A playable prototype for desktop and PC VR (Casey tests on Quest 3 over Virtual 
 - compare two candidate art styles in the "Style Test holes" menu section (see Art style test);
 - walk the hub mead hall grey-box (menu: "Mead hall (grey-box)", or `-- --hub`): stations, a real practice green, restoration steps. Nothing in it opens a mode yet.
 
-Not built yet: online play between two real PCs and on Quest (tested only as two copies on one PC), Steam sign-in and invites, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, generated scenery beyond the one-mound prototype. A standalone Quest APK builds (2026-12-14) but hasn't been run on a headset yet.
+Not built yet: online play between two real PCs (PC to Quest cross-play works, 2026-12-15), Steam sign-in and invites, saving a campaign beyond "chapter cleared", a second theme, the spirit avatar, generated scenery beyond the one-mound prototype. A standalone Quest APK builds and runs on Casey's Quest 3 (`tools/export_quest.ps1`).
 
 Design docs (Casey's decisions are in these):
 - Hole generator: https://claude.ai/artifact/TGMxJFN7ptxiPFRQkLMghV
