@@ -361,8 +361,16 @@ class _Builder extends PaletteMesher:
 				var w := _rect_w(s, x, z, 7.0, 0.5)
 				if w > 0.0:
 					h = lerpf(h, (s.pos as Vector3).y - GROUND_SINK, w)
+			elif k == "mound" and _is_loop(s):
+				# Flat floor in and round a hollow mound a hole loops through.
+				var p: Vector3 = s.pos
+				var r := (s.size as Vector2).x / 2.0
+				var d := Vector2(x - p.x, z - p.z).length()
+				var w := 1.0 - smoothstep(r + 2.0, r + 9.0, d)
+				if w > 0.0:
+					h = lerpf(h, p.y - GROUND_SINK, w)
 		for s in plan.shapes:
-			if String(s.kind) == "mound":
+			if String(s.kind) == "mound" and not _is_loop(s):
 				h += _dome(s, x, z)
 			elif String(s.kind) == "arrival" and opts.get("arrival", true):
 				h += _dome(_arrival_mound(s), x, z)
@@ -379,6 +387,11 @@ class _Builder extends PaletteMesher:
 					best = minf(best, float(_pad_cells[q]) - GROUND_SINK + e * 0.7)
 			h = minf(h, best)
 		return h
+
+	## A hollow mound with a split doorway: a hole goes in one side and comes
+	## back out the other (Casey's sketch, 2026-12-15). dressing "loop".
+	static func _is_loop(s: Dictionary) -> bool:
+		return String(s.get("dressing", "")).contains("loop")
 
 	## A mound's rise over the ground at (x, z): a smooth dome, steeper
 	## near the top than at the foot (kerb stones sit round the foot).
@@ -707,6 +720,9 @@ class _Builder extends PaletteMesher:
 		var p: Vector3 = s.pos
 		var r := (s.size as Vector2).x / 2.0
 		_clear.append([Vector2(p.x, p.z), r + 2.0])
+		if _is_loop(s):
+			_loop_mound(s, r)
+			return
 		# Kerb stones round the foot.
 		var n := int(r * 2.2)
 		for k in n:
@@ -714,6 +730,66 @@ class _Builder extends PaletteMesher:
 			var q := p + Vector3(cos(a), 0, sin(a)) * (r - 0.3)
 			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
 		_door(s, r)
+
+	const LOOP_DOOR_W := 5.2      # whole doorway, both lanes and the middle post (m)
+	const LOOP_DOOR_H := 2.0
+
+	## A hollow grass dome over a flat floor, open at the front (-Z) in one wide
+	## doorway split by a middle post: the in lane and the out lane. Inside is
+	## dark earth. No collision on the shell (the hole brings its own walls).
+	func _loop_mound(s: Dictionary, r: float) -> void:
+		var p: Vector3 = s.pos
+		p.y -= GROUND_SINK
+		var hh := float(s.height)
+		var yaw := float(s.yaw)
+		var f := Vector3(-sin(yaw), 0, -cos(yaw))
+		var side := Vector3(cos(yaw), 0, -sin(yaw))
+		var sides := 24
+		var rings := 7
+		var front := atan2(f.z, f.x)
+		var half_open := asin(clampf(LOOP_DOOR_W / 2.0 / r, 0.0, 1.0))
+		var pt := func(i: int, j: int) -> Vector3:
+			var phi := PI / 2.0 * j / rings
+			var a := front + TAU * i / sides
+			var rr := r * cos(phi)
+			return p + Vector3(cos(a) * rr, hh * pow(sin(phi), 0.8), sin(a) * rr)
+		tint = _grass_tint
+		for j in rings:
+			for i in sides:
+				var q0: Vector3 = pt.call(i, j)
+				var q1: Vector3 = pt.call(i + 1, j)
+				var q2: Vector3 = pt.call(i + 1, j + 1)
+				var q3: Vector3 = pt.call(i, j + 1)
+				var mid_a := TAU * (i + 0.5) / sides
+				var off := absf(wrapf(mid_a, -PI, PI))
+				if off < half_open + PI / sides and (q0.y + q3.y) / 2.0 - p.y < LOOP_DOOR_H + 0.3:
+					continue
+				var c := (q0 + q1 + q2 + q3) / 4.0
+				var n := (c - p).normalized()
+				var pts := [q0, q3, q2, q1] if j < rings - 1 else [q0, q3, q1]
+				face(pts, n, "moss", 1)
+				# The inside, dark earth.
+				var inner := pts.duplicate()
+				inner.reverse()
+				face(inner, -n, "earth", 3)
+		tint = Callable()
+		# The doorway: two jambs, the middle post between the lanes, a lintel.
+		var d := p + f * (r * cos(asin(clampf(LOOP_DOOR_W / 2.0 / r, 0.0, 1.0))) - 0.2)
+		var b := Basis(side, Vector3.UP, -f)
+		for k: float in [-1.0, 0.0, 1.0]:
+			var w := 0.45 if k == 0.0 else 0.7
+			box(Transform3D(b, d + side * k * (LOOP_DOOR_W / 2.0 + (0.0 if k == 0.0 else 0.2)) + Vector3(0, LOOP_DOOR_H / 2.0 + 0.15, 0)),
+					Vector3(w, LOOP_DOOR_H + 0.3, 0.9), "stone", 1)
+		box(Transform3D(b, d + Vector3(0, LOOP_DOOR_H + 0.55, 0)), Vector3(LOOP_DOOR_W + 2.0, 0.6, 1.1), "stone", 1)
+		# Kerb stones round the foot, leaving the doorway open.
+		var n := int(r * 2.2)
+		for k in n:
+			var a := TAU * k / n
+			if absf(wrapf(a, -PI, PI)) < half_open + 0.25:
+				continue
+			var q := p + Vector3(cos(front + a), 0, sin(front + a)) * (r + 0.3)
+			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
+		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 4.0, 5.0])
 
 	## A dark door in a stone frame on a dome's -Z side.
 	func _door(s: Dictionary, r: float) -> void:
@@ -862,16 +938,6 @@ class _Builder extends PaletteMesher:
 					box(Transform3D(b, Vector3(gp.x, y + 1.4, gp.z)), Vector3(0.35, 2.8, 0.35), "wood_dark", 1)
 				var top := xf * Vector3(0, 0, 0)
 				box(Transform3D(b, Vector3(top.x, y + 2.85, top.z)), Vector3(3.4, 0.3, 0.35), "wood_dark", 1)
-			"longhouse":
-				var c := xf * Vector3(half.x + 9.0, 0, 0)
-				c.y = _g(c.x, c.z)
-				var b := Basis(Vector3.UP, float(s.yaw) + 0.2)
-				box(Transform3D(b, c + Vector3(0, 1.0, 0)), Vector3(6, 2, 14), "wood", 1)
-				var w := [c + b * Vector3(-3.6, 1.9, 0), c + b * Vector3(0, 4.2, 0), c + b * Vector3(3.6, 1.9, 0)]
-				var dz := b * Vector3(0, 0, 7.4)
-				face([w[0] - dz, w[1] - dz, w[1] + dz, w[0] + dz], (b * Vector3(-1, 1.5, 0)).normalized(), "moss", 1)
-				face([w[1] - dz, w[2] - dz, w[2] + dz, w[1] + dz], (b * Vector3(1, 1.5, 0)).normalized(), "moss", 1)
-				_clear.append([Vector2(c.x, c.z), 9.0])
 			"cairn_ring":
 				for k in 14:
 					var a := TAU * k / 14

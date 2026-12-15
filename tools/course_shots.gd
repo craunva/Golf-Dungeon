@@ -1,7 +1,7 @@
 extends SceneTree
 ## Renders a chapter's course backdrop (Course) with its handcrafted holes
 ## where the arrangement puts them, for checking by eye: the arrival, a high
-## view, the stream crossing, the boss chamber and pier, and a top view.
+## view, the stream crossing, the boss chamber and pier, the loop mound, and a top view.
 ##   godot --path . -s res://tools/course_shots.gd -- [--chapter=chapter_1] [--out=<prefix>] [--no-spots]
 ## Needs a window (not --headless).
 
@@ -57,6 +57,8 @@ func _run() -> void:
 	await _shot(out + "stream.png", Vector3(40, 15, -8), Vector3(22, 6, 8), 62)
 	await _shot(out + "chamber.png", Vector3(10, 12, 14), Vector3(36, 2, 40), 64)
 	await _shot(out + "pier.png", Vector3(30, 6.5, 37), Vector3(62, 24, 120), 66)
+	await _shot(out + "loop.png", Vector3(4, 10, -6), Vector3(-20, 6.5, 4), 60)
+	await _shot(out + "loop_close.png", Vector3(-6, 7.6, 4), Vector3(-20, 7, 4), 70)
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = 150
 	await _shot(out + "top.png", Vector3(8, 120, -6), Vector3(8, 0, -6.01), 60)

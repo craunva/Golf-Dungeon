@@ -83,6 +83,14 @@ func _run() -> void:
 			near_top = maxf(near_top, v.y)
 	_check(hi.x - lo.x > 2500.0 and hi.z - lo.z > 2500.0 and near_top < 100.0,
 			"far land and mountains reach out past 1 km, nothing in the sky nearby (%.0f x %.0f m, top within 600 m: %.0f m)" % [hi.x - lo.x, hi.z - lo.z, near_top])
+	# The loop mound (Casey's sketch): hollow, so its floor stays flat inside.
+	var loops := Course.shapes_of(plan, "mound").filter(func(m): return String(m.dressing).contains("loop"))
+	var flat := loops.size() == 1
+	if flat:
+		var lp: Vector3 = loops[0].pos
+		for o: Vector2 in [Vector2(0, 0), Vector2(3, 3), Vector2(-4, 2), Vector2(2, -4)]:
+			flat = flat and absf(Course.ground_at(built, lp.x + o.x, lp.z + o.y) - lp.y) < 0.15
+	_check(flat, "one loop mound, hollow with a flat floor inside")
 	var down := true
 	var water: Array = built.water
 	for i in range(1, water.size()):
