@@ -10,6 +10,7 @@ extends SceneTree
 
 const SEEDS_PER_DIFFICULTY := 3
 const BOT_SEEDS_PER_DIFFICULTY := 2
+const NO_FORKS := {"profile": {"moves": {"fork": 0.0}}}
 
 ## Holes made by _test_rules, per difficulty, reused by the bot and enemy checks.
 var made_holes := {}
@@ -28,6 +29,7 @@ func _run() -> void:
 	_test_planner_on_handmade_holes()
 	_test_rules()
 	_test_determinism()
+	_test_forks()
 	_test_save_round_trip()
 	_test_enemies()
 	await _test_bot()
@@ -71,7 +73,9 @@ func _test_rules() -> void:
 		var t0 := Time.get_ticks_msec()
 		made_holes[d] = []
 		for seed in SEEDS_PER_DIFFICULTY:
-			var h := HoleGenerator.generate(d, 1000 * d + seed)
+			# Forks pinned off here (they have their own test below), so these
+			# averages compare like with like across difficulties.
+			var h := HoleGenerator.generate(d, 1000 * d + seed, HoleGenerator.DEFAULT_ATTEMPTS, -1.0, null, false, NO_FORKS)
 			if h == null:
 				bad.append("seed %d: no hole" % seed)
 				continue
@@ -140,10 +144,12 @@ func _test_rules() -> void:
 		_check(bad.is_empty(), "difficulty %d: all valid, par %d-%d, inside %d cells, no surprises %s" % [d, p.par[0], p.par[1], HoleGenerator.MAX_SPAN, bad.slice(0, 5)])
 		_check(ms / n < 4000, "difficulty %d: under 4 s per hole (%.0f ms)" % [d, ms / n])
 	# Averages over a few seeds wobble, so compare across two difficulty steps
-	# (lengths level off from difficulty 3, so allow a cell there; 3 seeds wobble).
+	# (lengths level off from difficulty 3, so allow a cell and a half there; 3
+	# seeds wobble, and side exits from rooms, 2026-12-15, made hard holes a
+	# touch shorter).
 	var ramp_ok: bool = stats[4].length > stats[0].length + 3.0
 	for i in range(2, stats.size()):
-		ramp_ok = ramp_ok and stats[i].length >= stats[i - 2].length - 1.0 and stats[i].par >= stats[i - 2].par and stats[i].jumps + stats[i].open / 4.0 > stats[i - 2].jumps + stats[i - 2].open / 4.0
+		ramp_ok = ramp_ok and stats[i].length >= stats[i - 2].length - 1.5 and stats[i].par >= stats[i - 2].par and stats[i].jumps + stats[i].open / 4.0 > stats[i - 2].jumps + stats[i - 2].open / 4.0
 	_check(ramp_ok, "harder holes are longer, have par as high or higher and more jumps and open edges (two steps apart)")
 	_check(stats[0].ramps == 0 and stats[4].ramps > stats[2].ramps, "ramps: none at difficulty 1, most at 5")
 	# With 3 seeds per difficulty this is noisy: after the Walkabout felt
@@ -175,6 +181,32 @@ func _test_enemies() -> void:
 	_check(meta_ok and late >= 4, "difficulty 4-5: most holes carry enemies as objects (%d of 8)" % late)
 	_check(focused != null and focused.clear in ["either", "sealed"] and CombatRules.enemies_from_hole(focused).size() >= 2,
 			"a combat-focused hole has several enemies and clears on knocking them all over, or seals its cup until then")
+
+
+## Forks and shortcuts (Casey, 2026-12-15: less hallway): the route splits
+## round a solid block and joins again.
+var fork_holes: Array = []
+
+
+func _test_forks() -> void:
+	var found := 0
+	var kinds := {}
+	var ok := true
+	for seed in 12:
+		var h := HoleGenerator.generate(3, 7000 + seed)
+		var f: Array = h.get_meta("generator").features
+		for k in ["fork", "shortcut"]:
+			if f.has(k):
+				found += 1
+				kinds[k] = true
+				# Two lanes: a T-split in the floor plan means some row of the
+				# hole has fairway, solid, fairway across it.
+				ok = ok and HoleValidator.check(h).ok
+				if fork_holes.size() < 3 and not h in fork_holes:
+					fork_holes.append(h)
+	_check(found >= 3, "forks or shortcuts turn up in difficulty 3 holes (%d of 12)" % found)
+	_check(kinds.size() == 2, "both kinds appear: two lanes round a block, and a risky straight with a safe way round %s" % [kinds.keys()])
+	_check(ok, "every fork hole validates")
 
 
 func _test_determinism() -> void:
@@ -212,6 +244,15 @@ func _test_bot() -> void:
 		# hole it misses and makes another. Most must pass.
 		bot_ok += ok
 		_check(ok >= BOT_SEEDS_PER_DIFFICULTY - 1, "difficulty %d: the bot holes test holes within par + 2 (%d/%d)" % [d, ok, BOT_SEEDS_PER_DIFFICULTY])
+	var fork_ok := 0
+	for h in fork_holes:
+		var fb := HoleBot.new()
+		root.add_child(fb)
+		var fr: Dictionary = await fb.play(h, h.par + 2)
+		fb.queue_free()
+		if fr.ok:
+			fork_ok += 1
+	_check(fork_ok >= fork_holes.size() - 1 and fork_holes.size() >= 2, "the bot holes fork holes too (%d of %d)" % [fork_ok, fork_holes.size()])
 	HoleBot.restore(old)
 	_check(bot_ok >= 5 * BOT_SEEDS_PER_DIFFICULTY - 2, "the bot holes %d of %d generated holes" % [bot_ok, 5 * BOT_SEEDS_PER_DIFFICULTY])
 	_check(Engine.physics_ticks_per_second == 90 and Engine.time_scale == 1.0, "physics speed is back to normal after the bot")

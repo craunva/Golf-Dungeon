@@ -87,6 +87,7 @@ func play(hole: HoleData, max_strokes: int) -> Dictionary:
 			break
 		if state.falls > falls_before:
 			result.strokes += 1
+			planner.ban(at, shot.target)
 		result.shots.append({"from": at, "speed": shot.speed, "target": shot.target,
 				"rest": ball.global_position - Vector3(0, GolfBall.RADIUS, 0), "fell": state.falls > falls_before})
 	result.falls = state.falls

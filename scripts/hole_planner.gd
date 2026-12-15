@@ -73,6 +73,11 @@ const KICKER_PULL := 1.0
 const KICKER_MAX_ANGLE := 25.0
 ## Set by _stop_distance: did the last simulated putt leave the ground?
 var _sim_flew := false
+## Takeoffs in the last simulated putt. A planned putt makes at most one:
+## coming off a jump the ball is still running, and a second kicker met at
+## that speed is too far from the model (the bot fell in over and over,
+## 2026-12-15).
+var _sim_flights := 0
 var _min_floor := 0.0
 ## Floor points (x, floor height, z). Index 0 is the cup.
 var waypoints: Array[Vector3] = []
@@ -542,6 +547,7 @@ func _segment_clear(a: Vector2, b: Vector2, to_cup: bool, relax: int) -> Diction
 ## With `until`, stops early once the ball has rolled that far (returns s).
 func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until := INF) -> float:
 	_sim_flew = false
+	_sim_flights = 0
 	var s := 0.0
 	var v := v0
 	if flat:
@@ -594,6 +600,7 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 			y = h
 			flying = true
 			_sim_flew = true
+			_sim_flights += 1
 			continue
 		if ahead > h + 0.02:
 			return -1.0   # a step up or a wall face
@@ -1119,10 +1126,30 @@ func _candidates(p: Vector3) -> Array:
 
 ## relax: 0 = full clearance, 1 = relaxed for the first few cm (ball resting
 ## against a rail), 2 = ball-width clearance all the way (getting unstuck).
+## The bot tells the planner about a putt that fell in (a jump it could not
+## make, say), so it tries another way from that spot instead of the same
+## putt until it runs out of strokes.
+var _bans: Array[Dictionary] = []
+
+func ban(from: Vector3, target: Vector3) -> void:
+	for j in waypoints.size():
+		if waypoints[j].distance_to(target) < 0.01:
+			_bans.append({"at": Vector2(from.x, from.z), "j": j})
+
+
+func _banned(a: Vector2, j: int) -> bool:
+	for b in _bans:
+		if b.j == j and (b.at as Vector2).distance_to(a) < 0.2:
+			return true
+	return false
+
+
 func _best_target(p: Vector3, relax: int, need_speed := false) -> Dictionary:
 	var a := Vector2(p.x, p.z)
 	for c in _candidates(p):
 		var j: int = c[3]
+		if not _bans.is_empty() and _banned(a, j):
+			continue
 		var b := Vector2(waypoints[j].x, waypoints[j].z)
 		if not shot_ok(a, b, _is_target_hole(j), relax):
 			continue

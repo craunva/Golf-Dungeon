@@ -76,6 +76,16 @@ static func params(difficulty: int) -> Dictionary:
 		# Share of side rails on plain fairway that are left off (ball can fall).
 		"open_share": [0.0, 0.0, 0.0, 0.3, 0.7][i],
 		"turn_weight": [1.5, 2.0, 2.5, 3.0, 3.0][i],
+		# Forks (Casey, 2026-12-15: less hallway): the route splits into two
+		# lanes round a solid block and they meet again; one lane is the
+		# risky one (a jump or rocks), the other safe. Walk weight and the
+		# most per hole. Chance a room leaves through a side wall rather
+		# than straight ahead.
+		"fork_weight": [1.0, 3.0, 3.5, 3.5, 4.0][i],
+		"forks_max": [1, 1, 1, 2, 2][i],
+		# Share of holes that must have a fork (decided per seed).
+		"fork_share": [0.15, 0.35, 0.4, 0.45, 0.5][i],
+		"side_exit": [0.3, 0.4, 0.5, 0.5, 0.5][i],
 	}
 
 
@@ -128,7 +138,7 @@ static func par_for(shots: int) -> int:
 const PROFILE_DIR := "res://chapters/profiles"
 const DEFAULT_PROFILE := {
 	"name": "classic",
-	"moves": {"straight": 1.0, "turn": 1.0, "ramp": 1.0, "room": 1.0, "feature": 1.0},
+	"moves": {"straight": 1.0, "turn": 1.0, "ramp": 1.0, "room": 1.0, "feature": 1.0, "fork": 1.0},
 	"turns": {"curve": 1.0, "corner": 1.0, "diagonal": 0.0},
 	"features": {"bumpy": 0.0, "lane_walls": 0.0, "hazard": 0.0},
 	"rooms": {"bank": 0.0, "curve": 0.0, "bobsled": 0.0, "bumpy": 0.0},
@@ -245,6 +255,20 @@ static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, p
 	return null
 
 
+## Attempts that must lay a fork (in a seed that rolled one) before it is
+## allowed to make a hole without.
+const FORK_TRIES := 80
+
+
+## A well spread number in [0, 1) from an int (splitmix64 finaliser).
+static func _unit_mix(v: int) -> float:
+	var x := v + 0x1E3779B97F4A7C15
+	x = (x ^ (x >> 30)) * 0x3F58476D1CE4E5B9
+	x = (x ^ (x >> 27)) * 0x14D049BB133111EB
+	x = x ^ (x >> 31)
+	return float(posmod(x, 1000003)) / 1000003.0
+
+
 ## One try. Null when the walk boxes itself in or the checks fail.
 static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress := -1.0, pool: Variant = null, force := false, opts := {}) -> HoleData:
 	if progress < 0.0:
@@ -252,7 +276,15 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	var prof: Dictionary = opts.profile if opts.get("ready", false) else profile_from(opts.get("profile", null))
 	var players := maxi(1, int(opts.get("players", 1)))
 	var g := _Walk.new(difficulty, hash([seed, attempt]), pool, progress, force, prof, players)
+	# Whether this hole has a fork is decided once per seed, not per attempt:
+	# fork holes fail more attempts (they run longer), so left to chance per
+	# attempt they would hardly ever win.
+	var roll := _unit_mix(seed + 0x2545F491)   # hash() of nearby seeds was badly spread
+	# Give up on the fork after FORK_TRIES attempts rather than return no hole.
+	g.need_fork = roll < g.p.fork_share * float(prof.moves.get("fork", 1.0)) and not force and attempt < FORK_TRIES
 	if not g.run():
+		return null
+	if g.need_fork and g.forks == 0:
 		return null
 	if force and g.placed_pieces.is_empty():
 		return null
@@ -558,6 +590,10 @@ class _Walk:
 	var rock_cells: Array[Vector2i] = []   # may lose a rail on hard holes too
 	var no_decor := {}    # cells kept clear of objects (tee, cup, before the cup, used ones)
 	var reserved := {}    # cells that always keep their rails
+	var void_cells := {}  # the solid block inside a fork: never built on
+	var _jump_end := Vector2i(1 << 20, 0)   # last cell of the latest gap or wall jump
+	var need_fork := false
+	var forks := 0
 	var ramps := 0
 	var rooms := 0
 	var branches := 0
@@ -653,7 +689,7 @@ class _Walk:
 		var nlo := lo
 		var nhi := hi
 		for c in cells:
-			if used.has(c):
+			if used.has(c) or void_cells.has(c):
 				return false
 			nlo = Vector2i(mini(nlo.x, c.x), mini(nlo.y, c.y))
 			nhi = Vector2i(maxi(nhi.x, c.x), maxi(nhi.y, c.y))
@@ -678,7 +714,7 @@ class _Walk:
 		if force and pool.any(func(pc): return not pc.cup):
 			features_left = maxi(features_left, 1)
 		var since_ramp := 9
-		while length < target or features_left > 0:
+		while length < target or features_left > 0 or (need_fork and forks == 0 and length < target + 4):
 			var left := target - length
 			var mv: Dictionary = prof.moves
 			var moves := {"straight": maxf(0.05, 3.0 * float(mv.get("straight", 1.0))), "turn": p.turn_weight * float(mv.get("turn", 1.0))}
@@ -686,6 +722,11 @@ class _Walk:
 				moves["ramp"] = 5.0 * float(mv.get("ramp", 1.0))
 			if rooms_left > 0 and length >= 1 and left >= 2:
 				moves["room"] = 5.0 * float(mv.get("room", 1.0))
+			# Forks only in holes whose seed rolled one (fork_share): other holes
+			# walk exactly as before forks existed, so profiles and set pieces
+			# keep their balance.
+			if need_fork and forks < p.forks_max and length >= 1 and (left >= 3 or forks == 0):
+				moves["fork"] = (12.0 if forks == 0 else p.fork_weight) * float(mv.get("fork", 1.0))
 			if features_left > 0 and length >= 1:
 				moves["feature"] = (4.0 if left <= features_left * 2 else 2.5) * float(mv.get("feature", 1.0))
 			for k in moves.keys():
@@ -705,6 +746,14 @@ class _Walk:
 						res = _ramp(cell, from, heading, level)
 					"room":
 						res = _big_room(cell, from, heading, level)
+					"fork":
+						res = _fork(cell, from, heading, level)
+						if not res.is_empty():
+							forks += 1   # a fork or a shortcut
+							# A fork takes three or so putts by itself: the rest
+							# of the hole is shorter for it.
+							target -= 2
+							features_left = mini(maxi(0, features_left - 1), 1)
 					"feature":
 						var jumps_needed: bool = _jump_count() < p.jumps_min and features_left <= p.jumps_min - _jump_count()
 						res = _feature(cell, from, heading, level, jumps_needed)
@@ -906,7 +955,7 @@ class _Walk:
 						if difficulty >= 3 and rng.randf() < 0.5:
 							special[Vector2i([0, 2][rng.randi() % 2], 1)] = "pit"
 						_lay_room(g, level, special)
-						res = {"cell": g.cells[Vector2i(1, 2)] + g.fv, "from": g.cells[Vector2i(1, 2)], "heading": h, "level": level, "cells": 3}
+						res = _far_exit(g, h, level)
 				"pit":
 					var g := _grid(cell, from, h, 3, 3, 1)
 					if not g.is_empty():
@@ -924,7 +973,7 @@ class _Walk:
 						var b := fvf * 1.2
 						objects.append({"type": "rail", "x": mid.x, "y": level, "z": mid.y, "r": 0,
 								"params": {"a": [a.x, a.y], "b": [b.x, b.y]}})
-						res = {"cell": g.cells[Vector2i(1, 2)] + g.fv, "from": g.cells[Vector2i(1, 2)], "heading": h, "level": level, "cells": 3}
+						res = _far_exit(g, h, level)
 				"bank":
 					res = _bank_room(cell, from, h, level)
 				"curve":
@@ -938,8 +987,31 @@ class _Walk:
 				return res
 		return {}
 
-	## Leave a room grid ahead from one of its far-row cells.
+	## Leave a 3x3 loop or divider room from the middle of its far row, or
+	## (side_exit) out of a far corner through the side wall.
+	func _far_exit(g: Dictionary, h: String, level: int) -> Dictionary:
+		if rng.randf() < p.side_exit:
+			var right := rng.randf() < 0.5
+			var last: Vector2i = g.cells[Vector2i(2 if right else 0, 2)]
+			var out: Vector2i = g.sv if right else -g.sv
+			if not used.has(last + out) and not void_cells.has(last + out):
+				features.append("side_exit")
+				return {"cell": last + out, "from": last, "heading": HoleGenerator.TURN_RIGHT[h] if right else HoleGenerator.TURN_LEFT[h], "level": level, "cells": 3}
+		return {"cell": g.cells[Vector2i(1, 2)] + g.fv, "from": g.cells[Vector2i(1, 2)], "heading": h, "level": level, "cells": 3}
+
+	## Leave a room grid ahead from one of its far-row cells, or (side_exit)
+	## through a side wall from a row past the entry row, turning the route.
 	func _room_exit(g: Dictionary, d: int, h: String, level: int) -> Dictionary:
+		if d >= 2 and rng.randf() < p.side_exit:
+			var row := rng.randi_range(1, d - 1)
+			var right := rng.randf() < 0.5
+			var col_s := 2 if right else 0
+			var last_s: Vector2i = g.cells[Vector2i(col_s, row)]
+			var out: Vector2i = g.sv if right else -g.sv
+			var h2: String = HoleGenerator.TURN_RIGHT[h] if right else HoleGenerator.TURN_LEFT[h]
+			if not used.has(last_s + out) and not void_cells.has(last_s + out):
+				features.append("side_exit")
+				return {"cell": last_s + out, "from": last_s, "heading": h2, "level": level, "cells": d}
 		var col := rng.randi_range(0, 2)
 		var last: Vector2i = g.cells[Vector2i(col, d - 1)]
 		return {"cell": last + g.fv, "from": last, "heading": h, "level": level, "cells": d}
@@ -971,6 +1043,135 @@ class _Walk:
 			reserved[c] = true
 		return true
 
+	## The route forks: an open row splits it left and right, two lanes run
+	## ahead either side of a solid block, and a second open row joins them
+	## again. One lane is the risky one (a gap jump, or rocks to thread),
+	## the other the safe one (plain, a side hill or a bump). Both are the
+	## same length, so the choice is risk against a sure line.
+	func _fork(cell: Vector2i, from: Vector2i, h: String, level: int) -> Dictionary:
+		var lane_len := rng.randi_range(1, 2 if difficulty <= 3 else 3)
+		var fv: Vector2i = TileCatalog.DIR_VEC[h]
+		var lv: Vector2i = TileCatalog.DIR_VEC[HoleGenerator.TURN_LEFT[h]]
+		var rv: Vector2i = TileCatalog.DIR_VEC[HoleGenerator.TURN_RIGHT[h]]
+		var split := cell
+		var join := cell + fv * (lane_len + 1)
+		# Shortcut (difficulty 2+): the straight line through the middle is
+		# the risky lane (jump a trench), one side lane is the safe way round
+		# and the other side is solid. Otherwise both sides are lanes round a
+		# solid middle, one risky and one safe.
+		var shortcut := difficulty >= 2 and rng.randf() < SHORTCUT_SHARE
+		var lanes := {}
+		var solid := []
+		var cols := {"l": lv, "m": Vector2i.ZERO, "r": rv}
+		var used_cols: Array = ["l", "r"]
+		if shortcut:
+			used_cols = ["m", "l" if rng.randf() < 0.5 else "r"]
+		for col in cols:
+			var cells := []
+			for k in lane_len + 2:
+				cells.append(cell + cols[col] + fv * k)
+			if col in used_cols:
+				lanes[col] = cells
+			else:
+				solid.append_array(cells if col != "m" else cells.slice(1, cells.size() - 1))
+		var all: Array = [split, join]
+		for col in lanes:
+			for c in lanes[col]:
+				if not c in all:
+					all.append(c)
+		for m in solid:
+			if used.has(m) or void_cells.has(m):
+				return {}
+		if not _free(all, from):
+			return {}
+		# The solid part must not touch earlier fairway either.
+		for m in solid:
+			for d in TileCatalog.DIRS:
+				var nb: Vector2i = m + TileCatalog.DIR_VEC[d]
+				if used.has(nb) and not nb in all:
+					return {}
+		for m in solid:
+			void_cells[m] = true
+		# The split and join rows are open floor, so a putt can angle into
+		# either lane instead of stopping at a corner.
+		for col in cols:
+			for c in [cell + cols[col], join + cols[col]]:
+				if c in all:
+					_add("plaza", c, level, 0, [c])
+					room_cells.append(c)
+		var risky: String = "m" if shortcut else ("l" if rng.randf() < 0.5 else "r")
+		for col in lanes:
+			var cells: Array = lanes[col]
+			var kind := _lane_kind(true, maxi(lane_len, 2)) if col == "m" else _lane_kind(col == risky, lane_len)
+			_lay_lane(cells.slice(1, cells.size() - 1), h, level, kind)
+			features.append("lane_" + kind)
+		for c in all:
+			level_of[c] = level
+			no_decor[c] = true
+			reserved[c] = true
+		features.append("shortcut" if shortcut else "fork")
+		return {"cell": join + fv, "from": join, "heading": h, "level": level, "cells": lane_len + 2}
+
+	## Share of forks (difficulty 2+) that are a straight risky shortcut
+	## with one safe lane round it.
+	const SHORTCUT_SHARE := 0.45
+	var _last_corner := "corner"
+	## Corner or curve for a fork's lane ends, by the profile's turn weights
+	## (no diagonals: their cut wall would block a lane end).
+	func _corner_id() -> String:
+		var tw: Dictionary = prof.turns
+		var wc := float(tw.get("curve", 1.0))
+		var wk := float(tw.get("corner", 1.0))
+		_last_corner = "curve" if rng.randf() * maxf(wc + wk, 0.001) < wc else "corner"
+		return _last_corner
+
+	func _lane_kind(risky: bool, n: int) -> String:
+		var w := {}
+		if risky:
+			# Jumps are the most exciting risky lane but also the one the test
+			# bot misses most, so they share it with rocks and side pits.
+			if n >= 2 and difficulty >= 2:
+				w["gap"] = 1.0
+			w["rocks"] = 1.5
+			if difficulty >= 2:
+				w["pit"] = 1.2
+		else:
+			w = {"plain": 2.0, "hill": 1.0, "bump": 1.0}
+		return _pick(w)
+
+	## Fill a fork lane's middle cells (heading h, entered from the split end).
+	func _lay_lane(cells: Array, h: String, level: int, kind: String) -> void:
+		var fwd := Vector2(TileCatalog.DIR_VEC[h])
+		var across := Vector2(-fwd.y, fwd.x)
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		for i in cells.size():
+			var c: Vector2i = cells[i]
+			var id := "straight"
+			match kind:
+				"gap":
+					if i == 0:
+						id = "gap"
+						objects.append({"type": "kicker", "x": c.x, "y": level, "z": c.y, "r": HoleGenerator.r_for(h),
+								"params": {"offset": [0.0, 0.45], "size": [1.6, 0.12, 0.4]}})
+				"hill":
+					id = ["hill_e", "hill_w"][rng.randi() % 2]
+				"bump":
+					if i == 0:
+						id = "mound" if rng.randf() < 0.5 else "dip"
+				"rocks":
+					var off: Vector2 = across * side * rng.randf_range(0.3, 0.42) + fwd * rng.randf_range(-0.3, 0.3)
+					objects.append({"type": "rock", "x": c.x, "y": level, "z": c.y, "r": rng.randi_range(0, 3) * 90,
+							"params": {"offset": [snappedf(off.x, 0.01), snappedf(off.y, 0.01)], "radius": snappedf(rng.randf_range(0.16, 0.22), 0.01)}})
+					side = -side
+				"pit":
+					# A side pit: the lane narrows to a ledge past it.
+					if i == 0 and TileCatalog.has("side_pit"):
+						id = "side_pit"
+			var r := _axis_r(h)
+			if id == "side_pit":
+				r = _axis_r(h) + (180 if rng.randf() < 0.5 else 0)   # as _hazard lays it
+			_add(id, c, level, r, [c])
+
 	## Turn some straights into T-junctions with a short dead-end spur.
 	func _branches() -> void:
 		for s in straights.duplicate():
@@ -1001,6 +1202,12 @@ class _Walk:
 			for k in w.keys():
 				if not k in ["gap", "wall", "drop"]:
 					w.erase(k)
+		if from == _jump_end and not jump:
+			# Not a second jump straight after the landing: the ball comes off
+			# the first one still running and hit the next kicker too fast or
+			# too slow to plan (2026-12-15, the bot fell in over and over).
+			w.erase("gap")
+			w.erase("wall")
 		if level <= 0:
 			w.erase("drop")
 		elif w.has("drop"):
@@ -1025,6 +1232,8 @@ class _Walk:
 				"hazard": res = _hazard(cell, from, h, level)
 			if not res.is_empty():
 				features.append(kind)
+				if kind in ["gap", "wall"]:
+					_jump_end = res.from
 				return res
 		return {}
 
