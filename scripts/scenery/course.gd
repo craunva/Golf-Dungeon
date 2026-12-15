@@ -60,7 +60,9 @@ var keep_y := 0.0
 var stats := {}
 
 const GROUND_SINK := 0.03      # ground under a green (m), as the mounds
-const STREAM_W := 2.2
+const STREAM_W := 4.4         # water ribbon width: its edges tuck into the banks
+const STREAM_DROP := 1.3      # water surface under the surrounding land (m)
+const STREAM_BANK := 5.0      # channel reaches full land height this far out (m)
 const WATER := 0.0
 const BUILT := "Built"
 
@@ -400,7 +402,7 @@ class _Builder extends PaletteMesher:
 		var prev := INF
 		for i in _stream.size():
 			var p := _stream[i]
-			var g := _shaped(p.x, p.y) - 0.4
+			var g := _shaped(p.x, p.y) - STREAM_DROP
 			prev = minf(prev, g)
 			_wl[i] = maxf(prev, WATER)
 			water_samples.append(Vector3(p.x, _wl[i], p.y))
@@ -423,9 +425,10 @@ class _Builder extends PaletteMesher:
 		var h := _shaped(x, z)
 		if _stream.size() > 1:
 			var ns := _near_stream(x, z)
-			if float(ns[0]) < 3.4:
-				var bed := float(_wl[int(ns[1])]) - 0.45
-				h = minf(h, lerpf(bed, h, smoothstep(1.0, 3.4, float(ns[0]))))
+			if float(ns[0]) < STREAM_BANK:
+				# A real channel: a flat bed under the water, banks rising out of it.
+				var bed := float(_wl[int(ns[1])]) - 0.5
+				h = minf(h, lerpf(bed, h, smoothstep(1.8, STREAM_BANK - 0.5, float(ns[0]))))
 		if not _keep.is_empty():
 			var c := Vector2i(roundi(x / 2.0), roundi(z / 2.0))
 			var near := false
@@ -459,11 +462,21 @@ class _Builder extends PaletteMesher:
 					var key := "moss"
 					if my < float(plan.shore_y) + 0.5 and (a.z + b.z + c.z) / 3.0 > float(plan.shore_z) - 8.0:
 						key = "sack"
-					elif nn.y < 0.55:
+					elif nn.y < 0.55 or my < _bank_top((a + b + c) / 3.0):
 						key = "earth"
 					face(tri, nn, key, 1)
 					floor_faces.append_array(PackedVector3Array([a, c, b]))
 		tint = Callable()
+
+	## Height up to which the ground near the stream is a bare earth bank
+	## (-INF away from it), so the channel reads as cut into the land.
+	func _bank_top(p: Vector3) -> float:
+		if _stream.size() < 2:
+			return -INF
+		var ns := _near_stream(p.x, p.z)
+		if float(ns[0]) > STREAM_BANK:
+			return -INF
+		return float(_wl[int(ns[1])]) + STREAM_DROP * 0.75
 
 	func _v(ix: int, iz: int) -> Vector3:
 		return Vector3(x0 + ix * 2.0, heights[iz * nx + ix], z0 + iz * 2.0)
@@ -514,7 +527,7 @@ class _Builder extends PaletteMesher:
 				if rng.randf() < 0.5:
 					continue
 				var dir := (_stream[mini(i + 1, _stream.size() - 1)] - _stream[maxi(i - 1, 0)]).normalized()
-				var o := Vector2(-dir.y, dir.x) * s * rng.randf_range(1.3, 2.0)
+				var o := Vector2(-dir.y, dir.x) * s * rng.randf_range(2.5, 3.4)
 				var q := p + o
 				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(q.x, _g(q.x, q.y) - 0.1, q.y)),
 						rng.randf_range(0.2, 0.5), rng.randf_range(0.3, 0.6), "stone", 1.0, 0.6, 6, 1)
@@ -528,9 +541,8 @@ class _Builder extends PaletteMesher:
 		tint = Callable()
 		_far_land()
 		_peaks()
-		# Ships waiting out on the fjord (the chapter 2 link: one comes in for the players).
-		for e in [[Vector3(52, 0.2, 96), 0.6], [Vector3(84, 0.2, 130), 2.2], [Vector3(30, 0.2, 150), 0.3], [Vector3(70, 0.2, 200), 1.0]]:
-			_longship(Transform3D(Basis(Vector3.UP, float(e[1])), e[0]), 1.5)
+		# No ships on the fjord (Casey, 2026-12-15: clutter). `_longship` stays for
+		# the one to board at the end, if it comes back.
 
 	## Far land and mountains read as big and far away through the open-sky
 	## depth fog (HoleTheme.build_environment); the tint here only adds a slight
@@ -914,7 +926,7 @@ class _Builder extends PaletteMesher:
 		for c in _clear:
 			if (Vector2(x, z) - (c[0] as Vector2)).length() < float(c[1]):
 				return true
-		if _stream.size() > 1 and float(_near_stream(x, z)[0]) < 3.5:
+		if _stream.size() > 1 and float(_near_stream(x, z)[0]) < STREAM_BANK + 0.5:
 			return true
 		return false
 
