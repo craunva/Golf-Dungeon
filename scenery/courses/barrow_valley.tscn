@@ -177,7 +177,7 @@ script = ExtResource("2")
 kind = 4
 size = Vector2(4, 4)
 hole = 15
-note = "Loop mound: in the left door, out the right"
+note = "Loop mound: in through the door, round inside, back out"
 
 [node name="SpotBoss" type="Marker3D" parent="Shapes"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 0, 22)

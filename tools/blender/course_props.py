@@ -11,9 +11,8 @@ Writes into assets/blender/, each in its own frame (Godot coordinates, front
         ground, the opening 1.8 m wide and 2.1 m high.
   course_slab_a / _b     an upright passage slab, 1 m tall (course.gd scales
         it to the cut's height), 0.4 m thick, 1.15 m along z.
-  course_loop_door       the loop mound's wide doorway split by a middle post
-        (Casey's sketch): two lanes, each 2.2 m wide, 2.0 m high, open
-        behind (the hole runs on inside).
+  course_loop_door       the loop mound's single wide doorway (5.2 m, 2.0 m
+        high), open behind (the hole runs on inside).
   course_wall_a / _b     a 1.65 m run of the boss chamber's dry-stone wall,
         big rough blocks, 1.6 m high (course.gd scales the height).
   course_wall_low        the same run tumbled, 0.7 m.
@@ -102,17 +101,14 @@ def course_slab(name, lean):
 
 
 def course_loop_door():
-    """Casey's sketch: one wide doorway into a small mound, split by a post so
-    a hole runs in one side and back out the other."""
+    """The doorway into the small mound a hole goes into and back out of
+    (Casey, 2026-12-15: one single wide door, no middle post): two jambs and
+    one long capstone, 5.2 m wide, 2.0 m high, open behind."""
     p = Piece("course_loop_door")
     half = 2.6
     for s in (-1, 1):
         block(p, (s * (half + 0.25), -0.05, 0.0), (0.75, 2.4, 0.9), rng.choice([1, 2]), yaw=rng.uniform(-0.05, 0.05))
-    # The middle post: a slimmer dressed stone, the lanes' divider.
-    block(p, (0.0, -0.05, 0.0), (0.45, 2.35, 0.7), 1, rough=0.03, taper=0.05)
-    # Lintel in two capstones meeting over the post.
-    for s in (-1, 1):
-        block(p, (s * 1.6, 2.25, 0.02), (3.4, 0.6, 1.1), rng.choice([1, 2]), moss=True, rough=0.06, taper=0.1)
+    block(p, (0.0, 2.25, 0.02), (6.7, 0.65, 1.1), 1, moss=True, rough=0.05, taper=0.08)
     return p.finish()
 
 

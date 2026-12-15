@@ -391,8 +391,8 @@ class _Builder extends PaletteMesher:
 			h = minf(h, best)
 		return h
 
-	## A hollow mound with a split doorway: a hole goes in one side and comes
-	## back out the other (Casey's sketch, 2026-12-15). dressing "loop".
+	## A hollow mound with one wide doorway: a hole goes in and comes back out
+	## (Casey's sketch, 2026-12-15). dressing "loop".
 	static func _is_loop(s: Dictionary) -> bool:
 		return String(s.get("dressing", "")).contains("loop")
 
@@ -810,11 +810,11 @@ class _Builder extends PaletteMesher:
 			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
 		_door(s, r)
 
-	const LOOP_DOOR_W := 5.2      # whole doorway, both lanes and the middle post (m)
+	const LOOP_DOOR_W := 5.2      # the single wide doorway (m)
 	const LOOP_DOOR_H := 2.0
 
 	## A hollow grass dome over a flat floor, open at the front (-Z) in one wide
-	## doorway split by a middle post: the in lane and the out lane. Inside is
+	## single doorway (Casey, 2026-12-15: no middle post). Inside is
 	## dark earth. No collision on the shell (the hole brings its own walls).
 	func _loop_mound(s: Dictionary, r: float) -> void:
 		var p: Vector3 = s.pos
@@ -852,7 +852,7 @@ class _Builder extends PaletteMesher:
 				inner.reverse()
 				face(inner, -n, "earth", 3)
 		tint = Callable()
-		# The doorway: two jambs, the middle post between the lanes, a lintel.
+		# The doorway: two jambs and a long lintel.
 		var d := p + f * (r * cos(asin(clampf(LOOP_DOOR_W / 2.0 / r, 0.0, 1.0))) - 0.2)
 		var b := Basis(side, Vector3.UP, -f)
 		if not model(Transform3D(b, d + Vector3(0, -0.02, 0)), "course_loop_door"):
@@ -861,10 +861,9 @@ class _Builder extends PaletteMesher:
 		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 4.0, 5.0])
 
 	func _loop_door_boxes(d: Vector3, b: Basis, side: Vector3) -> void:
-		for k: float in [-1.0, 0.0, 1.0]:
-			var w := 0.45 if k == 0.0 else 0.7
-			box(Transform3D(b, d + side * k * (LOOP_DOOR_W / 2.0 + (0.0 if k == 0.0 else 0.2)) + Vector3(0, LOOP_DOOR_H / 2.0 + 0.15, 0)),
-					Vector3(w, LOOP_DOOR_H + 0.3, 0.9), "stone", 1)
+		for k: float in [-1.0, 1.0]:
+			box(Transform3D(b, d + side * k * (LOOP_DOOR_W / 2.0 + 0.2) + Vector3(0, LOOP_DOOR_H / 2.0 + 0.15, 0)),
+					Vector3(0.7, LOOP_DOOR_H + 0.3, 0.9), "stone", 1)
 		box(Transform3D(b, d + Vector3(0, LOOP_DOOR_H + 0.55, 0)), Vector3(LOOP_DOOR_W + 2.0, 0.6, 1.1), "stone", 1)
 
 	func _loop_kerb(s: Dictionary, p: Vector3, r: float, front: float, half_open: float) -> void:
