@@ -30,8 +30,8 @@ extends Node3D
 ## Looks and walking only: the ball never touches it (walk collision on
 ## ChapterStage.WALK_LAYER, chamber walls on Scenery.WALL_LAYER).
 
-## The playable land is this rectangle (course metres); the sea, mountains
-## and the sky river lie beyond it.
+## The playable land is this rectangle (course metres); the sea,
+## the far country and mountains (out to ~1.7 km) lie beyond it.
 @export var area := Rect2(-91, -101, 192, 182)
 ## Valley floor: `top_y` at `north_z` falling to `shore_y` at `shore_z`; past
 ## the shore the sea bed drops under the water (y 0).
@@ -523,68 +523,152 @@ class _Builder extends PaletteMesher:
 		var a: Rect2 = plan.area
 		var sz := float(plan.shore_z) - 6.0
 		tint = func(_p: Vector3, _n: Vector3) -> Color: return Color(0.78, 0.86, 0.5)
-		face([Vector3(a.position.x - 400, WATER, sz), Vector3(a.end.x + 400, WATER, sz),
-				Vector3(a.end.x + 400, WATER, sz + 900), Vector3(a.position.x - 400, WATER, sz + 900)], Vector3.UP, "paint_blue", 3)
+		face([Vector3(a.position.x - 1500, WATER, sz), Vector3(a.end.x + 1500, WATER, sz),
+				Vector3(a.end.x + 1500, WATER, sz + 2400), Vector3(a.position.x - 1500, WATER, sz + 2400)], Vector3.UP, "paint_blue", 3)
 		tint = Callable()
-		# Mountains down both sides of the fjord, and a ridge behind the barrow.
-		for k in 30:
-			var left := k % 2 == 0
-			var z := rng.randf_range(-40.0, 520.0)
-			var x := (a.position.x - rng.randf_range(20, 70) - maxf(0.0, z) * 0.25) if left else (a.end.x + rng.randf_range(20, 70) + maxf(0.0, z) * 0.25)
-			var hh := rng.randf_range(40, 90) * (0.8 + maxf(0.0, z) / 900.0)
-			var r := rng.randf_range(40, 75)
-			lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(x, -6, z)),
-					[Vector2(r, 0), Vector2(r * 0.45, hh * 0.55), Vector2(0, hh)], "rune" if k % 3 else "stone", 6, [], false)
-		for k in 9:
-			var x := lerpf(a.position.x - 60, a.end.x + 60, k / 8.0) + rng.randf_range(-15, 15)
-			var hh := rng.randf_range(30, 55)
-			lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(x, float(plan.top_y) - 4, a.position.y - rng.randf_range(30, 60))),
-					[Vector2(rng.randf_range(45, 70), 0), Vector2(0, hh)], "moss", 6, [], false)
-		_sky_river()
-
-	## The pale cloud river the longships climb towards Valhalla (stand-in:
-	## Casey wants it to look better in the final version).
-	func _sky_river() -> void:
-		var pts := [Vector3(70, 0.05, 120), Vector3(110, 2, 200), Vector3(118, 18, 270), Vector3(92, 50, 335),
-				Vector3(52, 92, 385), Vector3(15, 140, 425), Vector3(-10, 185, 455)]
-		var c := Curve3D.new()
-		for p in pts:
-			c.add_point(p)
-		var samples := 48
-		var prev_l := Vector3.ZERO
-		var prev_r := Vector3.ZERO
-		var length := c.get_baked_length()
-		for i in samples + 1:
-			var t := float(i) / samples
-			var p := c.sample_baked(t * length)
-			var q := c.sample_baked(minf(length, t * length + 1.0))
-			var d := (q - p)
-			d.y = 0
-			d = d.normalized() if d.length() > 0.001 else Vector3.FORWARD
-			var side := Vector3(-d.z, 0, d.x) * lerpf(9.0, 26.0, t)
-			var l := p - side
-			var r := p + side
-			if i > 0:
-				face([prev_l, prev_r, r, l], Vector3.UP, "bone", 2)
-				face([l, r, prev_r, prev_l], Vector3.DOWN, "flag", 2)
-			prev_l = l
-			prev_r = r
-			if i % 3 == 1:
-				for s: float in [-1.0, 1.0]:
-					blob(Transform3D(Basis.IDENTITY, p + side * s * 1.05 - Vector3(0, 2, 0)), rng.randf_range(5, 10) * (1.0 + t), "flag", 0.4, 6)
-			if i % 6 == 3:
-				_longship(Transform3D(Basis.looking_at(d), p + Vector3(0, 0.3, 0)), 1.6 + t)
-		var top := c.sample_baked(length)
-		# The hall on the clouds.
-		var hall := Transform3D(Basis(Vector3.UP, 0.6), top + Vector3(0, 4, 10))
-		box(hall * Transform3D(Basis.IDENTITY, Vector3(0, 5, 0)), Vector3(60, 10, 18), "wood_dark", 1)
-		box(hall * Transform3D(Basis(Vector3.RIGHT, 0.0), Vector3(0, 13, 0)), Vector3(62, 6, 14), "wood", 1)
-		for k in 14:
-			blob(Transform3D(Basis.IDENTITY, top + Vector3(rng.randf_range(-50, 50), rng.randf_range(-8, 2), rng.randf_range(-20, 40))),
-					rng.randf_range(10, 22), "flag", 0.35, 7)
-		# Ships waiting on the fjord, and one coming in for the players.
-		for e in [[Vector3(52, 0.2, 84), 0.6], [Vector3(80, 0.2, 98), 2.2], [Vector3(40, 0.2, 110), 0.3], [Vector3(66, 0.2, 128), 1.0]]:
+		_far_land()
+		_peaks()
+		# Ships waiting out on the fjord (the chapter 2 link: one comes in for the players).
+		for e in [[Vector3(52, 0.2, 96), 0.6], [Vector3(84, 0.2, 130), 2.2], [Vector3(30, 0.2, 150), 0.3], [Vector3(70, 0.2, 200), 1.0]]:
 			_longship(Transform3D(Basis(Vector3.UP, float(e[1])), e[0]), 1.5)
+
+	## Far land and mountains read as big and far away through the open-sky
+	## depth fog (HoleTheme.build_environment); the tint here only adds a slight
+	## cool cast, since vertex tints can't brighten (Casey, 2026-12-15).
+	const HAZE := Color(0.85, 0.8, 1.0)
+	const FAR_RINGS: Array[float] = [0.0, 6.0, 14.0, 26.0, 42.0, 64.0, 95.0, 135.0, 190.0, 260.0, 350.0, 470.0, 620.0, 800.0, 1050.0, 1350.0, 1700.0]
+	const FAR_SIDES := 72
+
+	func _haze(p: Vector3) -> float:
+		var a: Rect2 = plan.area
+		var d := maxf(0.0, Vector2(p.x, p.z).distance_to(a.get_center()) - 90.0)
+		return 1.0 - exp(-d / 420.0)
+
+	## Distance from the area's middle to its edge along a flat direction.
+	static func _rect_reach(a: Rect2, d: Vector2) -> float:
+		var h := a.size / 2.0
+		var tx := h.x / maxf(absf(d.x), 0.0001)
+		var tz := h.y / maxf(absf(d.y), 0.0001)
+		return minf(tx, tz)
+
+	## Fjord channel centre and half width at z (metres), past the shore.
+	func _fjord(z: float) -> Vector2:
+		var t := maxf(0.0, z - float(plan.shore_z))
+		return Vector2(float(plan.valley_x) + 20.0 + t * 0.18 + sin(t * 0.004) * 60.0, 48.0 + t * 0.22)
+
+	## Height of the land beyond the course: carries the edge of the valley out,
+	## rises into long hills, and leaves the fjord open to the sea.
+	func far_height(x: float, z: float) -> float:
+		var a: Rect2 = plan.area
+		var cx := clampf(x, a.position.x, a.end.x)
+		var cz := clampf(z, a.position.y, a.end.y)
+		var edge := _g(cx, cz)
+		var d := Vector2(x - cx, z - cz).length()
+		var rise := 8.0 * (1.0 - exp(-d / 120.0)) + 150.0 * smoothstep(250.0, 1300.0, d)
+		rise *= 0.75 + 0.5 * (noise.get_noise_2d(x * 0.004, z * 0.004) * 0.5 + 0.5)
+		rise += noise.get_noise_2d(x * 0.02 + 50.0, z * 0.02) * minf(d, 300.0) * 0.06
+		# Ease the valley's edge toward open rolling country before the far hills.
+		var t := clampf((z - float(plan.north_z)) / (float(plan.shore_z) - float(plan.north_z)), 0.0, 1.0)
+		var country := lerpf(float(plan.top_y) + 6.0, 4.0, t)
+		var h := lerpf(edge, country, smoothstep(10.0, 180.0, d)) + rise * smoothstep(0.0, 30.0, d)
+		# The fjord: open water south of the shore, widening out to sea.
+		var f := _fjord(z)
+		var across := absf(x - f.x) - f.y
+		var into := smoothstep(float(plan.shore_z) - 20.0, float(plan.shore_z) + 30.0, z)
+		var open := (1.0 - smoothstep(-30.0, 25.0, across)) * into
+		h = lerpf(h, minf(h, WATER - 3.0), open)
+		return h
+
+	## The land beyond the playable valley, out to the horizon: rings round the
+	## area from just inside its edge (tucked under the real ground) outwards.
+	func _far_land() -> void:
+		var a: Rect2 = plan.area
+		var c := a.get_center()
+		var ring: Array = []
+		for r in FAR_RINGS.size():
+			var row: Array = []
+			for k in FAR_SIDES:
+				var ang := TAU * k / FAR_SIDES
+				var d := Vector2(cos(ang), sin(ang))
+				var q := c + d * (_rect_reach(a, d) - 4.0 + FAR_RINGS[r])
+				var y := far_height(q.x, q.y)
+				if r == 0:
+					y = _g(q.x, q.y) - 0.5
+				row.append(Vector3(q.x, y, q.y))
+			ring.append(row)
+		tint = func(p: Vector3, n: Vector3) -> Color:
+			var g := _grass_tint(p, n)
+			var forest := smoothstep(0.1, 0.35, noise.get_noise_2d(p.x * 0.012 + 700.0, p.z * 0.012))
+			g = g * (1.0 - 0.32 * forest * (1.0 - smoothstep(60.0, 160.0, p.y)))
+			g.a = 1.0
+			return g.lerp(HAZE, _haze(p) * 0.85)
+		for r in FAR_RINGS.size() - 1:
+			for k in FAR_SIDES:
+				var k2 := (k + 1) % FAR_SIDES
+				var p0: Vector3 = ring[r][k]
+				var p1: Vector3 = ring[r][k2]
+				var p2: Vector3 = ring[r + 1][k2]
+				var p3: Vector3 = ring[r + 1][k]
+				for tri in [[p0, p1, p2], [p0, p2, p3]]:
+					var ta: Vector3 = tri[0]
+					var tb: Vector3 = tri[1]
+					var tc: Vector3 = tri[2]
+					if maxf(ta.y, maxf(tb.y, tc.y)) < WATER - 0.5:
+						continue
+					var nn := (tc - ta).cross(tb - ta).normalized()
+					if nn.y < 0:
+						nn = -nn
+					var my := (ta.y + tb.y + tc.y) / 3.0
+					var key := "moss"
+					if my < WATER + 1.5:
+						key = "sack"
+					elif my > 150.0 and nn.y < 0.8:
+						key = "stone"
+					elif nn.y < 0.6:
+						key = "stone"
+					face(tri, nn, key, 1)
+		tint = Callable()
+		# A fringe of trees just past the edge so the valley's forest runs on.
+		tint = func(p: Vector3, _n: Vector3) -> Color: return Color(1, 1, 1).lerp(HAZE, _haze(p) * 0.85)
+		var placed := 0
+		for i in 1200:
+			if placed >= 220:
+				break
+			var ang := rng.randf_range(0, TAU)
+			var d := Vector2(cos(ang), sin(ang))
+			var q := c + d * (_rect_reach(a, d) + rng.randf_range(2.0, 140.0))
+			if noise.get_noise_2d(q.x * 0.012 + 700.0, q.y * 0.012) < 0.05:
+				continue
+			var y := far_height(q.x, q.y)
+			if y < WATER + 1.5:
+				continue
+			_tree(Vector3(q.x, y - 0.2, q.y), rng.randf_range(2.0, 3.6))
+			placed += 1
+		tint = Callable()
+
+	## Big mountains far off, hazed toward the sky: they give the valley its scale.
+	func _peaks() -> void:
+		var a: Rect2 = plan.area
+		var c := a.get_center()
+		tint = func(p: Vector3, _n: Vector3) -> Color:
+			var h := clampf(p.y / 500.0, 0.0, 1.0)
+			return Color(1, 1, 1).lerp(HAZE, _haze(p) * 0.9 - h * 0.15)
+		for k in 34:
+			var ang := rng.randf_range(0, TAU)
+			var dir := Vector2(cos(ang), sin(ang))
+			var dist := rng.randf_range(1000.0, 1900.0)
+			var q := c + dir * dist
+			# Keep the view down the fjord open to the sea.
+			var f := _fjord(q.y)
+			if q.y > float(plan.shore_z) + 100.0 and absf(q.x - f.x) < f.y + 220.0:
+				continue
+			var hh := rng.randf_range(220.0, 480.0) * (0.7 + dist / 2500.0)
+			var r := hh * rng.randf_range(0.75, 1.05)
+			var base := far_height(q.x, q.y) - 20.0
+			lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(q.x, base, q.y)),
+					[Vector2(r, 0), Vector2(r * 0.5, hh * 0.5), Vector2(r * 0.12, hh * 0.92), Vector2(0, hh)],
+					"rune" if k % 3 else "stone", 9, [], false)
+		tint = Callable()
 
 	## A blockout longship along its -Z.
 	func _longship(xf: Transform3D, s: float) -> void:

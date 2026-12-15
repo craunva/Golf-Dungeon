@@ -69,6 +69,20 @@ func _run() -> void:
 					under = false
 					worst = "%s at (%.1f, %.1f): ground %.2f, floor %.2f" % [w.hole_name, x, z, g, w.min_floor_y()]
 	_check(under, "the ground stays under every green " + worst)
+	# Background land runs out to the horizon (Casey, 2026-12-15: not a diorama),
+	# with nothing hanging in the sky (the cloud river was taken out).
+	var verts: PackedVector3Array = (built.main as Array)[Mesh.ARRAY_VERTEX]
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	var near_top := -INF
+	var mid := (plan.area as Rect2).get_center()
+	for v in verts:
+		lo = lo.min(v)
+		hi = hi.max(v)
+		if Vector2(v.x, v.z).distance_to(mid) < 600.0:
+			near_top = maxf(near_top, v.y)
+	_check(hi.x - lo.x > 2500.0 and hi.z - lo.z > 2500.0 and near_top < 100.0,
+			"far land and mountains reach out past 1 km, nothing in the sky nearby (%.0f x %.0f m, top within 600 m: %.0f m)" % [hi.x - lo.x, hi.z - lo.z, near_top])
 	var down := true
 	var water: Array = built.water
 	for i in range(1, water.size()):

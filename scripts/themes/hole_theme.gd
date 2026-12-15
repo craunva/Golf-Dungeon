@@ -149,6 +149,17 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		e.sky = sky
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		e.ambient_light_energy = 0.6
+		# Distance haze (Casey, 2026-12-15: the back-nine valley felt like a
+		# diorama): only past 120 m, so holes are untouched and far hills and
+		# mountains fade toward the dusk horizon and read as big and far away.
+		e.fog_enabled = true
+		e.fog_mode = Environment.FOG_MODE_DEPTH
+		e.fog_light_color = Color("#8A6A80")
+		e.fog_density = 0.7
+		e.fog_depth_begin = 120.0
+		e.fog_depth_end = 1900.0
+		e.fog_depth_curve = 0.8
+		e.fog_sky_affect = 0.0
 	else:
 		# Indoor crypt: deep indigo void and fog, so the hole edges fade out
 		# and the drop below feels deep. No ceiling yet (guess: keeps the
