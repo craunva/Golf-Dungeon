@@ -45,8 +45,7 @@ script = ExtResource("2")
 kind = 0
 size = Vector2(12, 14)
 hole = 12
-note = "by the culverts"
-dressing = "culverts"
+note = "by the stream"
 
 [node name="Terrace13" type="Marker3D" parent="Shapes"]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 38, 9, -14)
@@ -116,6 +115,7 @@ transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 60, 10.5, -44)
 script = ExtResource("2")
 kind = 1
 size = Vector2(16, 16)
+height = 6.0
 
 [node name="MoundShore" type="Marker3D" parent="Shapes"]
 transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, -34, 3, 36)

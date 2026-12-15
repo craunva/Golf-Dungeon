@@ -58,6 +58,8 @@ var keep_out: Array = []
 var keep_y := 0.0
 ## What the last build made: {tris, ms, spots}.
 var stats := {}
+## The last build's data (heights grid etc.), for ground_at.
+var last_built := {}
 
 const GROUND_SINK := 0.03      # ground under a green (m), as the mounds
 const STREAM_W := 4.4         # water ribbon width: its edges tuck into the banks
@@ -102,6 +104,7 @@ func rebuild() -> void:
 	node.name = BUILT
 	add_child(node)
 	stats = {"tris": int(built.tris), "ms": Time.get_ticks_msec() - t0, "spots": (built.labels as Array).size()}
+	last_built = built
 
 
 ## The scene as plain data (course metres).
@@ -401,24 +404,66 @@ class _Builder extends PaletteMesher:
 		var d := Vector2(x - p.x, z - p.z).length() / r
 		if d >= 1.0:
 			return 0.0
-		return float(s.height) * pow(1.0 - d * d, 0.9)
+		var h := float(s.height) * pow(1.0 - d * d, 0.9)
+		if String(s.get("kind", "")) == "mound":
+			# The entrance passage: a straight cut from the foot in to the door,
+			# so the doorway stands at ground level, set into the mound.
+			var yaw := float(s.yaw)
+			var u := (x - p.x) * -sin(yaw) + (z - p.z) * -cos(yaw)
+			var v := (x - p.x) * cos(yaw) + (z - p.z) * -sin(yaw)
+			var ud := _door_reach(s)
+			var cut := (1.0 - smoothstep(PASSAGE_HALF, PASSAGE_HALF + 0.6, absf(v))) * smoothstep(ud - 0.5, ud, u)
+			h *= 1.0 - cut
+		return h
+
+	const DOOR_TOP := 2.9          # mound door lintel height over the foot (m)
+	const PASSAGE_HALF := 1.7      # entrance passage half width (m)
+
+	## How far out from a mound's middle its door stands: where the dome is
+	## just higher than the lintel, so the mound closes over the doorway.
+	static func _door_reach(s: Dictionary) -> float:
+		var r := (s.size as Vector2).x / 2.0
+		var hh := maxf(float(s.height), DOOR_TOP + 0.5)
+		return r * sqrt(maxf(0.0, 1.0 - pow((DOOR_TOP + 0.4) / hh, 1.0 / 0.9)))
+
+	## Total mound rise at (x, z), for keeping mound sides grassy.
+	func _mound_rise(x: float, z: float) -> float:
+		var t := 0.0
+		for s in plan.shapes:
+			if String(s.kind) == "mound" and not _is_loop(s):
+				t += _dome(s, x, z)
+		return t
 
 	## The stand-in barrow sits behind the arrival marker.
 	static func _arrival_mound(s: Dictionary) -> Dictionary:
 		var yaw := float(s.yaw)
 		var back := Vector3(sin(yaw), 0, cos(yaw))
 		var r := 14.0
-		return {"pos": (s.pos as Vector3) + back * (r + 1.0), "size": Vector2(r * 2.0, r * 2.0), "height": 7.0, "yaw": yaw}
+		return {"kind": "mound", "pos": (s.pos as Vector3) + back * (r + 1.0), "size": Vector2(r * 2.0, r * 2.0), "height": 7.0, "yaw": yaw}
 
 	func _water_levels() -> void:
-		_wl.resize(_stream.size())
+		var n := _stream.size()
+		_wl.resize(n)
+		var ground := PackedFloat32Array()
+		ground.resize(n)
+		for i in n:
+			ground[i] = _shaped(_stream[i].x, _stream[i].y) - STREAM_DROP
+		# Running low point (water never climbs), then eased so the surface
+		# slopes gently instead of stepping, never above where it was.
 		var prev := INF
-		for i in _stream.size():
-			var p := _stream[i]
-			var g := _shaped(p.x, p.y) - STREAM_DROP
-			prev = minf(prev, g)
+		for i in n:
+			prev = minf(prev, ground[i])
 			_wl[i] = maxf(prev, WATER)
-			water_samples.append(Vector3(p.x, _wl[i], p.y))
+		for pass_i in 3:
+			var eased := _wl.duplicate()
+			for i in range(1, n - 1):
+				eased[i] = minf(_wl[i], (_wl[i - 1] + _wl[i] * 2.0 + _wl[i + 1]) / 4.0)
+			_wl = eased
+		prev = INF
+		for i in n:
+			prev = minf(prev, _wl[i])
+			_wl[i] = maxf(prev, WATER)
+			water_samples.append(Vector3(_stream[i].x, _wl[i], _stream[i].y))
 
 	## Nearest stream sample within about 8 m: [distance, index] (INF, -1 if none).
 	func _near_stream(x: float, z: float) -> Array:
@@ -473,9 +518,9 @@ class _Builder extends PaletteMesher:
 						nn = -nn
 					var my := (a.y + b.y + c.y) / 3.0
 					var key := "moss"
-					if my < float(plan.shore_y) + 0.5 and (a.z + b.z + c.z) / 3.0 > float(plan.shore_z) - 8.0:
-						key = "sack"
-					elif nn.y < 0.55 or my < _bank_top((a + b + c) / 3.0):
+					var mid := (a + b + c) / 3.0
+					if nn.y < 0.55 and _mound_rise(mid.x, mid.z) < 0.2 and not _near_mound(mid.x, mid.z) \
+							and _bank_top(mid) == -INF:
 						key = "earth"
 					face(tri, nn, key, 1)
 					floor_faces.append_array(PackedVector3Array([a, c, b]))
@@ -487,7 +532,7 @@ class _Builder extends PaletteMesher:
 		if _stream.size() < 2:
 			return -INF
 		var ns := _near_stream(p.x, p.z)
-		if float(ns[0]) > STREAM_BANK:
+		if float(ns[0]) > STREAM_BANK or float(_wl[int(ns[1])]) <= WATER + 0.05:
 			return -INF
 		return float(_wl[int(ns[1])]) + STREAM_DROP * 0.75
 
@@ -503,7 +548,30 @@ class _Builder extends PaletteMesher:
 		var c := lerpf(heights[(iz + 1) * nx + ix], heights[(iz + 1) * nx + ix + 1], fx - ix)
 		return lerpf(a, c, fz - iz)
 
+	## Inside (or just round) a mound's foot: its sides and passage stay grassy.
+	func _near_mound(x: float, z: float) -> bool:
+		for s in plan.shapes:
+			if String(s.kind) == "mound":
+				var p: Vector3 = s.pos
+				if Vector2(x - p.x, z - p.z).length() < (s.size as Vector2).x / 2.0 + 2.5:
+					return true
+		return false
+
 	func _grass_tint(p: Vector3, n: Vector3) -> Color:
+		var c0 := _grass_tint_base(p, n)
+		# Stream banks fade to bare earth toward the water (per vertex, so the
+		# edge is a smooth blend rather than the 2 m grid's teeth).
+		var top := _bank_top(p)
+		if top > -INF:
+			var e := smoothstep(top + 0.2, top - 0.5, p.y)
+			c0 = c0.lerp(Color(1.08, 0.7, 0.48), e * 0.8)
+		# Shingle at the shore: muted grey rather than bright sand.
+		if p.y < WATER + 0.7:
+			var w := smoothstep(WATER + 0.7, WATER + 0.1, p.y)
+			c0 = c0.lerp(Color(c0.r * 0.78, c0.g * 0.7, c0.b * 0.66), w)
+		return c0
+
+	func _grass_tint_base(p: Vector3, n: Vector3) -> Color:
 		var drift := noise.get_noise_2d(p.x * 0.05 + 300.0, p.z * 0.05) * 0.5 + 0.5
 		var c := Color(1.04, 1.02, 0.9).lerp(Color(0.92, 1.0, 1.02), drift)
 		var k := 0.95 + noise.get_noise_2d(p.x * 0.11, p.z * 0.11 + 90.0) * 0.06
@@ -516,23 +584,36 @@ class _Builder extends PaletteMesher:
 	func _stream_water() -> void:
 		if _stream.size() < 2:
 			return
+		# One continuous ribbon: each sample's edge points come from the
+		# averaged direction, so bends join without gaps or overlaps.
+		var edges: Array = []
+		for i in _stream.size():
+			var d := _stream[mini(i + 1, _stream.size() - 1)] - _stream[maxi(i - 1, 0)]
+			d = d.normalized() if d.length() > 0.001 else Vector2(0, 1)
+			var sd := Vector3(-d.y, 0, d.x) * STREAM_W / 2.0
+			var c := Vector3(_stream[i].x, _wl[i], _stream[i].y)
+			edges.append([c - sd, c + sd])
 		tint = func(_p: Vector3, _n: Vector3) -> Color: return Color(0.85, 0.92, 0.6)
 		for i in _stream.size() - 1:
-			var a := Vector3(_stream[i].x, _wl[i], _stream[i].y)
-			var b := Vector3(_stream[i + 1].x, _wl[i + 1], _stream[i + 1].y)
-			if a.y <= WATER + 0.01 and b.y <= WATER + 0.01:
+			if _wl[i] <= WATER + 0.01 and _wl[i + 1] <= WATER + 0.01:
 				continue
-			var d := (b - a)
-			d.y = 0
-			if d.length() < 0.01:
-				continue
-			var side := Vector3(-d.z, 0, d.x).normalized() * STREAM_W / 2.0
-			face([a - side, a + side, b + side, b - side], Vector3.UP, "paint_blue", 2)
-			if a.y - b.y > 0.2:
-				# A little fall: a sheet of water down the step.
-				face([b - side + Vector3(0, a.y - b.y, 0), b + side + Vector3(0, a.y - b.y, 0), b + side, b - side],
-						(a - b).normalized(), "paint_blue", 1)
+			var l0: Vector3 = edges[i][0]
+			var r0: Vector3 = edges[i][1]
+			var l1: Vector3 = edges[i + 1][0]
+			var r1: Vector3 = edges[i + 1][1]
+			var n := (r1 - l0).cross(l1 - r0).normalized()
+			if n.y < 0:
+				n = -n
+			var steep := n.y < 0.97
+			face([l0, r0, r1, l1], n if steep else Vector3.UP, "paint_blue", 1 if steep else 2)
 		tint = Callable()
+		# A ring of stones round the spring where the stream rises.
+		var head := _stream[0]
+		for k in 9:
+			var a := TAU * k / 9 + rng.randf_range(-0.2, 0.2)
+			var q := head + Vector2(cos(a), sin(a)) * rng.randf_range(2.4, 3.2)
+			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.y) - 0.2, q.y)),
+					rng.randf_range(0.4, 0.8), rng.randf_range(0.4, 0.7), "stone", 1.0, 0.6, 6, 1)
 		# Bank stones.
 		for i in range(0, _stream.size(), 3):
 			var p := _stream[i]
@@ -645,9 +726,7 @@ class _Builder extends PaletteMesher:
 						nn = -nn
 					var my := (ta.y + tb.y + tc.y) / 3.0
 					var key := "moss"
-					if my < WATER + 1.5:
-						key = "sack"
-					elif my > 150.0 and nn.y < 0.8:
+					if my > 150.0 and nn.y < 0.8:
 						key = "stone"
 					elif nn.y < 0.6:
 						key = "stone"
@@ -791,19 +870,36 @@ class _Builder extends PaletteMesher:
 			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
 		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 4.0, 5.0])
 
-	## A dark door in a stone frame on a dome's -Z side.
+	## A dark door in a stone frame on a dome's -Z side. Mounds get it at the
+	## end of their entrance passage (see _dome), lined with stone slabs; the
+	## arrival stand-in keeps a plain door at its foot.
 	func _door(s: Dictionary, r: float) -> void:
 		var yaw := float(s.yaw)
 		var f := Vector3(-sin(yaw), 0, -cos(yaw))
 		var side := Vector3(cos(yaw), 0, -sin(yaw))
-		var d: Vector3 = (s.pos as Vector3) + f * (r * 0.9)
+		var passage := String(s.get("kind", "")) == "mound"
+		var reach := _door_reach(s) if passage else r * 0.9
+		var d: Vector3 = (s.pos as Vector3) + f * reach
 		d.y = _g(d.x, d.z)
 		var b := Basis(side, Vector3.UP, -f)
-		face([d - side * 0.9 + Vector3(0, 0.0, 0), d + side * 0.9, d + side * 0.9 + Vector3(0, 2.1, 0), d - side * 0.9 + Vector3(0, 2.1, 0)], f, "dark", 2)
+		face([d - side * 0.9 - f * 0.3, d + side * 0.9 - f * 0.3, d + side * 0.9 + Vector3(0, 2.1, 0) - f * 0.3, d - side * 0.9 + Vector3(0, 2.1, 0) - f * 0.3], f, "dark", 2)
 		for k: float in [-1.0, 1.0]:
 			box(Transform3D(b, d + side * k * 1.3 + Vector3(0, 1.2, 0)), Vector3(0.6, 2.6, 0.8), "stone", 1)
 		box(Transform3D(b, d + Vector3(0, 2.7, 0)), Vector3(3.6, 0.6, 1.0), "stone", 1)
-		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 3.0, 3.5])
+		if passage:
+			# Upright slabs lining the cut, stepping down with the mound.
+			var r2 := (s.size as Vector2).x / 2.0
+			var steps := int(ceilf((r2 - reach) / 1.2))
+			for i in steps:
+				var u := reach + 0.6 + i * 1.2
+				for k: float in [-1.0, 1.0]:
+					var q: Vector3 = (s.pos as Vector3) + f * u + side * k * (PASSAGE_HALF + 0.15)
+					var top := _dome({"kind": "", "pos": s.pos, "size": s.size, "height": s.height}, q.x, q.z)
+					if top < 0.25:
+						continue
+					var g := _g(q.x, q.z)
+					box(Transform3D(b, Vector3(q.x, g + top / 2.0 - 0.1, q.z)), Vector3(0.4, top + 0.2, 1.15), "stone", 1)
+		_clear.append([Vector2(d.x, d.z) + Vector2(f.x, f.z) * 5.0, 6.5])
 
 	func _arrival(s: Dictionary) -> void:
 		var m := _arrival_mound(s)
@@ -949,12 +1045,6 @@ class _Builder extends PaletteMesher:
 				for k in 6:
 					var q := xf * Vector3(rng.randf_range(-half.x, half.x), 0, rng.randf_range(-half.y, half.y) + half.y + 2.0)
 					blob(Transform3D(Basis.IDENTITY, Vector3(q.x, _g(q.x, q.z) + 0.08, q.z)), 0.14, "paint_blue", 0.6, 5)
-			"culverts":
-				for k in 3:
-					var p := xf * Vector3(half.x + 1.5, 0, -half.y + 2.0 + k * 3.0)
-					p.y = _g(p.x, p.z)
-					box(Transform3D(Basis(Vector3.UP, float(s.yaw)), p + Vector3(0, 0.5, 0)), Vector3(1.2, 1.0, 1.6), "stone", 1)
-					face([p + Vector3(-0.4, 0.15, -0.81), p + Vector3(0.4, 0.15, -0.81), p + Vector3(0.4, 0.75, -0.81), p + Vector3(-0.4, 0.75, -0.81)], Vector3.FORWARD, "dark", 2)
 
 	# ---------------------------------------------------------------- trees
 

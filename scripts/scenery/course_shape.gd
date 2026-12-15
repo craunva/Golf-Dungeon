@@ -38,7 +38,7 @@ const KIND_NAMES := ["terrace", "mound", "chamber", "jetty", "spot", "arrival"]
 ## Shown on the spot sign (and on a terrace's label while designing).
 @export var note := ""
 ## Extra blockout dressing round a terrace: "", "ship_stones", "palisade",
-## "cairn_ring", "culverts"; on a mound, "loop" makes it a hollow mound with a split in/out doorway.
+## "cairn_ring"; on a mound, "loop" makes it a hollow mound with a split in/out doorway.
 @export var dressing := ""
 
 

@@ -7,6 +7,7 @@ extends SceneTree
 
 var cam: Camera3D
 var world: Node3D
+var course: Course
 
 
 func _initialize() -> void:
@@ -17,7 +18,10 @@ func _run() -> void:
 	var out := "user://course_"
 	var id := "chapter_1"
 	var spots := true
+	var inspect := false
 	for a in OS.get_cmdline_user_args():
+		if a == "--inspect":
+			inspect = true
 		if a.begins_with("--out="):
 			out = a.trim_prefix("--out=")
 		elif a.begins_with("--chapter="):
@@ -39,7 +43,7 @@ func _run() -> void:
 	var ref := HoleData.new()
 	ref.enclosure = "open_sky"
 	HoleTheme.get_theme(def.theme).build_environment(world, ref)
-	var course := Course.instance(def.course)
+	course = Course.instance(def.course)
 	course.pads = Course.pads_from(placed)
 	course.show_spots = spots
 	world.add_child(course)
@@ -52,6 +56,10 @@ func _run() -> void:
 	var arrival: Dictionary = Course.shapes_of(plan, "arrival")[0]
 	var ap: Vector3 = arrival.pos
 	var af := Vector3(-sin(float(arrival.yaw)), 0, -cos(float(arrival.yaw)))
+	if inspect:
+		await _inspect(out, plan)
+		quit(0)
+		return
 	await _shot(out + "arrival.png", ap - af * 2.0 + Vector3(0, 2.4, 0), ap + af * 30.0 + Vector3(0, -8, 0), 70)
 	await _shot(out + "high.png", Vector3(70, 45, -75), Vector3(10, 0, 5), 60)
 	await _shot(out + "stream.png", Vector3(40, 15, -8), Vector3(22, 6, 8), 62)
@@ -66,7 +74,33 @@ func _run() -> void:
 
 
 
-func _shot(path: String, from: Vector3, at: Vector3, fov: float) -> void:
+## Close looks for a cleanup pass: every mound's door, the stream from its
+## spring to the sea, each dressed terrace, the jetty.
+func _inspect(out: String, plan: Dictionary) -> void:
+	for s in Course.shapes_of(plan, "mound"):
+		var p: Vector3 = s.pos
+		var f := Vector3(-sin(float(s.yaw)), 0, -cos(float(s.yaw)))
+		var r := (s.size as Vector2).x / 2.0
+		await _shot(out + "mound_%s.png" % s.name, p + f * (r + 12.0) + Vector3(0, 4.0, 0) + f.cross(Vector3.UP) * 3.0, p + Vector3(0, 1.5, 0), 60)
+	var st: PackedVector2Array = plan.stream
+	for i in range(0, st.size(), maxi(1, st.size() / 6)):
+		var q := st[i]
+		var nxt := st[mini(i + 4, st.size() - 1)]
+		var d := (nxt - q).normalized()
+		var side := Vector2(-d.y, d.x)
+		var eye := q + side * 9.0 - d * 4.0
+		await _shot(out + "stream_%02d.png" % i, Vector3(eye.x, 0, eye.y) + Vector3(0, 0, 0), Vector3(q.x, 0, q.y), 60, true)
+	for s in Course.shapes_of(plan, "terrace") + Course.shapes_of(plan, "jetty") + Course.shapes_of(plan, "chamber"):
+		if String(s.get("dressing", "")) == "" and String(s.kind) == "terrace":
+			continue
+		var p: Vector3 = s.pos
+		await _shot(out + "shape_%s.png" % s.name, p + Vector3(14, 9, 14), p, 60)
+
+
+func _shot(path: String, from: Vector3, at: Vector3, fov: float, on_ground := false) -> void:
+	if on_ground:
+		from.y = Course.ground_at(course.last_built, from.x, from.z) + 2.2
+		at.y = Course.ground_at(course.last_built, at.x, at.z)
 	cam.global_position = from
 	cam.look_at(at, Vector3.UP if absf((at - from).normalized().y) < 0.99 else Vector3.FORWARD)
 	cam.fov = fov
