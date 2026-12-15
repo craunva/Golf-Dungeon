@@ -109,11 +109,22 @@ const BOWL_RADIUS := 0.95
 ## (unrotated), built like the outside rails and seen by the planner.
 
 
+## True strictly inside a floor hole rect. Its edges count as floor, so the
+## grid points on them keep a height and the slab is cut to the rect itself
+## (2026-12-15: with Rect2.has_point the low x and z edges had no floor, so
+## every hole was cut one grid square bigger on two sides, and spike pits
+## showed bare drop beside their spikes; Casey).
+static func in_hole(r: Rect2, local: Vector2) -> bool:
+	const EPS := 1e-4
+	return local.x > r.position.x + EPS and local.x < r.end.x - EPS \
+			and local.y > r.position.y + EPS and local.y < r.end.y - EPS
+
+
 ## Floor height (metres, relative to the tile's base level) at a local XZ
 ## point, or NAN where there is no floor (the trench of a gap tile).
 static func local_floor_height(def: Dictionary, local: Vector2) -> float:
 	for r in def.get("holes", []):
-		if (r as Rect2).has_point(local):
+		if in_hole(r, local):
 			return NAN
 	match def.get("floor", "flat"):
 		"ramp":

@@ -21,6 +21,7 @@ func _run() -> void:
 	for i in 20:
 		await physics_frame
 	_test_floor_shapes()
+	_test_floor_holes()
 	await _test_hill()
 	await _test_mound()
 	await _test_dip()
@@ -59,6 +60,26 @@ func _test_floor_shapes() -> void:
 
 ## Rolling down the east hill's lane next to the rail, the ball drifts away
 ## from the hill (west).
+## A floor hole (spike pits, crumbled floor) is cut to its own rect, no
+## bigger, so a spike pit's spikes fill the whole drop (Casey, 2026-12-15:
+## the low x and z edges used to lose a grid square of floor).
+func _test_floor_holes() -> void:
+	for t in ["pit", "side_pit", "crumble", "half_gap"]:
+		var def := TileCatalog.get_def(t)
+		var want := TileCatalog.CELL * TileCatalog.CELL
+		for hr in def.holes:
+			want -= (hr as Rect2).get_area()
+		for r in [0, 90, 180, 270]:
+			var tile := {"t": t, "x": 3, "y": 0, "z": -2, "r": r}
+			var mesh := HoleBuilder._shaped_slab_mesh(tile, Vector3i(3, 0, -2), int(def.mesh), -0.3, null, null)
+			var arrays: Array = mesh.get_meta(HoleBuilder.ARRAYS_META)[0]
+			var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var area := 0.0
+			for i in range(0, v.size(), 3):
+				area += absf((v[i + 1] - v[i]).cross(v[i + 2] - v[i]).y) / 2
+			_check(absf(area - want) < 0.01, "%s at %d degrees has %.2f m2 of floor round its hole (want %.2f)" % [t, r, area, want])
+
+
 func _test_hill() -> void:
 	main.ball.place(Vector3(0.45, 0.0, -1.0))
 	await _frames(4)
