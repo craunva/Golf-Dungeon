@@ -607,8 +607,7 @@ func _ball(t: float, pos: Vector3, rot: Quaternion, hidden: bool) -> void:
 ## goes too, because the VR player's shaft stretches to keep the head on the
 ## floor (without it a VR club looks to float or sink on other screens).
 func send_club(club: Node3D) -> void:
-	var head := club.get_node_or_null("Head") as Node3D
-	var length := -head.position.z if head else PutterModel.LENGTH
+	var length := PutterModel.length_of(club) if club.has_node("Shaft") else PutterModel.LENGTH
 	_club.rpc(club.global_transform, club.visible, length)
 
 

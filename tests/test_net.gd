@@ -336,7 +336,7 @@ func _test_combat_match() -> void:
 		if cp._clubs.has(guest):
 			club_frames += 1
 			var cm := roundi(float(cp._clubs[guest].get("length", 0.0)) * 100.0)
-			var head_cm := roundi(-((cp._clubs[guest].node as Node3D).get_node("Head") as Node3D).position.z * 100.0)
+			var head_cm := roundi(PutterModel.length_of(cp._clubs[guest].node) * 100.0)
 			if cm == head_cm and not club_lengths.has(cm):
 				club_lengths.append(cm)
 		var gb := cp.remote_ball(guest)

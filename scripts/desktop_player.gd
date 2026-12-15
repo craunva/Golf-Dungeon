@@ -971,14 +971,15 @@ func _update_putter(ball_pos: Vector3) -> void:
 	head_pos.y = ball_pos.y - GolfBall.RADIUS + PutterModel.HEAD_SIZE.z / 2 + 0.002
 	var golfer_side := -dir.cross(Vector3.UP)
 	# No forward/back shaft lean: with the shaft square to the aim the face
-	# points exactly along it, so the face can be read as the aim.
-	var grip_dir := (Vector3.UP * 0.9 + golfer_side * 0.35).normalized()
-	var grip_pos := head_pos + grip_dir * PutterModel.LENGTH
+	# points exactly along it, so the face can be read as the aim. It leans
+	# toward the golfer by the head's lie angle, so the sole is flat.
+	var lie := deg_to_rad(PutterModel.LIE_DEG)
 	# -Z down the shaft to the head, +Y (head front-back axis) along the aim.
-	var z := (grip_pos - head_pos).normalized()
+	var z := Vector3.UP * cos(lie) + golfer_side * sin(lie)
 	var x := dir.cross(z).normalized()
 	var y := z.cross(x)
-	var xf := Transform3D(Basis(x, y, z), grip_pos)
+	var club := Basis(x, y, z)
+	var xf := Transform3D(club, head_pos - club * PutterModel.head_position())
 	if hit_follow and _face_turn != 0.0:
 		# A wobbly push leaves the face turned through the follow-through, so
 		# the player sees why the ball started off line: the club twists about

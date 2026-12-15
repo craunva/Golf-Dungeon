@@ -35,9 +35,9 @@ var game: Node   # set by main.gd before _ready
 ## feels too far back, go toward -20; still too far forward, toward -30.
 const SHAFT_PITCH_DEG := -27.0
 ## Roll of the putter around its shaft, so the face points out of the palm
-## (the way a right-handed golfer's right palm faces the target). GUESS: 90 for
-## the right hand; the left hand uses the mirror (-90). If the face is still
-## side-on in the headset, try 0 or 180.
+## (the way a right-handed golfer's right palm faces the target). The same for
+## both hands: the blade hits off either side, and this keeps its toe pointing
+## away from the player (the shaft joins the head near the heel).
 const FACE_ROLL_DEG := 90.0
 ## Keep the putter head's sole flat on the floor however the controller is
 ## tilted, so only the face direction follows the hand. Set false to have the
@@ -267,9 +267,8 @@ func _attach_putter(hand: XRController3D) -> void:
 	putter_hand = hand
 	if pointer:
 		pointer.tracker = hand.tracker
-	var roll := FACE_ROLL_DEG if hand == right else -FACE_ROLL_DEG
 	# Euler order YXZ: roll around the shaft first, then tilt.
-	_putter_offset = Transform3D(Basis.from_euler(Vector3(deg_to_rad(SHAFT_PITCH_DEG), 0, deg_to_rad(roll))), Vector3.ZERO)
+	_putter_offset = Transform3D(Basis.from_euler(Vector3(deg_to_rad(SHAFT_PITCH_DEG), 0, deg_to_rad(FACE_ROLL_DEG))), Vector3.ZERO)
 	head.transform = Transform3D(fixed_head_basis(hand != left), head.position)
 	snap_putter()
 	_last_head_local = to_local(head.global_position)
@@ -378,10 +377,10 @@ func _smooth_putter(delta: float) -> void:
 	putter.transform = Transform3D(Basis(b), putter.transform.origin.lerp(target.origin, a_pos))
 
 
-## The head's fixed rotation on the shaft: square to it, turned FACE_YAW_DEG
-## about it (+Z runs from the head up to the grip).
+## The head's fixed rotation on the shaft: PutterModel's lie angle, then turned
+## FACE_YAW_DEG about the head's own upright.
 static func fixed_head_basis(right_handed: bool) -> Basis:
-	return Basis(Vector3.BACK, deg_to_rad(FACE_YAW_DEG) * (1.0 if right_handed else -1.0))
+	return PutterModel.head_basis() * Basis(Vector3.BACK, deg_to_rad(FACE_YAW_DEG) * (1.0 if right_handed else -1.0))
 
 
 ## The way the putter face points (the swing direction it is set up for).
@@ -644,7 +643,9 @@ func _fit_length(delta: float) -> void:
 	var want := PutterModel.LENGTH
 	if down > AUTO_LENGTH_MIN_DROP:
 		var target_y := _floor_under_head + HEAD_SIZE.z * 0.5
-		want = clampf((grip.y - target_y) / down, MIN_LENGTH, MAX_LENGTH)
+		# The middle of the blade sits off the end of the shaft: count its height.
+		var off_y := (putter.global_basis * PutterModel.head_position(0.0)).y
+		want = clampf((grip.y + off_y - target_y) / down, MIN_LENGTH, MAX_LENGTH)
 		_length = want   # follow exactly, so the head never dips through the floor
 	else:
 		_length = move_toward(_length, want, 1.5 * delta)

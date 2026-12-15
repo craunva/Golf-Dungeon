@@ -285,7 +285,7 @@ func _brightness(st: AudioStreamWAV) -> float:
 
 func _putter_head(dp: Node) -> Vector3:
 	var p: Node3D = dp._putter
-	return p.global_position - p.global_basis.z * PutterModel.LENGTH
+	return (p.get_node("Head") as Node3D).global_position
 
 
 func _test_crouch() -> void:
@@ -339,7 +339,7 @@ func _test_free_walk() -> void:
 	_check(absf(dp.walker_position().y - floor_y) < 0.05 and absf(cam.global_position.y - (floor_y + DP.WALK_EYE)) < 0.1,
 			"the walker stands on the floor with the eye %.2f m up" % (cam.global_position.y - floor_y))
 	var club: Node3D = dp._putter
-	var head: Vector3 = club.global_transform * Vector3(0, 0, -PutterModel.LENGTH)
+	var head: Vector3 = (club.get_node("Head") as Node3D).global_position
 	var grip: Vector3 = club.global_position
 	_check(head.y - grip.y > 0.6 * PutterModel.LENGTH, "the club is held upright, head up (%.2f m above the grip)" % (head.y - grip.y))
 	_check(not cam.is_position_behind(grip) and not cam.is_position_behind(head)

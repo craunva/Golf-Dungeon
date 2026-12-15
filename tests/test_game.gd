@@ -211,13 +211,25 @@ func _test_rigid_putter() -> void:
 		var hb: Basis = hand.global_basis.inverse()
 		worst = maxf(worst, rad_to_deg((shaft0.inverse() * (hb * vr.putter.global_basis)).get_rotation_quaternion().get_angle()))
 		worst = maxf(worst, rad_to_deg((head0.inverse() * (hb * vr.head.global_basis)).get_rotation_quaternion().get_angle()))
-		var to_head: Vector3 = vr.head.global_position - vr.putter.global_position
-		off_axis = maxf(off_axis, to_head.cross(-vr.putter.global_basis.z).length())
-		lengths[snappedf(to_head.length(), 0.01)] = true
+		var length := PutterModel.length_of(vr.putter)
+		off_axis = maxf(off_axis, vr.head.position.distance_to(PutterModel.head_position(length)))
+		lengths[snappedf(length, 0.01)] = true
 	_check(worst < 0.05, "pitched, twisted, turned, pointed up and over: shaft and head never turn against the grip (worst %.3f deg)" % worst)
-	_check(off_axis < 0.001 and lengths.size() > 1, "only the length changes: the head stays on the shaft line (%d lengths seen)" % lengths.size())
-	var turn := rad_to_deg(Vector3.UP.signed_angle_to(vr.head.basis.y, Vector3.BACK))
-	_check(absf(turn - vr.FACE_YAW_DEG) < 0.01 and absf(vr.head.basis.z.dot(Vector3.BACK) - 1.0) < 1e-5, "the head is square on the shaft, turned %.1f deg about it (FACE_YAW_DEG)" % turn)
+	_check(off_axis < 0.001 and lengths.size() > 1, "only the length changes: the head stays put on the end of the shaft (%d lengths seen)" % lengths.size())
+	var turn := rad_to_deg(Vector3.UP.signed_angle_to(vr.head.basis.y, vr.head.basis.z))
+	var lie := rad_to_deg(vr.head.basis.z.angle_to(Vector3.BACK))
+	_check(absf(turn - vr.FACE_YAW_DEG) < 0.01 and absf(lie - PutterModel.LIE_DEG) < 0.01, "the shaft leaves the head at %.1f deg (LIE_DEG), the face turned %.1f deg (FACE_YAW_DEG)" % [lie, turn])
+	# Either hand: with the shaft leaning by the lie angle the sole is flat, the
+	# toe points away from the player and the shaft joins on the heel side.
+	for h in [vr.right, vr.left]:
+		vr._attach_putter(h)
+		h.global_transform = Transform3D(vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(-90.0 + PutterModel.LIE_DEG - vr.SHAFT_PITCH_DEG)), vr.global_position + Vector3(0, 0.8, -0.2))
+		vr.snap_putter()
+		var joint: Vector3 = vr.putter.global_transform * Vector3(0, 0, -PutterModel.length_of(vr.putter))
+		var away: Vector3 = -vr.global_basis.z
+		_check(vr.head.global_basis.z.dot(Vector3.UP) > 0.9999 and (vr.head.global_position - joint).dot(away) > 0.02 and (joint - vr.putter.global_position).dot(away) > 0.1,
+				"%s hand, held leaning: sole flat, shaft in the heel side, toe away from the player" % h.tracker)
+	vr._attach_putter(vr.right)
 	# Twisting the wrist turns the face with it, as a real club would.
 	hand.global_transform = Transform3D(vr.global_basis * Basis(Vector3.RIGHT, deg_to_rad(-60.0)), vr.global_position + Vector3(0, 0.8, -0.2))
 	vr.snap_putter()
