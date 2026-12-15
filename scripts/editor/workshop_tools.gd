@@ -4,6 +4,8 @@ extends "res://scripts/editor/workshop_ball.gd"
 ## pan, play at life size, save, open and generate. Input-free: VR and
 ## desktop input (workshop.gd) both call into this. See workshop_base.gd.
 
+const ChapterMap := preload("res://scripts/editor/chapter_map.gd")
+
 # --- Tool actions (shared by VR and desktop) -------------------------------------------
 
 func is_object_brush() -> bool:
@@ -1519,6 +1521,11 @@ func _swap_to_game(tree: SceneTree, hole: HoleData, from: Vector3) -> Node:
 	game.hole_data = hole
 	game.return_scene = SCENE
 	game.start_at = from
+	if course_view:
+		# With Course on, the hole is played where it stands in its chapter.
+		hole.enclosure = "open_sky"
+		game.course_setup = {"course": (slot_info.chapter as ChapterDef).course, "xf": (slot_info.xf as Transform3D).affine_inverse(),
+				"pads": _course_pads(), "others": _course_others}
 	tree.root.add_child(game)
 	tree.current_scene = game
 	queue_free()
@@ -1526,16 +1533,46 @@ func _swap_to_game(tree: SceneTree, hole: HoleData, from: Vector3) -> Node:
 
 
 ## The chapter map (lay a chapter's handcrafted holes out as one course).
+## With this hole picked if it has a slot. The map shows saved files, so
+## unsaved changes are asked about first (they are kept here either way).
 func open_chapter_map() -> void:
 	cancel_carry()
+	guard_unsaved(_go_to_map, "Save before the chapter map?\nThe map shows the saved hole. Unsaved changes wait here.", "Go without saving")
+
+
+func _go_to_map() -> void:
 	session = edit
 	_autosave()
+	ChapterMap.start_at = {} if slot_info.is_empty() else {"id": (slot_info.chapter as ChapterDef).id, "slot": int(slot_info.slot)}
 	get_tree().change_scene_to_file("res://chapter_map.tscn")
+
+
+## Give this hole number `slot` (0-8) in a chapter. It is saved first; the
+## hole that had the number keeps its file. Says what happened.
+func use_in_slot(def: ChapterDef, slot: int) -> bool:
+	if not save_hole().ok:
+		return false
+	var was := def.holes[slot]
+	var err := def.assign_hole(slot, edit.path)
+	if err != OK:
+		_set_status("Could not write the chapter file (%s)" % error_string(err))
+		return false
+	refresh_slot()
+	if course_view:
+		show_course(true)
+	var number := def.random_holes + slot + 1
+	if was == edit.path:
+		_set_status("Hole %d put back on the middle of its terrace." % number)
+	else:
+		_set_status("This is hole %d now.%s" % [number, " The one it replaced is still under Open." if was != "" and not def.holes.has(was) else ""])
+	_refresh_ui()
+	return true
 
 
 func exit_to_menu() -> void:
 	cancel_carry()
 	session = edit
+	_autosave()
 	get_tree().change_scene_to_file(MENU_SCENE)
 
 
@@ -1545,6 +1582,7 @@ func save_hole() -> Dictionary:
 	cancel_carry()
 	var res := edit.save("", save_folder)
 	if res.ok:
+		refresh_slot()
 		_set_status(("Moved to %s holes: %s" if res.moved else "Saved in %s holes: %s") % [save_folder.capitalize(), res.path.get_file()] + ("" if res.warnings.is_empty() else "\n" + "\n".join(res.warnings)))
 	else:
 		_set_status("Not saved: " + "; ".join(res.errors))

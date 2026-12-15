@@ -290,8 +290,27 @@ var _par_label: Label
 var _clear_button: Button
 var _scenery_button: Button
 var _course_button: Button
-## The chapter course shown round the hole (Course), when switched on.
+## The chapter course shown round the hole (Course), when switched on;
+## `course_wanted` keeps it on over a test play.
 var course_view: Course
+static var course_wanted := false
+var _course_others: Array = []      # the chapter's other holes, placed
+var _course_pads_sig := 0
+var _course_timer: Timer
+## The hole's chapter slot: {chapter, slot, xf (hole to course space),
+## terrace} or {} (ChapterDef.owning; xf and terrace only with a course).
+var slot_info := {}
+var terrace_line: Node3D
+var cells_past := 0                 # cells of the hole past its terrace's edge
+## A hole file to open when the workshop starts (the chapter map's "Edit
+## this hole"), "" = none.
+static var open_next := ""
+var _slot_button: Button
+var _slot_list: VBoxContainer
+var _slot_chapter := 0
+var _save_button: Button
+var _ask_label: Label
+var _ask_row: VBoxContainer
 var _brush_buttons := {}
 var _tool_buttons := {}
 var _snap_button: Button
@@ -315,8 +334,17 @@ func _ready() -> void:
 		_build_vr()
 	else:
 		_build_desktop()
+	refresh_slot()
 	_rebuild()
 	_refresh_ui()
+	var next := open_next
+	open_next = ""
+	if next != "" and next != edit.path:
+		guard_unsaved(func():
+			open_hole(next, false)
+			show_course(true))
+	elif (next != "" or course_wanted) and not slot_info.is_empty():
+		show_course(true)
 
 
 static func _xr_available() -> bool:
@@ -336,7 +364,18 @@ func _take_session() -> HoleEdit:
 	session = HoleEdit.new(h)
 	if h != null and FileAccess.file_exists(AUTOSAVE_PATH):
 		session.path = FileAccess.get_file_as_string(AUTOSAVE_PATH).strip_edges()
+	if h != null:
+		# Work from last time that never reached its file still counts as unsaved.
+		var saved := HoleData.load_json(session.path) if session.path != "" and FileAccess.file_exists(session.path) else HoleEdit.blank()
+		session.dirty = saved == null or _content_of(saved) != _content_of(session.hole)
 	return session
+
+
+## A hole's contents as text, without its id (to compare two).
+static func _content_of(h: HoleData) -> String:
+	var d := h.to_dict()
+	d.erase("id")
+	return JSON.stringify(d, "", true)
 
 
 ## Start editing another hole (New, Open, Copy, Generate).
@@ -351,8 +390,9 @@ func set_hole(h: HoleData, save_path := "") -> void:
 	edit.changed.connect(_on_changed)
 	layer = 0
 	_centre_table()
+	refresh_slot()
 	if course_view:
-		show_course(true)
+		show_course(not slot_info.is_empty())
 	_on_changed()
 
 
@@ -360,46 +400,142 @@ func set_hole(h: HoleData, save_path := "") -> void:
 ## around the scenery): when the hole's file is one of a chapter's handcrafted
 ## holes and that chapter has a course and an arrangement, the course is
 ## shown placed so this hole sits where the chapter map puts it. Returns
-## false (and says why) when there is none. The land under the hole is made
-## from the hole as it is when switched on.
+## false (and says why) when there is none. The land follows the hole as it
+## is edited (_course_soon).
 func show_course(on: bool) -> bool:
 	if course_view:
 		course_view.queue_free()
 		course_view = null
+	course_wanted = on
 	if not on:
 		_refresh_course_button()
 		return true
-	var own := ChapterDef.owning(edit.path)
 	var why := ""
-	if own.is_empty():
-		why = "This hole isn't one of a chapter's nine (open it from its file)"
-	elif (own.chapter as ChapterDef).course == "":
+	if slot_info.is_empty():
+		why = "This hole isn't in a chapter yet: pick its number with \"Use in a chapter\""
+	elif (slot_info.chapter as ChapterDef).course == "":
 		why = "Its chapter has no course"
-	elif (own.chapter as ChapterDef).arrangement == null:
+	elif (slot_info.chapter as ChapterDef).arrangement == null:
 		why = "Its chapter has no arrangement yet (lay it out in the chapter map)"
 	if why != "":
+		course_wanted = false
 		_set_status(why)
 		_refresh_course_button()
 		return false
-	var def: ChapterDef = own.chapter
-	var slot := int(own.slot)
+	var def: ChapterDef = slot_info.chapter
+	_course_others.clear()
 	var others := def.load_holes()
-	var placed: Array = []
 	for k in others.size():
-		var e: Dictionary = def.arrangement.entries[k]
-		var h: HoleData = edit.hole if k == slot else others[k]
-		if h:
-			placed.append(ChapterLayout.placed(h, e.offset, int(e.rot)))
-	var mine: Dictionary = def.arrangement.entries[slot]
+		if k != int(slot_info.slot) and others[k]:
+			var e: Dictionary = def.arrangement.entries[k]
+			_course_others.append(ChapterLayout.placed(others[k], e.offset, int(e.rot)))
 	course_view = Course.instance(def.course)
 	course_view.name = "Course"
 	course_view.collide = false
-	course_view.pads = Course.pads_from(placed)
-	course_view.transform = Course.placement_xf(mine.offset, int(mine.rot)).affine_inverse()
+	course_view.pads = _course_pads()
+	_course_pads_sig = hash(course_view.pads)
+	course_view.transform = (slot_info.xf as Transform3D).affine_inverse()
+	course_view.show_notes_for(hole_number())
 	content.add_child(course_view)
-	_set_status("Showing %s round hole %d" % [Scenery.display_name(def.course), def.random_holes + slot + 1])
+	_set_status("Showing %s round hole %d" % [Scenery.display_name(def.course), hole_number()])
 	_refresh_course_button()
 	return true
+
+
+## The pads of the chapter's holes, this one as it is now.
+func _course_pads() -> Array:
+	var def: ChapterDef = slot_info.chapter
+	var mine: Dictionary = def.arrangement.entries[int(slot_info.slot)]
+	return Course.pads_from(_course_others + [ChapterLayout.placed(edit.hole, mine.offset, int(mine.rot))])
+
+
+## The land follows the hole: a moment after the last change that moved a
+## green or a cup, it is made again in the background.
+func _course_soon() -> void:
+	if course_view == null:
+		return
+	if _course_timer == null:
+		_course_timer = Timer.new()
+		_course_timer.one_shot = true
+		_course_timer.wait_time = 0.5
+		_course_timer.timeout.connect(_course_update)
+		add_child(_course_timer)
+	_course_timer.start()
+
+
+func _course_update() -> void:
+	if course_view == null or slot_info.is_empty():
+		return
+	var pads := _course_pads()
+	if hash(pads) != _course_pads_sig:
+		_course_pads_sig = hash(pads)
+		course_view.rebuild_soon(pads)
+
+
+# --- The hole's place in a chapter (its slot and terrace) ----------------------------
+
+## Look up which chapter slot the hole's file has, and the course terrace
+## that goes with it. Run whenever the file or the chapters change.
+func refresh_slot() -> void:
+	slot_info = ChapterDef.owning(edit.path)
+	if not slot_info.is_empty():
+		var def: ChapterDef = slot_info.chapter
+		if def.course != "" and def.arrangement:
+			var e: Dictionary = def.arrangement.entries[int(slot_info.slot)]
+			slot_info.xf = Course.placement_xf(e.offset, int(e.rot))
+			slot_info.terrace = ChapterArrangement.terraces(Course.plan_of(Course.path_for(def.course))).get(hole_number(), {})
+	_draw_terrace()
+
+
+## The number the hole is played as (10-18), 0 when it is in no chapter.
+func hole_number() -> int:
+	return 0 if slot_info.is_empty() else (slot_info.chapter as ChapterDef).random_holes + int(slot_info.slot) + 1
+
+
+## The terrace's edge on the bench, gold, and a red frame on every cell of
+## the hole that lies past it. A guide only: nothing stops a hole leaving it.
+func _draw_terrace() -> void:
+	if terrace_line:
+		terrace_line.queue_free()
+		terrace_line = null
+	cells_past = 0
+	var t: Dictionary = slot_info.get("terrace", {})
+	if t.is_empty():
+		return
+	terrace_line = Node3D.new()
+	terrace_line.name = "Terrace"
+	content.add_child(terrace_line)
+	var inv := (slot_info.xf as Transform3D).affine_inverse() * Transform3D(Basis(Vector3.UP, float(t.yaw)), t.pos as Vector3)
+	_add_frame(terrace_line, inv, (t.size as Vector2) / 2.0, Color(UIStyle.GOLD, 0.95), 0.12)
+	var off := ChapterArrangement.cells_off(ChapterLayout.footprint(edit.hole), t, slot_info.xf)
+	cells_past = off.size()
+	for c in off:
+		var y := (inv * Vector3.ZERO).y
+		_add_frame(terrace_line, Transform3D(Basis.IDENTITY, Vector3(c.x * TileCatalog.CELL, y, c.y * TileCatalog.CELL)),
+				Vector2.ONE * (TileCatalog.CELL / 2 - 0.1), Color(1, 0.25, 0.2), 0.16)
+
+
+## A flat rectangular frame, drawn over everything.
+static func _add_frame(parent: Node3D, xf: Transform3D, half: Vector2, color: Color, width: float) -> void:
+	var mi := MeshInstance3D.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var o := [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), half, Vector2(-half.x, half.y)]
+	for i in 4:
+		var a: Vector2 = o[i]
+		var b: Vector2 = o[(i + 1) % 4]
+		var ai := a - a.sign() * width
+		var bi := b - b.sign() * width
+		for p: Vector2 in [a, b, bi, a, bi, ai]:
+			st.add_vertex(Vector3(p.x, 0.02, p.y))
+	mi.mesh = st.commit()
+	var m := _flat_material(color)
+	m.no_depth_test = true
+	m.render_priority = 5
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.transform = xf
+	parent.add_child(mi)
 
 
 func _refresh_course_button() -> void:
@@ -417,6 +553,7 @@ func _on_changed() -> void:
 			_refresh_ui()
 			return
 	_autosave_soon()
+	_course_soon()
 	if not _rebuild_queued:
 		_rebuild_queued = true
 		_rebuild.call_deferred()
@@ -631,6 +768,10 @@ func _rebuild() -> void:
 	last_rebuild_pieces = made
 	last_rebuild_ms = (Time.get_ticks_usec() - t0) / 1000
 	_build_grid()
+	var past := cells_past
+	_draw_terrace()
+	if cells_past != past:
+		_refresh_ui()   # the status line counts them
 
 
 ## A fingerprint per tile cell that has anything in it: its own contents and
@@ -676,14 +817,7 @@ func _piece_signatures() -> Dictionary:
 
 
 static func _strip(root: Node) -> void:
-	for n in root.find_children("*", "CollisionObject3D", true, false):
-		(n as CollisionObject3D).collision_layer = 0
-		(n as CollisionObject3D).collision_mask = 0
-	for n in root.find_children("*", "CSGCombiner3D", true, false):
-		(n as CSGCombiner3D).use_collision = false
-	# Torch lights blow out at tabletop scale (and cost Quest lights).
-	for n in root.find_children("*", "OmniLight3D", true, false):
-		n.queue_free()
+	HoleBuilder.look_only(root)
 
 
 func _build_grid() -> void:
@@ -782,6 +916,14 @@ func cancel_carry() -> void:
 
 
 func clear_ball() -> void:
+	pass
+
+
+func guard_unsaved(_then: Callable, _text := "", _drop := "") -> void:
+	pass
+
+
+func open_hole(_path: String, _as_copy: bool) -> void:
 	pass
 
 

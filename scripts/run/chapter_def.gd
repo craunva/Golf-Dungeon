@@ -25,7 +25,8 @@ extends RefCounted
 ## (see RunState.make_polished), so a chapter is playable before all 9 exist.
 ## Handcrafted holes keep the par saved in their file (Casey sets it by hand).
 
-const DIR := "res://chapters"
+## Where the chapter files are. Tests point it at copies, so the real ones are never written.
+static var DIR := "res://chapters"
 const RANDOM_HOLES := 9
 const POLISHED_HOLES := 9
 ## Which chapters are cleared, saved between launches. Tests point it elsewhere.
@@ -110,6 +111,60 @@ func arranged_plan() -> Array:
 ## other key as it is in the file now (another session may have changed the
 ## hole list since it was loaded).
 func save_arrangement(arr: ChapterArrangement) -> Error:
+	var err := _write({"arrangement": arr.to_array()})
+	if err == OK:
+		arrangement = arr.copy()
+	return err
+
+
+## Write the hole list (and the arrangement that goes with it, if any).
+func save_holes(list: Array[String], arr: ChapterArrangement = null) -> Error:
+	var keys := {"holes": list}
+	if arr:
+		keys.arrangement = arr.to_array()
+	var err := _write(keys)
+	if err == OK:
+		holes = list.duplicate()
+		if arr:
+			arrangement = arr.copy()
+	return err
+
+
+## Put the hole file `file` in slot `slot` (0-8) and save the chapter. If it
+## already has another slot here the two swap. Slots whose hole changed are
+## put on the middle of their course terrace again (a new hole has another
+## shape than the one it replaces); every other hole stays where it is.
+func assign_hole(slot: int, file: String) -> Error:
+	if slot < 0 or slot >= holes.size() or file == "":
+		return ERR_INVALID_PARAMETER
+	var list: Array[String] = holes.duplicate()
+	var changed: Array = [slot]
+	var was := list.find(file)
+	if was >= 0 and was != slot:
+		list[was] = list[slot]
+		changed.append(was)
+	list[slot] = file
+	var arr: ChapterArrangement = null
+	if arrangement and course != "":
+		var keep := holes
+		holes = list
+		arr = ChapterArrangement.fit_to_course(load_holes(), Course.plan_of(Course.path_for(course)), arrangement, random_holes + 1, changed)
+		holes = keep
+	return save_holes(list, arr)
+
+
+## A hole file moved (the builder's other theme folder): every chapter that
+## lists it follows, so the slot does not go empty.
+static func repoint(from: String, to: String) -> void:
+	for c in all():
+		if c.holes.has(from):
+			var list: Array[String] = c.holes.duplicate()
+			list[list.find(from)] = to
+			c.save_holes(list)
+
+
+## Change some keys of this chapter's file, leaving the rest as they are.
+func _write(keys: Dictionary) -> Error:
 	if path == "":
 		return ERR_FILE_BAD_PATH
 	var d: Variant = {}
@@ -117,12 +172,11 @@ func save_arrangement(arr: ChapterArrangement) -> Error:
 		d = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (d is Dictionary):
 		return ERR_PARSE_ERROR
-	d.arrangement = arr.to_array()
+	(d as Dictionary).merge(keys, true)
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return FileAccess.get_open_error()
 	f.store_string(_pretty(_ints(d), "") + "\n")
-	arrangement = arr.copy()
 	return OK
 
 
@@ -208,7 +262,6 @@ static func all() -> Array[ChapterDef]:
 	return out
 
 
-## Short name for menus and the HUD ("Chapter 1: The Barrow").
 ## The chapter (and slot 0-8) a handcrafted hole file belongs to, for the
 ## hole builder's course view: {chapter, slot} or {} when no chapter lists it.
 static func owning(hole_path: String) -> Dictionary:
@@ -221,6 +274,7 @@ static func owning(hole_path: String) -> Dictionary:
 	return {}
 
 
+## Short name for menus and the HUD ("Chapter 1: The Barrow").
 func label(number: int) -> String:
 	return "Chapter %d: %s" % [number, title]
 

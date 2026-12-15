@@ -61,6 +61,9 @@ var stats := {}
 ## The last build's data (heights grid etc.), for ground_at.
 var last_built := {}
 
+signal rebuilt
+var _notes_for := 0
+
 const GROUND_SINK := 0.03      # ground under a green (m), as the mounds
 const STREAM_W := 4.4         # water ribbon width: its edges tuck into the banks
 const STREAM_DROP := 1.3      # water surface under the surrounding land (m)
@@ -69,6 +72,8 @@ const WATER := 0.0
 const BUILT := "Built"
 
 var _last_sig := 0
+var _task := -1                # rebuild_soon's worker task (-1 = none)
+var _again := false            # the pads changed again while it ran
 var _poll := 0.0
 
 
@@ -94,17 +99,73 @@ func rebuild() -> void:
 	var t0 := Time.get_ticks_msec()
 	var plan := read_plan()
 	_last_sig = hash(plan)
+	var built := build(plan, _opts())
+	_show(built)
+	stats.ms = Time.get_ticks_msec() - t0
+
+
+func _opts() -> Dictionary:
+	return {"pads": pads, "keep_out": keep_out, "keep_y": keep_y, "spots": show_spots, "arrival": show_arrival}
+
+
+## Build again with new `pads` on a worker thread (no hitch while editing)
+## and swap the land in when it is ready; the old land stays until then. If
+## the pads change again meanwhile it goes round once more.
+func rebuild_soon(new_pads: Array) -> void:
+	pads = new_pads
+	if _task >= 0:
+		_again = true
+		return
+	while true:
+		_again = false
+		var plan := read_plan()
+		var opts := _opts()
+		var box := {}
+		_task = WorkerThreadPool.add_task(func(): box.built = build(plan, opts), false, "course land")
+		while not WorkerThreadPool.is_task_completed(_task):
+			await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		_show(box.built)
+		rebuilt.emit()
+		if not _again:
+			return
+
+
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
+func _show(built: Dictionary) -> void:
 	var old := get_node_or_null(BUILT)
 	if old:
 		remove_child(old)
 		old.queue_free()
-	var built := build(plan, {"pads": pads, "keep_out": keep_out, "keep_y": keep_y,
-			"spots": show_spots, "arrival": show_arrival})
 	var node := make_nodes(built, label_range, collide)
 	node.name = BUILT
 	add_child(node)
-	stats = {"tris": int(built.tris), "ms": Time.get_ticks_msec() - t0, "spots": (built.labels as Array).size()}
+	stats = {"tris": int(built.tris), "ms": 0, "spots": (built.labels as Array).size()}
 	last_built = built
+	_filter_labels()
+
+
+## Show only the design notes for one hole (the ones that start "Hole 12:"
+## or "12:"); 0 shows them all. The whole valley's notes at once covered the
+## chapter map (2026-12-15).
+func show_notes_for(number: int) -> void:
+	_notes_for = number
+	_filter_labels()
+
+
+func _filter_labels() -> void:
+	var node := get_node_or_null(BUILT)
+	if node == null:
+		return
+	for l in node.find_children("*", "Label3D", true, false):
+		var t := (l as Label3D).text.trim_prefix("Hole ")
+		(l as Label3D).visible = _notes_for == 0 or t.begins_with("%d:" % _notes_for) or t == str(_notes_for)
 
 
 ## The scene as plain data (course metres).

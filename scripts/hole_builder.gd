@@ -59,6 +59,18 @@ static func object_base(o: Dictionary) -> float:
 	return o.y * TileCatalog.STEP
 
 
+## Make a built hole a model to look at: no collision, no torch lights.
+static func look_only(root: Node) -> void:
+	for n in root.find_children("*", "CollisionObject3D", true, false):
+		(n as CollisionObject3D).collision_layer = 0
+		(n as CollisionObject3D).collision_mask = 0
+	for n in root.find_children("*", "CSGCombiner3D", true, false):
+		(n as CSGCombiner3D).use_collision = false
+	# Torch lights blow out at tabletop scale (and cost Quest lights).
+	for n in root.find_children("*", "OmniLight3D", true, false):
+		n.queue_free()
+
+
 ## opts (all optional), for the workshop's quick model:
 ##   preview: true = visual only. Floors are plain meshes instead of one CSG
 ##     union (the union is most of the build time), and cups are not cut.

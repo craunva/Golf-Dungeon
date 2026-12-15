@@ -202,53 +202,76 @@ func _build_ui() -> void:
 		_part_buttons.append([item[0], pb])
 	PaletteIcons.request(self, palette_tiles() + HoleEdit.OBJECTS.keys(), _set_icon)
 
+	# Hole page, in the order it is used: this hole, its settings, its place in
+	# a chapter, then starting or leaving.
 	var hole_page := _scroll_page(stack, "Hole")
-	var row := HBoxContainer.new()
-	hole_page.add_child(row)
-	row.add_child(_button("Undo", do_undo, 15, 36))
-	row.add_child(_button("Redo", do_redo, 15, 36))
-	row.add_child(_button("Save", save_hole, 15, 36))
-	row.add_child(_button("Play", play, 15, 36))
-	_folder_button = _button("", func(): save_folder = "neutral" if save_folder == "dungeon" else "dungeon"; _refresh_ui(), 15, 36)
-	hole_page.add_child(_folder_button)
-	hole_page.add_child(_button("Play from the test ball", play_from_ball, 15, 36))
 	var name_row := HBoxContainer.new()
 	hole_page.add_child(name_row)
-	_name_label = UIStyle.label("", 15)
+	_name_label = UIStyle.label("", 17, UIStyle.GOLD)
 	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_label.clip_text = true
 	name_row.add_child(_name_label)
-	name_row.add_child(_button("Rename", start_rename, 15, 36))
+	name_row.add_child(_button("Rename", start_rename, 14, 32))
+	_save_button = _button("Save", save_hole, 15, 36)
+	_row(hole_page, [_button("Undo", do_undo, 15, 36), _button("Redo", do_redo, 15, 36), _save_button])
+	_row(hole_page, [_button("Play", play, 15, 36), _button("Play from ball", play_from_ball, 15, 36)])
+
+	_section(hole_page, "Settings")
 	var par_row := HBoxContainer.new()
 	hole_page.add_child(par_row)
-	par_row.add_child(_button("-", func(): edit.set_par(edit.hole.par - 1), 15, 36))
+	par_row.add_child(_button("-", func(): edit.set_par(edit.hole.par - 1), 15, 34))
 	_par_label = UIStyle.label("", 15)
 	par_row.add_child(_par_label)
-	par_row.add_child(_button("+", func(): edit.set_par(edit.hole.par + 1), 15, 36))
-	_clear_button = _button("", func(): edit.set_clear(HoleData.CLEAR_MODES[(HoleData.CLEAR_MODES.find(edit.hole.clear) + 1) % HoleData.CLEAR_MODES.size()]), 15, 36)
+	par_row.add_child(_button("+", func(): edit.set_par(edit.hole.par + 1), 15, 34))
+	_folder_button = _button("", func(): save_folder = "neutral" if save_folder == "dungeon" else "dungeon"; _refresh_ui(), 14, 34)
+	_folder_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	par_row.add_child(_folder_button)
+	_clear_button = _button("", func(): edit.set_clear(HoleData.CLEAR_MODES[(HoleData.CLEAR_MODES.find(edit.hole.clear) + 1) % HoleData.CLEAR_MODES.size()]), 14, 34)
 	_clear_button.name = "ClearButton"
 	hole_page.add_child(_clear_button)
 	# Backdrop room shown around the hole when it is played (Scenery).
-	_scenery_button = _button("", func(): edit.set_scenery(Scenery.next_id(edit.hole.scenery)), 15, 36)
+	_scenery_button = _button("", func(): edit.set_scenery(Scenery.next_id(edit.hole.scenery)), 14, 34)
 	_scenery_button.name = "SceneryButton"
-	var srow := HBoxContainer.new()
-	hole_page.add_child(srow)
-	_scenery_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	srow.add_child(_scenery_button)
+	hole_page.add_child(_scenery_button)
+
+	_section(hole_page, "Chapter")
+	_slot_button = _button("", open_slots, 15, 36)
+	_slot_button.name = "SlotButton"
+	hole_page.add_child(_slot_button)
 	# The chapter course round the hole (Course), for building holes in it.
 	_course_button = _button("Course: off", func(): show_course(course_view == null), 15, 36)
 	_course_button.name = "CourseButton"
-	srow.add_child(_course_button)
-	hole_page.add_child(_button("New blank hole", new_blank, 15, 36))
+	_row(hole_page, [_course_button, _button("Chapter map", open_chapter_map, 15, 36)])
+
+	_section(hole_page, "Start another")
 	var gen_row := HBoxContainer.new()
 	hole_page.add_child(gen_row)
+	var blank_button := _button("New blank", new_blank, 15, 36)
+	blank_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gen_row.add_child(blank_button)
+	var gen_button := _button("Generate", func(): guard_unsaved(func(): generate(_gen_difficulty)), 15, 36)
+	gen_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gen_row.add_child(gen_button)
 	gen_row.add_child(_button("-", _gen_step.bind(-1), 15, 36))
-	_gen_label = UIStyle.label("", 15)
+	_gen_label = UIStyle.label("", 14)
 	gen_row.add_child(_gen_label)
 	gen_row.add_child(_button("+", _gen_step.bind(1), 15, 36))
-	gen_row.add_child(_button("Generate", func(): generate(_gen_difficulty), 15, 36))
-	hole_page.add_child(_button("Chapter map (arrange a chapter's holes)", open_chapter_map, 15, 36))
-	hole_page.add_child(_button("Back to main menu", exit_to_menu, 15, 36))
+	hole_page.add_child(_button("Back to main menu", exit_to_menu, 14, 34))
+
+	# Slots: which number the hole has in a chapter.
+	var slots := _scroll_page(stack, "Slots")
+	_slot_list = VBoxContainer.new()
+	_slot_list.add_theme_constant_override("separation", 4)
+	slots.add_child(_slot_list)
+
+	# Ask: what to do with unsaved changes before something replaces them.
+	var ask := _page(stack, "Ask")
+	_ask_label = UIStyle.label("", 18, UIStyle.TEXT, true)
+	_ask_label.custom_minimum_size = Vector2(0, 90)
+	ask.add_child(_ask_label)
+	_ask_row = VBoxContainer.new()
+	_ask_row.add_theme_constant_override("separation", 8)
+	ask.add_child(_ask_row)
 
 	# Name: an on-panel keyboard (VR has no other way to type).
 	var name_page := _page(stack, "Name")
@@ -405,7 +428,9 @@ func delete_hole_file(path: String, button: Button) -> bool:
 	if _delete_armed != path:
 		_delete_armed = path
 		button.text = "Sure?"
-		_set_status("Press Sure? to delete %s for good." % path.get_file())
+		var own := ChapterDef.owning(path)
+		_set_status("Press Sure? to delete %s for good.%s" % [path.get_file(), "" if own.is_empty() else
+				" It is hole %d of %s, which would be left empty." % [(own.chapter as ChapterDef).random_holes + int(own.slot) + 1, (own.chapter as ChapterDef).title]])
 		return false
 	_delete_armed = ""
 	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -414,6 +439,8 @@ func delete_hole_file(path: String, button: Button) -> bool:
 		return false
 	if edit.path == path:
 		edit.path = ""   # the hole stays open; Save writes a new file
+		edit.dirty = true
+		refresh_slot()
 	_set_status("Deleted %s." % path.get_file())
 	_fill_open_list()
 	return true
@@ -470,9 +497,83 @@ func toggle_snap() -> void:
 
 
 func new_blank() -> void:
-	set_hole(HoleEdit.blank())
-	_set_status("New hole.")
+	guard_unsaved(func():
+		set_hole(HoleEdit.blank())
+		_show_page("Hole")
+		_set_status("New hole."))
 
+
+# --- Unsaved changes, chapter slots ------------------------------------------------
+
+## Run `then`, asking first when the hole has unsaved changes: save them,
+## drop them, or stay (New, Generate, Open and the map all replace the hole,
+## and undo cannot bring the old one back).
+func guard_unsaved(then: Callable, text := "", drop := "") -> void:
+	if not edit.dirty:
+		then.call()
+		return
+	_ask_label.text = text if text != "" else "\"%s\" has changes that are not saved." % edit.hole.hole_name
+	for c in _ask_row.get_children():
+		c.queue_free()
+	_ask_row.add_child(_button("Save, then go on", func():
+		if save_hole().ok:
+			then.call()
+			_leave_ask()
+		else:
+			_show_page("Hole"), 18, 46))
+	_ask_row.add_child(_button(drop if drop != "" else "Throw the changes away", func():
+		then.call()
+		_leave_ask(), 18, 46))
+	_ask_row.add_child(_button("Stay here", func(): _show_page("Hole"), 18, 46))
+	_show_page("Ask")
+
+
+func _leave_ask() -> void:
+	if (_pages["Ask"] as Control).visible:
+		_show_page("Hole")
+
+
+func open_slots() -> void:
+	if not slot_info.is_empty():
+		var all := ChapterDef.all()
+		for i in all.size():
+			if all[i].id == (slot_info.chapter as ChapterDef).id:
+				_slot_chapter = i
+	_show_page("Slots")
+
+
+func _fill_slots() -> void:
+	for c in _slot_list.get_children():
+		c.queue_free()
+	var all := ChapterDef.all()
+	if all.is_empty():
+		_slot_list.add_child(UIStyle.label("No chapters yet.", 15, UIStyle.MUTED))
+		return
+	_slot_chapter = posmod(_slot_chapter, all.size())
+	var def := all[_slot_chapter]
+	var head := HBoxContainer.new()
+	var title := UIStyle.label(def.label(_slot_chapter + 1), 16, UIStyle.GOLD)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.clip_text = true
+	head.add_child(title)
+	if all.size() > 1:
+		head.add_child(_button("<", func(): _slot_chapter -= 1; _fill_slots(), 15, 32))
+		head.add_child(_button(">", func(): _slot_chapter += 1; _fill_slots(), 15, 32))
+	_slot_list.add_child(head)
+	_slot_list.add_child(UIStyle.label("Pick this hole's number. It is saved first.", 13, UIStyle.MUTED))
+	for k in def.holes.size():
+		var mine := edit.path != "" and def.holes[k] == edit.path
+		var h := HoleData.load_json(def.holes[k]) if def.holes[k] != "" and FileAccess.file_exists(def.holes[k]) else null
+		var name := edit.hole.hole_name if mine else (h.hole_name if h else "(empty)")
+		var b := _button("%d   %s%s" % [def.random_holes + k + 1, name, "   (this hole: centre it on its terrace)" if mine and def.course != "" else ("   (this hole)" if mine else "")],
+				func():
+					if use_in_slot(def, k):
+						_show_page("Hole"), 14, 32)
+		b.clip_text = true
+		if mine:
+			b.add_theme_color_override("font_color", UIStyle.GOLD)
+		_slot_list.add_child(b)
+	_slot_list.add_child(_button("Back", func(): _show_page("Hole"), 14, 34))
 
 func _gen_step(d: int) -> void:
 	_gen_difficulty = clampi(_gen_difficulty + d, HoleGenerator.MIN_DIFFICULTY, HoleGenerator.MAX_DIFFICULTY)
@@ -607,6 +708,19 @@ func _button(text: String, cb: Callable, size := 16, height := 40) -> Button:
 	return b
 
 
+## Buttons side by side, sharing the width.
+func _row(page: Control, buttons: Array) -> void:
+	var r := HBoxContainer.new()
+	for b: Button in buttons:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r.add_child(b)
+	page.add_child(r)
+
+
+func _section(page: Control, title: String) -> void:
+	page.add_child(UIStyle.label(title, 13, UIStyle.MUTED))
+
+
 ## A page whose content scrolls when it is taller than the panel.
 func _scroll_page(stack: Control, name: String) -> VBoxContainer:
 	var page := _page(stack, name)
@@ -639,6 +753,8 @@ func _show_page(name: String) -> void:
 		_fill_open_list()
 	elif name == "Pieces":
 		_fill_piece_list()
+	elif name == "Slots":
+		_fill_slots()
 
 
 func _refresh_tabs() -> void:
@@ -646,6 +762,8 @@ func _refresh_tabs() -> void:
 		var on: bool = (_pages[k] as Control).visible
 		if _pages.has("Name") and (_pages["Name"] as Control).visible:
 			on = k == ("Pieces" if _name_target == "piece" else "Hole")
+		elif (_pages["Slots"] as Control).visible or (_pages["Ask"] as Control).visible:
+			on = k == "Hole"
 		(_tab_buttons[k] as Button).button_pressed = on
 
 
@@ -707,11 +825,37 @@ func _fill_piece_list() -> void:
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER)
 
 
+var _open_numbers := {}             # hole path -> its number in a chapter
+
+
 func _fill_open_list() -> void:
 	for c in _open_list.get_children():
 		c.queue_free()
 	var menu_script := preload("res://scripts/hole_menu.gd")
-	for sec in menu_script.group_holes(menu_script.list_holes()):
+	# Chapter holes show their number.
+	_open_numbers.clear()
+	for def in ChapterDef.all():
+		for k in def.holes.size():
+			_open_numbers[def.holes[k]] = def.random_holes + k + 1
+	var loose: Array = []
+	var by_path := {}
+	for e in menu_script.list_holes():
+		if _open_numbers.has(e.path):
+			by_path[e.path] = e
+		else:
+			loose.append(e)
+	# The chapters first, in playing order; the test holes are the last thing
+	# one looks for.
+	var sections: Array = []
+	var all := ChapterDef.all()
+	for i in all.size():
+		var mine := (all[i].holes as Array).filter(func(p): return by_path.has(p)).map(func(p): return by_path[p])
+		if not mine.is_empty():
+			sections.append({"title": all[i].label(i + 1), "entries": mine})
+	var rest: Array = menu_script.group_holes(loose)
+	sections.append_array(rest.filter(func(s): return not String(s.title).begins_with("Built-in")))
+	sections.append_array(rest.filter(func(s): return String(s.title).begins_with("Built-in")))
+	for sec in sections:
 		_open_list.add_child(UIStyle.label(sec.title, 15, UIStyle.GOLD))
 		for e in sec.entries:
 			_add_open_row(e)
@@ -719,13 +863,15 @@ func _fill_open_list() -> void:
 
 func _add_open_row(e: Dictionary) -> void:
 	var row := HBoxContainer.new()
-	var name := UIStyle.label((e.hole as HoleData).hole_name, 14)
+	var number := int(_open_numbers.get(e.path, 0))
+	var here: bool = e.path == edit.path
+	var name := UIStyle.label(("%d  " % number if number > 0 else "") + (e.hole as HoleData).hole_name, 14, UIStyle.GOLD if here else UIStyle.TEXT)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.clip_text = true
 	row.add_child(name)
 	var path: String = e.path
-	row.add_child(_button("Edit", func(): open_hole(path, false), 14, 32))
-	row.add_child(_button("Copy", func(): open_hole(path, true), 14, 32))
+	row.add_child(_button("Edit", func(): guard_unsaved(open_hole.bind(path, false)), 14, 32))
+	row.add_child(_button("Copy", func(): guard_unsaved(open_hole.bind(path, true)), 14, 32))
 	var del := _button("Delete", Callable(), 14, 32)
 	del.pressed.connect(delete_hole_file.bind(path, del), CONNECT_DEFERRED)
 	row.add_child(del)
@@ -759,7 +905,7 @@ func _refresh_ui() -> void:
 		_free_button.button_pressed = free_height
 	_par_label.text = "  Par %d  " % edit.hole.par
 	if _scenery_button:
-		_scenery_button.text = "Scenery: %s" % Scenery.display_name(edit.hole.scenery)
+		_scenery_button.text = "Scenery when played alone: %s" % Scenery.display_name(edit.hole.scenery)
 	if _clear_button:
 		_clear_button.text = {"either": "Clear: hole out or knock every enemy over",
 				"sealed": "Clear: cup sealed until every enemy is down"}.get(edit.hole.clear, "Clear: hole out")
@@ -774,6 +920,10 @@ func _refresh_ui() -> void:
 			(pair[1] as Button).visible = keep.is_empty() or pair[0] in keep
 	if _name_label:
 		_name_label.text = edit.hole.hole_name
+	if _save_button:
+		_save_button.text = "Save *" if edit.dirty else "Save"
+	if _slot_button:
+		_slot_button.text = "Use in a chapter..." if slot_info.is_empty() else "Hole %d of %s" % [hole_number(), (slot_info.chapter as ChapterDef).title]
 	if _sel_row:
 		_sel_row.visible = has_selection and (_carried.is_empty() or not _carried.kind in ["group", "stamp"])
 	if _carry_row:
@@ -781,7 +931,7 @@ func _refresh_ui() -> void:
 	if _paste_button:
 		_paste_button.disabled = _clipboard.is_empty()
 	if _folder_button:
-		_folder_button.text = "Save to: %s holes" % save_folder.capitalize()
+		_folder_button.text = "Folder: %s" % save_folder.capitalize()
 	if _name_folder_button:
 		_name_folder_button.text = "Folder: %s" % save_folder.capitalize()
 		_name_folder_button.visible = _name_target == "piece"
@@ -824,7 +974,7 @@ func _refresh_ui() -> void:
 		_shape_row.visible = tool == "shape" and shape.size() >= 3
 		_dome_button.text = "Top: dome" if shape_dome else "Top: flat"
 		_round_button.text = "Edge: round" if round_fill else "Edge: stepped"
-	_gen_label.text = "  Difficulty %d  " % _gen_difficulty
+	_gen_label.text = " Level %d " % _gen_difficulty
 	if status_label:
 		var what: String = brush_label(brush) + (" (small)" if is_small_brush() else "")
 		# The hole check is the slow part of this (tens of ms on a big sculpted
@@ -858,4 +1008,4 @@ func _refresh_ui() -> void:
 		status_label.text = "%s · %s · %s · 1:%d%s\n%s" % [
 			tool.capitalize(), what, how, roundi(1.0 / table_scale()),
 			"  · unsaved" if edit.dirty else "",
-			_report_line]
+			_report_line + ("" if cells_past == 0 else "  ·  %d %s past its terrace" % [cells_past, "square" if cells_past == 1 else "squares"])]

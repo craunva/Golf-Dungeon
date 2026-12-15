@@ -2176,6 +2176,7 @@ func save(to := "", folder := "") -> Dictionary:
 		return out
 	if old != "" and old != to:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(old))
+		ChapterDef.repoint(old, to)
 		out.moved = true
 	path = to
 	dirty = false

@@ -26,6 +26,7 @@ extends Node3D
 ## slides the table, both grips zoom; A plays from the picked hole, B next
 ## hole, left X / Y undo / redo; the palette is on the left wrist.
 
+const WorkshopBase := preload("res://scripts/editor/workshop_base.gd")
 const SCENE := "res://chapter_map.tscn"
 const MENU_SCENE := "res://menu.tscn"
 const WORKSHOP_SCENE := "res://workshop.tscn"
@@ -56,8 +57,11 @@ P: play from the picked hole
 Esc twice: main menu"""
 
 ## What survives a test play (the map comes back as it was, unsaved changes
-## too): {chapter, arr, undo, redo, dirty, selected}.
+## too): {chapter, arr, paths, undo, redo, dirty, selected}.
 static var session := {}
+## The hole to pick when the map opens (from the hole builder):
+## {id: chapter id, slot} or {}.
+static var start_at := {}
 ## Tests: build the VR rig without a headset; their own input per hand.
 static var force_vr := false
 var fake_input := {}
@@ -66,6 +70,7 @@ var chapters: Array[ChapterDef] = []
 var chapter_index := 0
 var def: ChapterDef
 var arr: ChapterArrangement
+var paths: Array[String] = []       # hole file per slot, in the order shown (saved with the layout)
 var holes: Array = []               # HoleData per slot (own coordinates)
 var plan := {}                      # ChapterArrangement.plan result
 var selected := 0
@@ -94,6 +99,10 @@ var _sel_label: Label
 var _problems: Label
 var _save_button: Button
 var _auto_button: Button
+var _notes_button: Button
+var all_notes := false              # every design note, or only the picked hole's
+var _main_col: Control
+var _ask: VBoxContainer
 var _help: Control
 var _status_text := ""
 var _auto_armed := false
@@ -146,7 +155,7 @@ func _ready() -> void:
 	_course_timer = Timer.new()
 	_course_timer.one_shot = true
 	_course_timer.wait_time = 0.6
-	_course_timer.timeout.connect(_build_course)
+	_course_timer.timeout.connect(_update_course)
 	add_child(_course_timer)
 	_build_ui()
 	if is_vr:
@@ -154,8 +163,14 @@ func _ready() -> void:
 	else:
 		_build_desktop()
 	var start := int(session.get("chapter", 0))
+	for i in chapters.size():
+		if session.is_empty() and chapters[i].id == String(start_at.get("id", "")):
+			start = i
 	open_chapter(clampi(start, 0, maxi(0, chapters.size() - 1)), not session.is_empty())
+	if session.is_empty() and start_at.has("slot") and def:
+		select_hole(int(start_at.slot))
 	session = {}
+	start_at = {}
 	fit_view()
 
 
@@ -177,12 +192,10 @@ func open_chapter(i: int, resume := false) -> void:
 		return
 	chapter_index = i
 	def = chapters[i]
-	holes = def.load_holes()
-	for k in holes.size():
-		if holes[k] == null:
-			var blank := HoleEdit.blank()
-			blank.hole_name = "Empty slot"
-			holes[k] = blank
+	paths = def.holes.duplicate()
+	if resume and session.get("chapter", -1) == i and session.has("paths"):
+		paths = session.paths
+	_load_holes()
 	_undo.clear()
 	_redo.clear()
 	selected = 0
@@ -203,6 +216,18 @@ func open_chapter(i: int, resume := false) -> void:
 	_build_course()
 	if not resume:
 		_set_status("No arrangement saved yet: laid out in a chain to start from" if def.arrangement == null else "")
+
+
+func _load_holes() -> void:
+	var saved := def.holes
+	def.holes = paths
+	holes = def.load_holes()
+	def.holes = saved
+	for k in holes.size():
+		if holes[k] == null:
+			var blank := HoleEdit.blank()
+			blank.hole_name = "Empty slot"
+			holes[k] = blank
 
 
 func _build_holes() -> void:
@@ -257,8 +282,40 @@ func _build_course() -> void:
 	course_node.name = "Course"
 	course_node.label_range = 0.0
 	course_node.collide = false
-	course_node.pads = Course.pads_from(plan.holes.map(func(e): return e.hole))
+	course_node.pads = _pads()
+	course_node.show_notes_for(_notes_number())
 	content.add_child(course_node)
+	_small_notes()
+	course_node.rebuilt.connect(_small_notes)
+
+
+func _pads() -> Array:
+	return Course.pads_from(plan.holes.map(func(e): return e.hole))
+
+
+## The land again after holes moved, made in the background.
+func _update_course() -> void:
+	if course_node == null:
+		_build_course()
+	else:
+		course_node.rebuild_soon(_pads())
+
+
+## Design notes at half size, so they stay off each other on the map.
+func _small_notes() -> void:
+	for l in course_node.find_children("*", "Label3D", true, false):
+		(l as Label3D).pixel_size = 0.0008
+
+
+func _notes_number() -> int:
+	return 0 if all_notes else def.random_holes + selected + 1
+
+
+func toggle_notes() -> void:
+	all_notes = not all_notes
+	if course_node:
+		course_node.show_notes_for(_notes_number())
+	_refresh_ui()
 
 
 func toggle_course() -> void:
@@ -273,10 +330,70 @@ func fit_to_course() -> void:
 		_set_status("This chapter has no course to fit to")
 		return
 	_push_undo()
-	arr = ChapterArrangement.fit_to_course(holes, Course.plan_of(Course.path_for(def.course)), arr, def.random_holes + 1)
+	arr = ChapterArrangement.fit_to_course(holes, _course_plan(), arr, def.random_holes + 1)
 	_replan()
-	_build_course()
 	_set_status("Holes put on their terraces")
+
+
+var _plans := {}                    # course id -> its plan
+
+
+func _course_plan() -> Dictionary:
+	if def.course == "":
+		return {}
+	if not _plans.has(def.course):
+		_plans[def.course] = Course.plan_of(Course.path_for(def.course))
+	return _plans[def.course]
+
+
+## Holes reaching past their terrace: worth knowing, not a problem (a hole
+## may run into the loop mound or over the stream on purpose).
+func past_terrace() -> Dictionary:
+	var out := {}
+	var spots := ChapterArrangement.terraces(_course_plan())
+	for k in plan.get("holes", []).size():
+		var s: Dictionary = spots.get(def.random_holes + k + 1, {})
+		if s.is_empty():
+			continue
+		var n := ChapterArrangement.cells_off(plan.holes[k].cells, s).size()
+		if n > 0:
+			out[k] = n
+	return out
+
+
+## Play the picked hole one place earlier or later: it trades numbers (and
+## terraces) with its neighbour. Undoable; Save writes the new order.
+func swap_hole(by: int) -> void:
+	var a := selected
+	var b := a + by
+	if b < 0 or b >= paths.size():
+		_set_status("It is already the %s hole" % ("first" if by < 0 else "last"))
+		_refresh_ui()
+		return
+	_push_undo()
+	for list: Array in [paths, holes, arr.entries]:
+		var keep: Variant = list[a]
+		list[a] = list[b]
+		list[b] = keep
+	if def.course != "":
+		arr = ChapterArrangement.fit_to_course(holes, _course_plan(), arr, def.random_holes + 1, [a, b])
+	selected = b
+	_build_holes()
+	_replan()
+	_set_status("It is hole %d now" % (def.random_holes + b + 1))
+	_refresh_ui()
+
+
+## Open the picked hole in the hole builder with the course round it.
+func edit_hole() -> void:
+	if not FileAccess.file_exists(paths[selected]):
+		_set_status("This slot is empty: build a hole, then use \"Use in a chapter\" on its Hole page")
+		_refresh_ui()
+		return
+	var path := paths[selected]
+	guard_unsaved(func():
+		WorkshopBase.open_next = path
+		exit_to(WORKSHOP_SCENE))
 
 
 ## Walkways and problems again (after every change).
@@ -337,29 +454,39 @@ func _draw_outlines() -> void:
 
 
 func _push_undo() -> void:
-	_undo.append(arr.copy())
+	_undo.append(_state())
 	if _undo.size() > 100:
 		_undo.pop_front()
 	_redo.clear()
 	dirty = true
 
 
+func _state() -> Dictionary:
+	return {"arr": arr.copy(), "paths": paths.duplicate()}
+
+
+func _restore(st: Dictionary) -> void:
+	arr = st.arr
+	if st.paths != paths:
+		paths = st.paths
+		_load_holes()
+		_build_holes()
+	dirty = true
+	_replan()
+
+
 func undo() -> void:
 	if _undo.is_empty():
 		return
-	_redo.append(arr.copy())
-	arr = _undo.pop_back()
-	dirty = true
-	_replan()
+	_redo.append(_state())
+	_restore(_undo.pop_back())
 
 
 func redo() -> void:
 	if _redo.is_empty():
 		return
-	_undo.append(arr.copy())
-	arr = _redo.pop_back()
-	dirty = true
-	_replan()
+	_undo.append(_state())
+	_restore(_redo.pop_back())
 
 
 ## Move hole `k` by whole cells (x, z) and height steps (y).
@@ -406,6 +533,8 @@ func _middle_cell(k: int) -> Vector2i:
 
 func select_hole(k: int) -> void:
 	selected = posmod(k, maxi(1, holes.size()))
+	if course_node:
+		course_node.show_notes_for(_notes_number())
 	_draw_outlines()
 	_refresh_ui()
 
@@ -424,7 +553,7 @@ func auto_arrange() -> void:
 
 
 func save() -> void:
-	var err := def.save_arrangement(arr)
+	var err := def.save_arrangement(arr) if paths == def.holes else def.save_holes(paths, arr)
 	if err == OK:
 		dirty = false
 		_set_status("Saved to %s" % def.path)
@@ -436,11 +565,14 @@ func save() -> void:
 ## Play the handcrafted holes from `from` in this layout (unsaved changes
 ## too) as a connected run, coming back here afterwards.
 func play_from(from: int) -> RunDirector:
-	session = {"chapter": chapter_index, "arr": arr, "undo": _undo, "redo": _redo, "dirty": dirty, "selected": selected}
+	session = {"chapter": chapter_index, "arr": arr, "paths": paths, "undo": _undo, "redo": _redo, "dirty": dirty, "selected": selected}
 	var keep := def.arrangement
+	var keep_holes := def.holes
 	def.arrangement = arr
+	def.holes = paths
 	var sub := def.subset(clampi(from, 0, holes.size() - 1))
 	def.arrangement = keep
+	def.holes = keep_holes
 	var d := RunDirector.begin(get_tree(), "normal", [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, sub)
 	d.return_scene = SCENE
 	d.start()
@@ -626,39 +758,25 @@ func _build_ui() -> void:
 	srow.add_child(_sel_label)
 	srow.add_child(_button("Hole >", func(): select_hole(selected + 1), 16, 38))
 	col.add_child(srow)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
-	for b in [["Turn left", func(): turn_selected(1)], ["Turn right", func(): turn_selected(-1)],
-			["Lower", func(): raise_selected(-1)], ["Raise", func(): raise_selected(1)],
-			["Undo", undo], ["Redo", redo]]:
-		var btn := _button(b[0], b[1], 17, 38)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(btn)
-	col.add_child(grid)
-	var nudge := HBoxContainer.new()
-	nudge.add_child(UIStyle.label("Nudge", 15, UIStyle.MUTED))
-	for b in [["N", Vector3i(0, 0, -1)], ["S", Vector3i(0, 0, 1)], ["W", Vector3i(-1, 0, 0)], ["E", Vector3i(1, 0, 0)]]:
+	# The picked hole.
+	_row(col, [["Edit this hole", edit_hole], ["Play from here", func(): play_from(selected)]], 17, 40)
+	_row(col, [["Turn left", func(): turn_selected(1)], ["Turn right", func(): turn_selected(-1)],
+			["Lower", func(): raise_selected(-1)], ["Raise", func(): raise_selected(1)]])
+	var nudge: Array = []
+	for b in [["North", Vector3i(0, 0, -1)], ["South", Vector3i(0, 0, 1)], ["West", Vector3i(-1, 0, 0)], ["East", Vector3i(1, 0, 0)]]:
 		var by: Vector3i = b[1]
-		var btn := _button(b[0], func(): move_hole(selected, by), 16, 36)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nudge.add_child(btn)
-	col.add_child(nudge)
-	_save_button = _button("Save", save, 18, 40)
-	col.add_child(_save_button)
-	col.add_child(_button("Play from the picked hole", func(): play_from(selected), 17, 38))
-	col.add_child(_button("Play all nine", func(): play_from(0), 17, 38))
-	var arow := HBoxContainer.new()
-	_auto_button = _button("Lay out in a chain", auto_arrange, 15, 34)
-	_auto_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arow.add_child(_auto_button)
-	var fit := _button("Fit to terraces", fit_to_course, 15, 34)
-	fit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	arow.add_child(fit)
-	_course_button = _button("Course", toggle_course, 15, 34)
-	arow.add_child(_course_button)
-	col.add_child(arow)
+		nudge.append([b[0], func(): move_hole(selected, by)])
+	_row(col, nudge)
+	_row(col, [["Play it earlier", func(): swap_hole(-1)], ["Play it later", func(): swap_hole(1)]])
+	# The whole course.
+	col.add_child(UIStyle.label("Course", 15, UIStyle.MUTED))
+	var main := _row(col, [["Undo", undo], ["Redo", redo], ["Save", save]], 16, 38)
+	_save_button = main[2]
+	col.add_child(_button("Play all nine", func(): play_from(0), 16, 38))
+	_auto_button = _row(col, [["Lay out in a chain", auto_arrange], ["Fit to terraces", fit_to_course]])[0]
+	var view := _row(col, [["Course", toggle_course], ["Notes", toggle_notes]])
+	_course_button = view[0]
+	_notes_button = view[1]
 	col.add_child(UIStyle.label("Problems", 15, UIStyle.MUTED))
 	_problems = UIStyle.label("", 14, UIStyle.TEXT, true)
 	_problems.custom_minimum_size = Vector2(0, 70)
@@ -668,12 +786,52 @@ func _build_ui() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
-	var brow := HBoxContainer.new()
-	for b in [["Hole workshop", func(): exit_to(WORKSHOP_SCENE)], ["Main menu", func(): exit_to(MENU_SCENE)]]:
-		var btn := _button(b[0], b[1], 15, 34)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		brow.add_child(btn)
-	col.add_child(brow)
+	_row(col, [["Hole builder", func(): guard_unsaved(exit_to.bind(WORKSHOP_SCENE))], ["Main menu", func(): guard_unsaved(exit_to.bind(MENU_SCENE))]])
+	# Shown instead of the buttons while asking about unsaved changes.
+	_main_col = col
+	_ask = VBoxContainer.new()
+	_ask.add_theme_constant_override("separation", 10)
+	_ask.visible = false
+	panel.add_child(_ask)
+
+
+## Buttons side by side sharing the width: [[text, callable], ...]. Returns them.
+func _row(parent: Control, items: Array, size := 15, height := 36) -> Array:
+	var r := HBoxContainer.new()
+	var out: Array = []
+	for it in items:
+		var b := _button(it[0], it[1], size, height)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r.add_child(b)
+		out.append(b)
+	parent.add_child(r)
+	return out
+
+
+## Run `then`, asking first when the layout has unsaved changes.
+func guard_unsaved(then: Callable) -> void:
+	if not dirty:
+		then.call()
+		return
+	for c in _ask.get_children():
+		c.queue_free()
+	_ask.add_child(UIStyle.label("The layout has changes that are not saved.", 18, UIStyle.TEXT, true))
+	_ask.add_child(_button("Save, then go on", func():
+		save()
+		_close_ask()
+		if not dirty:
+			then.call(), 18, 46))
+	_ask.add_child(_button("Throw the changes away", func():
+		_close_ask()
+		then.call(), 18, 46))
+	_ask.add_child(_button("Stay here", _close_ask, 18, 46))
+	_main_col.visible = false
+	_ask.visible = true
+
+
+func _close_ask() -> void:
+	_ask.visible = false
+	_main_col.visible = true
 
 
 func _button(text: String, cb: Callable, size := 18, height := 40) -> Button:
@@ -687,8 +845,9 @@ func _button(text: String, cb: Callable, size := 18, height := 40) -> Button:
 func _step_chapter(d: int) -> void:
 	if chapters.size() < 2:
 		return
-	open_chapter(posmod(chapter_index + d, chapters.size()))
-	fit_view()
+	guard_unsaved(func():
+		open_chapter(posmod(chapter_index + d, chapters.size()))
+		fit_view())
 
 
 func _set_status(t: String) -> void:
@@ -708,12 +867,19 @@ func _refresh_ui() -> void:
 	var lines: Array = []
 	for p in plan.get("problems", []):
 		lines.append("• " + String(p.text))
-	_problems.text = "None: every hole is clear and joined by a walkway" if lines.is_empty() else "\n".join(lines)
 	_problems.add_theme_color_override("font_color", UIStyle.TEXT if lines.is_empty() else Color(1, 0.55, 0.45))
-	_save_button.text = "Save *" if dirty else "Save (saved)"
+	if lines.is_empty():
+		lines.append("None: every hole is clear and joined by a walkway")
+	var past := past_terrace()
+	for k in past:
+		lines.append("• Hole %d reaches %d %s past its terrace" % [def.random_holes + k + 1, past[k], "square" if past[k] == 1 else "squares"])
+	_problems.text = "\n".join(lines)
+	_save_button.text = "Save *" if dirty else "Save"
+	if _notes_button:
+		_notes_button.text = "Notes: all" if all_notes else "Notes: this hole"
 	if _course_button:
 		_course_button.text = "Course: on" if show_course and def.course != "" else "Course: off"
-	_auto_button.text = "Sure? Press again" if _auto_armed else "Lay out in a chain"
+	_auto_button.text = "Sure?" if _auto_armed else "Lay out in a chain"
 	_status.text = _status_text
 
 
@@ -891,7 +1057,7 @@ func _desk_key(e: InputEventKey) -> void:
 				_drag = {}
 				_place_holder(k, arr.entries[k].offset, int(arr.entries[k].rot))
 			elif Time.get_ticks_msec() / 1000.0 - _esc_time < 1.5:
-				exit_to(MENU_SCENE)
+				guard_unsaved(exit_to.bind(MENU_SCENE))
 			else:
 				_esc_time = Time.get_ticks_msec() / 1000.0
 				_set_status("Esc again to leave for the main menu%s" % (" (unsaved changes)" if dirty else ""))

@@ -177,18 +177,16 @@ static func height_range(h: HoleData) -> Vector2:
 ## terrace or the chamber whose `hole` is the hole's play number, 10-18 for
 ## slots 0-8): turned so tee-to-cup runs the terrace's forward way, centred on
 ## it, its lowest floor on the terrace's height. Holes with no terrace keep
-## the entry in `keep` (or sit at the origin). `first_number`: the number of slot 0.
-static func fit_to_course(holes: Array, plan: Dictionary, keep: ChapterArrangement = null, first_number := 10) -> ChapterArrangement:
+## the entry in `keep` (or sit at the origin). `first_number`: the number of
+## slot 0. `only`: just these slots ([] = all); the others keep their entry.
+static func fit_to_course(holes: Array, plan: Dictionary, keep: ChapterArrangement = null, first_number := 10, only := []) -> ChapterArrangement:
 	var out := ChapterArrangement.new()
-	var spots := {}
-	for s in plan.get("shapes", []):
-		if (s.kind == "terrace" or s.kind == "chamber") and int(s.hole) > 0:
-			spots[int(s.hole)] = s
+	var spots := terraces(plan)
 	for k in holes.size():
 		var h: HoleData = holes[k]
 		var old: Dictionary = keep.entries[k] if keep and k < keep.entries.size() else {"offset": Vector3i.ZERO, "rot": 0}
 		var s: Variant = spots.get(first_number + k, null)
-		if h == null or s == null:
+		if h == null or s == null or not (only.is_empty() or only.has(k)):
 			out.entries.append(old.duplicate())
 			continue
 		var yaw := float(s.yaw)
@@ -211,4 +209,27 @@ static func fit_to_course(holes: Array, plan: Dictionary, keep: ChapterArrangeme
 		var o := Vector3i(roundi((p.x - pick.mid.x) / TileCatalog.CELL), roundi(p.y / TileCatalog.STEP) - roundi(float(pick.low) / TileCatalog.STEP),
 				roundi((p.z - pick.mid.y) / TileCatalog.CELL))
 		out.entries.append({"offset": o, "rot": int(pick.r)})
+	return out
+
+
+## The course's hole spots by hole number (terraces and the chamber).
+static func terraces(plan: Dictionary) -> Dictionary:
+	var out := {}
+	for s in plan.get("shapes", []):
+		if (s.kind == "terrace" or s.kind == "chamber") and int(s.hole) > 0:
+			out[int(s.hole)] = s
+	return out
+
+
+## The cells of a hole that lie past its terrace's edge (their middle is
+## outside). `cells` are the hole's own when `xf` (hole space to course space,
+## Course.placement_xf) is given, else course cells.
+static func cells_off(cells: Array, terrace: Dictionary, xf := Transform3D.IDENTITY) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var to_local := Transform3D(Basis(Vector3.UP, float(terrace.yaw)), terrace.pos as Vector3).affine_inverse()
+	var half: Vector2 = (terrace.size as Vector2) / 2.0 + Vector2(0.01, 0.01)
+	for c: Vector2i in cells:
+		var p := to_local * (xf * Vector3(c.x * TileCatalog.CELL, 0, c.y * TileCatalog.CELL))
+		if absf(p.x) > half.x or absf(p.z) > half.y:
+			out.append(c)
 	return out

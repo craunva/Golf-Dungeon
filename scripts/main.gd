@@ -50,6 +50,10 @@ var hole_index := 0
 ## No rules: no hearts, rounds or stroke limit, the ball is just putted (the
 ## hub's practice green, scripts/hub/hub.gd). Set before adding to the tree.
 var practice := false
+## One hole played with its chapter's course round it (the hole builder's
+## Play with Course on): {course: id, xf: course space to this hole's space,
+## pads: Course pads, others: the chapter's other holes placed in course space}.
+var course_setup := {}
 ## Where the player starts on foot instead of at the ball (a floor point), and
 ## the way they face: the hub's spawn. INF = at the ball as on any hole.
 var spawn_point := Vector3.INF
@@ -81,7 +85,8 @@ func _ready() -> void:
 		built = stage.show_hole(hole_index)
 	else:
 		built = HoleBuilder.build(hole, self, theme)
-		scenery = Scenery.add(hole.scenery, hole, self)   # backdrop room, single holes only
+		if not _add_course():
+			scenery = Scenery.add(hole.scenery, hole, self)   # backdrop room, single holes only
 	_hook_cup(built, hole_index)
 
 	ball = GolfBall.new()
@@ -126,6 +131,27 @@ func _ready() -> void:
 
 	_build_hud()
 	_refresh_hud()
+
+
+## The course round a single hole (course_setup), with the other holes as
+## models to look at. False when there is none.
+func _add_course() -> bool:
+	if course_setup.is_empty():
+		return false
+	var c := Course.instance(String(course_setup.course))
+	if c == null:
+		return false
+	c.name = "Course"
+	c.show_spots = false
+	c.pads = course_setup.pads
+	c.transform = course_setup.xf
+	add_child(c)
+	for h: HoleData in course_setup.others:
+		var holder := Node3D.new()
+		c.add_child(holder)
+		HoleBuilder.build(h, holder, theme, {"preview": true})
+		HoleBuilder.look_only(holder)
+	return true
 
 
 func _add_combat(built: Dictionary) -> void:
@@ -205,6 +231,8 @@ func move_to_hole(i: int) -> void:
 ## Generated scenery (a mound or the surface) round a chapter hole: the ball
 ## is out as it reaches that floor, so it never sinks through it.
 func _scenery_kill_height() -> void:
+	if has_node("Course"):
+		ball.out_of_bounds_y = hole.min_floor_y() - HoleBuilder.BASE_THICKNESS + HoleBuilder.BALL_RADIUS
 	if stage == null:
 		return
 	var fy := stage.scenery_floor_y(hole_index)
