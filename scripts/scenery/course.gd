@@ -678,6 +678,10 @@ class _Builder extends PaletteMesher:
 
 	# ---------------------------------------------------------------- water
 
+	const SEA_TONE := 3
+	func _sea_tint(_p: Vector3, _n: Vector3) -> Color:
+		return Color(0.78, 0.86, 0.5)
+
 	func _stream_water() -> void:
 		if _stream.size() < 2:
 			return
@@ -690,7 +694,9 @@ class _Builder extends PaletteMesher:
 			var sd := Vector3(-d.y, 0, d.x) * STREAM_W / 2.0
 			var c := Vector3(_stream[i].x, _wl[i], _stream[i].y)
 			edges.append([c - sd, c + sd])
-		tint = func(_p: Vector3, _n: Vector3) -> Color: return Color(0.85, 0.92, 0.6)
+		# The same colour, tone and flat light as the sea (polish 2026-12-16): no
+		# lighter facets where it slopes, no seam where it meets the sea.
+		tint = _sea_tint
 		for i in _stream.size() - 1:
 			if _wl[i] <= WATER + 0.01 and _wl[i + 1] <= WATER + 0.01:
 				continue
@@ -698,11 +704,7 @@ class _Builder extends PaletteMesher:
 			var r0: Vector3 = edges[i][1]
 			var l1: Vector3 = edges[i + 1][0]
 			var r1: Vector3 = edges[i + 1][1]
-			var n := (r1 - l0).cross(l1 - r0).normalized()
-			if n.y < 0:
-				n = -n
-			var steep := n.y < 0.97
-			face([l0, r0, r1, l1], n if steep else Vector3.UP, "paint_blue", 1 if steep else 2)
+			face([l0, r0, r1, l1], Vector3.UP, "paint_blue", SEA_TONE)
 		tint = Callable()
 		# A ring of stones round the spring where the stream rises.
 		var head := _stream[0]
@@ -726,9 +728,9 @@ class _Builder extends PaletteMesher:
 	func _sea_and_backdrop() -> void:
 		var a: Rect2 = plan.area
 		var sz := float(plan.shore_z) - 6.0
-		tint = func(_p: Vector3, _n: Vector3) -> Color: return Color(0.78, 0.86, 0.5)
+		tint = _sea_tint
 		face([Vector3(a.position.x - 1500, WATER, sz), Vector3(a.end.x + 1500, WATER, sz),
-				Vector3(a.end.x + 1500, WATER, sz + 2400), Vector3(a.position.x - 1500, WATER, sz + 2400)], Vector3.UP, "paint_blue", 3)
+				Vector3(a.end.x + 1500, WATER, sz + 2400), Vector3(a.position.x - 1500, WATER, sz + 2400)], Vector3.UP, "paint_blue", SEA_TONE)
 		tint = Callable()
 		_far_land()
 		_peaks()
