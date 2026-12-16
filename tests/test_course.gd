@@ -104,6 +104,19 @@ func _run() -> void:
 		for o: Vector2 in [Vector2(0, 0), Vector2(3, 3), Vector2(-4, 2), Vector2(2, -4)]:
 			flat = flat and absf(Course.ground_at(built, lp.x + o.x, lp.z + o.y) - lp.y) < 0.15
 	_check(flat, "one loop mound, hollow with a flat floor inside")
+	# A level way in and out through its door, out past the trench (Casey, 2026-12-16).
+	var level := loops.size() == 1
+	if level:
+		var lp: Vector3 = loops[0].pos
+		var lyaw := float(loops[0].yaw)
+		var lf := Vector3(-sin(lyaw), 0, -cos(lyaw))
+		var ls := Vector3(cos(lyaw), 0, -sin(lyaw))
+		var lr := (loops[0].size as Vector2).x / 2.0
+		for u in range(0, int(lr) + 5):
+			for v: float in [-1.0, 0.0, 1.0]:
+				var q := lp + lf * float(u) + ls * v
+				level = level and absf(Course.ground_at(built, q.x, q.z) - lp.y) < 0.12
+	_check(level, "the loop mound's way in and out is level from inside to past the trench")
 	# Its shell is a heightfield like the other mounds (2026-12-16): the grid
 	# keeps the doorway's lines, and the shell height used to keep kerb stones
 	# out of the hollow matches the triangles as drawn.

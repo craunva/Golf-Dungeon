@@ -451,6 +451,12 @@ class _Builder extends PaletteMesher:
 				var r := (s.size as Vector2).x / 2.0
 				var d := Vector2(x - p.x, z - p.z).length()
 				var w := 1.0 - smoothstep(r - 0.5, r + 3.5, d)
+				# A level way in and out through the door, out past the trench's
+				# mouth (Casey, 2026-12-16: walk and putt in and out), blending
+				# into the land: no dip or rise just outside.
+				var l := _local(s, x, z)
+				if l.y > 0.0:
+					w = maxf(w, (1.0 - smoothstep(2.5, 5.0, absf(l.x))) * (1.0 - smoothstep(r + 3.0, r + 8.0, l.y)))
 				if w > 0.0:
 					h = lerpf(h, p.y - GROUND_SINK, w)
 		for s in plan.shapes:
