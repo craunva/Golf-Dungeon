@@ -72,6 +72,9 @@ func _run() -> void:
 	await _shot(out + "pier.png", Vector3(30, 6.5, 37), Vector3(62, 24, 120), 66)
 	await _shot(out + "loop.png", Vector3(4, 10, -6), Vector3(-20, 6.5, 4), 60)
 	await _shot(out + "loop_close.png", Vector3(-6, 7.6, 4), Vector3(-20, 7, 4), 70)
+	await _shot(out + "loop_side.png", Vector3(-16, 11, 24), Vector3(-20, 7, 4), 60)
+	await _shot(out + "loop_inside.png", Vector3(-17.5, 7.3, 4), Vector3(-26, 6.4, 4), 80)
+	await _shot(out + "loop_inside_back.png", Vector3(-23.5, 7.3, 5), Vector3(-15, 6.6, 4), 80)
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = 150
 	await _shot(out + "top.png", Vector3(8, 120, -6), Vector3(8, 0, -6.01), 60)

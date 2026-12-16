@@ -104,6 +104,22 @@ func _run() -> void:
 		for o: Vector2 in [Vector2(0, 0), Vector2(3, 3), Vector2(-4, 2), Vector2(2, -4)]:
 			flat = flat and absf(Course.ground_at(built, lp.x + o.x, lp.z + o.y) - lp.y) < 0.15
 	_check(flat, "one loop mound, hollow with a flat floor inside")
+	# Its shell is a heightfield like the other mounds (2026-12-16): the grid
+	# keeps the doorway's lines, and the shell height used to keep kerb stones
+	# out of the hollow matches the triangles as drawn.
+	var lines: Array = Course._Builder._loop_lines(9.1, [3.92, 4.42, -1.85, 1.85])
+	var lines_ok: bool = lines.has(3.92) and lines.has(4.42) and lines.has(-1.85) and lines.front() == -9.1 and lines.back() == 9.1
+	for k in lines.size() - 1:
+		lines_ok = lines_ok and float(lines[k + 1]) - float(lines[k]) >= 0.45 and float(lines[k + 1]) - float(lines[k]) <= 2.0
+	var gu := [0.0, 2.0]
+	var gv := [0.0, 2.0]
+	var go := [[Vector3(0, 1, 0), Vector3(0, 2, 0)], [Vector3(0, 3, 0), Vector3(0, 5, 0)]]   # [u][v]
+	var mesh_ok: bool = is_equal_approx(Course._Builder._loop_mesh_y(gu, gv, go, 0, 0), 1.0) \
+			and is_equal_approx(Course._Builder._loop_mesh_y(gu, gv, go, 2, 2), 5.0) \
+			and is_equal_approx(Course._Builder._loop_mesh_y(gu, gv, go, 2, 0), 3.0) \
+			and is_equal_approx(Course._Builder._loop_mesh_y(gu, gv, go, 0, 2), 2.0) \
+			and is_equal_approx(Course._Builder._loop_mesh_y(gu, gv, go, 1, 1), 3.0)
+	_check(lines_ok and mesh_ok, "loop mound shell grid keeps the doorway lines; shell height matches its triangles")
 	# The Blender kit (tools/blender/course_props.py) is there and small.
 	var kit_ok := true
 	var kit_tris := 0
