@@ -103,6 +103,22 @@ static func extra(radius: float, i := -1) -> Node3D:
 	return null
 
 
+## What ties a see-through style to the ground (BallGround), or null. Its
+## alpha-blended skin casts no shadow, so the ball seemed to hover outdoors
+## (Casey, 2026-12-17): the Fireball gets a warm glow pool, the glass and
+## water styles a soft dark contact shadow. Opaque styles cast their own.
+static func ground(radius: float, i := -1) -> Node3D:
+	load_setting()
+	var k := style if i < 0 else clampi(i, 0, STYLES.size() - 1)
+	var st: Dictionary = STYLES[k]
+	if st.get("fire", false):
+		return BallGround.glow()
+	for key in ["water", "garden", "snow", "fish"]:
+		if st.get(key, false):
+			return BallGround.shadow(radius)
+	return null
+
+
 ## The next style in the list (menus cycle through them).
 static func next_style() -> void:
 	set_style(style + 1)

@@ -18,7 +18,7 @@ func _run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	_test_map()
 	_test_balls()
-	_test_styles()
+	await _test_styles()
 	await _test_desktop_option()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -181,6 +181,46 @@ func _test_styles() -> void:
 	BallLook.set_style(1)
 	_check(gm.albedo_color.b > 0.5 or gm.albedo_color == Color(Color.RED, gm.albedo_color.a), "remote balls keep their player colour")
 	ghost.free()
+	# See-through styles cast no shadow and seemed to hover (Casey, 2026-12-17):
+	# the Fireball gets a glow pool, the glass and water ones a contact shadow,
+	# laid on the floor under the ball and kept upright while it spins.
+	var named := {}
+	for i in BallLook.STYLES.size():
+		named[BallLook.style_name(i)] = i
+	BallLook.set_style(named["White"])
+	_check(ball._look_ground == null, "an opaque ball casts its own shadow (no patch)")
+	BallLook.set_style(named["Water"])
+	_check(ball._look_ground != null and ball._look_ground.name == "GroundShadow", "the water ball gets a contact shadow")
+	BallLook.set_style(named["Fireball"])
+	_check(ball._look_ground != null and ball._look_ground.name == "GroundGlow", "the Fireball gets a glow pool, and only one patch")
+	var floor_body := StaticBody3D.new()
+	floor_body.collision_layer = GolfBall.SOLID_MASK
+	var fcs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(4, 0.2, 4)
+	fcs.shape = box
+	fcs.position.y = -0.1
+	floor_body.add_child(fcs)
+	root.add_child(floor_body)
+	ball.global_position = Vector3(0, GolfBall.RADIUS, 0)
+	ball.rotation = Vector3(1.0, 0.5, 2.0)
+	for i in 2:
+		await physics_frame
+	var disc := ball._look_ground as BallGround.Disc
+	disc._follow()   # what its _process does each frame
+	var up := disc.global_transform.basis.y.normalized()
+	_check(absf(disc.global_position.y - 0.003) < 0.002 and up.dot(Vector3.UP) > 0.999, "the patch lies flat on the floor under a spinning ball (y %.4f, up %s)" % [disc.global_position.y, up])
+	_check(disc.strength > 0.95, "full strength on the floor")
+	ball.global_position = Vector3(0, 0.25, 0)
+	await physics_frame
+	disc._follow()
+	var s_air: float = disc.strength
+	_check(s_air < 0.5 and s_air > 0.0, "fainter with the ball in the air (%.2f)" % s_air)
+	ball.global_position = Vector3(0, 2.0, 0)
+	await physics_frame
+	disc._follow()
+	_check(not disc.visible, "gone when the floor is far below")
+	floor_body.free()
 	ball.free()
 	BallLook.set_style(0)
 

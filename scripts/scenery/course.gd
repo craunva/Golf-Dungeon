@@ -236,14 +236,24 @@ static func placement_xf(offset: Vector3i, rot: int) -> Transform3D:
 			Vector3(offset.x * TileCatalog.CELL, offset.y * TileCatalog.STEP, offset.z * TileCatalog.CELL))
 
 
-## Pads for `build` from placed holes (course space): [{cells, y}].
+## Pads for `build` from placed holes (course space): [{cells, y, low, cuts}].
+## `low` holds the cells whose green dips under `y` (bowls, dips; Casey
+## 2026-12-17: the land covered the bottom of Barrow Steps' bowl), as the
+## mounds do with MoundPlan.lowest_in_cell.
 static func pads_from(holes: Array) -> Array:
 	var out: Array = []
 	for h in holes:
 		if h == null:
 			continue
-		out.append({"cells": ChapterLayout.footprint(h), "y": (h as HoleData).min_floor_y(),
-				"cuts": HoleBuilder._cut_spots(h, HoleLayout.new(h))})
+		var lay := HoleLayout.new(h)
+		var y := (h as HoleData).min_floor_y()
+		var cells := ChapterLayout.footprint(h)
+		var low := {}
+		for c in cells:
+			var lo := MoundPlan.lowest_in_cell(lay, c)
+			if lo < y - 0.001:
+				low[c] = lo
+		out.append({"cells": cells, "y": y, "low": low, "cuts": HoleBuilder._cut_spots(h, lay)})
 	return out
 
 
@@ -365,7 +375,7 @@ class _Builder extends PaletteMesher:
 		nz = int(a.size.y / 2.0) + 1
 		for pad in o.get("pads", []):
 			for c: Vector2i in pad.cells:
-				_pad_cells[c] = minf(float(_pad_cells.get(c, INF)), float(pad.y))
+				_pad_cells[c] = minf(float(_pad_cells.get(c, INF)), float(pad.get("low", {}).get(c, pad.y)))
 			# Cups and pipe mouths: the ground under a green leaves them open
 			# (it sits 3 cm under the felt, the cup is 10 cm deep).
 			for q: Vector3 in pad.get("cuts", []):

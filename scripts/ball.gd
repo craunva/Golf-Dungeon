@@ -68,6 +68,8 @@ var puppet_velocity := Vector3.ZERO
 var _look: MeshInstance3D
 ## What the style puts inside the ball (BallLook.extra), if anything.
 var _look_extra: Node3D
+## Shadow caster or glow pool for see-through styles (BallLook.ground).
+var _look_ground: Node3D
 
 
 func _init() -> void:
@@ -116,6 +118,12 @@ func _set_look_extra() -> void:
 	_look_extra = BallLook.extra(RADIUS)
 	if _look_extra:
 		_look.add_child(_look_extra)
+	if _look_ground:
+		_look_ground.free()
+		_look_ground = null
+	_look_ground = BallLook.ground(RADIUS)
+	if _look_ground:
+		_look.add_child(_look_ground)
 
 
 ## Hit the ball. Direction is flattened to the ground plane. Speed is capped
