@@ -20,7 +20,7 @@
 	"arrangement": [
 		{"offset": [-5, 26, -22], "rot": 0},
 		{"offset": [4, 23, -20], "rot": 2},
-		{"offset": [6, 20, -6], "rot": 0},
+		{"offset": [6, 20, -11], "rot": 3},
 		{"offset": [19, 18, -9], "rot": 2},
 		{"offset": [16, 15, 2], "rot": 1},
 		{"offset": [2, 12, -1], "rot": 2},

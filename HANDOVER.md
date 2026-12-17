@@ -33,7 +33,7 @@ Engine: Godot 4.7.2 standard (GDScript, not .NET), Jolt physics at 90 ticks/s, m
 
 ## Working rules
 
-- Tests: quick suite after every change, full suite before every push, never push with failures (commands below). Write a small test per new kind of mechanic, not per tile, hole or set piece (Casey wants the suite lean and on a fixed hole set).
+- Tests: quick suite after every change, full suite before every push, never push with failures (commands below). Write a small test per new kind of mechanic, not per tile, hole or set piece (Casey wants the suite lean and on a fixed hole set). Tests must not pin hand-edited content (Casey, 2026-12-16): check that a saved hole or chapter layout works, not that it equals a value, and check edits relative to where they start (test_course and test_chapter_map were loosened after a chapter map save broke them).
 - After big changes, render or screenshot the game and look at the pictures yourself.
 - Several sessions may share this folder: stage only your own files, `git pull` before pushing, push to `main`.
 - When `class_name` scripts are added outside the editor, run the tests with `-Import`. If the open editor shows "Could not find script for class" errors after a pull, restart it; the files are fine.

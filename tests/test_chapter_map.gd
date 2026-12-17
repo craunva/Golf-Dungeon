@@ -129,11 +129,13 @@ func _test_vr() -> void:
 	cm.fake_input = {"RightHand": {"trigger": 0.0}}
 	await physics_frame
 	_check(cm.selected == 2 and cm.arr.entries[2].offset == before + Vector3i(0, 0, 3), "VR: the trigger carries hole 12 three cells")
+	# Relative to the saved turn, so moving holes on the map doesn't break it.
+	var rot_before := int(cm.arr.entries[2].rot)
 	cm.fake_input = {"RightHand": {"stick": Vector2(1, 0)}}
 	await physics_frame
 	cm.fake_input = {}
 	await physics_frame
-	_check(int(cm.arr.entries[2].rot) == 3, "VR: stick right turns it a quarter clockwise")
+	_check(int(cm.arr.entries[2].rot) == (rot_before + 3) % 4, "VR: stick right turns it a quarter clockwise (%d to %d)" % [rot_before, int(cm.arr.entries[2].rot)])
 	# The whole panel is on the wrist (VR can't scroll it), also with a long
 	# problem list (2026-12-15: the bottom buttons were cut off).
 	var lines: Array = []

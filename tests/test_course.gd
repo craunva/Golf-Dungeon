@@ -50,7 +50,10 @@ func _run() -> void:
 		on_terrace = on_terrace and absf(l.x) <= (s.size as Vector2).x / 2.0 and absf(l.y) <= (s.size as Vector2).y / 2.0 \
 				and absf(w.min_floor_y() - (s.pos as Vector3).y) < 0.01
 	_check(on_terrace, "each hole's middle is on its own terrace, its lowest floor at the terrace height")
-	_check(def.arrangement != null and def.arrangement.to_array() == arr.to_array(), "chapter 1's saved arrangement is the fit")
+	# Casey arranges the holes by hand in the chapter map, so the saved layout
+	# need not be the automatic fit; it only has to work.
+	_check(def.arrangement != null and def.arrangement.plan(holes, 10).problems.is_empty(),
+			"chapter 1's saved arrangement has no overlaps and every walk is found")
 	# The build.
 	var placed: Array = fit_plan.holes.map(func(e): return e.hole)
 	var t0 := Time.get_ticks_msec()
@@ -69,6 +72,28 @@ func _run() -> void:
 					under = false
 					worst = "%s at (%.1f, %.1f): ground %.2f, floor %.2f" % [w.hole_name, x, z, g, w.min_floor_y()]
 	_check(under, "the ground stays under every green " + worst)
+	# Casey (2026-12-17): the land covered the bottom of Barrow Steps' bowl. It
+	# stays under the green's own surface everywhere, dips and bowls too.
+	var dips := true
+	var dip_at := ""
+	var n_dips := 0
+	for w in placed:
+		var lay := HoleLayout.new(w)
+		for c: Vector2i in ChapterLayout.footprint(w):
+			for i in 9:
+				for j in 9:
+					var x := (c.x + (i - 4) * 0.11) * TileCatalog.CELL
+					var z := (c.y + (j - 4) * 0.11) * TileCatalog.CELL
+					var f := lay.floor_at(Vector2(x, z))
+					if is_nan(f):
+						continue
+					if f < (w as HoleData).min_floor_y() - 0.02:
+						n_dips += 1
+					var g := Course.ground_at(built, x, z)
+					if g > f - 0.005:
+						dips = false
+						dip_at = "(%s at %.2f, %.2f: ground %.3f, green %.3f)" % [w.hole_name, x, z, g, f]
+	_check(dips and n_dips > 0, "the ground stays under the green in dips and bowls too (%d dip samples) %s" % [n_dips, dip_at])
 	# Casey (2026-12-15): the ground 3 cm under a green capped its cups. It
 	# leaves every cup (and pipe mouth) open down to the cup's bottom.
 	var open := true
