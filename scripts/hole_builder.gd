@@ -238,6 +238,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	root.add_child(walls)
 	var posts := {}
 	var t := WALL_THICKNESS
+	var banks := bank_cuts(data, layout)
 	for s in layout.sockets:
 		if not inc.call(Vector2i(s.cell.x, s.cell.z)):
 			continue
@@ -262,6 +263,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		var a := mid + tan * half
 		var b := mid - tan * half
 		var ends := [a - tan * (t / 2), b + tan * (t / 2)]
+		# Behind a banked curved wall: no rail (nor its posts).
+		if not beyond and rail_behind_bank(Vector2i(s.cell.x, s.cell.z), a, b, int(tile.get("y", 0)), banks):
+			continue
 		# A tile whose floor is cut off by a straight bank (corner, diagonal):
 		# its rails stop where they meet the cut, none behind it.
 		var cut := floor_cut(tdef)
@@ -809,6 +813,7 @@ static func release_bake(data: HoleData) -> void:
 ## Every floor piece: one slab per tile cell, one closed mesh per sculpted region.
 static func _floor_meshes(data: HoleData, bottom: float, sculpt_layers: Array[Sculpt], top_mat: Material, side_mat: Material, only: Dictionary, layout: HoleLayout = null) -> Array[Mesh]:
 	var out: Array[Mesh] = []
+	var banks := bank_cuts(data, layout)
 	for tile in data.tiles:
 		var def := TileCatalog.get_def(tile.t)
 		if def.is_empty():
@@ -830,8 +835,16 @@ static func _floor_meshes(data: HoleData, bottom: float, sculpt_layers: Array[Sc
 				var heights: Array[float] = []
 				for p in corners:
 					heights.append(HoleLayout.floor_height(tile, p))
-				out.append(_slab_mesh(corners, heights, bottom, top_mat, side_mat))
-				out[-1].resource_name = "Slab"
+				var kept := _cut_behind_banks(Vector2i(wc.x, wc.z), corners, heights, int(tile.get("y", 0)), banks)
+				if kept.is_empty():
+					out.append(_slab_mesh(corners, heights, bottom, top_mat, side_mat))
+					out[-1].resource_name = "Slab"
+				else:
+					for poly in kept:
+						var pm := _prism_mesh(poly, heights[0], bottom, top_mat, side_mat)
+						if pm:
+							pm.resource_name = "Slab"
+							out.append(pm)
 	for sculpt in sculpt_layers:
 		for m in sculpt.floor_meshes(bottom, top_mat, side_mat, only, layout):
 			m.resource_name = "Sculpt" if sculpt.layer == 0 else "Deck"
@@ -989,11 +1002,27 @@ static func _curve_slab_mesh(tile: Dictionary, wc: Vector3i, bottom_y: float, to
 	var cut := Geometry2D.intersect_polygons(square, disc)
 	if cut.is_empty():
 		return null
-	var poly: PackedVector2Array = cut[0]
+	return _prism_mesh(cut[0], tile.y * TileCatalog.STEP, bottom_y, top_mat, side_mat)
+
+
+## A flat slab over a polygon (hole metres): felt top at y, stone sides and
+## bottom down to bottom_y. Null if the polygon won't triangulate.
+static func _prism_mesh(poly: PackedVector2Array, y: float, bottom_y: float, top_mat: Material, side_mat: Material) -> ArrayMesh:
+	# Points a few mm apart (where clipping met a sample) upset the CSG union.
+	var clean := PackedVector2Array()
+	for p in poly:
+		if clean.is_empty() or clean[clean.size() - 1].distance_to(p) > 0.005:
+			clean.append(p)
+	while clean.size() > 3 and clean[0].distance_to(clean[clean.size() - 1]) <= 0.005:
+		clean.remove_at(clean.size() - 1)
+	poly = clean
+	if poly.size() < 3:
+		return null
 	if Geometry2D.is_polygon_clockwise(poly):
 		poly.reverse()
-	var y: float = tile.y * TileCatalog.STEP
-	var tris := Geometry2D.triangulate_polygon(poly)
+	var tris := Sculpt._triangulate(poly)
+	if tris.is_empty():
+		return null
 	var mid := Vector3.ZERO
 	for p in poly:
 		mid += Vector3(p.x, (y + bottom_y) / 2, p.y) / poly.size()
@@ -1015,6 +1044,169 @@ static func _curve_slab_mesh(tile: Dictionary, wc: Vector3i, bottom_y: float, to
 		_quad(st, Vector3(a.x, y, a.y), Vector3(a.x, bottom_y, a.y), Vector3(b.x, bottom_y, b.y), Vector3(b.x, y, b.y), mid)
 	add_kept_surface(mesh, st, side_mat)
 	return mesh
+
+
+## Floor behind a banked curved wall (Casey, 2026-12-17: the Longship's
+## banked turn still showed the room's square corners and rails behind it).
+## A banked open wall with its bank towards the inside of its turn and both
+## ends against a rail or the hole's edge (so the ball can't get round them)
+## closes, with the straight line between its ends, round the track; floor in
+## the cells it passes through that lies beyond that line and outside the
+## wall's back face is behind it. A banked wall standing free in a room cuts
+## nothing. One entry per wall: {y (level), cells, polys (the parts behind
+## it), near (the same grown by BANK_RAIL_REACH, for rails)}.
+const BANK_CUT_MARGIN := 0.6     # how far past the wall's own extent the cut reaches (m)
+const BANK_RAIL_REACH := 0.15    # a rail this close to the space behind is behind too
+const BANK_END_GAP := 0.04       # an end this close to a rail's face is shut (under a ball's width)
+
+static func bank_cuts(data: HoleData, layout: HoleLayout = null) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var edges: Array = []   # [a, b, level]: rail faces and edges with nothing beyond
+	for o in data.objects:
+		if not CurveWall.is_wall(o) or CurveWall.is_closed(o) or CurveWall.bank_side(o) == 0:
+			continue
+		var s := CurveWall.samples(o, 0.1)
+		if s.size() < 5:
+			continue
+		var a := s[0]
+		var b := s[s.size() - 1]
+		if a.distance_to(b) < 0.3:
+			continue
+		if edges.is_empty():
+			if layout == null:
+				layout = HoleLayout.new(data)
+			edges = _shut_edges(layout)
+		var level := int(o.get("y", 0))
+		var reach := CurveWall.thickness_of(o) / 2.0 + BANK_END_GAP
+		if not _end_shut(a, level, reach, edges) or not _end_shut(b, level, reach, edges):
+			continue
+		var m := s.size() / 2
+		var t := (s[m + 1] - s[m - 1]).normalized()
+		var towards_track := Vector2(-t.y, t.x) * CurveWall.bank_side(o)
+		if not Geometry2D.is_point_in_polygon(s[m] + towards_track * 0.05, s):
+			continue   # banked on the outside of its turn: nothing is behind
+		var back := Geometry2D.offset_polygon(s, CurveWall.thickness_of(o) / 2.0 + 0.005)
+		if back.is_empty():
+			continue
+		# The side of the end-to-end line the wall bulges to.
+		var along := (b - a).normalized()
+		var n := along.orthogonal()
+		if n.dot(s[m] - a) < 0.0:
+			n = -n
+		var big := 1000.0
+		var half := PackedVector2Array([a - along * big, b + along * big, b + along * big + n * big, a - along * big + n * big])
+		var box := Rect2(s[0], Vector2.ZERO)
+		for p in s:
+			box = box.expand(p)
+		box = box.grow(BANK_CUT_MARGIN)
+		var rect := PackedVector2Array([box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)])
+		var region := Geometry2D.intersect_polygons(rect, half)
+		if region.is_empty():
+			continue
+		var polys: Array[PackedVector2Array] = []
+		for part in Geometry2D.clip_polygons(region[0], back[0]):
+			if absf(_area(part)) > 1e-3:
+				polys.append(part)
+		if polys.is_empty():
+			continue
+		var near: Array[PackedVector2Array] = []
+		for p in polys:
+			for g in Geometry2D.offset_polygon(p, BANK_RAIL_REACH):
+				near.append(g)
+		var cells := {}
+		for c in CurveWall.cells(o):
+			cells[c] = true
+		out.append({"y": level, "cells": cells, "polys": polys, "near": near})
+	return out
+
+
+## Where a ball can't pass: each tile side with a rail (its inner face) or
+## with no floor beyond (its edge), as [a, b, level] in hole metres.
+static func _shut_edges(layout: HoleLayout) -> Array:
+	var out := []
+	var half := TileCatalog.CELL / 2
+	for s in layout.sockets:
+		var beyond := layout.cells2.has(Vector2i(s.cell.x, s.cell.z) + TileCatalog.DIR_VEC[s.d])
+		if not s.wall and beyond:
+			continue
+		var n := Vector2(TileCatalog.DIR_VEC[s.d])
+		var tan := Vector2(-n.y, n.x)
+		var mid := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL + n * (half - (WALL_THICKNESS if s.wall else 0.0))
+		out.append([mid + tan * half, mid - tan * half, int(s.cell.y)])
+	return [[Vector2.INF, Vector2.INF, -999]] if out.is_empty() else out
+
+
+static func _end_shut(p: Vector2, level: int, reach: float, edges: Array) -> bool:
+	for e in edges:
+		if e[2] == level and Geometry2D.get_closest_point_to_segment(p, e[0], e[1]).distance_to(p) <= reach:
+			return true
+	return false
+
+
+static func _area(poly: PackedVector2Array) -> float:
+	var sum := 0.0
+	for i in poly.size():
+		sum += poly[i].cross(poly[(i + 1) % poly.size()])
+	return sum / 2.0
+
+
+## A flat cell's square with the floor behind banked walls on its level cut
+## away: the polygons left, or [] if nothing is cut (or the cell is uneven).
+static func _cut_behind_banks(cell: Vector2i, corners: Array[Vector2], heights: Array[float], level: int, banks: Array[Dictionary]) -> Array[PackedVector2Array]:
+	var none: Array[PackedVector2Array] = []
+	if banks.is_empty() or heights.max() - heights.min() > 1e-4:
+		return none
+	var square := PackedVector2Array(corners)
+	var box := Rect2(corners[0], Vector2.ZERO).expand(corners[2])
+	var pieces: Array[PackedVector2Array] = [square]
+	var cut_any := false
+	for bc in banks:
+		if bc.y != level or not bc.cells.has(cell):
+			continue
+		for cut: PackedVector2Array in bc.polys:
+			var cb := Rect2(cut[0], Vector2.ZERO)
+			for p in cut:
+				cb = cb.expand(p)
+			if not cb.intersects(box):
+				continue
+			var next: Array[PackedVector2Array] = []
+			for piece in pieces:
+				var left := Geometry2D.clip_polygons(piece, cut)
+				# A cut wholly inside the piece comes back as a hole: keep the piece.
+				var holes := false
+				for r in left:
+					if Geometry2D.is_polygon_clockwise(r) != Geometry2D.is_polygon_clockwise(piece):
+						holes = left.size() > 1
+				if holes:
+					next.append(piece)
+					continue
+				if left.size() != 1 or absf(absf(_area(left[0])) - absf(_area(piece))) > 1e-4:
+					cut_any = true
+				for r in left:
+					if absf(_area(r)) > 1e-4:
+						next.append(r)
+			pieces = next
+	if not cut_any:
+		return none
+	if pieces.is_empty():
+		pieces.append(PackedVector2Array())   # all of it is behind: an empty piece builds nothing
+	return pieces
+
+
+## Whether a tile rail from a to b (hole metres) stands behind a banked wall.
+static func rail_behind_bank(cell: Vector2i, a: Vector2, b: Vector2, level: int, banks: Array[Dictionary]) -> bool:
+	for bc in banks:
+		if bc.y != level or not bc.cells.has(cell):
+			continue
+		var all_in := true
+		for p in [a, (a + b) / 2.0, b]:
+			var inside := false
+			for g: PackedVector2Array in bc.near:
+				inside = inside or Geometry2D.is_point_in_polygon(p, g)
+			all_in = all_in and inside
+		if all_in:
+			return true
+	return false
 
 
 ## Tiles whose floor ends at a straight bank rail: the line of the rail's

@@ -27,6 +27,7 @@ func _run() -> void:
 	await _test_bench()
 	_test_bank_shape()
 	await _test_bank_ride()
+	await _test_bank_cut()
 	_test_round_fill()
 	await _test_round_edge_physics()
 	_test_round_planner()
@@ -448,6 +449,36 @@ func _test_bank_ride() -> void:
 
 
 # --- Round floor edges ---------------------------------------------------------
+
+## Floor and rails behind a banked U-turn whose ends meet the side rails are
+## left out (Casey, 2026-12-17: the Longship's bend still showed the room's
+## corners and rails behind it); a flat wall, or a banked one standing free
+## in a room, cuts nothing.
+func _test_bank_cut() -> void:
+	var pts := [[-2.75, 1.0]]
+	pts.append_array(_arc_points(Vector2(0, -0.2), 2.75, PI, TAU, 12))
+	pts.append([2.75, 1.0])
+	var h := _room()
+	var o := _wall(h, pts, false, {"bank": 0})
+	var flat := HoleBuilder.bank_cuts(h)
+	o.params.bank = CurveWall.auto_bank_side(o)
+	var banks := HoleBuilder.bank_cuts(h)
+	_check(flat.is_empty() and banks.size() == 1, "a banked turn has floor behind it, a flat wall none")
+	_check(HoleBuilder.bank_cuts(_bank_hole(Vector2(1.5, 1.2), 1.6)).is_empty(), "a banked turn standing free in a room cuts nothing")
+	var world := await _build(h)
+	var floor_at := func(x: float, z: float) -> bool: return not _ray_down(world, x, z, HoleBuilder.FLOOR_LAYER).is_empty()
+	_check(not floor_at.call(-2.75, -2.75) and not floor_at.call(2.75, -2.75), "no floor in the corners behind the turn")
+	var kept := []
+	for p in [Vector2(0, -1.5), Vector2(-2.0, -0.6), Vector2(-2.75, 2.5), Vector2(0, 2.5)]:
+		if floor_at.call(p.x, p.y):
+			kept.append(p)
+	_check(kept.size() == 4, "floor kept inside the turn and in front of it (%s)" % [kept])
+	_check(HoleBuilder.rail_behind_bank(Vector2i(0, -1), Vector2(-1, -2.9), Vector2(1, -2.9), 0, banks)
+			and HoleBuilder.rail_behind_bank(Vector2i(-1, 0), Vector2(-2.9, -1), Vector2(-2.9, 1), 0, banks),
+			"the back rail and the side rails beside the run-in are left out")
+	_check(not HoleBuilder.rail_behind_bank(Vector2i(-1, 1), Vector2(-2.9, 1), Vector2(-2.9, 3), 0, banks)
+			and not HoleBuilder.rail_behind_bank(Vector2i(0, 1), Vector2(-1, 2.9), Vector2(1, 2.9), 0, banks), "rails in front of the turn stay")
+	world.queue_free()
 
 func _circle(c: Vector2, r: float, n := 48) -> PackedVector2Array:
 	var out := PackedVector2Array()
