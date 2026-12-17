@@ -82,7 +82,8 @@ var _min_floor := 0.0
 ## Floor points (x, floor height, z). Index 0 is the cup.
 var waypoints: Array[Vector3] = []
 var is_centre: Array[bool] = []
-## Directed shot edges: waypoint index -> [target indices].
+## Directed shot edges: waypoint index -> [target indices]. Only built for
+## holes with pipes; plain holes find shots_to_cup without them.
 var edges := {}
 ## Fewest shots from each waypoint to hole out (-1 = cannot).
 var shots_to_cup := PackedInt32Array()
@@ -462,6 +463,8 @@ func jumper_at(p: Vector2) -> Dictionary:
 ## What the ball rolls on at p: the floor, a kicker's slope, or a low wall's
 ## top. NAN where there is nothing (a trench, off the hole).
 func surface_y(p: Vector2) -> float:
+	if jumpers.is_empty():
+		return floor_y(p)   # most holes: skip the lookup (it makes a new {} each call)
 	var j := jumper_at(p)
 	if j.is_empty():
 		return floor_y(p)
@@ -1047,6 +1050,30 @@ func _on_slope(p: Vector2) -> bool:
 
 func _build_graph() -> void:
 	var n := waypoints.size()
+	shots_to_cup.resize(n)
+	shots_to_cup.fill(-1)
+	shots_to_cup[0] = 0
+	if _pipe_landing.is_empty():
+		# Fewest shots to the cup, by breadth-first search backwards. Only the
+		# putts into the frontier are tried, and a point stops trying once one
+		# works: the same depths as building every edge first, in a fraction
+		# of the shot checks (the graph was most of the generator's time).
+		var frontier := [0]
+		var depth := 0
+		while not frontier.is_empty():
+			depth += 1
+			var next := []
+			for i in range(1, n):
+				if shots_to_cup[i] != -1:
+					continue
+				var a := Vector2(waypoints[i].x, waypoints[i].z)
+				for j in frontier:
+					if shot_ok(a, Vector2(waypoints[j].x, waypoints[j].z), _is_target_hole(j)):
+						shots_to_cup[i] = depth
+						next.append(i)
+						break
+			frontier = next
+		return
 	for i in range(1, n):
 		var a := Vector2(waypoints[i].x, waypoints[i].z)
 		var out := []
@@ -1057,26 +1084,6 @@ func _build_graph() -> void:
 				if shot_ok(a, Vector2(waypoints[j].x, waypoints[j].z), _is_target_hole(j)):
 					out.append(j)
 		edges[i] = out
-	# Fewest shots to the cup, by breadth-first search backwards.
-	shots_to_cup.resize(n)
-	shots_to_cup.fill(-1)
-	shots_to_cup[0] = 0
-	if _pipe_landing.is_empty():
-		var frontier := [0]
-		var depth := 0
-		while not frontier.is_empty():
-			depth += 1
-			var next := []
-			for i in range(1, n):
-				if shots_to_cup[i] != -1:
-					continue
-				for j in edges[i]:
-					if j in frontier:
-						shots_to_cup[i] = depth
-						next.append(i)
-						break
-			frontier = next
-		return
 	# With pipes a mouth costs no shot of its own (it is worth what its
 	# landing is), so relax until nothing improves.
 	var changed := true

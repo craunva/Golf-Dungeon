@@ -28,6 +28,7 @@ func _run() -> void:
 	HoleGenerator.set_pool([])
 	_test_planner_on_handmade_holes()
 	_test_rules()
+	_test_planner_graph()
 	_test_determinism()
 	_test_forks()
 	_test_save_round_trip()
@@ -207,6 +208,39 @@ func _test_forks() -> void:
 	_check(found >= 3, "forks or shortcuts turn up in difficulty 3 holes (%d of 12)" % found)
 	_check(kinds.size() == 2, "both kinds appear: two lanes round a block, and a risky straight with a safe way round %s" % [kinds.keys()])
 	_check(ok, "every fork hole validates")
+
+
+## The planner's breadth-first search only tries the putts it needs
+## (2026-12-17, it was most of the generator's time): its shots to the cup
+## must match a search over every putt between every pair of points.
+func _test_planner_graph() -> void:
+	var h: HoleData = made_holes[3][0] if not made_holes.get(3, []).is_empty() else HoleData.load_json("res://holes/crypt_sampler.json")
+	var pl := HolePlanner.new(h)
+	var n := pl.waypoints.size()
+	var out := []
+	for i in n:
+		var to := []
+		if i > 0:
+			var a := Vector2(pl.waypoints[i].x, pl.waypoints[i].z)
+			for j in n:
+				if j != i and pl.shot_ok(a, Vector2(pl.waypoints[j].x, pl.waypoints[j].z), j == 0):
+					to.append(j)
+		out.append(to)
+	var want := PackedInt32Array()
+	want.resize(n)
+	want.fill(-1)
+	want[0] = 0
+	var frontier := [0]
+	var depth := 0
+	while not frontier.is_empty():
+		depth += 1
+		var next := []
+		for i in range(1, n):
+			if want[i] == -1 and (out[i] as Array).any(func(j): return j in frontier):
+				want[i] = depth
+				next.append(i)
+		frontier = next
+	_check(pl.shots_to_cup == want, "planner: shots to the cup match a search over every putt (%d points)" % n)
 
 
 func _test_determinism() -> void:
