@@ -275,6 +275,7 @@ func _ready() -> void:
 	_walk_hint.offset_bottom = -20
 	_walk_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_walk_hint.visible = false
+	_walk_hint.add_to_group(CaptureKit.GROUP_DEV)   # clean capture mode fades it out
 	layer.add_child(_walk_hint)
 	_build_options(layer)
 

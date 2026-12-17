@@ -25,3 +25,6 @@ Thumbs.db
 # Blender: backups and Python caches (tools/blender)
 *.blend1
 __pycache__/
+
+# tools/capture_flythrough.ps1's temporary Movie Maker size
+/override.cfg

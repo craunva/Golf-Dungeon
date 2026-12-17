@@ -823,6 +823,7 @@ func _build_vignette() -> void:
 	_vignette.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vignette.extra_cull_margin = 16384.0   # never frustum-culled
 	_vignette.visible = false
+	_vignette.layers = CaptureKit.HEADSET_LAYER   # the spectator window leaves it out
 	camera.add_child(_vignette)
 
 
@@ -848,6 +849,7 @@ func _build_toast() -> void:
 	_toast.no_depth_test = true
 	_toast.position = Vector3(0, -0.15, -0.8)
 	_toast.visible = false
+	_toast.layers = CaptureKit.HEADSET_LAYER
 	camera.add_child(_toast)
 
 

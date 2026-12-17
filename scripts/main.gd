@@ -456,6 +456,7 @@ func _build_hud() -> void:
 	_hud_3d.pixel_size = 0.002
 	_hud_3d.outline_size = 12
 	_hud_3d.position = hole.cup + Vector3(0, 1.35, 0)
+	_hud_3d.add_to_group(CaptureKit.GROUP_HUD3D)   # bare capture mode hides it
 	add_child(_hud_3d)
 	if is_vr:
 		return
@@ -479,6 +480,7 @@ func _build_hud() -> void:
 	help_button.offset_bottom = 50
 	help_button.focus_mode = Control.FOCUS_NONE   # keys keep their game meaning
 	help_button.pressed.connect(func(): show_help(not help_panel.visible))
+	help_button.add_to_group(CaptureKit.GROUP_DEV)   # clean capture mode fades it out
 	layer.add_child(help_button)
 
 	help_panel = UIStyle.frame(0.9)
@@ -488,6 +490,7 @@ func _build_hud() -> void:
 	help_panel.offset_right = -12
 	help_panel.offset_top = 58
 	help_panel.visible = false
+	help_panel.add_to_group(CaptureKit.GROUP_DEV)
 	layer.add_child(help_panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -536,7 +539,7 @@ func _refresh_hud() -> void:
 		_hud_3d.text = glance_text() if not run_over else run.scoreboard_text() + "\n" + combat.run_next_line()
 	if _hud_label:
 		var text := glance_text()
-		if is_holed and (combat == null or combat.session == null) and run == null:
+		if is_holed and (combat == null or combat.session == null) and run == null and CaptureKit.clean_level == CaptureKit.Clean.OFF:
 			text += "\nR: play again   M: hole menu"
 		_hud_label.text = text
 	if run_over and run_panel == null and _hud_label:
