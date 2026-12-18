@@ -351,7 +351,7 @@ func _test_solo_run() -> void:
 	game.take_putt(game.hole.cup - game.ball.global_position, BallPhysics.speed_for_distance(6.90))
 	for i in 3:
 		await process_frame
-	var walk_at: Vector3 = game.player.walker_position() if game.player.is_walking() else Vector3.INF
+	var stand: Vector3 = game.player._putt_stand.get("pos", Vector3.INF)
 	await _wait(func(): return game.hole_index == 1)
 	_check(current_scene == game and game.hole == d.chapter.hole(1) and game.strokes == 0 and not game.is_holed,
 			"the countdown moves on in the same scene, no reload")
@@ -359,10 +359,12 @@ func _test_solo_run() -> void:
 		await physics_frame
 	_check(game.ball.global_position.distance_to(game.hole.tee + Vector3(0, GolfBall.RADIUS, 0)) < 0.01,
 			"the ball waits on the next tee (%s, tee %s)" % [game.ball.global_position, game.hole.tee])
-	# Casey (2026-12-18): desktop players walk from the putt on, so the next
-	# hole starts them wherever they walked to (here: where they putted from).
-	_check(game.player.is_walking() and walk_at != Vector3.INF and game.player.walker_position().distance_to(walk_at) < 0.05,
-			"the desktop player walks from the putt and starts the new hole where they are")
+	# Casey (2026-12-18): a desktop player walks on from where they putted
+	# once the ball stops, so the next hole starts them there (or, if the cup
+	# took the ball before it ever rested, from the follow cam by the cup).
+	var wp: Vector3 = game.player.walker_position()
+	_check(game.player.is_walking() and (Vector2(wp.x - stand.x, wp.z - stand.z).length() < 0.3 or game.player.camera.global_position.distance_to(d.chapter.hole(0).cup) < 4.0),
+			"the desktop player starts the new hole walking, from where they putted (%s, stood %s)" % [wp, stand])
 	_check(game.stage.built_indices() == [0, 1, 2] and game.stage.walks.size() == 2, "the hole left, this one and the next are built")
 	await _wait(func(): return game.combat.get_instance_id() != old_id and game.combat.rules != null and game.combat.rules.phase == CombatRules.PHASE_PLAYER)
 	_check(instance_from_id(old_id) == null, "the last hole's rules went")

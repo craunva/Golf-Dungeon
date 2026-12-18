@@ -275,6 +275,9 @@ func _test_stations() -> void:
 	hub.launch_hook = func(kind: String, data: Dictionary): launched.append([kind, data])
 	var chapters := ChapterDef.all()
 
+	# The hall locks the mouse too (Casey, 2026-12-18: signs are used with E).
+	await process_frame
+	_check(player.walking and player._walk_captured, "walking the hall locks the mouse")
 	# Continue, from where you load in: E plays the first chapter.
 	_check(hub.near == hub.station("continue"), "at the Continue stone when you load in")
 	_check(hub.hub_text().contains("E: play"), "the HUD says what E does there: %s" % hub.hub_text().get_slice("\n", 2))
@@ -300,6 +303,8 @@ func _test_stations() -> void:
 		if hub.panel_id != "":
 			break
 	_check(hub.panel_id == "map" and hub.near == hub.station("map"), "a click on the map's sign walks there and opens the map")
+	await process_frame
+	_check(not player._walk_captured, "an open station panel frees the mouse")
 	var hard: Button = hub.panel_button("Chapter_%s_hard" % chapters[0].id) if not chapters.is_empty() else null
 	_check(chapters.is_empty() or hard != null, "the map lists the first chapter with its modes")
 	if chapters.size() > 1:
@@ -321,6 +326,33 @@ func _test_stations() -> void:
 	hub._input(esc)
 	await process_frame
 	_check(hub.panel_id == "" and hub.panel_button("Close") == null, "Esc closes the panel")
+	await process_frame
+	_check(player._walk_captured, "and the mouse is locked again")
+	# E with no station at hand uses the sign you face.
+	var map_st: Node3D = hub.station("map")
+	var back: Vector3 = hub.spawn_point - map_st.stand_point()
+	back.y = 0
+	for dist in [2.5, 4.0, 6.0]:
+		var from: Vector3 = map_st.stand_point() + back.normalized() * dist
+		var look: Vector3 = map_st.global_position - from
+		player.walk_place(from, atan2(-look.x, -look.z), 0.0, true)
+		for i in 3:
+			await physics_frame
+		if hub.near == null:
+			break
+	if hub.near == null:
+		var aim_dir := Vector3(-sin(player._walk_yaw), 0, -cos(player._walk_yaw))
+		var faced: Node3D = hub.pick_station(player.camera.global_position, aim_dir)
+		hub._unhandled_input(e)
+		for i in 240:
+			await physics_frame
+			if hub.panel_id != "":
+				break
+		_check(faced != null and (hub.panel_id == String(faced.id) or hub.near == faced), "E away from a station walks to the sign you face and uses it (%s)" % (faced.id if faced else "none faced"))
+	else:
+		print("  (no spot away from every station found; E-facing not checked)")
+		hub.close_panel()
+		await process_frame
 	hub.last_mode = "normal"
 
 	# Options.

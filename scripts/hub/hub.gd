@@ -40,9 +40,9 @@ extends "res://scripts/main.gd"
 ## are cleansed, and one with `restore_until` = N shows until then.
 ##
 ## Run it: the menu's "Mead hall (grey-box)" button, or `-- --hub`.
-## Desktop: WASD walks (Shift hurries, right-drag looks), a click on a
-## station's sign or keys 1-9 glide there and use it, E uses the station you
-## are at, Esc closes a panel, Tab goes to the practice ball, [ and ] step the
+## Desktop: WASD walks (Shift hurries), the mouse is locked and looks (Casey,
+## 2026-12-18), E on the sign you face (or a click, at the view's middle) or
+## keys 1-9 glide there and use it, E uses the station you are at, Esc closes a panel, Tab goes to the practice ball, [ and ] step the
 ## hall's restoration, M is the flat menu.
 
 const Nav := preload("res://scripts/hub/hub_nav.gd")
@@ -159,7 +159,6 @@ func _ready() -> void:
 			stations[i].number = i + 1
 		player.walk_eye = EYE_DESKTOP
 		player.walk_click_returns = false
-		player.capture_walk_mouse = false   # its signs are clicked
 		player.walk_place(spawn_point, atan2(-spawn_dir.x, -spawn_dir.z), 0.0, true)
 	_build_title()
 	set_restore(_start_restore())
@@ -535,12 +534,24 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## The desktop player frees the locked mouse while this is true (a station's
+## panel is open).
+func wants_cursor() -> bool:
+	return panel_id != ""
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	super._unhandled_input(event)
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).keycode
 		if key == KEY_E and not is_vr and panel_id == "":
-			use_station()
+			if not use_station() and player and player.walking:
+				# Not at a station: the sign you face (the mouse is locked, so
+				# the view's middle is where you look).
+				var cam: Camera3D = player.camera
+				var faced := pick_station(cam.global_position, -cam.global_basis.z)
+				if faced:
+					go_and_use(faced)
 		elif key == KEY_BRACKETLEFT:
 			set_restore(restore_level - 1)
 		elif key == KEY_BRACKETRIGHT:
@@ -587,9 +598,9 @@ func controls_text() -> String:
 	if is_vr:
 		return base
 	return "\n".join([
-		"Click a station's sign, or keys 1-%d  walk there and use it" % stations.size(),
+		"Face a station's sign and press E, or keys 1-%d  walk there and use it" % stations.size(),
 		"E  use the station you are at (Esc closes a panel)",
-		"WASD or arrows  walk (Shift to hurry, right-drag to look)",
+		"WASD or arrows  walk (Shift to hurry), the mouse looks around",
 		"Tab  to the practice ball and back",
 		"[ and ]  step through the hall's restoration",
 		"M  the flat menu",

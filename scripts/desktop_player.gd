@@ -19,9 +19,11 @@ extends Node3D
 var game: Node   # set by main.gd before _ready
 
 enum Stroke { SWING, METER }
-## WALK (Casey, 2026-12-18, the default): right after the hit you walk as
-## your ghost from where the camera stood (Tab, Enter, Space or a click: back
-## to the ball). The others are the older follow cam options.
+## Casey, 2026-12-18: no option brings you back to the ball by itself. FOLLOW
+## (the default), STAY and OVERHEAD watch the roll, then you walk as your
+## ghost from where you stood to putt (it waited there), looking at the ball;
+## WALK hands you the walk right after the hit, from where the camera stood.
+## Tab, Enter, Space, Esc or a click: back to the ball.
 enum CamMode { FOLLOW, STAY, OVERHEAD, WALK }
 const STROKE_NAMES := ["Mouse swing", "Drag meter"]
 const CAM_NAMES := ["Follow the ball", "Stay at the ball", "Overhead", "Walk after it"]
@@ -128,10 +130,17 @@ var yaw := 0.0                   # aim; 0 = looking down -Z
 var pitch := deg_to_rad(-28.0)
 var distance := 1.4
 var stroke_mode := Stroke.SWING
-var cam_mode := CamMode.WALK
+var cam_mode := CamMode.FOLLOW
 ## WALK mode: start walking once the stroke is over (the swing's follow-through
 ## ends when the button is let go).
 var _walk_after_putt := false
+## FOLLOW / STAY / OVERHEAD: walk from the putting stance once the ball stops.
+var _walk_when_stopped := false
+var _putt_stand := {}
+## The camera's glide from the follow view into the walk (seconds).
+const WALK_BLEND := 0.6
+var _blend_from := Transform3D.IDENTITY
+var _blend_t := WALK_BLEND
 var sensitivity := 1.0
 ## Tempo wobble on/off (options), on by default.
 var wobble := true
@@ -200,7 +209,7 @@ var walk_eye := WALK_EYE
 ## A left click while walking goes back to the ball. The hub turns this off:
 ## there a click picks a station to walk to.
 var walk_click_returns := true
-## Lock the mouse while walking (the hub turns it off: you click its signs).
+## Lock the mouse while walking (the hub too: its signs are used with E).
 var capture_walk_mouse := true
 var _walk_captured := false
 var _window_focused := true
@@ -324,6 +333,8 @@ func _exit_tree() -> void:
 func wants_walk_capture() -> bool:
 	if not walking or not capture_walk_mouse or not _window_focused or options.visible or get_tree().paused:
 		return false
+	if game and game.has_method("wants_cursor") and game.wants_cursor():
+		return false   # the hub's station panels
 	for panel in ["help_panel", "run_panel"]:
 		var c: Variant = game.get(panel) if game else null
 		if c is Control and is_instance_valid(c) and (c as Control).is_visible_in_tree():
@@ -388,7 +399,7 @@ func help_text() -> String:
 			"C or middle mouse  hold to crouch and read the green",
 			"Wheel  zoom",
 			"L  aim line on/off",
-			"After a putt you walk as your ghost: WASD or arrows, Shift to hurry, the mouse looks",
+			"When the ball stops you walk as your ghost from where you putted: WASD or arrows, Shift to hurry, the mouse looks",
 			"Tab, Space or a click  back to your ball to putt; Tab at the ball: walk around",
 			"O  putting options",
 			"R  reset the ball",
@@ -862,7 +873,11 @@ func _place_walk(delta: float) -> void:
 	var want := _walker.y + walk_eye
 	_walk_eye_y = lerpf(_walk_eye_y, want, 1.0 - exp(-10.0 * delta)) if delta > 0.0 else want
 	var eye := Vector3(_walker.x, _walk_eye_y, _walker.z)
-	camera.global_transform = Transform3D(Basis.from_euler(Vector3(_walk_pitch, _walk_yaw, 0)), eye)
+	var xf := Transform3D(Basis.from_euler(Vector3(_walk_pitch, _walk_yaw, 0)), eye)
+	if _blend_t < WALK_BLEND:
+		_blend_t += delta
+		xf = _blend_from.interpolate_with(xf, smoothstep(0.0, 1.0, _blend_t / WALK_BLEND))
+	camera.global_transform = xf
 
 
 func _place_camera(delta: float) -> void:
@@ -921,6 +936,9 @@ func _on_putt(_strokes: int) -> void:
 	_follow_dist = distance
 	_ground_y = game.ball.global_position.y
 	_walk_after_putt = cam_mode == CamMode.WALK and not walking
+	_walk_when_stopped = cam_mode != CamMode.WALK and not walking
+	if _walk_when_stopped:
+		_putt_stand = avatar_pose()   # the ghost waits here while the camera follows
 
 
 func _on_rest() -> void:
@@ -934,6 +952,31 @@ func _on_rest() -> void:
 	elif cam_mode == CamMode.FOLLOW or cam_mode == CamMode.WALK:
 		yaw = _follow_yaw           # carry on facing the way the ball went
 	_fell = false
+	if _walk_when_stopped:
+		_walk_when_stopped = false
+		if not walking:
+			walk_from_stand()
+
+
+## The roll is over: walk on from where we stood to putt (where our ghost
+## waited), looking at the ball; the camera glides there from the follow view.
+func walk_from_stand() -> void:
+	var from_xf := camera.global_transform
+	var at: Vector3 = _putt_stand.get("pos", camera.global_position)
+	var y := _floor_at(at, at.y + 0.3)
+	if is_nan(y):
+		# Our stance was off the floor (a ball by a rail): stand on the ball's spot.
+		at = _putt_spot - Vector3(0, GolfBall.RADIUS, 0) if _putt_spot != Vector3.ZERO else game.ball.global_position
+		y = at.y
+	start_walk()
+	_walker = Vector3(at.x, y, at.z)
+	var to_ball: Vector3 = game.ball.global_position - _walker
+	if Vector2(to_ball.x, to_ball.z).length() > 0.05:
+		_walk_yaw = atan2(-to_ball.x, -to_ball.z)
+	_walk_pitch = WALK_PITCH
+	_walk_eye_y = _walker.y + walk_eye
+	_blend_from = from_xf
+	_blend_t = 0.0
 
 
 func _update_follow(delta: float, ball: GolfBall) -> void:
@@ -1094,9 +1137,10 @@ func _load_settings() -> void:
 		return
 	show_aim_line = cfg.get_value("desktop", "show_aim_line", false)
 	stroke_mode = clampi(cfg.get_value("desktop", "stroke", Stroke.SWING), 0, 1) as Stroke
-	# "after_putt" since walking became the default (2026-12-18); the old
-	# "camera" key is ignored, so everyone starts on the new default once.
-	cam_mode = clampi(cfg.get_value("desktop", "after_putt", CamMode.WALK), 0, CamMode.size() - 1) as CamMode
+	# "camera_after_putt" since 2026-12-18 (follow, then walk); the older
+	# "camera" and "after_putt" keys are ignored, so everyone starts on the
+	# follow cam default once more.
+	cam_mode = clampi(cfg.get_value("desktop", "camera_after_putt", CamMode.FOLLOW), 0, CamMode.size() - 1) as CamMode
 	sensitivity = clampf(cfg.get_value("desktop", "swing_sensitivity", 1.0), MIN_SENSITIVITY, MAX_SENSITIVITY)
 	wobble = cfg.get_value("desktop", "tempo_wobble", true)
 	camera_kick = cfg.get_value("desktop", "camera_kick", true)
@@ -1107,7 +1151,7 @@ func _save_settings() -> void:
 	cfg.load(settings_path)   # keep any other saved settings
 	cfg.set_value("desktop", "show_aim_line", show_aim_line)
 	cfg.set_value("desktop", "stroke", stroke_mode)
-	cfg.set_value("desktop", "after_putt", cam_mode)
+	cfg.set_value("desktop", "camera_after_putt", cam_mode)
 	cfg.set_value("desktop", "swing_sensitivity", sensitivity)
 	cfg.set_value("desktop", "tempo_wobble", wobble)
 	cfg.set_value("desktop", "camera_kick", camera_kick)

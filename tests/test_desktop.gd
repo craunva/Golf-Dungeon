@@ -34,6 +34,7 @@ func _run() -> void:
 	await _test_crouch()
 	await _test_free_walk()
 	await _test_walk_after_putt()
+	await _test_follow_then_walk()
 	await _test_follow()
 	await _test_slowmo()
 	await _test_options()
@@ -71,6 +72,9 @@ func _wait_rest(main: Node) -> void:
 		if main.ball.at_rest:
 			break
 	await _frames(3)
+	if main.player.is_walking():
+		main.player.end_walk()   # the roll ends in a walk now: back to the ball for the next check
+		await _frames(30)
 
 
 func _frames(n: int) -> void:
@@ -326,6 +330,42 @@ func _test_crouch() -> void:
 ## Free walking (2026-12-03): Tab leaves the ball and walks from the camera,
 ## WASD moves along the view and keeps to floors, right-drag looks, no
 ## putting while walking, Tab or a click goes back to the ball.
+## Casey (2026-12-18): the default follow cam watches the roll while the
+## ghost waits where we putted from; when the ball stops we walk from there,
+## mouse locked, not taken to the ball; Tab still goes back to it.
+func _test_follow_then_walk() -> void:
+	var main := await _fresh_main(false)
+	var dp: Node = main.player
+	_check(dp.cam_mode == DP.CamMode.FOLLOW, "a fresh desktop player follows the ball after a putt")
+	var stand: Vector3 = dp.avatar_pose().pos
+	main.take_putt(Vector3.FORWARD, 2.0)
+	await _frames(30)
+	_check(dp._following and not dp.is_walking(), "the follow cam watches the roll")
+	_check(dp.avatar_pose().pos.distance_to(stand) < 0.05, "meanwhile others see the ghost where we putted from")
+	for i in 900:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+	await _frames(3)
+	var ball: Vector3 = main.ball.global_position
+	_check(dp.is_walking() and Vector2(dp.walker_position().x - stand.x, dp.walker_position().z - stand.z).length() < 0.05,
+			"when the ball stops we walk on from our putting spot")
+	_check(Vector2(dp.walker_position().x - ball.x, dp.walker_position().z - ball.z).length() > 0.5 and dp._walk_captured,
+			"not taken to the ball, and the mouse is locked")
+	var look := Vector3(-sin(dp._walk_yaw), 0, -cos(dp._walk_yaw))
+	var to_ball := Vector3(ball.x - stand.x, 0, ball.z - stand.z).normalized()
+	_check(look.dot(to_ball) > 0.95, "looking at the ball")
+	await _frames(60)
+	_check(dp.camera.global_position.distance_to(dp.walker_position() + Vector3(0, dp.walk_eye, 0)) < 0.1, "the camera glides from the follow view into the walk")
+	var key := InputEventKey.new()
+	key.keycode = KEY_TAB
+	key.pressed = true
+	dp._input(key)
+	await _frames(30)
+	_check(not dp.is_walking() and main.can_putt() and not dp._walk_captured, "Tab goes back to the ball to putt")
+	await _free(main)
+
+
 ## Casey (2026-12-18): after a putt the desktop player walks as their ghost
 ## from where the camera stood, isn't moved when the ball stops, and goes back
 ## to the ball themselves; the mouse is locked while walking and let go for
@@ -333,7 +373,7 @@ func _test_crouch() -> void:
 func _test_walk_after_putt() -> void:
 	var main := await _fresh_main()
 	var dp: Node = main.player
-	_check(DP.new().cam_mode == DP.CamMode.WALK, "walking after a putt is the default")
+	_check(DP.new().cam_mode == DP.CamMode.FOLLOW, "the follow cam is the default (walking right away is an option)")
 	dp.cam_mode = DP.CamMode.WALK
 	var cam_before: Vector3 = dp.camera.global_position
 	main.take_putt(Vector3.FORWARD, 2.0)
@@ -467,6 +507,7 @@ func _test_follow() -> void:
 			break
 	await process_frame
 	_check(main.ball.at_rest and not dp._following and absf(dp.yaw) < 0.25, "after the roll the aim faces the way the ball went (yaw %.2f)" % dp.yaw)
+	dp.end_walk()   # the roll ended in a walk (see _test_follow_then_walk)
 	await _frames(60)
 	var fwd: Vector3 = -dp.camera.global_basis.z
 	_check(Vector3(fwd.x, 0, fwd.z).normalized().dot(dp.aim_direction()) > 0.999, "camera settles back into the aim view")
@@ -478,6 +519,7 @@ func _test_follow() -> void:
 	main.ball.fell_out.emit()
 	dp._on_rest()
 	_check(is_equal_approx(dp.yaw, 0.3), "after a fall the aim is the one the ball was hit with")
+	dp.end_walk()   # that rest ended in a walk
 
 	# A ball in the air: the camera pulls back, and once it drops below where
 	# it left the floor it stops following and watches.
@@ -517,7 +559,7 @@ func _test_follow() -> void:
 	main.reset_hole()
 	await _frames(5)
 	main.take_putt(Vector3.FORWARD, 1.5)
-	await _frames(120)
+	await _frames(50)
 	_check(dp.camera.global_position.y - main.ball.global_position.y > 2.0, "overhead mode rises above the ball")
 	dp.cam_mode = DP.CamMode.FOLLOW
 	await _free(main)

@@ -24,7 +24,7 @@
 - Every putt clicks: a soft tick for gentle putts up to a solid clack for hard ones. Hard hits give the camera a small nod.
 - Slopes carry light stripes across them; the steeper the slope, the closer the stripes. Same on desktop and in VR.
 - H or the "? Help" button (top right): shows the controls and the details the HUD leaves out (full scoreboard, enemies, news). The HUD itself only shows hole, par, strokes, whose turn and hearts.
-- O: putting options (stroke mode, swing sensitivity, tempo wobble, camera kick, camera after a putt: walk after it (default) / follow / stay at the ball / overhead, aim line, ball, ghost body). After a putt you walk as your ghost (the mouse looks around); Tab, Space or a click takes you back to the ball. L toggles the aim line (off by default).
+- O: putting options (stroke mode, swing sensitivity, tempo wobble, camera kick, camera after a putt: follow (default) / stay at the ball / overhead / walk after it, aim line, ball, ghost body). When the ball stops you walk as your ghost from where you putted (the mouse looks around; "walk after it" starts the walk right after the hit); Tab, Space or a click takes you back to the ball. L toggles the aim line (off by default).
 - Mouse wheel: zoom. R: reset the hole. M: back to the hole menu.
 - V: replay your last putt from another angle (side, from the cup, chase, overhead). V again: next view, Space: from the start, Up/Down: slow motion, Esc: back. The game waits while you watch (except in a multiplayer match).
 
