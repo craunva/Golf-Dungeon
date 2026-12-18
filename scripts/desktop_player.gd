@@ -416,7 +416,10 @@ func avatar_pose() -> Dictionary:
 	var feet := spot + golfer_side * GHOST_STANCE
 	feet.y = spot.y - GolfBall.RADIUS
 	var face := -golfer_side
-	return {"pos": feet, "yaw": atan2(-face.x, -face.z), "first_person": false}
+	# From the hit through the ball cam (Casey, 2026-12-18) we don't see
+	# ourselves hovering back where we putted; the others still do.
+	var hide_self := _following or _walk_when_stopped or _walk_after_putt
+	return {"pos": feet, "yaw": atan2(-face.x, -face.z), "first_person": hide_self}
 
 
 func help_text() -> String:

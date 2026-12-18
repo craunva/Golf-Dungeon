@@ -76,6 +76,23 @@ func _test_own_ghost() -> void:
 	far.current = true
 	await _frames(3)
 	_check(g.model.visible and g.ring.visible, "a far third-person camera sees our own ghost")
+	# Casey (2026-12-18): from the hit through the ball cam our own ghost is
+	# hidden from us, even to a far camera; the pose others get still puts it
+	# where we putted.
+	main.player.cam_mode = main.player.CamMode.FOLLOW
+	var stand: Vector3 = main.player.avatar_pose().pos
+	main.take_putt(main.player.aim_direction(), 2.0)
+	await _frames(20)
+	_check(main.player._following and not g.model.visible and not g.ring.visible, "during the ball cam our own ghost and its ring are hidden from us")
+	_check(main.player.avatar_pose().pos.distance_to(stand) < 0.05, "while the pose sent to others still stands where we putted")
+	for i in 900:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+	await _frames(3)
+	main.player.end_walk()
+	await _frames(3)
+	_check(g.model.visible, "back at the ball the far camera sees it again")
 	far.current = false
 	far.queue_free()
 	main.player.start_walk()
