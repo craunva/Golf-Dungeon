@@ -1591,16 +1591,17 @@ func status_text(full := true) -> String:
 	var me := rules.player(my_id())
 	var lines: Array[String] = []
 	var run := run_state()
+	var par_text := "" if rules is BossFight else "  Par %d" % rules.par   # a boss hole has no par
 	if run and session:
-		lines.append("%s  ·  par %d" % [run.header(), rules.par])
+		lines.append(run.header() + ("" if rules is BossFight else "  ·  par %d" % rules.par))
 	match rules.phase:
 		CombatRules.PHASE_FINISHED:
 			if run:
 				lines.append("Party wiped!" if rules.wiped and session else
-						("You fell." if rules.wiped else "Hole cleared!  Par %d" % rules.par))
+						("You fell." if rules.wiped else "Hole cleared!" + par_text))
 			else:
 				lines.append("Party wiped! The hole restarts." if rules.wiped and session else
-						("You fell. Try the hole again." if rules.wiped else "Hole cleared!  Par %d" % rules.par))
+						("You fell. Try the hole again." if rules.wiped else "Hole cleared!" + par_text))
 		CombatRules.PHASE_ENEMY:
 			lines.append("Enemy phase!")
 		_:

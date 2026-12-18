@@ -154,6 +154,17 @@ func _test_chapter() -> void:
 	_check(ph and ph.hole_name.begins_with("Placeholder"), "a missing hole becomes a generated placeholder")
 	run.title = "Test Crypt"
 	_check(run.header().begins_with("Test Crypt") and "of 18" in run.header(), "the HUD header names the chapter")
+	# Practice runs keep the chapter's hole numbers (Casey 2026-12-18).
+	var full := ChapterDef.from_dict({"id": "t", "title": "Test Crypt", "holes": ["res://holes/test_hole.json", "res://holes/test_hole.json", "res://holes/test_hole.json"]})
+	var last := RunState.new()
+	last.setup_chapter(full.practice("last"), "normal", [{"id": 1, "name": "A"}], 5)
+	var nine := RunState.new()
+	nine.setup_chapter(full.practice("back9"), "normal", [{"id": 1, "name": "A"}], 5)
+	nine.index = 1
+	_check(last.is_practice() and last.hole_number(0) == 18 and last.header().ends_with("hole 18") and not last.header().contains("of"),
+			"the last hole alone is numbered as in the chapter: %s" % last.header())
+	_check(nine.hole_number(0) == 10 and nine.header().contains("hole 11 (2 of 9)") and not run.is_practice() and run.hole_number(3) == 4,
+			"the back nine counts from hole 10: %s" % nine.header())
 	# Finish all 18 by plain rules: the card, the title, the round trip.
 	for i in 18:
 		var r := _hole_rules(run)

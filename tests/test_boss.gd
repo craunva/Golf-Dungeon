@@ -314,7 +314,7 @@ func _test_live() -> void:
 		if int(z.get_meta("cells", 0)) > 0:
 			zone = z
 	_check(zone != null, "the sword sweep is drawn on the floor")
-	_check(game.glance_text().contains("phase 1 of 3"), "the HUD shows the boss pips and phase")
+	_check(game.glance_text().contains("phase 1 of 3") and not game.glance_text().contains("Par"), "the HUD shows the boss pips and phase, and no par")
 	var king := cp.boss_board
 	_check(king != null and king.pose == MoundKing.RAISED and not king.standing,
 			"the Mound-King sits on his throne, staff raised while his sweep is marked")

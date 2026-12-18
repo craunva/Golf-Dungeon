@@ -38,7 +38,7 @@ static func build(run: RunState, footer: String) -> PanelContainer:
 		var played := i < run.results.size()
 		var r: Dictionary = run.results[i] if played else {}
 		var dim := UIStyle.TEXT if played else UIStyle.MUTED.darkened(0.3)
-		cell.call(str(i + 1), dim)
+		cell.call(str(run.hole_number(i)), dim)
 		cell.call(RunState.par_cell(r) if played else "-", dim)
 		for p in run.players:
 			cell.call(RunState._cell(r.get("scores", {}).get(p.id, {})) if played else "-", dim)
@@ -79,7 +79,7 @@ static func _card(col: VBoxContainer, run: RunState) -> void:
 			grid.add_child(l)
 		cell.call("Hole", UIStyle.MUTED)
 		for i in range(half[0], half[1]):
-			cell.call(str(i + 1), UIStyle.MUTED)
+			cell.call(str(run.hole_number(i)), UIStyle.MUTED)
 		cell.call(half[2], UIStyle.GOLD)
 		cell.call("Par", UIStyle.MUTED)
 		var par := 0

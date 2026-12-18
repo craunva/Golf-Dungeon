@@ -48,6 +48,9 @@ var arrangement: ChapterArrangement = null
 var course := ""
 ## The random holes' generator profile, ready to use (HoleGenerator.profile_from).
 var generator: Dictionary = HoleGenerator.profile_from(null)
+## A practice run (`practice`): the chapter's own number of its first hole
+## minus one (9 for the back nine, 17 for hole 18 alone); 0 otherwise.
+var number_offset := 0
 
 
 static func from_dict(d: Dictionary, file := "") -> ChapterDef:
@@ -246,8 +249,10 @@ const PRACTICE := ["back9", "last"]
 
 
 func practice(kind: String) -> ChapterDef:
-	var c := subset(0 if kind == "back9" else holes.size() - 1)
+	var from := 0 if kind == "back9" else holes.size() - 1
+	var c := subset(from)
 	c.title = title + (": back nine" if kind == "back9" else ": last hole")
+	c.number_offset = random_holes + from
 	return c
 
 

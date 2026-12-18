@@ -462,15 +462,19 @@ func glance_text() -> String:
 
 
 func _plain_glance() -> String:
+	if is_holed and hole.clear == "boss":
+		return "In the cup  %d strokes" % strokes
 	if is_holed:
 		var diff := strokes - hole.par
 		var names := {-2: "Eagle", -1: "Birdie", 0: "Par", 1: "Bogey", 2: "Double bogey"}
 		var name: String = "Hole in one!" if strokes == 1 else names.get(diff, "+%d" % diff)
 		return "%s  %d strokes (par %d)" % [name, strokes, hole.par]
 	var run := run_state()
+	# A boss hole has no par (Casey): strokes only, as on the scorecard.
+	var par := "" if hole.clear == "boss" else "  Par %d" % hole.par
 	if run:
-		return "%s  Par %d  Strokes: %d" % [run.header(), hole.par, strokes]
-	return "%s  Par %d  Strokes: %d" % [hole.hole_name, hole.par, strokes]
+		return "%s%s  Strokes: %d" % [run.header(), par, strokes]
+	return "%s%s  Strokes: %d" % [hole.hole_name, par, strokes]
 
 
 ## The desktop help panel's text: the details left off the HUD, then the controls.

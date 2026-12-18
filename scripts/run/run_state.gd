@@ -77,6 +77,7 @@ func setup_chapter(c: ChapterDef, mode_name: String, entries: Array, run_seed: i
 	polished = c.holes.duplicate()
 	chapter_id = c.id
 	title = c.title
+	number_offset = c.number_offset
 	difficulty_range = c.difficulty
 	progress_range = c.progress
 	gen_profile = c.generator.duplicate(true)
@@ -84,6 +85,20 @@ func setup_chapter(c: ChapterDef, mode_name: String, entries: Array, run_seed: i
 
 func is_chapter() -> bool:
 	return chapter_id != ""
+
+
+## A chapter's practice run (the back nine, its last hole): holes keep
+## their chapter numbers (Casey 2026-12-18).
+var number_offset := 0
+
+
+func is_practice() -> bool:
+	return number_offset > 0
+
+
+## Hole `i`'s number as golfers know it (18 for hole 18 alone).
+func hole_number(i: int) -> int:
+	return i + 1 + number_offset
 
 
 ## True for a chapter's handcrafted holes (the second half).
@@ -247,6 +262,10 @@ static func over_par_text(d: int) -> String:
 
 ## One line for the HUD: mode (or chapter) and the hole count.
 func header() -> String:
+	if is_practice():
+		var n := hole_number(mini(index, length - 1))
+		return "%s  ·  hole %d" % [title, n] if length == 1 else \
+				"%s  ·  hole %d (%d of %d)" % [title, n, mini(index + 1, length), length]
 	if is_chapter():
 		return "%s  ·  hole %d of %d" % [title, mini(index + 1, length), length]
 	return "%s run  ·  hole %d of %d" % [MODE_NAMES[mode], mini(index + 1, length), length]
@@ -293,7 +312,7 @@ func scoreboard_text() -> String:
 		for p in players:
 			var s: Dictionary = r.scores.get(p.id, {})
 			cells.append("%s %s" % [p.name, _cell(s)])
-		lines.append("Hole %d (par %s):  %s" % [i + 1, par_cell(r), ",  ".join(cells)])
+		lines.append("Hole %d (par %s):  %s" % [hole_number(i), par_cell(r), ",  ".join(cells)])
 	for p in players:
 		var t := totals(p.id)
 		lines.append("%s: %d strokes over %d holes (%s)  %s" % [p.name, t.strokes, t.holes,
