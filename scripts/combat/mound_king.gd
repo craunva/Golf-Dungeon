@@ -8,7 +8,7 @@ extends Node3D
 ## (about 4 m, phase 3), each idle, staff RAISED (while his attack is marked
 ## in the players' turn) and staff POINTED FORWARD (when it fires in the
 ## enemy phase); a crown board that cracks in three steps, one per hit. He
-## jolts back on each hit and at defeat topples back and crumbles. The
+## jolts back on each hit and at defeat topples forward and crumbles. The
 ## throne and figure stand on a stone plinth: the only collision, a low
 ## wall the ball bounces off (he never touches a ball). Fixed facing: the
 ## picture faces local +Z like every cutout.
@@ -178,7 +178,8 @@ func jolt() -> void:
 	ct.tween_property(_crown, "position:y", y, 0.3).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 
 
-## Defeat: he topples back off the throne and crumbles to scraps.
+## Defeat: he topples forward off the throne, face down toward the field
+## (Casey 2026-12-18), and crumbles to scraps.
 func topple() -> void:
 	if fallen:
 		return
@@ -186,7 +187,7 @@ func topple() -> void:
 	if _tween:
 		_tween.kill()
 	_tween = create_tween()
-	_tween.tween_property(_tipper, "rotation:x", -PI / 2, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_tween.tween_property(_tipper, "rotation:x", PI / 2, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_tween.tween_callback(_scraps)
 	_tween.tween_property(_tipper, "scale", Vector3(0.01, 0.01, 0.01), 0.5)
 	_tween.tween_callback(func(): _tipper.visible = false)
@@ -225,7 +226,7 @@ func _scraps() -> void:
 	p.gravity = Vector3(0, -7, 0)
 	p.angular_velocity_min = -300
 	p.angular_velocity_max = 300
-	p.position = Vector3(0, PLINTH.y + 0.4, -1.2)
+	p.position = Vector3(0, PLINTH.y + 0.3, 1.6)   # where he lands, face down
 	add_child(p)
 	p.emitting = true
 	get_tree().create_timer(2.0).timeout.connect(p.queue_free)

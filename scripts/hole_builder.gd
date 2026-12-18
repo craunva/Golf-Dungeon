@@ -407,7 +407,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			"rock":
 				# A low lumpy boulder. Collision is a short cylinder so the ball
 				# bounces off it sideways rather than riding up a sphere.
-				_add_rock(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.18)), o.r, theme)
+				# params.height: a tall standing stone instead (boss field, 2026-12-18).
+				_add_rock(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.18)), o.r, theme, float(params.get("height", 0.0)))
 			"pillar":
 				# Round post to bounce off or roll round.
 				_add_pillar(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.15)), float(params.get("height", WALL_HEIGHT + 0.05)), theme)
@@ -1915,7 +1916,7 @@ static func _add_pit_dressing(root: Node3D, tile: Dictionary, rect: Rect2, theme
 	root.add_child(bed)
 
 
-static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, theme: HoleTheme) -> void:
+static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, theme: HoleTheme, height := 0.0) -> void:
 	var cs := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
 	shape.radius = radius * 0.9
@@ -1927,7 +1928,7 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 	# every rock looks a little different.
 	var sm := SphereMesh.new()
 	sm.radius = radius
-	sm.height = radius * 1.2
+	sm.height = height if height > 0.0 else radius * 1.2
 	sm.radial_segments = 7
 	sm.rings = 4
 	var arrays := sm.get_mesh_arrays()
@@ -1944,9 +1945,9 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = kept_mesh(st)
-	mi.position = pos + Vector3.UP * radius * 0.35
+	mi.position = pos + Vector3.UP * (height * 0.46 if height > 0.0 else radius * 0.35)
 	mi.rotation.y = deg_to_rad(r)
-	mi.material_override = theme.material("stone_light", 2)
+	mi.material_override = theme.material("stone_dark" if height > 0.0 else "stone_light", 2)
 	body.add_child(mi)
 
 

@@ -248,10 +248,13 @@ static func pads_from(holes: Array) -> Array:
 		var lay := HoleLayout.new(h)
 		var y := (h as HoleData).min_floor_y()
 		var cells := ChapterLayout.footprint(h)
+		# Every cell's own lowest floor (2026-12-18: the boss hole's victory
+		# lane runs 2 m downhill; capping the whole field at the lane's foot
+		# would sink the ground 2 m under the fight).
 		var low := {}
 		for c in cells:
 			var lo := MoundPlan.lowest_in_cell(lay, c)
-			if lo < y - 0.001:
+			if is_finite(lo) and absf(lo - y) > 0.001:
 				low[c] = lo
 		out.append({"cells": cells, "y": y, "low": low, "cuts": HoleBuilder._cut_spots(h, lay)})
 	return out
@@ -1170,6 +1173,9 @@ class _Builder extends PaletteMesher:
 	## The open boss chamber: dry-stone wall round a flat floor, a wide gap
 	## down to the pier at -Z, a narrow way in at +Z, a high seat inside.
 	func _chamber(s: Dictionary) -> void:
+		if (s.get("room", Vector2.ZERO) as Vector2) != Vector2.ZERO:
+			_chamber_room(s)
+			return
 		var xf := _shape_xf(s)
 		var half: Vector2 = (s.size as Vector2) / 2.0
 		var y := (s.pos as Vector3).y
@@ -1215,6 +1221,75 @@ class _Builder extends PaletteMesher:
 		box(Transform3D(sb, seat + Vector3(0, 0.3, 0)), Vector3(3.2, 0.6, 2.2), "stone", 1)
 		box(Transform3D(sb, seat + Vector3(0, 1.6, 0.8)), Vector3(3.0, 2.6, 0.5), "stone", 2)
 		box(Transform3D(sb, seat + Vector3(0, 0.75, 0.1)), Vector3(1.6, 0.3, 1.2), "fur", 1)
+
+	## The boss field (2026-12-18, Casey: the fight plays on a field bigger
+	## than the chamber, its walls broken open): the marker's rectangle is the
+	## levelled field; a walled room stands inside it with some sides left
+	## open (the hole's own rubble marks them) and one doorway (the victory
+	## lane's gate). No seat: the Mound-King brings his own throne.
+	func _chamber_room(s: Dictionary) -> void:
+		var xf := _shape_xf(s)
+		var half: Vector2 = (s.size as Vector2) / 2.0
+		var y := (s.pos as Vector3).y
+		_clear.append([Vector2((s.pos as Vector3).x, (s.pos as Vector3).z), half.length() + 2.0])
+		var rh: Vector2 = (s.room as Vector2) / 2.0
+		var ro: Vector2 = s.get("room_offset", Vector2.ZERO)
+		var open := String(s.get("open_sides", "")).replace(" ", "").split(",", false)
+		var door := String(s.get("door", "")).split(":")
+		# Sides as local (x, z) from a to b; along = the coordinate the door uses.
+		var sides := {
+			"n": [Vector2(ro.x - rh.x, ro.y - rh.y), Vector2(ro.x + rh.x, ro.y - rh.y)],
+			"s": [Vector2(ro.x - rh.x, ro.y + rh.y), Vector2(ro.x + rh.x, ro.y + rh.y)],
+			"w": [Vector2(ro.x - rh.x, ro.y - rh.y), Vector2(ro.x - rh.x, ro.y + rh.y)],
+			"e": [Vector2(ro.x + rh.x, ro.y - rh.y), Vector2(ro.x + rh.x, ro.y + rh.y)]}
+		for side: String in sides:
+			if side in open:
+				continue
+			var a: Vector2 = sides[side][0]
+			var b: Vector2 = sides[side][1]
+			var gap_at := INF
+			var gap_w := 0.0
+			if door.size() == 3 and door[0] == side:
+				gap_at = float(door[1])
+				gap_w = float(door[2])
+			var len := (b - a).length()
+			var steps := maxi(1, int(len / 1.6))
+			for k in steps:
+				var t := (k + 0.5) / steps
+				var m := a.lerp(b, t)
+				var along := (m.x - ro.x) if side in ["n", "s"] else (m.y - ro.y)
+				if absf(along - gap_at) < gap_w / 2.0 + 0.6:
+					continue
+				var hh := 1.3 + 0.5 * (noise.get_noise_2d(m.x * 0.7, m.y * 0.7) + 0.5)
+				if rng.randf() < 0.12:
+					hh *= 0.45   # tumbled
+				var p := xf * Vector3(m.x, 0, m.y)
+				p.y = y
+				var dir := (b - a).normalized()
+				var yaw := float(s.yaw) + atan2(-dir.y, dir.x)
+				var wb := Basis(Vector3.UP, yaw)
+				var wname := "course_wall_low" if hh < 1.0 else ("course_wall_a" if k % 2 == 0 else "course_wall_b")
+				var wxf := Transform3D(wb.scaled_local(Vector3(1, hh / (0.7 if hh < 1.0 else 1.6), 1)), p + Vector3(0, -0.05, 0))
+				if not model(wxf, wname):
+					box(Transform3D(wb, p + Vector3(0, hh / 2.0 - 0.05, 0)), Vector3(1.65, hh, 0.9), "stone", 1)
+				walls.append([p + Vector3(0, 1.0, 0), Vector3(1.65, 2.0, 0.9), yaw])
+			if gap_w > 0.0:
+				# Tall door posts either side of the doorway.
+				for sx in [-1.0, 1.0]:
+					var at: float = gap_at + sx * (gap_w / 2.0 + 0.35)
+					var q := Vector2(ro.x + at, a.y) if side in ["n", "s"] else Vector2(a.x, ro.y + at)
+					var p := xf * Vector3(q.x, 0, q.y)
+					p.y = y
+					box(Transform3D(Basis(Vector3.UP, float(s.yaw)), p + Vector3(0, 1.2, 0)), Vector3(0.7, 2.4, 0.7), "stone", 2)
+					walls.append([p + Vector3(0, 1.2, 0), Vector3(0.7, 2.4, 0.7), float(s.yaw)])
+		# Corner stones where two standing walls meet.
+		for c in [["n", "w"], ["n", "e"], ["s", "w"], ["s", "e"]]:
+			if c[0] in open or c[1] in open:
+				continue
+			var q := Vector2(ro.x + (rh.x if c[1] == "e" else -rh.x), ro.y + (rh.y if c[0] == "s" else -rh.y))
+			var p := xf * Vector3(q.x, 0, q.y)
+			p.y = y
+			rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), 1.6, 0.6, "stone", 0.6, 0.8, 6, 2)
 
 	func _jetty(s: Dictionary) -> void:
 		var xf := _shape_xf(s)
@@ -1272,6 +1347,34 @@ class _Builder extends PaletteMesher:
 		for d in String(s.dressing).split(",", false):
 			_dressing(s, d.strip_edges(), xf, half, y)
 
+	## Inside a room chamber's field (the boss fight's floor, grown by 1 m):
+	## other holes' dressing stays off it.
+	func _in_field(p: Vector3) -> bool:
+		for c in plan.shapes:
+			if String(c.kind) == "chamber" and (c.get("room", Vector2.ZERO) as Vector2) != Vector2.ZERO \
+					and _rect_w(c, p.x, p.z, 0.01, 1.0) > 0.0:
+				return true
+		return false
+
+	## `p` pushed out past the nearest edge of a room chamber's field it is
+	## on (moved, not dropped, so the valley's later randoms stay put).
+	func _off_field(p: Vector3) -> Vector3:
+		for c in plan.shapes:
+			if String(c.kind) != "chamber" or (c.get("room", Vector2.ZERO) as Vector2) == Vector2.ZERO:
+				continue
+			var cx := _shape_xf(c)
+			var l := cx.affine_inverse() * p
+			var h: Vector2 = (c.size as Vector2) / 2.0 + Vector2(1.0, 1.0)
+			if absf(l.x) >= h.x or absf(l.z) >= h.y:
+				continue
+			if h.x - absf(l.x) < h.y - absf(l.z):
+				l.x = signf(l.x) * h.x
+			else:
+				l.z = signf(l.z) * h.y
+			var q := cx * l
+			return Vector3(q.x, p.y, q.z)
+		return p
+
 	func _dressing(s: Dictionary, d: String, xf: Transform3D, half: Vector2, y: float) -> void:
 		match d:
 			"ship_stones":
@@ -1300,12 +1403,16 @@ class _Builder extends PaletteMesher:
 				for k in 14:
 					var a := TAU * k / 14
 					var p := xf * Vector3(cos(a) * (half.x + 1.8), 0, sin(a) * (half.y + 1.8))
+					p = _off_field(p)
 					rock(Transform3D(Basis(Vector3.UP, a), Vector3(p.x, _g(p.x, p.z) - 0.1, p.z)), rng.randf_range(1.0, 1.9), 0.42, "rune", 0.6, 0.8, 5, 2)
 				var t := xf * Vector3(-half.x - 3.0, 0, -half.y + 2.0)
 				t.y = _g(t.x, t.z)
-				lathe(Transform3D(Basis.IDENTITY, t), [Vector2(0.22, 0), Vector2(0.1, 3.6), Vector2(0, 3.8)], "root", 5, [], false)
+				if not _in_field(t):
+					lathe(Transform3D(Basis.IDENTITY, t), [Vector2(0.22, 0), Vector2(0.1, 3.6), Vector2(0, 3.8)], "root", 5, [], false)
 				for k in 6:
 					var q := xf * Vector3(rng.randf_range(-half.x, half.x), 0, rng.randf_range(-half.y, half.y) + half.y + 2.0)
+					if _in_field(q):
+						continue
 					blob(Transform3D(Basis.IDENTITY, Vector3(q.x, _g(q.x, q.z) + 0.08, q.z)), 0.14, "paint_blue", 0.6, 5)
 
 	# ---------------------------------------------------------------- trees

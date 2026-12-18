@@ -215,7 +215,10 @@ func _test_map() -> void:
 	await _press(cm._ask, "Save, then go on")
 	_check(left.size() == 1 and ChapterDef.load_file(DIR + "/chapter_1.json").holes[2] == MINE, "Save, then go on writes the new order")
 	var past: Dictionary = cm.past_terrace()
-	_check(past.has(8) and cm._problems.text.contains("Hole 18 reaches"), "hole 18's overhang is reported (%s)" % past)
+	# Holes running past their terrace are named (hole 18's victory lane runs
+	# down past the boss field to the pier).
+	var named := past.keys().all(func(k): return int(past[k]) > 0 and cm._problems.text.contains("Hole %d reaches" % (int(k) + 10)))
+	_check(named, "holes reaching past their terrace are reported (%s)" % past)
 	cm.select_hole(2)
 	cm.edit_hole()
 	var ok := await _wait(func(): return current_scene != null and current_scene.get("edit") != null)

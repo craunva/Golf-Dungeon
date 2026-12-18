@@ -15,7 +15,8 @@ extends SceneTree
 ## ledge into a bowl (3), 12 two pipes, one good (3), 13 moving parts (3),
 ## 14 a troll on a bridge with open edges (3), 15 a free-shape S with banked
 ## bends and open drops (3), 16 a jump shortcut or a long lane (4), 17 a
-## combat switchback (4, clear either), 18 the finale (5).
+## combat switchback (4, clear either), 18 the Mound-King boss fight (no par,
+## tools/make_golfhalla.gd).
 
 const DIR := "res://holes/dungeon"
 
@@ -33,7 +34,6 @@ const SOLVES := {
 	14: [{"aim": Vector2(1.2, -9.0)}, {"cup": true}, {"cup": true}],
 	15: [{"deg": -2.0, "v": 7.0}, {"cup": true}, {"cup": true}],
 	16: [{"aim": Vector2(-2.0, -4.3)}, {"deg": 0.0, "v": 7.0}, {"cup": true}, {"cup": true}],
-	18: [{"deg": 11.3, "v": 7.0}, {"deg": 85.0, "v": 6.5}, {"sync": [4.0, 0.7], "aim": Vector2(6.6, -15.3)}, {"cup": true}, {"cup": true}],
 	17: [{"aim": Vector2(1.5, -6.0)}, {"aim": Vector2(-1.6, -9.6)}, {"cup": true}, {"cup": true}],
 }
 
@@ -387,42 +387,11 @@ static func draugr_crypt() -> HoleData:
 	return _finish(ed)
 
 
-# --- 18. Gates of Golfhalla (par 5): the finale ---------------------------------
-## Jump the trench, round the bend, up the ramp, through the portcullis into
-## the hall, where a shield wall guards the cup and a troll bowls across
-## the front. The brazier by the gate tops everyone up for the last fight.
+# --- 18. Gates of Golfhalla: the Mound-King boss fight ------------------------
+## Built by tools/make_golfhalla.gd (boss design step 4, 2026-12-18): a 34 x
+## 26 m field round the broken chamber, three sealed rune cups, no par.
 static func golfhalla() -> HoleData:
-	var ed := _new("c1-18-golfhalla", "Gates of Golfhalla", 5)
-	_tile(ed, "tee", 0, 0)
-	_tile(ed, "straight", 0, -1)
-	_tile(ed, "straight", 0, -2)
-	_tile(ed, "gap", 0, -3)
-	ed.hole.add_object("kicker", 0, 0, -3, 0, {"offset": [0.0, 0.45], "size": [1.6, 0.12, 0.4]})
-	_tile(ed, "straight", 0, -4)
-	_tile(ed, "curve", 0, -5)
-	_tile(ed, "straight", 1, -5, 0, 90)
-	_tile(ed, "ramp", 2, -5, 0, 270)
-	_tile(ed, "curve", 4, -5, 1, 180)
-	_tile(ed, "straight", 4, -6, 1)
-	_room(ed, 3, 5, -7, -9, 1)
-	ed.erase_at(Vector2i(4, -9))
-	_tile(ed, "room_cup", 4, -9, 1)
-	_obj(ed, "gate", Vector2(8, -12), 0, {"period": 4.0})
-	_obj(ed, "brazier", Vector2(8.6, -9.6))
-	_obj(ed, "shield_wall", Vector2(8, -16.3), 0)
-	_obj(ed, "troll_bowler", Vector2(10.5, -14.0), -90)
-	_obj(ed, "caster", Vector2(6.0, -18.2), 30)
-	_obj(ed, "slime", Vector2(2.4, -10.5), -90)
-	_bank(ed, _arc(Vector2(7.6, -16.6), 2.3, PI, PI * 1.5, 8), 0.25, 0.45, 0.5)
-	_bank(ed, _arc(Vector2(8.4, -16.6), 2.3, PI * 1.5, TAU, 8), 0.25, 0.45, 0.5)
-	_obj(ed, "torch", Vector2(-0.9, 0.9))
-	_obj(ed, "torch", Vector2(5.1, -18.9))
-	_obj(ed, "torch", Vector2(10.9, -18.9))
-	_obj(ed, "candles", Vector2(6.8, -12.5))
-	_obj(ed, "candles", Vector2(9.2, -12.5))
-	_obj(ed, "urn", Vector2(5.4, -13.4))
-	_obj(ed, "urn", Vector2(10.6, -18.6))
-	return _finish(ed)
+	return (load("res://tools/make_golfhalla.gd") as GDScript).call("make")
 
 
 # --- Physics checks ----------------------------------------------------------

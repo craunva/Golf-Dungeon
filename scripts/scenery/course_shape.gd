@@ -40,6 +40,19 @@ const KIND_NAMES := ["terrace", "mound", "chamber", "jetty", "spot", "arrival"]
 ## Extra blockout dressing round a terrace: "", "ship_stones", "palisade",
 ## "cairn_ring"; on a mound, "loop" makes it a hollow mound with one wide doorway a hole goes in and out of.
 @export var dressing := ""
+## Chamber only (2026-12-18, the boss field): the walled room inside the
+## marker's field, its size (zero: the old ring of walls round the whole
+## marker) and middle (shape-local x, z). The marker's size is the field the
+## ground is levelled for.
+@export var room := Vector2.ZERO
+@export var room_offset := Vector2.ZERO
+## Chamber: the room's sides left broken open, of "n", "e", "s", "w"
+## (shape-local, n = forward), comma separated: no wall there, the hole's own
+## rubble stands on the line.
+@export var open_sides := ""
+## Chamber: one doorway in a wall, "side:along:width" (along = local x on n/s
+## sides, local z on e/w sides, from the room's middle).
+@export var door := ""
 
 
 ## Plain data for Course.build (course-local metres).
@@ -49,6 +62,7 @@ func to_plain(course: Node3D) -> Dictionary:
 	var f := -xf.basis.z
 	return {"kind": KIND_NAMES[kind], "pos": Vector3(xf.origin.x, snappedf(xf.origin.y, TileCatalog.STEP), xf.origin.z),
 			"yaw": atan2(-f.x, -f.z), "size": size, "height": height, "hole": hole, "note": note, "dressing": dressing,
+			"room": room, "room_offset": room_offset, "open_sides": open_sides, "door": door,
 			"name": String(name)}
 
 

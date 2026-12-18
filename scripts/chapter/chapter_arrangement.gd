@@ -190,6 +190,9 @@ static func fit_to_course(holes: Array, plan: Dictionary, keep: ChapterArrangeme
 			out.entries.append(old.duplicate())
 			continue
 		var yaw := float(s.yaw)
+		if s.kind == "chamber":
+			out.entries.append(_fit_chamber(h, s))
+			continue
 		var fwd := Vector2(-sin(yaw), -cos(yaw))
 		var best := -INF
 		var pick := {}
@@ -210,6 +213,29 @@ static func fit_to_course(holes: Array, plan: Dictionary, keep: ChapterArrangeme
 				roundi((p.z - pick.mid.y) / TileCatalog.CELL))
 		out.entries.append({"offset": o, "rot": int(pick.r)})
 	return out
+
+
+## The boss hole on its chamber (2026-12-18): the hole's north turned to the
+## marker's forward, the middle of its room floor (plaza cells: the fight
+## field, not the victory lane running away from it) on the marker, and its
+## tee floor at the marker's height (the lane runs downhill below it).
+static func _fit_chamber(h: HoleData, s: Dictionary) -> Dictionary:
+	var r := posmod(roundi(float(s.yaw) / (PI / 2.0)), 4)
+	var w := ChapterLayout.placed(h, Vector3i.ZERO, r)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for t in w.tiles:
+		if t.t == "plaza" or t.t == "room_cup":
+			lo = Vector2(minf(lo.x, t.x), minf(lo.y, t.z))
+			hi = Vector2(maxf(hi.x, t.x), maxf(hi.y, t.z))
+	if lo.x == INF:
+		for c in ChapterLayout.footprint(w):
+			lo = Vector2(minf(lo.x, c.x), minf(lo.y, c.y))
+			hi = Vector2(maxf(hi.x, c.x), maxf(hi.y, c.y))
+	var mid := (lo + hi) * TileCatalog.CELL / 2.0
+	var p: Vector3 = s.pos
+	return {"offset": Vector3i(roundi((p.x - mid.x) / TileCatalog.CELL), roundi(p.y / TileCatalog.STEP) - roundi(w.tee.y / TileCatalog.STEP),
+			roundi((p.z - mid.y) / TileCatalog.CELL)), "rot": r}
 
 
 ## The course's hole spots by hole number (terraces and the chamber).

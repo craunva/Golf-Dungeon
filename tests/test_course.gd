@@ -47,9 +47,15 @@ func _run() -> void:
 			mid += Vector2(c) * TileCatalog.CELL
 		mid /= (fit_plan.holes[k].cells as Array).size()
 		var l := Course._Builder._local(s, mid.x, mid.y)
+		# The boss hole's tee (its field) sits at the chamber's height; its
+		# victory lane runs downhill below it.
+		var floor_y := w.tee.y if s.kind == "chamber" else w.min_floor_y()
 		on_terrace = on_terrace and absf(l.x) <= (s.size as Vector2).x / 2.0 and absf(l.y) <= (s.size as Vector2).y / 2.0 \
-				and absf(w.min_floor_y() - (s.pos as Vector3).y) < 0.01
-	_check(on_terrace, "each hole's middle is on its own terrace, its lowest floor at the terrace height")
+				and absf(floor_y - (s.pos as Vector3).y) < 0.01
+	_check(on_terrace, "each hole's middle is on its own terrace, its lowest floor (the boss hole: its tee) at the terrace height")
+	var e18: Dictionary = arr.entries[8]
+	_check(e18.offset == def.arrangement.entries[8].offset and int(e18.rot) == int(def.arrangement.entries[8].rot) and int(e18.rot) == 0,
+			"the boss hole fits its chamber unturned, its field on the marker: the saved place %s" % e18)
 	# Casey arranges the holes by hand in the chapter map, so the saved layout
 	# need not be the automatic fit; it only has to work.
 	_check(def.arrangement != null and def.arrangement.plan(holes, 10).problems.is_empty(),
@@ -63,15 +69,20 @@ func _run() -> void:
 	var under := true
 	var worst := ""
 	for w in placed:
+		var lay := HoleLayout.new(w)
 		for c: Vector2i in ChapterLayout.footprint(w):
+			var own := MoundPlan.lowest_in_cell(lay, c)
+			if not is_finite(own):
+				own = (w as HoleData).min_floor_y()
 			for o: Vector2 in [Vector2(0, 0), Vector2(-0.9, -0.9), Vector2(0.9, 0.9), Vector2(-0.9, 0.9), Vector2(0.9, -0.9)]:
 				var x := c.x * TileCatalog.CELL + o.x
 				var z := c.y * TileCatalog.CELL + o.y
 				var g := Course.ground_at(built, x, z)
-				if g > (w as HoleData).min_floor_y() - 0.01:
+				if g > own - 0.01:
 					under = false
-					worst = "%s at (%.1f, %.1f): ground %.2f, floor %.2f" % [w.hole_name, x, z, g, w.min_floor_y()]
+					worst = "%s at (%.1f, %.1f): ground %.2f, floor %.2f" % [w.hole_name, x, z, g, own]
 	_check(under, "the ground stays under every green " + worst)
+	_test_boss_field(plan, built, placed[8])
 	# Casey (2026-12-17): the land covered the bottom of Barrow Steps' bowl. It
 	# stays under the green's own surface everywhere, dips and bowls too.
 	var dips := true
@@ -188,6 +199,46 @@ func _run() -> void:
 
 
 ## placement_xf puts a hole's points where ChapterLayout.placed does.
+## The boss field (2026-12-18): the chamber marker is the levelled field, the
+## room's north and east walls stand (a doorway in the east wall for the
+## victory lane), its south and west walls are broken open, nothing of other
+## holes' dressing stands on the field, and the ground is just under the
+## field's floor (each cell is capped at its own floor, not the lane's foot).
+func _test_boss_field(plan: Dictionary, built: Dictionary, h18: HoleData) -> void:
+	var s: Dictionary = Course.shapes_of(plan, "chamber")[0]
+	var p: Vector3 = s.pos
+	var half: Vector2 = (s.size as Vector2) / 2.0
+	var rh: Vector2 = (s.room as Vector2) / 2.0
+	var ro: Vector2 = Vector2(p.x, p.z) + (s.room_offset as Vector2)
+	var on := {"n": 0, "e": 0, "s": 0, "w": 0, "door": 0}
+	for wl in built.walls:
+		var q: Vector3 = wl[0]
+		if absf(q.z - (ro.y - rh.y)) < 0.3 and absf(q.x - ro.x) < rh.x:
+			on.n += 1
+		if absf(q.z - (ro.y + rh.y)) < 0.3 and absf(q.x - ro.x) < rh.x:
+			on.s += 1
+		if absf(q.x - (ro.x - rh.x)) < 0.3 and absf(q.z - ro.y) < rh.y:
+			on.w += 1
+		if absf(q.x - (ro.x + rh.x)) < 0.3 and absf(q.z - ro.y) < rh.y:
+			on.e += 1
+			var d := String(s.door).split(":")
+			if absf(q.z - (ro.y + float(d[1]))) < float(d[2]) / 2.0:
+				on.door += 1
+	_check(on.n >= 8 and on.e >= 6 and on.s == 0 and on.w == 0 and on.door == 0,
+			"the boss room: north and east walls stand, south and west broken open, a doorway in the east wall %s" % on)
+	var verts: PackedVector3Array = (built.main as Array)[Mesh.ARRAY_VERTEX]
+	var tall := 0
+	for v in verts:
+		if absf(v.x - p.x) < half.x - 0.5 and absf(v.z - p.z) < half.y - 0.5 and v.y > p.y + 0.5:
+			tall += 1
+	_check(tall == 0, "nothing of the course stands on the boss field (%d points over it)" % tall)
+	var worst := 0.0
+	for x in range(-14, 15, 4):
+		for z in range(-10, 11, 4):
+			worst = maxf(worst, p.y - Course.ground_at(built, p.x + x, p.z + z))
+	_check(worst < 0.3 and absf(h18.tee.y - p.y) < 0.01, "the ground lies just under the boss field (at most %.2f m below)" % worst)
+
+
 func _test_xf() -> void:
 	var h := HoleData.load_json("res://holes/dungeon/c1_10_longship.json")
 	var ok := true

@@ -33,6 +33,7 @@ func _run() -> void:
 	_test_gale_cover()
 	_test_slam_ring()
 	_test_plan_and_copy()
+	_test_hole18()
 	await _test_king()
 	await _test_live()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -209,6 +210,27 @@ func _test_slam_ring() -> void:
 			"after %d rounds in phase 3 the ring stops appearing" % r.enrage_after)
 	var hard := _fight([{"id": 1, "name": "A", "hearts": 1, "max_hearts": 1}])
 	_check(hard.enrage_after == BossFight.ENRAGE_HARD, "Hard enrages after %d" % hard.enrage_after)
+
+
+## Chapter 1's hole 18 is the fight (step 4): a valid boss hole with its
+## three cups and phase guards spread over the big field.
+func _test_hole18() -> void:
+	var h := HoleData.load_json("res://holes/dungeon/c1_18_golfhalla.json")
+	var plan := BossFight.plan_from_hole(h)
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for t in h.tiles:
+		if t.t == "plaza":
+			lo = Vector2(minf(lo.x, t.x), minf(lo.y, t.z))
+			hi = Vector2(maxf(hi.x, t.x), maxf(hi.y, t.z))
+	var size := (hi - lo + Vector2.ONE) * TileCatalog.CELL
+	var per_stage := [0, 0, 0, 0]
+	for st in (plan.guards as Dictionary).values():
+		per_stage[int(st)] += 1
+	_check(h.clear == "boss" and plan.warnings.is_empty() and (plan.cups as Dictionary).size() == 3
+			and HoleValidator.check(h, false).ok, "hole 18 is a valid boss hole with its rune cups (%s)" % [plan.warnings])
+	_check(size.x >= 30 and size.y >= 24 and per_stage[1] == 3 and per_stage[2] == 3 and per_stage[3] == 3,
+			"on a %d x %d m field with three guards a phase (one co-op extra in 1 and 2) %s" % [size.x, size.y, per_stage])
 
 
 func _test_plan_and_copy() -> void:
