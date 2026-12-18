@@ -185,7 +185,7 @@ func _run() -> void:
 	for i in range(1, water.size()):
 		down = down and float(water[i].y) <= float(water[i - 1].y) + 0.001
 	_check(down and water.size() > 20, "the stream only ever runs downhill (%d samples)" % water.size())
-	_check((built.labels as Array).size() >= 9 and (built.floor_faces as PackedVector3Array).size() > 1000 and (built.walls as Array).size() > 10,
+	_check((built.labels as Array).size() >= 9 and (built.floor_faces as PackedVector3Array).size() > 1000 and (built.walls as Array).size() >= 8,
 			"labels for the spots and terraces, walk floor, chamber walls")
 	var bare := Course.build(plan, {"pads": Course.pads_from(placed), "spots": false, "arrival": false})
 	var arrival: Dictionary = Course.shapes_of(plan, "arrival")[0]
@@ -211,31 +211,41 @@ func _test_boss_field(plan: Dictionary, built: Dictionary, h18: HoleData) -> voi
 	var rh: Vector2 = (s.room as Vector2) / 2.0
 	var ro: Vector2 = Vector2(p.x, p.z) + (s.room_offset as Vector2)
 	var on := {"n": 0, "e": 0, "s": 0, "w": 0, "door": 0}
+	var d := String(s.door).split(":")
 	for wl in built.walls:
 		var q: Vector3 = wl[0]
+		var side := ""
 		if absf(q.z - (ro.y - rh.y)) < 0.3 and absf(q.x - ro.x) < rh.x:
-			on.n += 1
-		if absf(q.z - (ro.y + rh.y)) < 0.3 and absf(q.x - ro.x) < rh.x:
-			on.s += 1
-		if absf(q.x - (ro.x - rh.x)) < 0.3 and absf(q.z - ro.y) < rh.y:
-			on.w += 1
-		if absf(q.x - (ro.x + rh.x)) < 0.3 and absf(q.z - ro.y) < rh.y:
-			on.e += 1
-			var d := String(s.door).split(":")
-			if absf(q.z - (ro.y + float(d[1]))) < float(d[2]) / 2.0:
-				on.door += 1
-	_check(on.n >= 8 and on.e >= 6 and on.s == 0 and on.w == 0 and on.door == 0,
-			"the boss room: north and east walls stand, south and west broken open, a doorway in the east wall %s" % on)
+			side = "n"
+		elif absf(q.z - (ro.y + rh.y)) < 0.3 and absf(q.x - ro.x) < rh.x:
+			side = "s"
+		elif absf(q.x - (ro.x - rh.x)) < 0.3 and absf(q.z - ro.y) < rh.y:
+			side = "w"
+		elif absf(q.x - (ro.x + rh.x)) < 0.3 and absf(q.z - ro.y) < rh.y:
+			side = "e"
+		if side == "":
+			continue
+		on[side] += 1
+		var along := (q.x - ro.x) if side in ["n", "s"] else (q.z - ro.y)
+		if side == d[0] and absf(along - float(d[1])) < float(d[2]) / 2.0:
+			on.door += 1
+	# Casey's sketch (2026-12-18): only the barrow's back wall stands, behind
+	# the throne, with the doorway to the pier (wall stones and its two posts).
+	_check(on.s >= 6 and on.n == 0 and on.e == 0 and on.w == 0 and on.door == 0,
+			"the boss field: the back wall stands behind the throne with a doorway to the pier, the rest open %s" % on)
 	var verts: PackedVector3Array = (built.main as Array)[Mesh.ARRAY_VERTEX]
 	var tall := 0
 	for v in verts:
-		if absf(v.x - p.x) < half.x - 0.5 and absf(v.z - p.z) < half.y - 0.5 and v.y > p.y + 0.5:
+		if absf(v.x - p.x) < half.x - 1.6 and absf(v.z - p.z) < half.y - 1.6 and v.y > p.y + 0.5:
 			tall += 1
 	_check(tall == 0, "nothing of the course stands on the boss field (%d points over it)" % tall)
 	var worst := 0.0
-	for x in range(-14, 15, 4):
-		for z in range(-10, 11, 4):
-			worst = maxf(worst, p.y - Course.ground_at(built, p.x + x, p.z + z))
+	var lay := HoleLayout.new(h18)
+	for c: Vector2i in ChapterLayout.footprint(h18):
+		var f := lay.floor_at(Vector2(c) * TileCatalog.CELL)
+		var inside := absf(c.x * TileCatalog.CELL - p.x) < half.x and absf(c.y * TileCatalog.CELL - p.z) < half.y   # not the pier
+		if inside and not is_nan(f) and absf(f - p.y) < 0.6:
+			worst = maxf(worst, f - Course.ground_at(built, c.x * TileCatalog.CELL, c.y * TileCatalog.CELL))
 	_check(worst < 0.3 and absf(h18.tee.y - p.y) < 0.01, "the ground lies just under the boss field (at most %.2f m below)" % worst)
 
 

@@ -229,13 +229,15 @@ func _test_hole18() -> void:
 		per_stage[int(st)] += 1
 	_check(h.clear == "boss" and plan.warnings.is_empty() and (plan.cups as Dictionary).size() == 3
 			and HoleValidator.check(h, false).ok, "hole 18 is a valid boss hole with its rune cups and the jetty cup (%s)" % [plan.warnings])
-	_check(size.x >= 30 and size.y >= 24 and per_stage[1] == 3 and per_stage[2] == 3 and per_stage[3] == 3,
+	# Casey's sketch (2026-12-18): smaller than the first 34 x 26 m field.
+	_check(size.x <= 32 and size.y <= 20 and size.x * size.y >= 400 and per_stage[1] == 3 and per_stage[2] == 3 and per_stage[3] == 3,
 			"on a %d x %d m field with three guards a phase (one co-op extra in 1 and 2) %s" % [size.x, size.y, per_stage])
 	# Step 5: the gate, the lane down to the jetty, the beacon.
 	var lane: Vector3 = plan.lane_cup
 	var c3: Vector3 = plan.cups[3]
-	_check(lane != Vector3.INF and lane.y < c3.y - 1.5 and CombatRules._flat(lane, c3) > 30.0,
-			"the jetty cup is well down the victory lane (%.1f m lower, %.0f m on)" % [c3.y - lane.y, CombatRules._flat(lane, c3)])
+	var throne: Vector3 = plan.at
+	_check(lane != Vector3.INF and lane.z > throne.z + 4.0 and CombatRules._flat(lane, c3) > 8.0 and CombatRules._flat(lane, c3) < 16.0,
+			"the jetty cup is out on the pier behind the throne (%.0f m from the last rune cup)" % CombatRules._flat(lane, c3))
 	var holder := Node3D.new()
 	root.add_child(holder)
 	var built := HoleBuilder.build(h, holder, HoleTheme.get_theme("dungeon"))

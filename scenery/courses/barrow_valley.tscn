@@ -90,19 +90,19 @@ note = "the last cursed cairn"
 dressing = "cairn_ring"
 
 [node name="BossChamber" type="Marker3D" parent="Shapes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36, 3, 28)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36, 3, 32)
 script = ExtResource("2")
 kind = 2
-size = Vector2(34, 26)
+size = Vector2(32, 22)
 hole = 18
-note = "boss field round the broken chamber"
-room = Vector2(20.5, 16.5)
-room_offset = Vector2(7.25, -5.25)
-open_sides = "s,w"
-door = "e:-4.75:2.6"
+note = "boss field by the shore, the barrow's back wall behind the throne"
+room = Vector2(14, 2)
+room_offset = Vector2(0, 9)
+open_sides = "n,e,w"
+door = "s:0:2.6"
 
 [node name="Jetty" type="Marker3D" parent="Shapes"]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 56, 0.75, 57)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 36, 2.75, 52)
 script = ExtResource("2")
 kind = 3
 size = Vector2(8, 20)
@@ -189,7 +189,7 @@ script = ExtResource("2")
 kind = 4
 size = Vector2(4, 4)
 hole = 18
-note = "Boss fight, then one long lane down to the pier"
+note = "Boss fight by the shore, the pier behind his throne"
 
 [node name="SpotPier" type="Marker3D" parent="Shapes"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 59, 0, 30)
@@ -197,7 +197,7 @@ script = ExtResource("2")
 kind = 4
 size = Vector2(4, 4)
 hole = 18
-note = "Way down to the pier"
+note = "The jetty: the last cup, the beacon at its end"
 
 [node name="Stream" type="Path3D" parent="."]
 curve = SubResource("Curve3D_1")
