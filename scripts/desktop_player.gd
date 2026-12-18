@@ -324,6 +324,7 @@ func help_text() -> String:
 			"Tab  walk around (WASD or arrows, Shift to hurry, right-drag to look); Tab again: back to the ball",
 			"O  putting options",
 			"R  reset the ball",
+			"V  replay your last putt from another angle (V again: next view, Esc: back)",
 			"M  hole menu",
 			"H  show/hide this help"])
 

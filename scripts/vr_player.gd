@@ -195,6 +195,7 @@ var _menu_effects: Button
 var _menu_continue: Button
 var _menu_reset: Button
 var _menu_leave: Button
+var _menu_replay: Button
 
 
 func _ready() -> void:
@@ -460,6 +461,14 @@ func _on_button(button: String, hand: XRController3D) -> void:
 		return
 	if menu_open:
 		return   # A/B/grips do nothing while pointing at the menu
+	var replay: PuttReplay = game.get("replay") if game else null
+	if replay and replay.playing:
+		# The replay screen is up: A next view, B back.
+		if button == "ax_button":
+			replay.next_view()
+		elif button == "by_button":
+			replay.stop()
+		return
 	match button:
 		"ax_button":
 			if not _continue():
@@ -474,6 +483,14 @@ func _on_button(button: String, hand: XRController3D) -> void:
 			var other := right if hand == left else left
 			if other.is_button_pressed("grip_click"):
 				swap_putter_hand()
+
+
+## The pause menu's "Replay last putt": the replay plays on a screen that
+## floats in front of the headset (PuttReplay).
+func _start_replay() -> void:
+	var replay: PuttReplay = game.get("replay") if game else null
+	if replay == null or not replay.play():
+		_show_toast("No putt to replay yet")
 
 
 func toggle_ball_trail() -> void:
@@ -864,7 +881,7 @@ func _show_toast(text: String) -> void:
 # --- In-hole menu ------------------------------------------------------------------
 
 func _build_menu() -> void:
-	menu_panel = VRPanel.create(Vector2(400, 630), 0.6)
+	menu_panel = VRPanel.create(Vector2(400, 680), 0.6)
 	menu_panel.name = "Menu"
 	menu_panel.visible = false
 	# Parked out of reach of the pointer until opened.
@@ -881,6 +898,7 @@ func _build_menu() -> void:
 		["Resume", close_menu],
 		["Continue", func(): close_menu(); _continue()],
 		["Reset hole", func(): close_menu(); _reset_hole.call_deferred()],
+		["Replay last putt", func(): close_menu(); _start_replay()],
 		["Comfort vignette", toggle_vignette],
 		["Ball trail", toggle_ball_trail],
 		["Ball", next_ball_style],
@@ -897,6 +915,7 @@ func _build_menu() -> void:
 		match item[0]:
 			"Continue": _menu_continue = b
 			"Reset hole": _menu_reset = b
+			"Replay last putt": _menu_replay = b
 			"Comfort vignette": _menu_vignette = b
 			"Ball trail": _menu_trail = b
 			"Ball": _menu_ball = b
@@ -927,6 +946,8 @@ func _refresh_menu() -> void:
 	_menu_continue.text = go
 	_menu_continue.visible = go != ""
 	_menu_reset.visible = not (in_match or in_run)   # no resets there (main.reset_hole)
+	var replay: PuttReplay = game.get("replay") if game else null
+	_menu_replay.visible = replay != null and replay.can_play()
 	if game and game.get("return_scene"):
 		_menu_leave.text = "Back to workshop"
 	elif in_match:

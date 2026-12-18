@@ -31,6 +31,8 @@ var strokes := 0
 var is_holed := false
 var is_vr := false
 var player: Node
+## Replays the last putt from another angle (PuttReplay; V on desktop).
+var replay: PuttReplay
 ## Seconds from the cup rattle to the hole-finished stinger.
 const HOLED_STINGER_DELAY := 0.55
 ## What the last hit sounded like (PuttSound.params), for tests.
@@ -118,6 +120,11 @@ func _ready() -> void:
 	player.set("game", self)
 	add_child(player)
 
+	replay = PuttReplay.new()
+	replay.game = self
+	replay.ball = ball
+	add_child(replay)
+
 	var session := NetSession.current(get_tree())
 	if practice:
 		combat = null
@@ -201,6 +208,8 @@ func move_to_hole(i: int) -> void:
 		return
 	hole_index = i
 	hole = chapter.hole(i)
+	if replay:
+		replay.clear()   # the last putt was on the hole behind
 	var built := stage.show_hole(i)
 	_hook_cup(built, i)
 	strokes = 0
@@ -311,7 +320,8 @@ func player_near_ball() -> bool:
 
 
 func can_putt() -> bool:
-	return not is_holed and ball.at_rest and not ball.puppet and (combat == null or combat.can_putt())
+	return not is_holed and ball.at_rest and not ball.puppet and not (replay and replay.playing) \
+			and (combat == null or combat.can_putt())
 
 
 ## The ball's start: the tee, or the workshop's chosen spot.
