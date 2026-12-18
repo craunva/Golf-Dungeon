@@ -642,7 +642,7 @@ func _on_players_changed() -> void:
 
 ## The last-golfer timer is ours: cue it at the start and at HURRY_AT left,
 ## with a banner that says how to get back to the ball while walking.
-## Desktop only (VR shows the countdown on its HUD over the cup as before).
+## VR gets the cues only (its countdown is on the HUD over the cup).
 func _turn_cues() -> void:
 	var mine := timer_id != 0 and timer_id == my_id() and timer_left >= 0.0 and rules != null
 	if not mine:
@@ -653,7 +653,17 @@ func _turn_cues() -> void:
 	if key != _cue_key:
 		_cue_key = key
 		_cue_stage = 0
-	if game.is_vr or not game.player or not game.player.has_method("show_alert"):
+	if not game.player:
+		return
+	if game.is_vr or not game.player.has_method("show_alert"):
+		# VR: the same two cues (Casey, 2026-12-18); the countdown is on the
+		# HUD over the cup.
+		if _cue_stage < 2 and timer_left <= HURRY_AT and timer_left > 0.0:
+			_cue_stage = 2
+			CombatSound.play_flat(game, "hurry")
+		elif _cue_stage == 0:
+			_cue_stage = 1
+			CombatSound.play_flat(game, "turn")
 		return
 	var walking: bool = game.player.has_method("is_walking") and game.player.is_walking()
 	var back := "   Tab: back to your ball" if walking else ""

@@ -368,6 +368,22 @@ func _test_turn_warning() -> void:
 	_check(dp.alert_text().contains("30 s") and not dp.alert_text().contains("Tab") and CombatSound.last_played == "turn", "at the ball it is announced too, without the way back (%s)" % dp.alert_text())
 	cp.timer_id = 0
 	cp.timer_left = -1.0
+	# VR (Casey, 2026-12-18): the same two cues, no screen banner.
+	await _frames(3)
+	dp._alert_t = 0.0
+	main.is_vr = true
+	CombatSound.last_played = ""
+	cp.timer_id = cp.my_id()
+	cp.timer_left = 30.0
+	await _frames(3)
+	_check(CombatSound.last_played == "turn" and dp.alert_text() == "", "VR hears the chime as the timer starts, with no banner")
+	cp.timer_left = 9.6
+	await _frames(3)
+	_check(CombatSound.last_played == "hurry", "and the pings at 10 s left")
+	cp.timer_id = 0
+	cp.timer_left = -1.0
+	await _frames(2)
+	main.is_vr = false
 	await _free(main)
 
 
