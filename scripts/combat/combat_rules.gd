@@ -26,7 +26,8 @@ const PHASE_FINISHED := "finished"
 ## monsters" holes, 2026-12-13): a rune seal covers the cup, so no ball can
 ## drop in, until every enemy is knocked over; then everyone holes out as
 ## usual. The flag shows from the start so golfers can plan their order.
-enum Clear { HOLE_OUT, EITHER, SEALED }
+## BOSS: a boss hole (BossFight), three sealed rune cups in turn.
+enum Clear { HOLE_OUT, EITHER, SEALED, BOSS }
 
 const DEFAULT_HEARTS := 3
 const PICK_UP_OVER_PAR := 3
@@ -51,7 +52,10 @@ const CASTER := "caster"
 const PATROLLER := "patroller"
 const SHIELD := "shield_wall"
 const BOWLER := "troll_bowler"
-const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER]
+## A boss guard (Chapter 1 boss, phase 3): a standing rune stone to knock
+## over. It marks nothing.
+const RUNE_STONE := "rune_stone"
+const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER, RUNE_STONE]
 ## Patroller: how far it slides each enemy phase, its default track length
 ## (centred on where it was placed, across its facing) and how wide the
 ## purple strip it marks is. A ball resting on that strip loses a heart and is
@@ -80,6 +84,10 @@ const BRAZIER := "brazier"    # refills every living golfer (handcrafted holes o
 ## Zone effects, with Casey's colours: red damages, yellow pushes, purple
 ## pushes and damages, green heals.
 const COLORS := {"damage": "red", "push": "yellow", "push_damage": "purple", "heal": "green"}
+## Mark kinds: "circle" (center, radius, reach), "strip" (a, b, width), and
+## the boss's "wedge" (center, radius, dir, half: degrees either side of dir)
+## and "field" (everything within radius of center); both leave out their
+## "cut" list of circles and strips (the tee, cover shadows, the gold ring).
 
 ## One entry per golfer, join order:
 ## {id, name, strokes, pos (floor point under the ball), hearts, max_hearts,
@@ -520,9 +528,29 @@ func _strip(enemy_id: int, effect: String, a: Vector3, b: Vector3, width: float)
 
 ## Is `pos` inside mark `m` (circle or strip)?
 static func in_mark(m: Dictionary, pos: Vector3) -> bool:
-	if String(m.get("kind", "circle")) == "strip":
-		return in_strip(m.a, m.b, float(m.width), pos)
+	match String(m.get("kind", "circle")):
+		"strip":
+			return in_strip(m.a, m.b, float(m.width), pos)
+		"wedge", "field":
+			if _flat(pos, m.center) > float(m.radius):
+				return false
+			if m.kind == "wedge" and not in_wedge(m.center, float(m.radius), m.dir, float(m.half), pos):
+				return false
+			for c in m.get("cut", []):
+				if in_mark(c, pos):
+					return false
+			return true
 	return inside(m.center, m.radius, m.get("reach", []), pos)
+
+
+## Within `radius` of `center` and at most `half` degrees off `dir`.
+static func in_wedge(center: Vector3, radius: float, dir: Vector3, half: float, pos: Vector3) -> bool:
+	var d := Vector2(pos.x - center.x, pos.z - center.z)
+	if d.length() > radius:
+		return false
+	if d.length() < 1e-4:
+		return true
+	return absf(rad_to_deg(Vector2(dir.x, dir.z).angle_to(d))) <= half
 
 
 static func in_strip(a: Vector3, b: Vector3, width: float, pos: Vector3) -> bool:
@@ -700,7 +728,13 @@ func to_dict() -> Dictionary:
 
 
 static func from_dict(d: Dictionary) -> CombatRules:
-	var r := CombatRules.new()
+	var r: CombatRules = BossFight.new() if d.has("boss") else CombatRules.new()
+	r._fill(d)
+	return r
+
+
+func _fill(d: Dictionary) -> void:
+	var r := self
 	for p in d.get("players", []):
 		r.players.append((p as Dictionary).duplicate(true))
 	for e in d.get("enemies", []):
@@ -722,7 +756,6 @@ static func from_dict(d: Dictionary) -> CombatRules:
 	r.par = int(d.get("par", 3))
 	r.clear = int(d.get("clear", Clear.HOLE_OUT)) as Clear
 	r.wiped = bool(d.get("wiped", false))
-	return r
 
 
 func _reach(center: Vector3, radius: float) -> Array:
@@ -755,7 +788,7 @@ static func _flat(a: Vector3, b: Vector3) -> float:
 
 static func _kind_name(kind: String) -> String:
 	return {SLIME: "slime", CASTER: "rune caster", PATROLLER: "patroller", SHIELD: "shield wall",
-			BOWLER: "troll bowler"}.get(kind, kind)
+			BOWLER: "troll bowler", RUNE_STONE: "rune stone"}.get(kind, kind)
 
 
 # ---------------------------------------------------------------- enemies in holes
@@ -802,6 +835,8 @@ static func clear_from_hole(h: HoleData) -> Clear:
 		"sealed":
 			# A sealed hole with no enemies would never open: play it as hole out.
 			return Clear.SEALED if not enemies_from_hole(h).is_empty() else Clear.HOLE_OUT
+		"boss":
+			return Clear.BOSS
 	return Clear.HOLE_OUT
 
 

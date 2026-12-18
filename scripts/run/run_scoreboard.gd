@@ -39,7 +39,7 @@ static func build(run: RunState, footer: String) -> PanelContainer:
 		var r: Dictionary = run.results[i] if played else {}
 		var dim := UIStyle.TEXT if played else UIStyle.MUTED.darkened(0.3)
 		cell.call(str(i + 1), dim)
-		cell.call(str(r.par) if played else "-", dim)
+		cell.call(RunState.par_cell(r) if played else "-", dim)
 		for p in run.players:
 			cell.call(RunState._cell(r.get("scores", {}).get(p.id, {})) if played else "-", dim)
 	cell.call("Total", UIStyle.GOLD, 18)
@@ -87,7 +87,7 @@ static func _card(col: VBoxContainer, run: RunState) -> void:
 			var played := i < run.results.size()
 			if played:
 				par += int(run.results[i].par)
-			cell.call(str(run.results[i].par) if played else "-", UIStyle.TEXT if played else UIStyle.MUTED.darkened(0.3))
+			cell.call(RunState.par_cell(run.results[i]) if played else "-", UIStyle.TEXT if played else UIStyle.MUTED.darkened(0.3))
 		cell.call(str(par), UIStyle.GOLD)
 		for p in run.players:
 			cell.call(String(p.name), UIStyle.GOLD)

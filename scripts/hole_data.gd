@@ -23,20 +23,24 @@ extends Resource
 ##   clear:      how the hole is cleared (version 4): "hole_out" (default),
 ##               "either" (hole out, or knock over every enemy) or, from
 ##               version 5, "sealed" (a rune seal covers the cup until every
-##               enemy is knocked over, then you hole out). Enemies are
+##               enemy is knocked over, then you hole out) and, from version
+##               6, "boss" (a boss fight: three sealed rune cups in turn; the
+##               boss, rune_step and gather_ring objects and the stage, cover
+##               and min_players params are described in BossFight). Enemies are
 ##               objects ("slime", "caster", "patroller" (params.travel: its
 ##               track length), "shield_wall", "troll_bowler": cardboard
 ##               cutouts, see Cutout). Recovery items and heal spots are
 ##               objects too ("mead_horn", "brazier", "heal_spot", see Pickup).
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
-## `sculpt_rails`; 4 = adds `clear`; 5 = adds the "sealed" clear mode. Older
+## `sculpt_rails`; 4 = adds `clear`; 5 = adds the "sealed" clear mode; 6 = adds
+## the "boss" clear mode. Older
 ## files load unchanged.
 
 const FORMAT := "golfdungeon.hole"
-const VERSION := 5
+const VERSION := 6
 ## The ways a hole can be cleared (Casey: hole out, clear all enemies, both,
 ## or either; the first and last are built).
-const CLEAR_MODES := ["hole_out", "either", "sealed"]
+const CLEAR_MODES := ["hole_out", "either", "sealed", "boss"]
 const MAX_SCULPT := 16384
 ## Highest bridge deck layer (squares at layer 1..MAX_LAYER are decks).
 const MAX_LAYER := 3
@@ -55,7 +59,7 @@ const MAX_OBJECTS := 512
 ## Looks and walking only. Saved only when set, so older files stay unchanged.
 @export var scenery := ""
 @export var par := 2
-## "hole_out", "either" or "sealed" (see CLEAR_MODES).
+## "hole_out", "either", "sealed" or "boss" (see CLEAR_MODES).
 @export var clear := "hole_out"
 @export var tiles: Array[Dictionary] = []
 @export var objects: Array[Dictionary] = []

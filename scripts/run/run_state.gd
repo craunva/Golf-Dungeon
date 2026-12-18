@@ -205,7 +205,7 @@ func record_hole(rules: CombatRules, difficulty := 0) -> bool:
 	var h := current_hole()
 	results.append({"name": h.hole_name if h else "Hole %d" % (index + 1), "par": rules.par,
 			"difficulty": difficulty if difficulty > 0 else difficulty_for(index),
-			"enemies": rules.enemies.size(), "wiped": rules.wiped, "scores": scores,
+			"enemies": rules.enemies.size(), "wiped": rules.wiped, "scores": scores, "no_par": rules is BossFight,
 			"polished": is_polished(index)})
 	if rules.wiped:
 		over = true
@@ -228,12 +228,17 @@ func totals(id: int) -> Dictionary:
 	var t := {"strokes": 0, "par": 0, "holes": 0}
 	for r in results:
 		var s: Dictionary = r.scores.get(id, {})
-		if s.is_empty() or s.gone:
-			continue
+		if s.is_empty() or s.gone or r.get("no_par", false):
+			continue   # a boss hole's strokes are on the card, not scored against par
 		t.strokes += int(s.strokes)
 		t.par += int(r.par)
 		t.holes += 1
 	return t
+
+
+## A hole's par on the card: "-" for a boss hole (no par, Casey 2026-12-18).
+static func par_cell(r: Dictionary) -> String:
+	return "-" if r.get("no_par", false) else str(r.par)
 
 
 static func over_par_text(d: int) -> String:
@@ -262,7 +267,7 @@ func totals_between(id: int, from: int, to: int) -> Dictionary:
 	var t := {"strokes": 0, "par": 0, "holes": 0}
 	for i in range(from, mini(to, results.size())):
 		var s: Dictionary = results[i].scores.get(id, {})
-		if s.is_empty() or s.gone:
+		if s.is_empty() or s.gone or results[i].get("no_par", false):
 			continue
 		t.strokes += int(s.strokes)
 		t.par += int(results[i].par)
@@ -288,7 +293,7 @@ func scoreboard_text() -> String:
 		for p in players:
 			var s: Dictionary = r.scores.get(p.id, {})
 			cells.append("%s %s" % [p.name, _cell(s)])
-		lines.append("Hole %d (par %d):  %s" % [i + 1, r.par, ",  ".join(cells)])
+		lines.append("Hole %d (par %s):  %s" % [i + 1, par_cell(r), ",  ".join(cells)])
 	for p in players:
 		var t := totals(p.id)
 		lines.append("%s: %d strokes over %d holes (%s)  %s" % [p.name, t.strokes, t.holes,
@@ -305,7 +310,7 @@ func _compact_lines() -> Array[String]:
 	for half in halves:
 		var row: Array[String] = []
 		for i in range(half[0], half[1]):
-			row.append(str(results[i].par) if i < results.size() else "-")
+			row.append(par_cell(results[i]) if i < results.size() else "-")
 		pars.append(" ".join(row))
 	lines.append("Par:  %s  |  %s" % pars)
 	for p in players:

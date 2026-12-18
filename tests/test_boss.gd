@@ -1,0 +1,271 @@
+extends SceneTree
+## Chapter 1 boss fight, step 1 (BossFight, Casey 2026-12-18):
+##   godot --headless --fixed-fps 90 --path . -s res://tests/test_boss.gd
+## Three sealed rune cups in order, the co-op hold-in-cup rule, downed
+## golfers staying down, a wipe restarting the whole fight, the three attack
+## shapes (sword wedge, grave-wind with cover, slam with the gold ring and
+## enrage), and the test arena in real play.
+
+var failures := 0
+
+const BOSS := Vector3(0, 0, -14)
+# Cup 1 sits inside the first sword sweep (40 degrees right of the facing).
+const C1 := Vector3(5.8, 0, -7.1)
+const C2 := Vector3(4.6, 0, -11)
+const C3 := Vector3(0, 0, -12)
+const S1 := Vector3(4.8, 0, -7.4)
+const S2 := Vector3(3.6, 0, -11)
+const S3 := Vector3(1, 0, -12)
+const IN_WEDGE_1 := Vector3(3.86, 0, -9.4)    # round 1 sweep (right)
+const IN_WEDGE_2 := Vector3(-3.86, 0, -9.4)   # round 2 sweep (left)
+const SAFE := Vector3(0, 0, -3)               # between the two sweeps
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_test_three_cups()
+	_test_coop_hold()
+	_test_downed_stay_down()
+	_test_wipe()
+	_test_gale_cover()
+	_test_slam_ring()
+	_test_plan_and_copy()
+	await _test_live()
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _fight(entries: Array) -> BossFight:
+	var r := BossFight.new()
+	var enemies := [
+		{"id": 10, "kind": CombatRules.SHIELD, "pos": Vector3(-2, 0, -5), "r": 0},
+		{"id": 13, "kind": CombatRules.SHIELD, "pos": Vector3(2, 0, -5), "r": 0},
+		{"id": 11, "kind": CombatRules.CASTER, "pos": Vector3(5, 0, -11), "r": 0},
+		{"id": 12, "kind": CombatRules.RUNE_STONE, "pos": Vector3(0, 0, -10), "r": 0}]
+	r.setup(entries, Vector3.ZERO, C1, 0, enemies, 3, CombatRules.Clear.BOSS)
+	r.setup_boss({"at": BOSS, "r": 0, "arena": 15.0, "cups": {1: C1, 2: C2, 3: C3}, "lane_cup": Vector3.INF,
+			"steps": {1: S1, 2: S2, 3: S3}, "guards": {10: 1, 13: 1, 11: 2, 12: 3}, "need": {13: 2},
+			"blockers": [{"pos": Vector3(0, 0, -8), "radius": 0.4}], "rings": [Vector3(3, 0, -6)], "item_stage": {}})
+	r.start()
+	return r
+
+
+func _next(r: BossFight) -> void:
+	r.enemy_phase()
+	r.next_round()
+
+
+func _boss_mark(r: BossFight) -> Dictionary:
+	for m in r.marks:
+		if int(m.enemy) == BossFight.BOSS_ID:
+			return m
+	return {}
+
+
+func _test_three_cups() -> void:
+	var r := _fight([{"id": 1, "name": "A", "hearts": 9, "max_hearts": 9}])
+	_check(r.stage == 1 and r.cup_sealed() and r.cup == C1 and r.alive_enemies() == 1,
+			"phase 1: its rune cup is sealed, one guard (the co-op extra is absent alone)")
+	_check(not r.knock(11), "a later phase's guard can't be knocked over yet")
+	r.shot_done(1, r.round, C1, true)
+	_check(not r.player(1).holed and r.stage == 1, "a ball reported in the sealed cup doesn't count")
+	_next(r)
+	r.shot_done(1, r.round, Vector3(-2, 0, -5.3), false, 0, [10])
+	_check(not r.cup_sealed(), "knocking the phase's guards breaks the seal")
+	_next(r)
+	r.shot_done(1, r.round, C1, true)
+	var p := r.player(1)
+	_check(r.stage == 2 and r.hits_landed == 1 and not p.holed and p.pos == S1 and r.cup == C2 and r.cup_sealed(),
+			"holing out is a hit: phase 2, the ball comes out on the rune step, the next cup is sealed")
+	_next(r)
+	r.shot_done(1, r.round, Vector3(5, 0, -10.6), false, 0, [11])
+	_next(r)
+	r.shot_done(1, r.round, C2, true)
+	_check(r.stage == 3 and r.player(1).pos == S2, "second cup: phase 3")
+	_next(r)
+	r.shot_done(1, r.round, Vector3(0, 0, -9.7), false, 0, [12])
+	_next(r)
+	r.shot_done(1, r.round, C3, true)
+	var b := r.scoreboard()[0]
+	_check(r.defeated and r.is_finished() and r.hits_landed == 3 and r.player(1).strokes == 7,
+			"third cup: the Mound-King is defeated and the hole ends; strokes carried through (%d)" % r.player(1).strokes)
+	_check(b.no_par and b.over_par == 0 and not b.glory and r.stroke_limit() > 100, "no par, no glory, no stroke limit")
+
+
+func _test_coop_hold() -> void:
+	var r := _fight([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}])
+	_check(r.alive_enemies() == 2, "two golfers: an extra guard in phase 1")
+	r.shot_done(1, r.round, SAFE, false, 0, [10, 13])
+	r.shot_done(2, r.round, SAFE, false)
+	_next(r)
+	r.shot_done(1, r.round, SAFE, false)
+	r.shot_done(2, r.round, SAFE, false)
+	_next(r)
+	r.shot_done(1, r.round, C1, true)   # round 3: the right-hand sweep again
+	_check(r.stage == 1 and r.player(1).holed and r.hits_landed == 0, "one ball in: no hit yet, it waits in the cup")
+	r.shot_done(2, r.round, SAFE, false)
+	var m := _boss_mark(r)
+	_check(not m.is_empty() and CombatRules.in_mark(m, C1), "the sweep covers the cup this round")
+	_next(r)
+	_check(r.player(1).hearts == 3 and r.player(1).holed, "the ball in the cup is safe from it")
+	r.shot_done(2, r.round, C1, true)
+	_check(r.stage == 2 and r.player(1).pos == S1 and r.player(2).pos == S1 and not r.player(1).holed,
+			"the hit lands when every living golfer is in: both come out on the rune step")
+
+
+func _test_downed_stay_down() -> void:
+	var r := _fight([{"id": 1, "name": "A"}, {"id": 2, "name": "B", "hearts": 1}])
+	r.shot_done(1, r.round, SAFE, false, 0, [10, 13])
+	r.shot_done(2, r.round, IN_WEDGE_1, false)
+	_next(r)
+	_check(r.player(2).fallen, "B rested in the sweep and went down")
+	r.shot_done(1, r.round, C1, true)
+	_check(r.stage == 2 and r.player(2).fallen, "a downed golfer doesn't block the hit, and stays down into phase 2")
+	_next(r)
+	r.shot_done(1, r.round, IN_WEDGE_1, false)
+	_check(not r.player(2).fallen and r.player(2).hearts == 1, "a teammate's ball at the cairn revives them")
+
+
+func _test_wipe() -> void:
+	var r := _fight([{"id": 1, "name": "A", "hearts": 1}, {"id": 2, "name": "B", "hearts": 1}])
+	r.shot_done(1, r.round, IN_WEDGE_1, false, 0, [10])
+	r.shot_done(2, r.round, IN_WEDGE_1, false, 0, [13])
+	r.enemy_phase()
+	_check(r.player(1).fallen and r.player(2).fallen and not r.is_finished(), "everyone down: the hole doesn't end")
+	r.next_round()
+	var a := r.player(1)
+	_check(r.restarts == 1 and r.stage == 1 and not a.fallen and a.hearts == 1 and a.max_hearts == 3 and a.pos == Vector3.ZERO,
+			"a wipe restarts the whole fight from the tee with the hearts the party began with")
+	_check(r.alive_enemies() == 2 and r.cup_sealed() and r.phase == CombatRules.PHASE_PLAYER, "guards back up, cup sealed again")
+
+
+func _test_gale_cover() -> void:
+	var r := _fight([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}])
+	r.stage = 2
+	r.knock(11)   # no caster circles in the way
+	r.stage_round = 1
+	r.marks.clear()
+	r._mark()
+	_check(_boss_mark(r).is_empty(), "no grave-wind on the first round of phase 2")
+	r.stage_round = 2
+	r.marks.clear()
+	r._mark()
+	var m := _boss_mark(r)
+	_check(m.get("color") == "purple" and m.get("effect") == "push_damage", "every other round: a purple gale")
+	var hide := Vector3(0, 0, -6.5)   # behind the stone at (0, -8), seen from the throne
+	var open := Vector3(2, 0, -6.5)
+	r.player(1).pos = hide
+	r.player(2).pos = open
+	r.players.map(func(p): p.shot = true)
+	r.enemy_phase()
+	var b := r.player(2)
+	_check(r.player(1).hearts == 3, "a ball in a stone's shadow is safe from the gale")
+	_check(b.hearts == 2 and CombatRules._flat(b.pos, BOSS) > CombatRules._flat(open, BOSS) + 0.9,
+			"a ball in the open loses a heart and is blown away from the boss")
+
+
+func _test_slam_ring() -> void:
+	var r := _fight([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}])
+	r.stage = 3
+	r.knock(12)
+	r.stage_round = 3
+	r.marks.clear()
+	r._mark()
+	r.player(1).pos = Vector3(3, 0, -6.3)
+	r.player(2).pos = Vector3(0, 0, -6)
+	r.players.map(func(p): p.shot = true)
+	r.enemy_phase()
+	_check(r.player(1).hearts == 3 and r.player(2).hearts == 2, "the slam spares the ball in the gold ring, hits the other")
+	var solo := _fight([{"id": 1, "name": "A"}])
+	_check(r.ring_radius < solo.ring_radius, "the ring is smaller for a bigger party (%.2f vs %.2f m)" % [r.ring_radius, solo.ring_radius])
+	r.phase = CombatRules.PHASE_PLAYER
+	r.stage_round = r.enrage_after + 1
+	r.marks.clear()
+	r._mark()
+	_check(r.enrage_after == BossFight.ENRAGE and CombatRules.in_mark(_boss_mark(r), Vector3(3, 0, -6)),
+			"after %d rounds in phase 3 the ring stops appearing" % r.enrage_after)
+	var hard := _fight([{"id": 1, "name": "A", "hearts": 1, "max_hearts": 1}])
+	_check(hard.enrage_after == BossFight.ENRAGE_HARD, "Hard enrages after %d" % hard.enrage_after)
+
+
+func _test_plan_and_copy() -> void:
+	var h := HoleData.load_json("res://holes/boss_test.json")
+	_check(h != null and h.clear == "boss" and h.load_warnings.is_empty(), "the test arena loads as a boss hole (format v%d)" % HoleData.VERSION)
+	var p := BossFight.plan_from_hole(h)
+	var stages := [0, 0, 0, 0]
+	for id in p.guards:
+		stages[p.guards[id]] += 1
+	_check(p.cups.size() == 3 and p.steps.size() == 3 and stages == [0, 3, 3, 3] and p.need.size() == 2
+			and p.blockers.size() == 4 and p.rings.size() == 3 and p.item_stage.size() == 1 and p.warnings.is_empty(),
+			"its plan: 3 cups, 3 rune steps, 3 guards a phase (2 co-op extras), 4 cover stones, 3 rings, the phase 3 brazier")
+	var r := _fight([{"id": 1, "name": "A"}])
+	r.shot_done(1, r.round, SAFE, false, 0, [10])
+	_next(r)
+	r.shot_done(1, r.round, C1, true)
+	var back := CombatRules.from_dict(r.to_dict())
+	_check(back is BossFight and (back as BossFight).stage == 2 and back.cup == C2 and (back as BossFight).plan.cups.size() == 3,
+			"the co-op copy is a BossFight with the phase and plan")
+
+
+func _test_live() -> void:
+	var game: Node = load("res://main.tscn").instantiate()
+	game.hole_data = HoleData.load_json("res://holes/boss_test.json")
+	root.add_child(game)
+	current_scene = game
+	for i in 6:
+		await physics_frame
+	var cp: CombatPlay = game.combat
+	var b := cp.rules as BossFight
+	_check(b != null and cp.is_sealed() and game.ball.cups.is_empty(), "in play: a BossFight, every cup sealed")
+	var live := 0
+	var hidden := 0
+	for e in b.enemies:
+		var c := cp.cutouts[e.id] as Cutout
+		if b.is_live(e):
+			live += 1
+			_check(c.visible, "phase 1 guard %d stands" % e.id)
+		elif c.is_dormant():
+			hidden += 1
+	_check(live == 2 and hidden == 7, "other phases' guards and the co-op extra are put away (%d live, %d away)" % [live, hidden])
+	var zone: Node3D = null
+	for z in cp._marks_root.get_children():
+		if int(z.get_meta("cells", 0)) > 0:
+			zone = z
+	_check(zone != null, "the sword sweep is drawn on the floor")
+	_check(game.glance_text().contains("phase 1 of 3"), "the HUD shows the boss pips and phase")
+	for e in b.live_guards():
+		cp.referee.rules.knock(e.id)
+		(cp.cutouts[e.id] as Cutout).knock_down()
+	for i in 3:
+		await physics_frame
+	var cup1: Vector3 = b.stage_cup(1)
+	_check(game.ball.cups.size() == 1 and CombatRules._flat(game.ball.cups[0], cup1) < 0.05, "guards down: only phase 1's cup opens")
+	game.ball.place(cup1 + Vector3(0, 0, 0.8))
+	for i in 3:
+		await physics_frame
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.8))
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and (cp.rules as BossFight).stage == 1:
+		await physics_frame
+	for i in 6:
+		await physics_frame
+	b = cp.rules as BossFight
+	var step: Vector3 = b.plan.steps[1]
+	_check(b.stage == 2 and not game.is_holed and CombatRules._flat(game.ball.global_position, step) < 0.1,
+			"holing it lands the hit: our ball is out on the rune step, ready to putt (stage %d)" % b.stage)
+	var caster_up := false
+	for e in b.enemies:
+		if b.is_live(e) and (cp.cutouts[e.id] as Cutout).visible:
+			caster_up = true
+	_check(caster_up and game.ball.cups.is_empty() and game.can_putt(), "phase 2's guards stand and its cup is sealed")
+	game.queue_free()
+	await process_frame

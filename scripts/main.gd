@@ -175,10 +175,16 @@ func _add_combat(built: Dictionary) -> void:
 
 
 func _hook_cup(built: Dictionary, index: int) -> void:
-	var sensor := built.cup_sensor as Area3D
-	if not sensor.has_meta("hooked"):
-		sensor.set_meta("hooked", true)
-		sensor.body_entered.connect(_on_cup_body_entered.bind(index))
+	# Every cup counts (a boss hole has one per phase; the ball's cup list
+	# decides which it can drop into).
+	var list: Array = built.get("cup_sensors", [])
+	if list.is_empty() and built.cup_sensor:
+		list = [built.cup_sensor]
+	for sn in list:
+		var sensor := sn as Area3D
+		if not sensor.has_meta("hooked"):
+			sensor.set_meta("hooked", true)
+			sensor.body_entered.connect(_on_cup_body_entered.bind(index))
 
 
 ## A connected run: the chapter and which of its holes is on (solo: the
@@ -388,8 +394,8 @@ func _on_cup_body_entered(body: Node, index := 0) -> void:
 ## (practice holes in the hub get no stinger).
 func _holed_sounds() -> void:
 	GameSound.play(self, ball.global_position, "cup", -3.0)
-	if hole == null or practice:
-		return
+	if hole == null or practice or hole.clear == "boss":
+		return   # no par on a boss hole: no score stinger
 	var which := GameSound.stinger_for(strokes, hole.par)
 	get_tree().create_timer(HOLED_STINGER_DELAY).timeout.connect(func():
 		if is_inside_tree():

@@ -32,12 +32,13 @@ const LIFT := 0.035
 const FOOT_HEIGHT := 0.04
 ## Foot width per kind (the picture's silhouette near the floor).
 const BODY_WIDTH := {CombatRules.SLIME: 0.44, CombatRules.CASTER: 0.42, CombatRules.PATROLLER: 0.4,
-		CombatRules.SHIELD: 0.9, CombatRules.BOWLER: 0.5}
+		CombatRules.SHIELD: 0.9, CombatRules.BOWLER: 0.5, CombatRules.RUNE_STONE: 0.42}
 ## Picture width in metres (0.5 unless listed); height follows the picture's aspect.
 const WIDTH := 0.5
 const WIDTHS := {CombatRules.SHIELD: 0.95, CombatRules.BOWLER: 0.6}
 ## Picture height on the 128-wide paint grid (128 unless listed).
-const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, CombatRules.SHIELD: 80, CombatRules.BOWLER: 160}
+const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, CombatRules.SHIELD: 80, CombatRules.BOWLER: 160,
+		CombatRules.RUNE_STONE: 160}
 ## How long after the touch the collision goes, so the ball still bounces off.
 const SOLID_AFTER_HIT := 0.08
 const TIP_TIME := 0.35
@@ -302,6 +303,20 @@ func remove_now() -> void:
 	_tipper.visible = false
 
 
+## Boss holes: a guard of another phase is put away (hidden, no collision,
+## no touch) until its phase comes.
+func set_dormant(on: bool) -> void:
+	visible = not on
+	collision_layer = 0 if on or knocked else 1
+	var area := get_node_or_null("Touch") as Area3D
+	if area:
+		area.set_deferred("monitoring", not on)
+
+
+func is_dormant() -> bool:
+	return not visible
+
+
 ## Back on its stand (the hole restarted).
 func stand_up() -> void:
 	if _tween:
@@ -499,6 +514,21 @@ static func _shapes(enemy_kind: String) -> Array:
 			{"t": "ellipse", "c": Vector2(74, 108), "r": Vector2(6, 4), "col": Color(0.42, 0.4, 0.38)},
 			{"t": "ellipse", "c": Vector2(30, 98), "r": Vector2(10, 9), "col": skin.lightened(0.05), "body": true},
 			{"t": "ellipse", "c": Vector2(98, 98), "r": Vector2(10, 9), "col": skin.lightened(0.05), "body": true},
+		]
+	if enemy_kind == CombatRules.RUNE_STONE:
+		# A standing rune stone (boss phase 3 guard): grey slab, rounded top,
+		# a glowing purple rune down its face.
+		var stone := Color(0.55, 0.56, 0.58)
+		var glow := Color(0.78, 0.45, 1.0)
+		return [
+			{"t": "trap", "y0": 36.0, "y1": 160.0, "cx": 64.0, "w0": 40.0, "w1": 50.0, "col": stone, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 40), "r": Vector2(40, 34), "col": stone, "body": true},
+			{"t": "ellipse", "c": Vector2(48, 34), "r": Vector2(12, 8), "col": stone.lightened(0.15)},
+			{"t": "rect", "a": Vector2(61, 40), "b": Vector2(67, 140), "col": glow},
+			{"t": "rect", "a": Vector2(64, 58), "b": Vector2(84, 63), "col": glow},
+			{"t": "rect", "a": Vector2(44, 84), "b": Vector2(64, 89), "col": glow},
+			{"t": "rect", "a": Vector2(64, 108), "b": Vector2(82, 113), "col": glow},
+			{"t": "rect", "a": Vector2(20, 150), "b": Vector2(108, 160), "col": stone.darkened(0.25), "body": true},
 		]
 	if enemy_kind == CombatRules.CASTER:
 		var robe := Color(0.42, 0.28, 0.62)

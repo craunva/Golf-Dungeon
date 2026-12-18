@@ -94,6 +94,9 @@ var _static_world := -1
 ## Patches only follow the floor, which never moves.
 var _mark_protos := {}
 var _countdown_shown := -1
+## Boss holes (BossFight): the phase and restart count last shown.
+var _boss_stage := -1
+var _boss_restarts := -1
 
 
 func _ready() -> void:
@@ -323,7 +326,7 @@ func should_seal() -> bool:
 	if cutouts.is_empty():
 		return true
 	for c in cutouts.values():
-		if not (c as Cutout).knocked:
+		if not (c as Cutout).knocked and not (c as Cutout).is_dormant():
 			return true
 	return false
 
@@ -334,18 +337,25 @@ func is_sealed() -> bool:
 
 func _set_sealed(on: bool, animate: bool) -> void:
 	_sealed = on
+	# A boss hole opens only the cup of the phase under way; the others stay sealed.
+	var current := _boss_cup_index()
 	var cup_list: Array[Vector3] = []
 	if not on:
-		cup_list = _cups.duplicate()
+		if rules is BossFight:
+			if current >= 0:
+				cup_list.append(_cups[current])
+		else:
+			cup_list = _cups.duplicate()
 	game.ball.cups = cup_list   # a fresh list: the built dictionary keeps its own
-	for sn in seals:
-		var seal := sn as Node3D
+	for i in seals.size():
+		var seal := seals[i] as Node3D
 		if not is_instance_valid(seal):
 			continue
+		var shut := on or (rules is BossFight and i != current)
 		var cs := seal.get_node_or_null("Shape") as CollisionShape3D
 		if cs:
-			cs.set_deferred("disabled", not on)
-		if on:
+			cs.set_deferred("disabled", not shut)
+		if shut:
 			seal.visible = true
 			seal.scale = Vector3.ONE
 			continue
@@ -358,6 +368,55 @@ func _set_sealed(on: bool, animate: bool) -> void:
 		tw.tween_property(seal, "scale", Vector3(0.01, 1.0, 0.01), SEAL_OPEN_TIME * 0.7)
 		tw.tween_callback(func(): seal.visible = false)
 		_float_text(seal.global_position + Vector3(0, 0.4, 0), "The seal breaks!", HoleBuilder.SEAL_COLOR)
+
+
+## Boss holes: which of the hole's cups is this phase's (-1: none).
+func _boss_cup_index() -> int:
+	var b := rules as BossFight
+	if b == null:
+		return -1
+	for i in _cups.size():
+		if CombatRules._flat(_cups[i], b.cup) < 0.3:
+			return i
+	return -1
+
+
+## Boss holes: guards of other phases put away, the cup of this phase
+## opened, and our ball out of the cup onto the rune step when a hit lands
+## (or back on the tee when the fight starts over).
+func _sync_boss() -> void:
+	var b := rules as BossFight
+	if b == null:
+		return
+	var restarted := _boss_restarts >= 0 and b.restarts != _boss_restarts
+	var staged := _boss_stage >= 0 and b.stage != _boss_stage
+	if restarted:
+		for e in b.enemies:
+			if e.alive and cutouts.has(e.id):
+				var c := cutouts[e.id] as Cutout
+				c.stand_up()
+				c.global_position = e.pos
+		game.strokes = 0
+	for e in b.enemies:
+		var c: Cutout = cutouts.get(e.id)
+		if c:
+			c.set_dormant(not b.is_live(e))
+	for it in b.items:
+		var pk: Pickup = pickups.get(int(it.id))
+		if pk:
+			pk.visible = b.item_ready(it)
+	var me := b.player(my_id())
+	if (staged or restarted) and not me.is_empty() and not me.fallen and not me.holed:
+		_shooting = false
+		_awaiting = false
+		_holed_t = -1.0
+		game.is_holed = false
+		game.ball.set_puppet(false)
+		game.ball.place(me.pos)   # out on the rune step (or the tee)
+	if staged or restarted or _boss_stage < 0:
+		_set_sealed(should_seal(), staged)
+	_boss_stage = b.stage
+	_boss_restarts = b.restarts
 
 
 # ---------------------------------------------------------------- frames
@@ -499,6 +558,7 @@ func apply_state(d: Dictionary) -> void:
 		return
 	_version = r.version
 	_sync_enemies()
+	_sync_boss()
 	var new_phase := r.phase != _phase
 	var fired := r.phase == CombatRules.PHASE_ENEMY or (r.phase == CombatRules.PHASE_FINISHED \
 			and prev != null and prev.phase == CombatRules.PHASE_PLAYER and not r.hits.is_empty())
@@ -640,7 +700,10 @@ func _show_marks() -> void:
 			keep[key] = node
 			continue
 		var col := zone_color(String(m.get("color", "red")))
-		if String(m.get("kind", "circle")) == "strip":
+		var kind := String(m.get("kind", "circle"))
+		if kind == "wedge" or kind == "field":
+			node = make_area(m, col, space)
+		elif kind == "strip":
 			var arrow := Vector3.ZERO
 			if m.has("push_dir"):
 				arrow = m.push_dir
@@ -708,7 +771,8 @@ static func _mark_key(m: Dictionary) -> String:
 	if arrow == null and m.has("to"):
 		arrow = (m.b as Vector3) - (m.a as Vector3)
 	return var_to_str([m.get("kind", "circle"), m.get("color", "red"), m.get("center"), m.get("radius"),
-			int(m.get("target", 0)) != 0, m.get("reach", []), m.get("a"), m.get("b"), m.get("width"), arrow])
+			int(m.get("target", 0)) != 0, m.get("reach", []), m.get("a"), m.get("b"), m.get("width"), arrow,
+			m.get("dir"), m.get("half"), m.get("cut")])
 
 
 func mark_count() -> int:
@@ -733,6 +797,8 @@ static func zone_color(name: String) -> Color:
 			return Color(0.72, 0.32, 0.95)
 		"green":
 			return Color(0.3, 0.95, 0.42)
+		"gold":
+			return Color(1.0, 0.78, 0.25)
 	return Color(0.95, 0.2, 0.15)
 
 
@@ -1033,6 +1099,161 @@ static func make_strip(a: Vector3, b: Vector3, width: float, color: Color, arrow
 	return root
 
 
+## The boss's big zones ("wedge", "field", CombatRules.in_mark): a grid of
+## floor-hugging cells over the arena, kept where the mark covers them and
+## there is floor (cells across a ledge are left out), with a bright rim
+## round the wedge and round each cut-out (cover shadows); a gold gather
+## ring is drawn as its own gold patch.
+const AREA_CELL := 0.35
+
+
+static func make_area(m: Dictionary, color: Color, space: PhysicsDirectSpaceState3D = null) -> Node3D:
+	var center: Vector3 = m.center
+	var radius := float(m.radius)
+	var root := Node3D.new()
+	root.name = "Zone"
+	root.position = center
+	var lift := 0.012
+	var height := func(x: float, z: float) -> float:
+		if space == null:
+			return center.y
+		return _floor_wide(space, x, z, center.y)
+	var n := ceili(radius / AREA_CELL)
+	var ys := {}
+	for i in range(-n, n + 2):
+		for k in range(-n, n + 2):
+			var x := center.x + (i - 0.5) * AREA_CELL
+			var z := center.z + (k - 0.5) * AREA_CELL
+			if Vector2(x - center.x, z - center.z).length() <= radius + AREA_CELL * 1.5:
+				ys[Vector2i(i, k)] = height.call(x, z)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cells := 0
+	for i in range(-n, n + 1):
+		for k in range(-n, n + 1):
+			var mid := Vector3(center.x + i * AREA_CELL, center.y, center.z + k * AREA_CELL)
+			# Corners and middle: all in = the whole cell, none = skip, else
+			# split it 4 x 4 so cut-out edges don't show big steps.
+			var ins := 0
+			for o: Vector2 in [Vector2.ZERO, Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
+				if CombatRules.in_mark(m, mid + Vector3(o.x, 0, o.y) * AREA_CELL):
+					ins += 1
+			if ins == 0:
+				continue
+			var q: Array[Vector3] = []
+			var lo := INF
+			var hi := -INF
+			for c in [Vector2i(i, k), Vector2i(i + 1, k), Vector2i(i + 1, k + 1), Vector2i(i, k + 1)]:
+				var y: float = ys.get(c, NAN)
+				if is_nan(y):
+					break
+				lo = minf(lo, y)
+				hi = maxf(hi, y)
+				q.append(Vector3((c.x - 0.5) * AREA_CELL, y - center.y + lift, (c.y - 0.5) * AREA_CELL))
+			if q.size() < 4 or hi - lo > 0.2:
+				continue
+			if ins == 5:
+				for v in [q[0], q[2], q[1], q[0], q[3], q[2]]:
+					st.add_vertex(v)
+				cells += 1
+				continue
+			const SUB := 4
+			for si in SUB:
+				for sk in SUB:
+					var u0 := float(si) / SUB
+					var v0 := float(sk) / SUB
+					var u1 := u0 + 1.0 / SUB
+					var v1 := v0 + 1.0 / SUB
+					var sm := mid + Vector3(u0 + 0.5 / SUB - 0.5, 0, v0 + 0.5 / SUB - 0.5) * AREA_CELL
+					if not CombatRules.in_mark(m, sm):
+						continue
+					var bl := func(u: float, v: float) -> Vector3:   # q: (0,0) (1,0) (1,1) (0,1)
+						return q[0].lerp(q[1], u).lerp(q[3].lerp(q[2], u), v)
+					var s00: Vector3 = bl.call(u0, v0)
+					var s10: Vector3 = bl.call(u1, v0)
+					var s11: Vector3 = bl.call(u1, v1)
+					var s01: Vector3 = bl.call(u0, v1)
+					for v in [s00, s11, s10, s00, s01, s11]:
+						st.add_vertex(v)
+			cells += 1
+	var fill := MeshInstance3D.new()
+	fill.name = "Fill"
+	if cells > 0:
+		fill.mesh = st.commit()
+	fill.material_override = _zone_mat(Color(color, 0.15))
+	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fill)
+	# Rims: outlines on the floor.
+	var lines: Array = []
+	if String(m.kind) == "wedge":
+		var dir: Vector3 = m.dir
+		var half := deg_to_rad(float(m.half))
+		var arc: Array[Vector2] = [Vector2.ZERO]
+		var steps := 24
+		for s in steps + 1:
+			var a := -half + 2 * half * s / steps
+			arc.append(Vector2(dir.x, dir.z).rotated(a) * radius)
+		arc.append(Vector2.ZERO)
+		lines.append(arc)
+	for c in m.get("cut", []):
+		if String(c.get("kind", "")) == "strip":
+			var a: Vector3 = c.a
+			var b: Vector3 = c.b
+			var u := Vector2(b.x - a.x, b.z - a.z).normalized()
+			var w := Vector2(-u.y, u.x) * float(c.width) / 2
+			var a2 := Vector2(a.x - center.x, a.z - center.z)
+			var b2 := Vector2(b.x - center.x, b.z - center.z)
+			lines.append([a2 + w, b2 + w, b2 - w, a2 - w, a2 + w])
+	var rs := SurfaceTool.new()
+	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ribbon := 0
+	for line in lines:
+		for j in (line as Array).size() - 1:
+			var p0: Vector2 = line[j]
+			var p1: Vector2 = line[j + 1]
+			var seg := maxi(1, ceili(p0.distance_to(p1) / 0.3))
+			var side := (p1 - p0).normalized().orthogonal() * 0.025
+			for t in seg:
+				var s0 := p0.lerp(p1, float(t) / seg)
+				var s1 := p0.lerp(p1, float(t + 1) / seg)
+				var pts: Array[Vector3] = []
+				for pp: Vector2 in [s0 + side, s1 + side, s1 - side, s0 - side]:
+					var y: float = height.call(center.x + pp.x, center.z + pp.y)
+					if is_nan(y):
+						break
+					pts.append(Vector3(pp.x, y - center.y + lift + 0.002, pp.y))
+				if pts.size() < 4:
+					continue
+				for v in [pts[0], pts[1], pts[2], pts[0], pts[2], pts[3]]:
+					rs.add_vertex(v)
+				ribbon += 1
+	if ribbon > 0:
+		var rim := MeshInstance3D.new()
+		rim.name = "Rim"
+		rim.mesh = rs.commit()
+		rim.material_override = _zone_mat(color.lightened(0.2))
+		rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(rim)
+	for c in m.get("cut", []):
+		if String(c.get("color", "")) == "gold":
+			var ring := make_zone(c.center, float(c.radius), zone_color("gold"), false, [], space)
+			ring.name = "GatherRing"
+			ring.position = (c.center as Vector3) - center
+			var gf := ring.get_node("Fill") as MeshInstance3D
+			(gf.material_override as StandardMaterial3D).albedo_color.a = 0.3
+			root.add_child(ring)
+	root.set_meta("cells", cells)
+	return root
+
+
+## The floor under (x, z) within 1.5 m of `near_y` (boss arenas have steps
+## and slopes), NAN when there is none.
+static func _floor_wide(space: PhysicsDirectSpaceState3D, x: float, z: float, near_y: float) -> float:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, near_y + 1.5, z), Vector3(x, near_y - 1.5, z), HoleBuilder.FLOOR_LAYER)
+	var hit := space.intersect_ray(q)
+	return NAN if hit.is_empty() else float(hit.position.y)
+
+
 static func _zone_mat(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1245,7 +1466,9 @@ func status_text(full := true) -> String:
 				lines.append("You have fallen. A friend can revive you" +
 						(": stop a ball in the white ring." if full else "."))
 			elif rules.can_shoot(my_id()):
-				if rules.enemies.is_empty():
+				if rules is BossFight:
+					lines.append("Your stroke  (round %d, stroke %d)" % [rules.round, int(me.strokes) + 1])
+				elif rules.enemies.is_empty():
 					lines.append("Your stroke  (stroke %d, par %d)" % [int(me.strokes) + 1, rules.par])
 				else:
 					lines.append("Your stroke  (round %d, stroke %d, par %d)" % [rules.round, int(me.strokes) + 1, rules.par])
@@ -1261,6 +1484,8 @@ func status_text(full := true) -> String:
 				if timer_walk:
 					who = "Walk to your ball" if timer_id == my_id() else "Waiting for %s to walk over" % rules.player(timer_id).get("name", "?")
 				lines.append("%s: %d s left" % [who, ceili(timer_left)])
+	if rules is BossFight:
+		lines.append(boss_line())
 	var board := rules.scoreboard()
 	for i in rules.players.size():
 		var p: Dictionary = rules.players[i]
@@ -1295,7 +1520,7 @@ func status_text(full := true) -> String:
 				line += "   [" + ", ".join(got) + "]"
 		lines.append(line)
 	if full and rules.alive_enemies() > 0 and not rules.is_finished():
-		if rules.clear == CombatRules.Clear.SEALED:
+		if rules.clear == CombatRules.Clear.SEALED or rules.clear == CombatRules.Clear.BOSS:
 			lines.append("The cup is sealed: knock over every enemy (%d left) to open it" % rules.alive_enemies())
 		else:
 			lines.append("Enemies standing: %d   (knock them over with your ball)" % rules.alive_enemies())
@@ -1332,6 +1557,20 @@ func run_next_line() -> String:
 
 
 
+## Boss holes: the boss's three rune pips (one cracks with each hit) and
+## the phase, or that he has fallen.
+func boss_line() -> String:
+	var b := rules as BossFight
+	if b == null:
+		return ""
+	var pips := ""
+	for i in BossFight.STAGES:
+		pips += "◇" if i < b.hits_landed else "◆"
+	if b.defeated:
+		return "The Mound-King has fallen  " + pips
+	return "Mound-King  %s  phase %d of %d" % [pips, b.stage, BossFight.STAGES]
+
+
 ## Solo, at a glance (main.gd puts it under the hole, par and strokes):
 ## hearts, and the combat news that matters right now.
 func solo_glance() -> String:
@@ -1339,6 +1578,8 @@ func solo_glance() -> String:
 		return ""
 	var me: Dictionary = rules.players[0]
 	var lines: Array[String] = [hearts_text(me.hearts, me.max_hearts)]
+	if rules is BossFight:
+		lines.append(boss_line())
 	if rules.phase == CombatRules.PHASE_ENEMY:
 		lines.append("Enemy phase!")
 	elif rules.phase == CombatRules.PHASE_PLAYER and me.get("safe", false) and not rules.marks.is_empty():

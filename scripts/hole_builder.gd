@@ -171,6 +171,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	# --- Cups --------------------------------------------------------------
 	var sensor: Area3D = null
+	var sensors: Array[Area3D] = []
 	var cups: Array[Vector3] = []
 	for cup_pos in _cup_spots(data, layout):
 		if not inc.call(cell_of.call(Vector2(cup_pos.x, cup_pos.z))):
@@ -190,12 +191,13 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			_build_cup(root, cup_pos, theme, floor_phys)
 			continue
 		var s := _build_cup(root, cup_pos, theme, floor_phys)
+		sensors.append(s)
 		if sensor == null:
 			sensor = s
 	# Sealed holes (clear "sealed"): a rune seal lies over each cup until every
 	# enemy is down (CombatPlay opens it). Its collider is flush with the floor.
 	var seals: Array[Node3D] = []
-	if data.clear == "sealed" and not preview:
+	if (data.clear == "sealed" or data.clear == "boss") and not preview:
 		for cup_pos in cups:
 			seals.append(_build_seal(root, cup_pos, theme, floor_phys))
 	# Hidden pipe mouths: holes cut like the cup's, with no bottom.
@@ -470,7 +472,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				pass   # a round floor edge: it cuts the small floor (Sculpt)
 			"pipe":
 				pass   # mouth built with the cups, exit hood below
-			"slime", "caster", "patroller", "shield_wall", "troll_bowler":
+			"boss", "rune_step", "gather_ring":
+				pass   # boss hole markers (BossFight); the boss cutout comes later
+			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone":
 				# Cardboard cutout enemies: fixed where they stand, facing the
 				# way they were turned (the picture faces local +Z).
 				var c := Cutout.make(oi, o.type)
@@ -511,7 +515,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"root": root, "cup_sensor": sensor, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "seals": seals}
+	return {"root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "seals": seals}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
@@ -759,7 +763,7 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 
 
 ## Enemy object types (cardboard cutouts, CombatRules kinds).
-const ENEMY_TYPES := ["slime", "caster", "patroller", "shield_wall", "troll_bowler"]
+const ENEMY_TYPES := ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone"]
 ## Recovery items and heal spots (Pickup): no collision.
 const PICKUP_TYPES := ["mead_horn", "brazier", "heal_spot"]
 
