@@ -33,6 +33,7 @@ func _run() -> void:
 	_test_gale_cover()
 	_test_slam_ring()
 	_test_plan_and_copy()
+	await _test_king()
 	await _test_live()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -146,6 +147,19 @@ func _test_wipe() -> void:
 	_check(r.restarts == 1 and r.stage == 1 and not a.fallen and a.hearts == 1 and a.max_hearts == 3 and a.pos == Vector3.ZERO,
 			"a wipe restarts the whole fight from the tee with the hearts the party began with")
 	_check(r.alive_enemies() == 2 and r.cup_sealed() and r.phase == CombatRules.PHASE_PLAYER, "guards back up, cup sealed again")
+	# On the victory lane after he falls, a wipe is a loss too (Casey).
+	var lane := _fight([{"id": 1, "name": "A", "hearts": 1}])
+	lane.plan.lane_cup = Vector3(0, 0, -20)
+	lane.stage = 3
+	lane.cup = C3
+	lane.knock(12)
+	lane.shot_done(1, lane.round, C3, true)
+	_check(lane.defeated and lane.stage == BossFight.LANE and not lane.is_finished(), "he falls: on to the lane cup")
+	_next(lane)
+	lane.shot_done(1, lane.round, lane.player(1).pos, false, 1)   # off the edge: last heart
+	_next(lane)
+	_check(lane.restarts == 1 and lane.stage == 1 and not lane.defeated and lane.player(1).strokes == 0,
+			"falling on the lane restarts the whole fight, strokes from 0")
 
 
 func _test_gale_cover() -> void:
@@ -216,6 +230,32 @@ func _test_plan_and_copy() -> void:
 			"the co-op copy is a BossFight with the phase and plan")
 
 
+func _test_king() -> void:
+	var k := MoundKing.make()
+	root.add_child(k)
+	await process_frame
+	var meshes := k.find_children("*", "MeshInstance3D", true, false)
+	_check(meshes.size() <= 4, "the Mound-King is %d draw calls (plinth, throne, figure, crown)" % meshes.size())
+	var fig := k.get_node("Tipper/Figure") as MeshInstance3D
+	var seated := k.figure_height()
+	k.show_state(MoundKing.RAISED, true, 0)
+	_check((fig.material_override as StandardMaterial3D).albedo_texture == MoundKing.texture("standing_raised")
+			and seated > 2.8 and seated < 3.6 and k.figure_height() > 3.8,
+			"seated %.1f m, standing %.1f m; the staff-raised board shows" % [seated, k.figure_height()])
+	k.show_state(MoundKing.FORWARD, true, 1)
+	var crown := k.get_node("Tipper/Crown") as MeshInstance3D
+	for i in 4:
+		await process_frame
+	_check((crown.material_override as StandardMaterial3D).albedo_texture == MoundKing.texture("crown_1")
+			and absf((k.get_node("Tipper") as Node3D).rotation.x) > 0.01, "a hit cracks the crown and jolts him back")
+	k.topple()
+	await create_timer(1.6).timeout
+	_check(k.fallen and not (k.get_node("Tipper") as Node3D).visible, "defeated: he topples back and crumbles")
+	k.stand_up()
+	_check(not k.fallen and (k.get_node("Tipper") as Node3D).visible, "and stands again if the fight starts over")
+	k.queue_free()
+
+
 func _test_live() -> void:
 	var game: Node = load("res://main.tscn").instantiate()
 	game.hole_data = HoleData.load_json("res://holes/boss_test.json")
@@ -242,6 +282,15 @@ func _test_live() -> void:
 			zone = z
 	_check(zone != null, "the sword sweep is drawn on the floor")
 	_check(game.glance_text().contains("phase 1 of 3"), "the HUD shows the boss pips and phase")
+	var king := cp.boss_board
+	_check(king != null and king.pose == MoundKing.RAISED and not king.standing,
+			"the Mound-King sits on his throne, staff raised while his sweep is marked")
+	var d := cp.rules.to_dict()
+	d.phase = CombatRules.PHASE_ENEMY
+	d.marks = []
+	cp._sync_king(CombatRules.from_dict(d) as BossFight, cp.rules)
+	_check(king.pose == MoundKing.FORWARD, "and points it forward when the attack fires")
+	cp._sync_king(cp.rules as BossFight, null)
 	for e in b.live_guards():
 		cp.referee.rules.knock(e.id)
 		(cp.cutouts[e.id] as Cutout).knock_down()
@@ -267,5 +316,6 @@ func _test_live() -> void:
 		if b.is_live(e) and (cp.cutouts[e.id] as Cutout).visible:
 			caster_up = true
 	_check(caster_up and game.ball.cups.is_empty() and game.can_putt(), "phase 2's guards stand and its cup is sealed")
+	_check(king.cracks == 1, "his crown has one crack")
 	game.queue_free()
 	await process_frame

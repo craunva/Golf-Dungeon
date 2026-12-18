@@ -50,6 +50,8 @@ var pickups := {}
 ## Sealed holes: the rune seals over the cups (HoleBuilder._build_seal).
 ## While enemies stand the ball's cup list is empty, so it never drops in.
 var seals: Array = []
+## Boss holes: the Mound-King's cutout (HoleBuilder), or null.
+var boss_board: MoundKing
 ## Seconds the seal takes to break open.
 const SEAL_OPEN_TIME := 0.7
 var _sealed := false
@@ -370,6 +372,26 @@ func _set_sealed(on: bool, animate: bool) -> void:
 		_float_text(seal.global_position + Vector3(0, 0.4, 0), "The seal breaks!", HoleBuilder.SEAL_COLOR)
 
 
+## The Mound-King's boards follow the fight: seated in phases 1-2, standing
+## in 3; staff raised while his attack is marked, pointed forward while it
+## fires; a crown crack and a jolt per hit; he topples when defeated.
+func _sync_king(b: BossFight, prev: CombatRules) -> void:
+	if not is_instance_valid(boss_board):
+		return
+	var marked := func(r: CombatRules) -> bool:
+		return r != null and r.marks.any(func(m): return int(m.get("enemy", 0)) == BossFight.BOSS_ID)
+	var pose := MoundKing.IDLE
+	if b.phase == CombatRules.PHASE_PLAYER and marked.call(b):
+		pose = MoundKing.RAISED
+	elif b.phase == CombatRules.PHASE_ENEMY and (marked.call(prev) or boss_board.pose == MoundKing.FORWARD):
+		pose = MoundKing.FORWARD
+	if not b.defeated and boss_board.fallen:
+		boss_board.stand_up()   # the fight started over
+	boss_board.show_state(pose, b.stage >= BossFight.STAGES, b.hits_landed)
+	if b.defeated:
+		boss_board.topple()
+
+
 ## Boss holes: which of the hole's cups is this phase's (-1: none).
 func _boss_cup_index() -> int:
 	var b := rules as BossFight
@@ -384,10 +406,11 @@ func _boss_cup_index() -> int:
 ## Boss holes: guards of other phases put away, the cup of this phase
 ## opened, and our ball out of the cup onto the rune step when a hit lands
 ## (or back on the tee when the fight starts over).
-func _sync_boss() -> void:
+func _sync_boss(prev: CombatRules = null) -> void:
 	var b := rules as BossFight
 	if b == null:
 		return
+	_sync_king(b, prev)
 	var restarted := _boss_restarts >= 0 and b.restarts != _boss_restarts
 	var staged := _boss_stage >= 0 and b.stage != _boss_stage
 	if restarted:
@@ -558,7 +581,7 @@ func apply_state(d: Dictionary) -> void:
 		return
 	_version = r.version
 	_sync_enemies()
-	_sync_boss()
+	_sync_boss(prev)
 	var new_phase := r.phase != _phase
 	var fired := r.phase == CombatRules.PHASE_ENEMY or (r.phase == CombatRules.PHASE_FINISHED \
 			and prev != null and prev.phase == CombatRules.PHASE_PLAYER and not r.hits.is_empty())

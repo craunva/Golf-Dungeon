@@ -559,12 +559,27 @@ static func _shapes(enemy_kind: String) -> Array:
 	]
 
 
-static func _paint(img: Image, s: Dictionary, grow: float, col: Color) -> void:
+## Paints shape `s` ("ellipse" c r, "rect" a b, "trap" y0 y1 cx w0 w1 (half
+## widths), "line" a b w) on `img` at `k` pixels per grid unit, grown by `grow`.
+static func _paint(img: Image, s: Dictionary, grow: float, col: Color, k := float(PAINT_SCALE)) -> void:
 	var w := img.get_width()
 	var h := img.get_height()
-	var k := float(PAINT_SCALE)
 	grow *= k
 	match s.t:
+		"line":
+			var a: Vector2 = s.a * k
+			var b: Vector2 = s.b * k
+			var half: float = float(s.w) * k / 2 + grow
+			var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2(half, half)
+			var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2(half, half)
+			var ab := b - a
+			var len2 := maxf(ab.length_squared(), 1e-6)
+			for y in range(maxi(0, int(lo.y)), mini(h, int(hi.y) + 1)):
+				for x in range(maxi(0, int(lo.x)), mini(w, int(hi.x) + 1)):
+					var p := Vector2(x + 0.5, y + 0.5)
+					var t := clampf((p - a).dot(ab) / len2, 0.0, 1.0)
+					if p.distance_squared_to(a + ab * t) <= half * half:
+						img.set_pixel(x, y, col)
 		"ellipse":
 			var c: Vector2 = s.c * k
 			var r: Vector2 = s.r * k + Vector2(grow, grow)

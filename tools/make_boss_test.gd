@@ -130,6 +130,36 @@ func _shots(h: HoleData, out: String) -> void:
 	main.add_child(gale)
 	await _wait(0.3)
 	await _shot(out + "gale_low.png")
+	gale.queue_free()
+	# The Mound-King's boards, from in front.
+	var king: MoundKing = cp.boss_board
+	cp.set_process(false)
+	cp.set_physics_process(false)
+	var t0 := Time.get_ticks_msec()
+	for key in ["seated_idle", "seated_raised", "seated_forward", "standing_idle", "standing_raised", "standing_forward",
+			"throne", "crown_0", "crown_1", "crown_2", "crown_3"]:
+		MoundKing.texture(key)
+	print("boss boards ready in %d ms" % (Time.get_ticks_msec() - t0))
+	t0 = Time.get_ticks_msec()
+	MoundKing.paint("standing_raised")
+	print("one standing board paints in %d ms" % (Time.get_ticks_msec() - t0))
+	cam.look_at_from_position(THRONE + Vector3(0, 2.2, 7.5), THRONE + Vector3(0, 1.9, 0), Vector3.UP)
+	var n := 0
+	for st in [false, true]:
+		for pose in MoundKing.POSES:
+			king.show_state(pose, st, n % 4)
+			await _wait(0.8)
+			await _shot("%sking_%s_%s_c%d.png" % [out, "standing" if st else "seated", pose, n % 4])
+			n += 1
+	king.show_state(MoundKing.IDLE, true, 3)
+	king.topple()
+	await _wait(0.5)
+	await _shot(out + "king_toppling.png")
+	cam.look_at_from_position(Vector3(4.5, 2.0, -6.0), THRONE + Vector3(0, 1.6, 0), Vector3.UP)
+	king.stand_up()
+	king.show_state(MoundKing.RAISED, false, 1)
+	await _wait(0.8)
+	await _shot(out + "king_field.png")
 
 
 func _wait(t: float) -> void:

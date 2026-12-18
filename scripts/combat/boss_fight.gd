@@ -13,8 +13,9 @@ extends CombatRules
 ## next phase from there. Strokes carry through the whole fight; there is no
 ## par and no stroke limit. After the third hit the boss is `defeated`; if
 ## the hole has a lane cup (stage 4, the victory lane) the golfers play on to
-## it with no attacks, else the hole is finished. A wipe (every golfer down)
-## restarts the whole fight with the hearts the party had when the hole began.
+## it with no attacks, else the hole is finished. A wipe (every golfer down,
+## on the lane too) restarts the whole fight with the hearts the party had
+## when the hole began; strokes start over (Casey, 2026-12-18).
 ##
 ## The boss's own attacks, marked in the players' turn and fired in the
 ## enemy phase on resting balls like every other zone:
@@ -249,9 +250,8 @@ func _check_finish() -> void:
 	if alive.is_empty():
 		if players.all(func(p): return p.gone):
 			_finish()
-		elif stage == LANE:
-			_finish()   # the boss is already beaten: no fight to restart
 		elif not _wipe_pending:
+			# Also on the victory lane: falling there counts as losing (Casey, 2026-12-18).
 			_wipe_pending = true
 			news.append("Everyone is down: the Mound-King laughs, and the fight starts over")
 		return
@@ -301,6 +301,7 @@ func _restart_fight() -> void:
 	stage_round = 1
 	slams = 0
 	hits_landed = 0
+	defeated = false
 	cup = stage_cup(1)
 	for p in players:
 		if p.gone:
@@ -314,7 +315,7 @@ func _restart_fight() -> void:
 		p.pos = tee
 		p.shot = false
 		p.safe = false
-		p.strokes = 0   # GUESS: a fresh attempt starts its count again
+		p.strokes = 0   # a fresh attempt starts its count again (Casey)
 		p.lost = 0
 	for e in enemies:
 		if not e.get("absent", false):

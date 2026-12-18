@@ -360,6 +360,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var lights := 0
 	var enemies := {}   # object index -> Cutout
 	var pickups := {}   # object index -> Pickup
+	var boss: MoundKing = null
 	for oi in data.objects.size():
 		var o: Dictionary = data.objects[oi]
 		var params: Dictionary = o.get("params", {})
@@ -472,8 +473,15 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				pass   # a round floor edge: it cuts the small floor (Sculpt)
 			"pipe":
 				pass   # mouth built with the cups, exit hood below
-			"boss", "rune_step", "gather_ring":
-				pass   # boss hole markers (BossFight); the boss cutout comes later
+			"boss":
+				# The Mound-King on his throne (MoundKing), facing the field.
+				var king := MoundKing.make()
+				king.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+				king.set_meta("no_merge", true)
+				root.add_child(king)
+				boss = king
+			"rune_step", "gather_ring":
+				pass   # boss hole markers (BossFight)
 			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone":
 				# Cardboard cutout enemies: fixed where they stand, facing the
 				# way they were turned (the picture faces local +Z).
@@ -515,7 +523,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "seals": seals}
+	return {"root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "seals": seals, "boss": boss}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
