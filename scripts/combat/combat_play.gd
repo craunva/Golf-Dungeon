@@ -97,6 +97,16 @@ var _static_world := -1
 ## Patches only follow the floor, which never moves.
 var _mark_protos := {}
 var _countdown_shown := -1
+## The HUD's "s left" second last shown, so the countdown ticks.
+var _timer_shown := -1
+## Casey (2026-12-18): a desktop golfer who is the last to putt may be off
+## walking, so their timer is announced as it starts (a cue and a banner that
+## says how to get back) and again, stronger, at HURRY_AT seconds left.
+## 0 none yet, 1 the start cue, 2 the hurry cue; reset when the timer goes.
+const HURRY_AT := 10.0
+const TURN_BANNER_TIME := 4.0
+var _cue_stage := 0
+var _cue_key := ""
 ## Boss holes (BossFight): the phase and restart count last shown.
 var _boss_stage := -1
 var _boss_restarts := -1
@@ -487,6 +497,11 @@ func _process(delta: float) -> void:
 		game._refresh_hud()   # the next-hole countdown
 	if timer_left > 0.0:
 		timer_left = maxf(0.0, timer_left - delta)
+	var secs := ceili(timer_left) if timer_left >= 0.0 and timer_id != 0 else -1
+	if secs != _timer_shown:
+		_timer_shown = secs
+		game._refresh_hud()   # the last golfer's countdown
+	_turn_cues()
 	if not arrived_sent and rules != null and game.player_near_ball():
 		arrived_sent = true
 		if session:
@@ -596,6 +611,36 @@ func _on_players_changed() -> void:
 
 
 # ---------------------------------------------------------------- state
+
+## The last-golfer timer is ours: cue it at the start and at HURRY_AT left,
+## with a banner that says how to get back to the ball while walking.
+## Desktop only (VR shows the countdown on its HUD over the cup as before).
+func _turn_cues() -> void:
+	var mine := timer_id != 0 and timer_id == my_id() and timer_left >= 0.0 and rules != null
+	if not mine:
+		_cue_stage = 0
+		_cue_key = ""
+		return
+	var key := "%d:%s" % [timer_id, timer_walk]
+	if key != _cue_key:
+		_cue_key = key
+		_cue_stage = 0
+	if game.is_vr or not game.player or not game.player.has_method("show_alert"):
+		return
+	var walking: bool = game.player.has_method("is_walking") and game.player.is_walking()
+	var back := "   Tab: back to your ball" if walking else ""
+	var what := "Walk to your ball" if timer_walk else "Your stroke"
+	if _cue_stage < 2 and timer_left <= HURRY_AT and timer_left > 0.0:
+		_cue_stage = 2
+		CombatSound.play_flat(game, "hurry")
+	elif _cue_stage == 0:
+		_cue_stage = 1
+		CombatSound.play_flat(game, "turn")
+		game.player.show_alert("%s: %d s%s" % [what, ceili(timer_left), back], TURN_BANNER_TIME, false)
+	if _cue_stage == 2:
+		# Stays up, ticking, to the end.
+		game.player.show_alert("%s: %d s left!%s" % [what, ceili(timer_left), back], 0.2, true)
+
 
 ## New state from the referee.
 func apply_state(d: Dictionary) -> void:

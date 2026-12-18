@@ -35,6 +35,7 @@ func _run() -> void:
 	await _test_free_walk()
 	await _test_walk_after_putt()
 	await _test_follow_then_walk()
+	await _test_turn_warning()
 	await _test_follow()
 	await _test_slowmo()
 	await _test_options()
@@ -330,6 +331,46 @@ func _test_crouch() -> void:
 ## Free walking (2026-12-03): Tab leaves the ball and walks from the camera,
 ## WASD moves along the view and keeps to floors, right-drag looks, no
 ## putting while walking, Tab or a click goes back to the ball.
+## Casey (2026-12-18): the last golfer's 30 s timer is announced as it
+## starts, walking or at the ball, with a cue and (walking) how to get back,
+## and again more strongly at 10 s left.
+func _test_turn_warning() -> void:
+	var main := await _fresh_main(false)
+	var dp: Node = main.player
+	var cp: CombatPlay = main.combat
+	_check(cp != null, "combat runs on the hole")
+	if cp == null:
+		await _free(main)
+		return
+	dp.start_walk()
+	await _frames(3)
+	CombatSound.last_played = ""
+	cp.timer_id = cp.my_id()
+	cp.timer_walk = false
+	cp.timer_left = 30.0
+	await _frames(3)
+	_check(dp.alert_text().contains("30 s") and dp.alert_text().contains("Tab"), "the timer is announced the moment it starts, with the way back (%s)" % dp.alert_text())
+	_check(CombatSound.last_played == "turn", "with a sound cue while walking")
+	_check(cp.status_text(false).contains("30 s left"), "and the HUD counts it down")
+	cp.timer_left = 9.6
+	await _frames(3)
+	_check(CombatSound.last_played == "hurry" and dp.alert_text().contains("10 s left") and dp.alert_text().contains("Tab"), "a stronger cue at 10 s left (%s)" % dp.alert_text())
+	_check(cp.status_text(false).contains("10 s left"), "the HUD's countdown ticks")
+	cp.timer_left = -1.0
+	cp.timer_id = 0
+	await _frames(3)
+	dp.end_walk()
+	await _frames(30)
+	CombatSound.last_played = ""
+	cp.timer_id = cp.my_id()
+	cp.timer_left = 30.0
+	await _frames(3)
+	_check(dp.alert_text().contains("30 s") and not dp.alert_text().contains("Tab") and CombatSound.last_played == "turn", "at the ball it is announced too, without the way back (%s)" % dp.alert_text())
+	cp.timer_id = 0
+	cp.timer_left = -1.0
+	await _free(main)
+
+
 ## Casey (2026-12-18): the default follow cam watches the roll while the
 ## ghost waits where we putted from; when the ball stops we walk from there,
 ## mouse locked, not taken to the ball; Tab still goes back to it.

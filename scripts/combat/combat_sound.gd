@@ -6,10 +6,12 @@ extends RefCounted
 ##   hit:   a dull thud with a falling tone when a zone takes a heart
 ##   knock: a cardboard flap and slap when a cutout tips over
 ##   heal:  two soft tones stepping up, when a heal spot or item heals
+##   turn:  two bright tones stepping up: you are the last to putt (timer on)
+##   hurry: three quick higher pings: 10 s left on that timer
 ## Each is made once and shared.
 
 const MIX_RATE := 44100
-const NAMES := ["mark", "hit", "knock", "heal"]
+const NAMES := ["mark", "hit", "knock", "heal", "turn", "hurry"]
 
 static var _streams := {}
 ## The last cue played, and every cue so far (tests).
@@ -32,6 +34,13 @@ static func stream(which: String) -> AudioStreamWAV:
 			"heal":
 				# A soft fourth stepping up, like a warm breath.
 				_streams[which] = _make(0.42, [[330.0, 330.0, 0.5, 0.16, 0.02], [440.0, 446.0, 0.45, 0.2, 0.12]], 0.05, 600.0, 0.03, [0.0])
+			"turn":
+				# A clear fifth stepping up, brighter than the others so it
+				# cuts through: your stroke, and the clock is running.
+				_streams[which] = _make(0.48, [[523.0, 523.0, 0.55, 0.14, 0.01], [784.0, 784.0, 0.55, 0.18, 0.01, 0.14]], 0.0, 2000.0, 0.03, [0.0])
+			"hurry":
+				# Three quick high pings.
+				_streams[which] = _make(0.48, [[880.0, 880.0, 0.5, 0.06, 0.004], [880.0, 880.0, 0.5, 0.06, 0.004, 0.15], [1047.0, 1047.0, 0.6, 0.07, 0.004, 0.3]], 0.0, 2500.0, 0.03, [0.0])
 	return _streams[which]
 
 
@@ -56,7 +65,25 @@ static func play(parent: Node, pos: Vector3, which: String, volume_db := -4.0) -
 		played.remove_at(0)
 
 
-## Partials [[hz from, hz to, gain, decay s, attack s]] (the pitch slides over
+## Plays a cue without a place (the HUD's warnings), on the UI bus.
+static func play_flat(parent: Node, which: String, volume_db := -2.0) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	GameSound.ensure_buses()
+	var p := AudioStreamPlayer.new()
+	p.stream = stream(which)
+	p.volume_db = volume_db
+	p.bus = "UI"
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	last_played = which
+	played.append(which)
+	if played.size() > 32:
+		played.remove_at(0)
+
+
+## Partials [[hz from, hz to, gain, decay s, attack s, (start s)]] (the pitch slides over
 ## the sound) under low-passed noise bursts starting at `bursts` (s), each
 ## `noise` gain with `noise_tau` decay through a two-pole low-pass at
 ## `cutoff`. Normalised, 16-bit mono.
@@ -80,7 +107,8 @@ static func _make(length: float, partials: Array, noise: float, cutoff: float, n
 			var pr: Array = partials[j]
 			var hz := lerpf(pr[0], pr[1], t / length)
 			phases[j] += TAU * hz / MIX_RATE
-			var env := minf(1.0, t / maxf(pr[4], 1e-4)) * exp(-maxf(0.0, t - pr[4]) / pr[3])
+			var tl := t - (float(pr[5]) if pr.size() > 5 else 0.0)   # optional late start
+			var env := 0.0 if tl < 0.0 else minf(1.0, tl / maxf(pr[4], 1e-4)) * exp(-maxf(0.0, tl - pr[4]) / pr[3])
 			v += sin(phases[j]) * pr[2] * env
 		lp1 += (rng.randf_range(-1.0, 1.0) - lp1) * k
 		lp2 += (lp1 - lp2) * k

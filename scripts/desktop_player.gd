@@ -202,6 +202,9 @@ var _walk_yaw := 0.0
 var _walk_pitch := 0.0
 var _walk_look := false           # right button held: looking around
 var _walk_hint: Label
+## A banner near the top for things you must not miss (your turn timer).
+var _alert: Label
+var _alert_t := 0.0
 var _walk_hint_t := 0.0
 ## Eye height while walking. The hub raises it to standing height (a room is
 ## read from head height; a green from low down).
@@ -301,6 +304,18 @@ func _ready() -> void:
 	_walk_hint.visible = false
 	_walk_hint.add_to_group(CaptureKit.GROUP_DEV)   # clean capture mode fades it out
 	layer.add_child(_walk_hint)
+	_alert = UIStyle.label("", 28, Color(1.0, 0.85, 0.35))
+	_alert.anchor_left = 0.5
+	_alert.anchor_right = 0.5
+	_alert.offset_left = -420
+	_alert.offset_right = 420
+	_alert.offset_top = 70
+	_alert.offset_bottom = 110
+	_alert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alert.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.03))
+	_alert.add_theme_constant_override("outline_size", 8)
+	_alert.visible = false
+	layer.add_child(_alert)
 	_build_options(layer)
 
 	game.stroke_taken.connect(_on_putt)
@@ -377,6 +392,19 @@ const GHOST_STANCE := 0.85
 ## Where this player's ghost body stands for others (and for the follow cam):
 ## walking, at the walker (first person, so our own is hidden); at the ball,
 ## beside the ball line on the golfer's side, facing the ball.
+## Shows `text` in the banner for `seconds`; `urgent` makes it red.
+func show_alert(text: String, seconds: float, urgent := false) -> void:
+	_alert.text = text
+	_alert.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if urgent else Color(1.0, 0.85, 0.35))
+	_alert_t = maxf(_alert_t, seconds) if _alert.visible else seconds
+	_alert.visible = true
+
+
+## The banner's text while it is up, else "" (tests).
+func alert_text() -> String:
+	return _alert.text if _alert and _alert.visible else ""
+
+
 func avatar_pose() -> Dictionary:
 	if is_walking():
 		return {"pos": _walker, "yaw": _walk_yaw, "first_person": true}
@@ -685,6 +713,8 @@ func _process(delta: float) -> void:
 		step_walk(move, Input.is_key_pressed(KEY_SHIFT), delta)
 		_walk_hint_t -= delta
 	_walk_hint.visible = walking and _walk_hint_t > 0.0
+	_alert_t -= delta
+	_alert.visible = _alert_t > 0.0
 	_update_mouse_capture()
 	if not swing_active and not options.visible and not walking:
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
