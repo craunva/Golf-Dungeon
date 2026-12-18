@@ -208,6 +208,9 @@ var _opt_wobble: Button
 var _opt_aim: Button
 var _opt_kick: Button
 var _opt_ball: Button
+## Volume sliders by bus (GameSound): label shown beside each.
+const VOLUME_BUSES := {"Master": "Volume", "SFX": "Effects"}
+var _opt_volumes := {}
 var _opt_trail: Button
 var _opt_last: Label
 
@@ -1094,12 +1097,12 @@ func _build_options(layer: CanvasLayer) -> void:
 	options.offset_left = -230
 	options.offset_right = 230
 	# Clear of the HUD text in the top left, and fits a 648 px tall window.
-	options.offset_top = -260
+	options.offset_top = -280
 	options.offset_bottom = 320
 	options.visible = false
 	layer.add_child(options)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 4)   # 4, not 10: the volume row has to fit a 648 px window
 	options.add_child(box)
 	box.add_child(UIStyle.label("Putting options", 26, UIStyle.GOLD))
 	_opt_stroke = UIStyle.button("")
@@ -1134,6 +1137,21 @@ func _build_options(layer: CanvasLayer) -> void:
 	_opt_ball = UIStyle.button("")
 	_opt_ball.pressed.connect(func(): set_ball_style(BallLook.style + 1))
 	box.add_child(_opt_ball)
+	# Sound: overall and effects volume on one row (saved in [audio]).
+	var vol_row := HBoxContainer.new()
+	vol_row.add_theme_constant_override("separation", 8)
+	box.add_child(vol_row)
+	for bus in VOLUME_BUSES:
+		vol_row.add_child(UIStyle.label(VOLUME_BUSES[bus], 18))
+		var sl := HSlider.new()
+		sl.min_value = 0.0
+		sl.max_value = 1.0
+		sl.step = 0.05
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.custom_minimum_size = Vector2(0, 28)
+		sl.value_changed.connect(func(v: float): GameSound.set_volume(bus, v))
+		vol_row.add_child(sl)
+		_opt_volumes[bus] = sl
 	_opt_last = UIStyle.label("", 16, UIStyle.MUTED, true)
 	box.add_child(_opt_last)
 	var close := UIStyle.button("Close (O)")
@@ -1157,6 +1175,9 @@ func _refresh_options() -> void:
 	_opt_kick.text = "Camera kick on hard hits: " + ("on" if camera_kick else "off")
 	_opt_trail.text = "Ball trail: " + ("on" if BallTrail.enabled else "off")
 	_opt_ball.text = "Ball: %s  (%d of %d)" % [BallLook.style_name(), BallLook.style + 1, BallLook.STYLES.size()]
+	GameSound.ensure_buses()
+	for bus in _opt_volumes:
+		(_opt_volumes[bus] as HSlider).set_value_no_signal(GameSound.volume(bus))
 	if last_swing.has("head"):
 		var t: float = last_swing.get("turn", 0.0)
 		var face := "face square" if absf(t) < 0.05 else "face %.1f° %s" % [absf(t), "closed (left)" if t > 0.0 else "open (right)"]

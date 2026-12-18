@@ -44,6 +44,8 @@ static func play(parent: Node, pos: Vector3, which: String, volume_db := -4.0) -
 	p.volume_db = volume_db
 	p.pitch_scale = randf_range(0.97, 1.03)
 	p.unit_size = 4.0
+	p.bus = "SFX"
+	GameSound.ensure_buses()
 	parent.add_child(p)
 	p.global_position = pos
 	p.finished.connect(p.queue_free)

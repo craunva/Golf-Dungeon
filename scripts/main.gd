@@ -31,6 +31,8 @@ var strokes := 0
 var is_holed := false
 var is_vr := false
 var player: Node
+## Seconds from the cup rattle to the hole-finished stinger.
+const HOLED_STINGER_DELAY := 0.55
 ## What the last hit sounded like (PuttSound.params), for tests.
 var last_putt_sound := {}
 ## The hole's rules: hearts, rounds and its enemies (CombatPlay). Every hole
@@ -105,6 +107,7 @@ func _ready() -> void:
 	ball.fell_out.connect(_on_ball_fell_out)
 	ball.got_stuck.connect(_on_ball_stuck)
 	ball.add_child(BallTrail.new())
+	GameSound.attach(ball, self)
 
 	is_vr = _try_start_xr()
 	if is_vr:
@@ -366,8 +369,21 @@ func _on_cup_body_entered(body: Node, index := 0) -> void:
 	if combat:
 		combat.on_holed()
 	is_holed = true
+	_holed_sounds()
 	holed.emit(strokes)
 	_refresh_hud()
+
+
+## The ball rattles into the cup, then a short stinger by the score
+## (practice holes in the hub get no stinger).
+func _holed_sounds() -> void:
+	GameSound.play(self, ball.global_position, "cup", -3.0)
+	if hole == null or practice:
+		return
+	var which := GameSound.stinger_for(strokes, hole.par)
+	get_tree().create_timer(HOLED_STINGER_DELAY).timeout.connect(func():
+		if is_inside_tree():
+			GameSound.play_flat(self, which, -4.0))
 
 
 func _on_ball_fell_out() -> void:

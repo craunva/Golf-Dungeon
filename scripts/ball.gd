@@ -12,12 +12,21 @@ signal lipped_out
 ## BallPhysics.STUCK_TIME and was put back where it was hit from. The stroke
 ## does not count; came_to_rest follows.
 signal got_stuck
+## The ball bounced off a wall, rail or other upright surface; `speed` is
+## about how fast it was going into it (m/s). Sounds only (GameSound).
+signal bounced(speed: float)
+## The ball came down onto the floor after a flight (a hop off a kicker, a
+## drop); `speed` is how fast it hit (m/s). Sounds only.
+signal landed(speed: float)
 
 const RADIUS := HoleBuilder.BALL_RADIUS
 const MAX_PUTT_SPEED := BallPhysics.MAX_PUTT_SPEED
 const REST_SPEED := 0.03             # below this the ball counts as stopped
 const REST_TIME := BallPhysics.REST_TIME   # for this long
 const SOLID_MASK := 1                # floors, rails and blocks
+## Sideways velocity change in one step (m/s) that counts as a bounce for
+## sounds (a 0.2 m/s tap into a wall changes it by about 0.33).
+const BOUNCE_SOUND_DV := 0.3
 ## Rolling resistance as a constant deceleration (m/s^2). Lower = faster green.
 ## Default and the other ball numbers live in ball_physics.gd.
 @export var roll_resistance := BallPhysics.ROLL_DECEL
@@ -48,6 +57,9 @@ var _lip_turn := 0.0
 var _rattled := false
 var _was_grounded := false
 var _last_velocity := Vector3.ZERO
+## Velocity as this script last left it, for spotting bounces (sounds only;
+## kept apart from _last_velocity so the physics never sees it).
+var _sound_velocity := Vector3.ZERO
 var _air_frames := 0
 var _last_ground_normal := Vector3.UP
 var _last_safe_position := Vector3.ZERO
@@ -143,6 +155,7 @@ func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void
 	linear_velocity = dir.normalized() * clampf(speed, 0.0, max_speed)
 	# Start it already rolling (not skidding) so friction does not eat the putt.
 	angular_velocity = Vector3.UP.cross(linear_velocity) / RADIUS
+	_sound_velocity = linear_velocity
 
 
 ## True while the ball has been off the floor for a few steps (a jump or a fall).
@@ -161,6 +174,7 @@ func wake() -> void:
 	_slow_time = 0.0
 	_from_putt = false
 	_wake_spot = global_position - Vector3(0, RADIUS, 0)
+	_sound_velocity = Vector3.ZERO
 	_stuck_anchor = global_position
 	_stuck_time = 0.0
 
@@ -180,6 +194,7 @@ func place(pos: Vector3) -> void:
 	visible = true
 	_was_grounded = false
 	_last_velocity = Vector3.ZERO
+	_sound_velocity = Vector3.ZERO
 	collision_mask = SOLID_MASK
 	_last_safe_position = pos
 	at_rest = true
@@ -241,6 +256,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if _cup_mode == CupMode.NONE and _check_stuck(delta):
 		return
+	_spot_bounce()
 	_update_cup()
 	if (_cup_mode == CupMode.DROP or _cup_mode == CupMode.RATTLE) and _cup in _mouths and global_position.y < pipe_hide_y(_cup):
 		_enter_pipe()
@@ -279,6 +295,7 @@ func _physics_process(delta: float) -> void:
 		# just stopped the fall (then last step's speed tells how hard).
 		var into := maxf(-v.dot(ln), -_last_velocity.dot(ln))
 		if into > BallPhysics.LANDING_MIN_SPEED:
+			landed.emit(into)
 			v += ln * (into * BallPhysics.LANDING_BOUNCE - v.dot(ln))
 			linear_velocity = v
 			ground = {}   # it is in the air again
@@ -344,6 +361,20 @@ func _physics_process(delta: float) -> void:
 	else:
 		_slow_time = 0.0
 	_last_velocity = linear_velocity
+	_sound_velocity = linear_velocity
+
+
+## A sudden sideways change of velocity since this script last set it is the
+## engine bouncing the ball off something upright (a wall, rail, post or
+## moving part). Rolling onto a ramp or landing changes it mostly upward,
+## and rubbing along a wall barely at all, so neither counts. Sounds only.
+func _spot_bounce() -> void:
+	if _cup_mode != CupMode.NONE:
+		return
+	var dv := linear_velocity - _sound_velocity
+	var side := Vector2(dv.x, dv.z).length()
+	if side > BOUNCE_SOUND_DV and absf(dv.y) < side * 0.5:
+		bounced.emit(side / (1.0 + BallPhysics.WALL_BOUNCE))
 
 
 ## A moving ball that has stayed within STUCK_RADIUS of one spot for
@@ -598,5 +629,6 @@ func _carry_through_pipe(delta: float) -> void:
 	_was_grounded = true
 	_air_frames = 0
 	_last_velocity = linear_velocity
+	_sound_velocity = linear_velocity
 	_slow_time = 0.0
 

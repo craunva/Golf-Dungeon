@@ -1,0 +1,144 @@
+"""Cuts the game's sound effects out of the Sonniss GDC bundles.
+
+Run on Casey's PC (plain Python 3, no packages):
+    python -I tools/make_sfx.py [--src C:/Games/Sounds] [--out audio/sfx]
+
+Each entry below takes a stretch of one bundle file, mixes it to mono,
+resamples it to 48 kHz, fades its ends, normalises the peak and writes a
+16-bit WAV. audio/CREDITS.md lists the same sources. Rerunning overwrites
+the WAVs in audio/sfx.
+"""
+import argparse, array, math, os, struct, sys
+
+B24 = "Sonniss.com - GDC 2024 - Game Audio Bundle"
+B26 = "Sonniss.com-GDC2026-GameAudioBundle"
+
+# name: (bundle, path in bundle, start s, end s, fade-out s, peak dBFS)
+CUTS = {
+    # Putter: wooden chess pieces knocking, three separate knocks.
+    "putt_1": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Chess, Contact, King Takes_UberDuo_Game.wav", 0.080, 0.330, 0.12, -1.0),
+    "putt_2": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Chess, Contact, King Takes_UberDuo_Game.wav", 0.900, 1.130, 0.10, -1.0),
+    "putt_3": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Chess, Contact, King Takes_UberDuo_Game.wav", 1.985, 2.230, 0.12, -1.0),
+    # Wall / rail: single stone knocks.
+    "wall_1": (B24, "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_015.wav", 0.000, 0.105, 0.05, -1.0),
+    "wall_2": (B24, "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_015.wav", 0.262, 0.335, 0.035, -1.0),
+    "wall_3": (B24, "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_041.wav", 0.326, 0.388, 0.03, -1.0),
+    "wall_4": (B24, "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_041.wav", 0.000, 0.105, 0.05, -1.0),
+    # Landing after a hop: a wood drop and a small rock tick.
+    "land_1": (B24, "InMotionAudio - Wood/WOODImpt_Drops20_InMotionAudio_Wood.wav", 0.040, 0.200, 0.08, -1.0),
+    "land_2": (B24, "Sonic Bat - Videogame Foley Essentials Vol. II/SBvfe2_Medium Rock Dropping 011.wav", 0.000, 0.180, 0.10, -1.0),
+    # Cup: a die dropped on a table, bouncing and rattling to a stop.
+    "cup": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Dice, Contact, Die, Roll, On Table_UberDuo_Game.wav", 0.125, 1.450, 0.45, -1.0),
+    # Lip-out: quick rattles.
+    "lip_1": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Dice, Contact, Die, Roll, On Table_UberDuo_Game.wav", 0.125, 0.420, 0.12, -1.0),
+    "lip_2": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Scrabble, Shotgun, Tiles, Drop_UberDuo_Game.wav", 0.180, 0.560, 0.15, -1.0),
+    # Ball off the course (Casey picked this one).
+    "fall": (B26, "Cinematic Sound Design - Ultra Transitions & Impacts/Woosh Sweep Slide Infographics Basic.wav", 0.0, 0.50, 0.12, -1.0),
+    # Hole finished.
+    "stinger_under": (B26, "CB_Sounddesign - Applicable Sounds - Organic UI and Building Games SFX/UIMisc_Kalimba 3 Up_CB Sounddesign_APPlicable Sounds.wav", 0.0, 0.55, 0.15, -1.0),
+    "stinger_par": (B26, "Cinematic Sound Design - Interface & Infographics/Interface Pop High Short.wav", 0.0, 0.65, 0.2, -1.0),
+    "stinger_over": (B26, "Cinematic Sound Design - System & UI Feedback Elements/Interface Deny Low Fat Dark.wav", 0.0, 0.74, 0.2, -1.0),
+}
+
+RATE = 48000
+
+
+def read_wav(path):
+    with open(path, "rb") as f:
+        head = f.read(12)
+        assert head[:4] == b"RIFF" and head[8:12] == b"WAVE", path
+        fmt = None
+        while True:
+            h = f.read(8)
+            if len(h) < 8:
+                raise ValueError("no data chunk: " + path)
+            cid, size = h[:4], struct.unpack("<I", h[4:])[0]
+            if cid == b"fmt ":
+                b = f.read(size)
+                tag, ch, sr, _, _, bits = struct.unpack("<HHIIHH", b[:16])
+                if tag == 0xFFFE:
+                    tag = struct.unpack("<H", b[24:26])[0]
+                fmt = (tag, ch, sr, bits)
+                if size & 1:
+                    f.read(1)
+            elif cid == b"data":
+                return fmt, f.read(size)
+            else:
+                f.seek(size + (size & 1), 1)
+
+
+def mono(fmt, raw, start, end):
+    tag, ch, sr, bits = fmt
+    bps = bits // 8
+    frame = bps * ch
+    a, b = int(start * sr), int(end * sr)
+    raw = raw[a * frame:b * frame]
+    n = len(raw) // frame
+    if tag == 3 and bits == 32:
+        vals = array.array("f"); vals.frombytes(raw[:n * frame])
+    elif bits == 16:
+        vals = array.array("h"); vals.frombytes(raw[:n * frame]); vals = [v / 32768 for v in vals]
+    elif bits == 24:
+        vals = [int.from_bytes(raw[i:i + 3], "little", signed=True) / 8388608 for i in range(0, n * frame, 3)]
+    elif bits == 32:
+        vals = array.array("i"); vals.frombytes(raw[:n * frame]); vals = [v / 2147483648 for v in vals]
+    else:
+        raise ValueError("unsupported format %s" % (fmt,))
+    return [sum(vals[i * ch:(i + 1) * ch]) / ch for i in range(n)], sr
+
+
+def resample(s, sr):
+    if sr == RATE:
+        return s
+    if sr % RATE == 0:
+        k = sr // RATE   # box filter then decimate
+        return [sum(s[i:i + k]) / k for i in range(0, len(s) - k + 1, k)]
+    out, step, i = [], sr / RATE, 0.0
+    while i < len(s) - 1:
+        j = int(i); t = i - j
+        out.append(s[j] * (1 - t) + s[j + 1] * t)
+        i += step
+    return out
+
+
+def shape(s, fade_out, peak_db):
+    n = len(s)
+    fi = int(0.002 * RATE)
+    fo = min(n, int(fade_out * RATE))
+    for i in range(min(fi, n)):
+        s[i] *= i / fi
+    for i in range(fo):
+        s[n - fo + i] *= 0.5 + 0.5 * math.cos(math.pi * i / fo)
+    pk = max(1e-9, max(abs(v) for v in s))
+    g = 10 ** (peak_db / 20) / pk
+    return [max(-1.0, min(1.0, v * g)) for v in s]
+
+
+def write(path, s):
+    data = array.array("h", (int(round(v * 32767)) for v in s)).tobytes()
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE")
+        f.write(b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, RATE, RATE * 2, 2, 16))
+        f.write(b"data" + struct.pack("<I", len(data)) + data)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", default="C:/Games/Sounds")
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "audio", "sfx"))
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    total = 0
+    for name, (bundle, rel, a, b, fo, pk) in CUTS.items():
+        fmt, raw = read_wav(os.path.join(args.src, bundle, rel))
+        s, sr = mono(fmt, raw, a, b)
+        s = shape(resample(s, sr), fo, pk)
+        path = os.path.join(args.out, name + ".wav")
+        write(path, s)
+        total += os.path.getsize(path)
+        print("%-14s %5.2f s" % (name, len(s) / RATE))
+    print("total %.0f KB" % (total / 1024))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

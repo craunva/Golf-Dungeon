@@ -190,6 +190,8 @@ var _menu_score: Label
 var _menu_vignette: Button
 var _menu_trail: Button
 var _menu_ball: Button
+var _menu_volume: Button
+var _menu_effects: Button
 var _menu_continue: Button
 var _menu_reset: Button
 var _menu_leave: Button
@@ -862,7 +864,7 @@ func _show_toast(text: String) -> void:
 # --- In-hole menu ------------------------------------------------------------------
 
 func _build_menu() -> void:
-	menu_panel = VRPanel.create(Vector2(400, 560), 0.6)
+	menu_panel = VRPanel.create(Vector2(400, 630), 0.6)
 	menu_panel.name = "Menu"
 	menu_panel.visible = false
 	# Parked out of reach of the pointer until opened.
@@ -882,6 +884,8 @@ func _build_menu() -> void:
 		["Comfort vignette", toggle_vignette],
 		["Ball trail", toggle_ball_trail],
 		["Ball", next_ball_style],
+		["Volume", func(): GameSound.step_volume("Master"); _refresh_menu()],
+		["Effects", func(): GameSound.step_volume("SFX"); _refresh_menu()],
 		["Swap putter hand", swap_putter_hand],
 		["Leave", func(): close_menu(); game.back_to_menu()],
 	]
@@ -896,6 +900,8 @@ func _build_menu() -> void:
 			"Comfort vignette": _menu_vignette = b
 			"Ball trail": _menu_trail = b
 			"Ball": _menu_ball = b
+			"Volume": _menu_volume = b
+			"Effects": _menu_effects = b
 			"Leave": _menu_leave = b
 	col.add_child(UIStyle.label("Point and pull the trigger.  Stick click closes.", 13, UIStyle.MUTED, true))
 	menu_panel.set_ui(frame)
@@ -908,6 +914,9 @@ func _refresh_menu() -> void:
 	_menu_vignette.text = "Comfort vignette: %s" % ("on" if vignette_enabled else "off")
 	_menu_trail.text = "Ball trail: %s" % ("on" if BallTrail.enabled else "off")
 	_menu_ball.text = "Ball: %s" % BallLook.style_name()
+	GameSound.ensure_buses()
+	_menu_volume.text = "Volume: %d%%" % roundi(GameSound.volume("Master") * 100.0)
+	_menu_effects.text = "Effects volume: %d%%" % roundi(GameSound.volume("SFX") * 100.0)
 	if game and game.get("hole"):
 		_menu_score.text = game.score_text()
 	# Labels depend on the match, which main.gd sets up after this player.
