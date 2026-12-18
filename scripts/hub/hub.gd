@@ -16,7 +16,8 @@ extends "res://scripts/main.gd"
 ##   Practice cup     sinking a putt opens Free play (the flat hole list)
 ##   Guest stone      the multiplayer lobby (its Back comes here)
 ##   Options          a panel: ball, trail, comfort (VR), flat menu, quit
-##   Hearth, challenge board, cosmetics: a line saying what they will be
+##   Cosmetics  your ghost body and ball, picked from live previews
+##   Hearth, challenge board: a line saying what they will be
 ## Runs started here come back here. Desktop: E uses the station you are at; a
 ## click on a sign or keys 1-8 walk there and use it. VR: A at a station.
 ## Everything that leaves the hall goes through `_launch` (tests hook it).
@@ -47,6 +48,7 @@ extends "res://scripts/main.gd"
 
 const Nav := preload("res://scripts/hub/hub_nav.gd")
 const Station := preload("res://scripts/hub/hub_station.gd")
+const Cosmetics := preload("res://scripts/hub/cosmetics_panel.gd")
 const VRP := preload("res://scripts/vr_player.gd")
 const DP := preload("res://scripts/desktop_player.gd")
 
@@ -88,6 +90,7 @@ const MESSAGE_TIME := 5.0
 const PROMPTS := {
 	"map": "open the campaign map",
 	"options": "open the options",
+	"cosmetics": "choose your ghost and ball",
 	"guests": "open the multiplayer lobby",
 	"green": "go to the practice ball",
 }
@@ -95,7 +98,6 @@ const PROMPTS := {
 const NOT_YET := {
 	"hearth": "The ready ring: in multiplayer the party gathers here and the host picks the course (not built yet).",
 	"challenges": "Challenge putts are not built yet.",
-	"cosmetics": "Cosmetics are not built yet.",
 }
 
 ## The run mode last picked (Continue uses it).
@@ -117,6 +119,8 @@ var _restore_bodies: Array = []
 var launch_hook: Callable
 ## The panel open now (a station's id), or "".
 var panel_id := ""
+## The cosmetics panel's open tab (Cosmetics.TABS).
+var cosmetics_tab := "ghost"
 var _panel_layer: CanvasLayer   # desktop
 var _vr_panel: VRPanel          # VR
 var _message := ""
@@ -648,7 +652,7 @@ func use_station(s: Node3D = null) -> bool:
 	match id:
 		"continue":
 			return _launch("run", {"chapter": next_chapter(), "mode": last_mode})
-		"map", "options":
+		"map", "options", "cosmetics":
 			open_panel(id)
 			return true
 		"guests":
@@ -735,6 +739,13 @@ func open_panel(id: String) -> void:
 	_refresh_hud()
 
 
+## The cosmetics panel on `tab` (its tabs and picks reopen it).
+func open_cosmetics(tab := "") -> void:
+	if tab != "":
+		cosmetics_tab = tab
+	open_panel("cosmetics")
+
+
 func close_panel() -> void:
 	if _panel_layer:
 		_panel_layer.queue_free()
@@ -763,6 +774,7 @@ func _panel_ui(id: String) -> Control:
 	match id:
 		"map": _map_panel(col)
 		"options": _options_panel(col)
+		"cosmetics": Cosmetics.build(col, cosmetics_tab, open_cosmetics, GhostBall.COLORS[0])
 		_: return null
 	var close := UIStyle.button("Close" + ("" if is_vr else "  (Esc)"), 17)
 	close.name = "Close"

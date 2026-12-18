@@ -27,8 +27,15 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+## The ghost and ball picks go here, never into Casey's settings.
+const LOOK_SETTINGS := "user://test_hub_look.cfg"
+
+
 func _run() -> void:
 	DP.settings_path = "user://test_hub_settings.cfg"
+	GhostLook.reload()   # first: a first static call can reset its static vars
+	GhostLook.settings_path = LOOK_SETTINGS
+	BallLook.settings_path = LOOK_SETTINGS
 	ChapterDef.progress_path = "user://test_hub_progress.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ChapterDef.progress_path))
 	await _test_hall()
@@ -37,6 +44,7 @@ func _run() -> void:
 	await _test_vr_spawn()
 	_test_menu()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(DP.settings_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(LOOK_SETTINGS))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ChapterDef.progress_path))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -389,11 +397,53 @@ func _test_stations() -> void:
 	# The rest.
 	hub.use_station(hub.station("guests"))
 	_check(launched.back()[0] == "lobby", "the guest stone opens the multiplayer lobby")
-	for id in ["hearth", "challenges", "cosmetics"]:
+	await _test_cosmetics(hub, player)
+	for id in ["hearth", "challenges"]:
 		hub.use_station(hub.station(id))
 		_check(hub.hub_text().contains(String(hub.NOT_YET[id]).get_slice(" ", 1)), "%s says what it will be" % id)
 	player.walk_place(hub.spawn_point, 0.0, 0.0, true)
 	await _close(hub)
+
+
+## Casey (2026-12-18): the cosmetics station picks the ghost body and the
+## ball from live previews; the same settings the options cycle.
+func _test_cosmetics(hub: Node, player: Node) -> void:
+	var ball_was := BallLook.style
+	var look_was := GhostLook.current()
+	_check(hub.station_prompt(hub.station("cosmetics")) != "", "the cosmetics station says what E does")
+	hub.use_station(hub.station("cosmetics"))
+	await process_frame
+	_check(hub.panel_id == "cosmetics" and hub.panel_button("Ghost_drifter") != null and hub.panel_button("Ghost_shroud") != null,
+			"it opens on the ghost bodies")
+	var ghost: Node = hub._panel_layer.find_child("Ghost", true, false) if hub._panel_layer else null
+	_check(ghost is GhostAvatar, "each body is a live preview")
+	await process_frame
+	_check(not player._walk_captured, "the mouse is free while it is open")
+	hub.panel_button("Ghost_drifter").pressed.emit()
+	await process_frame
+	await process_frame
+	var cfg := ConfigFile.new()
+	cfg.load(LOOK_SETTINGS)
+	_check(GhostLook.current().body == "drifter" and cfg.get_value("look", "body", "") == "drifter", "picking the drifter saves it")
+	_check(hub.panel_id == "cosmetics" and hub.panel_button("Ghost_drifter").get_theme_stylebox("normal").border_width_top == 3,
+			"and marks it as picked")
+	player.next_ghost_body()
+	_check(player._opt_ghost.text.contains(GhostLook.body_name()), "the options picker carries on from it (%s)" % player._opt_ghost.text)
+	hub.panel_button("Tab_ball").pressed.emit()
+	await process_frame
+	await process_frame
+	_check(hub.panel_button("Ball_%d" % (BallLook.STYLES.size() - 1)) != null, "the Ball tab shows every ball")
+	hub.panel_button("Ball_3").pressed.emit()
+	await process_frame
+	await process_frame
+	cfg.load(LOOK_SETTINGS)
+	_check(BallLook.style == 3 and int(cfg.get_value(BallLook.SETTINGS_SECTION, BallLook.SETTINGS_KEY, -1)) == 3 and hub.ball._look.material_override == BallLook.material(3),
+			"picking a ball saves it and repaints the practice ball")
+	hub.close_panel()
+	await process_frame
+	_check(player._walk_captured, "closing it locks the mouse again")
+	BallLook.set_style(ball_was)
+	GhostLook.set_current(look_was)
 
 
 ## Stations are meant to be dragged about in the editor: the green is built
