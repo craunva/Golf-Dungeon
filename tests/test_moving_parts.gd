@@ -19,6 +19,7 @@ func _run() -> void:
 	await _test_piston_shoots()
 	await _test_gate()
 	await _test_gate_on_ball()
+	_test_held_gate()
 	await _test_bounce_off_sides()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -170,6 +171,32 @@ func _test_gate() -> void:
 	_check(b.global_position.z < -0.1, "an open gate lets the putt through (z = %.2f)" % b.global_position.z)
 	world.queue_free()
 	await _frames(2)
+
+
+## The boss hole's gate: shut until released, then lifts and stays open;
+## shut() drops it again. Its bars are merged into one mesh per material.
+func _test_held_gate() -> void:
+	var g := MovingPart.create("gate", {"hold": "boss", "lift": 1.6, "height": 1.5, "width": 1.9}, Transform3D.IDENTITY, HoleTheme.get_theme("dungeon"))
+	g.time_override = 0.0
+	var shut0 := g.offset_at(0.0).y
+	var later := g.offset_at(100.0).y
+	g.release()
+	g.time_override = 5.0
+	g.release()   # a second call keeps the first time
+	var half := g.offset_at(MovingPart.OPEN_TIME / 2.0).y
+	var open := g.offset_at(MovingPart.OPEN_TIME + 0.1).y
+	var much_later := g.offset_at(200.0).y
+	g.shut()
+	var again := g.offset_at(300.0).y
+	_check(g.is_held() and shut0 == 0.0 and later == 0.0, "a held gate stays shut however long it waits")
+	_check(half > 0.0 and half < 1.6 and is_equal_approx(open, 1.6) and is_equal_approx(much_later, 1.6), "released, it lifts over %.1f s and stays open (%.2f, %.2f)" % [MovingPart.OPEN_TIME, half, open])
+	_check(again == 0.0 and not g.is_open(), "shut() drops it again")
+	var meshes := 0
+	for c in g.get_children():
+		if c is MeshInstance3D:
+			meshes += 1
+	_check(meshes <= 2, "its bars draw as one mesh per material (%d)" % meshes)
+	g.free()
 
 
 func _test_gate_on_ball() -> void:

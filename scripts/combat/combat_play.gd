@@ -52,6 +52,10 @@ var pickups := {}
 var seals: Array = []
 ## Boss holes: the Mound-King's cutout (HoleBuilder), or null.
 var boss_board: MoundKing
+## Boss holes: the gates that open when he falls (MovingPart, held), and the
+## beacons lit when the final cup is sunk.
+var boss_gates: Array = []
+var beacons: Array = []
 ## Seconds the seal takes to break open.
 const SEAL_OPEN_TIME := 0.7
 var _sealed := false
@@ -389,6 +393,17 @@ func _set_sealed(on: bool, animate: bool) -> void:
 ## in 3; staff raised while his attack is marked, pointed forward while it
 ## fires; a crown crack and a jolt per hit; he topples when defeated.
 func _sync_king(b: BossFight, prev: CombatRules) -> void:
+	# The gate behind the throne opens when he falls (and drops again if the
+	# fight starts over); the beacon catches when the last cup is sunk.
+	for g in boss_gates:
+		if is_instance_valid(g):
+			if b.defeated:
+				(g as MovingPart).release()
+			else:
+				(g as MovingPart).shut()
+	for bc in beacons:
+		if is_instance_valid(bc) and b.defeated and b.phase == CombatRules.PHASE_FINISHED and not b.wiped:
+			(bc as Beacon).light()
 	if not is_instance_valid(boss_board):
 		return
 	var marked := func(r: CombatRules) -> bool:

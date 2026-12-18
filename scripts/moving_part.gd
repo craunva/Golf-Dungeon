@@ -10,6 +10,11 @@ extends AnimatableBody3D
 ## time since the hole started, the same for every part, so later multiplayer
 ## can keep them in step by sharing the start time.
 ##
+## A gate with `params.hold` (the boss hole's gate, 2026-12-18) runs no
+## cycle: it stays shut until `release()` (the Mound-King falls), then lifts
+## open in OPEN_TIME and stays open; `shut()` drops it again (the fight
+## started over). `params.height` makes a taller portcullis.
+##
 ## A resting golf ball is frozen (so contact jitter cannot make it creep);
 ## before each move the part looks for a ball in the way and wakes it, so
 ## the engine pushes it like any other body.
@@ -23,6 +28,7 @@ const DEFAULTS := {
 }
 const GATE_HEIGHT := 0.45
 const GATE_THICK := 0.05
+const OPEN_TIME := 2.5
 
 var kind := "gate"
 var params := {}
@@ -34,6 +40,8 @@ var home := Transform3D.IDENTITY
 static var clock_origin := 0
 ## Set for tests: a fixed time instead of the clock (NAN = use the clock).
 var time_override := NAN
+## Held gates: how open (0..1) and since when it was released (NAN: shut).
+var _released_at := NAN
 var _shape: Shape3D
 var _shape_xf := Transform3D.IDENTITY   # the collision shape's transform in body space
 
@@ -51,6 +59,7 @@ static func create(type: String, p: Dictionary, xf: Transform3D, theme: HoleThem
 	# (a zero-bounce piston made the ball thud and stop dead: Casey 2026-11-30).
 	m.physics_material_override = BallPhysics.wall_material()
 	m._build(theme)
+	m._merge_boxes()
 	return m
 
 
@@ -60,6 +69,9 @@ func period() -> float:
 
 ## Where the part is at time t, as an offset from home (in its own axes).
 func offset_at(t: float) -> Vector3:
+	if is_held():
+		var k := 0.0 if is_nan(_released_at) else smoothstep(0.0, OPEN_TIME, t - _released_at)
+		return Vector3(0, float(params.get("lift", 0.35)) * k, 0)
 	var u := fposmod(t / period() + float(params.get("phase", 0.0)), 1.0)
 	match kind:
 		"gate":
@@ -79,6 +91,24 @@ func offset_at(t: float) -> Vector3:
 				out = 1.0 - (u - 0.4) / 0.4
 			return Vector3(0, 0, -float(params.get("travel", 0.6)) * out)
 	return Vector3.ZERO
+
+
+## A held gate: shut until release() (see the class notes).
+func is_held() -> bool:
+	return kind == "gate" and String(params.get("hold", "")) != ""
+
+
+func release() -> void:
+	if is_nan(_released_at):
+		_released_at = time()
+
+
+func shut() -> void:
+	_released_at = NAN
+
+
+func is_open() -> bool:
+	return not is_nan(_released_at)
 
 
 static func restart_clock() -> void:
@@ -137,15 +167,18 @@ func _build(theme: HoleTheme) -> void:
 	match kind:
 		"gate":
 			var w := float(params.get("width", 1.6))
-			_collision(Vector3(w, GATE_HEIGHT, GATE_THICK), Vector3(0, GATE_HEIGHT / 2, 0))
+			var gh := float(params.get("height", GATE_HEIGHT))
+			_collision(Vector3(w, gh, GATE_THICK), Vector3(0, gh / 2, 0))
 			# Vertical bars, a top and a middle rail, brass points at the foot.
 			var n := maxi(3, roundi(w / 0.12))
+			var bar := 0.022 * maxf(1.0, gh / GATE_HEIGHT * 0.6)
 			for i in n + 1:
 				var x := -w / 2 + w * i / n
-				_box(Vector3(0.022, GATE_HEIGHT, 0.022), Vector3(x, GATE_HEIGHT / 2, 0), iron)
+				_box(Vector3(bar, gh, bar), Vector3(x, gh / 2, 0), iron)
 				_box(Vector3(0.03, 0.03, 0.03), Vector3(x, 0.012, 0), brass)
-			for y in [GATE_HEIGHT - 0.02, GATE_HEIGHT * 0.45]:
-				_box(Vector3(w, 0.03, 0.03), Vector3(0, y, 0), iron)
+			var rails := [gh - 0.02, gh * 0.45] if gh <= GATE_HEIGHT else [gh - 0.03, gh * 0.68, gh * 0.36, 0.08]
+			for y in rails:
+				_box(Vector3(w, 0.03 * maxf(1.0, gh / GATE_HEIGHT * 0.5), 0.03), Vector3(0, y, 0), iron)
 		"sliding_wall":
 			var sz: Array = params.get("size", [0.6, 0.15, 0.2])
 			var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))
@@ -159,6 +192,31 @@ func _build(theme: HoleTheme) -> void:
 			_box(size, Vector3(0, size.y / 2, 0), stone)
 			# Brass face plate on the pushing side (local -Z).
 			_box(Vector3(size.x * 0.85, size.y * 0.7, 0.012), Vector3(0, size.y / 2, -size.z / 2 - 0.006), brass)
+
+
+## One mesh per material for all the boxes (a portcullis was 30 draw calls).
+func _merge_boxes() -> void:
+	var by_mat := {}
+	for c in get_children():
+		if c is MeshInstance3D:
+			var mi := c as MeshInstance3D
+			if not by_mat.has(mi.material_override):
+				by_mat[mi.material_override] = []
+			by_mat[mi.material_override].append(mi)
+	for mat in by_mat:
+		var list: Array = by_mat[mat]
+		if list.size() < 2:
+			continue
+		var st := SurfaceTool.new()
+		for mi: MeshInstance3D in list:
+			st.append_from(mi.mesh, 0, mi.transform)
+			remove_child(mi)
+			mi.free()
+		var merged := MeshInstance3D.new()
+		merged.name = "Bars"
+		merged.mesh = st.commit()
+		merged.material_override = mat
+		add_child(merged)
 
 
 func _collision(size: Vector3, at: Vector3) -> void:

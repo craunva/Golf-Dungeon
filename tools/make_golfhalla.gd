@@ -50,6 +50,20 @@ const STONES := [Vector2(24.6, 36.6), Vector2(30.0, 34.8), Vector2(23.2, 29.6), 
 const RUBBLE := [Vector2(33, 16.0), Vector2(33, 20.4), Vector2(33, 26.4), Vector2(33, 30.2),
 		Vector2(35.2, 31), Vector2(40.6, 31), Vector2(46.4, 31), Vector2(51.6, 31)]
 const RINGS := [Vector2(37.2, 24.4), Vector2(49.6, 25.2), Vector2(43.0, 28.4)]
+## The victory lane (step 5): out of the room's east doorway (course cell
+## z 9, the course's door "e:-4.75"), round to the south and down the slope
+## beside the field in four ramps to the jetty (moved to x 56, its deck at
+## 0.75 m (its boards 0.86), under the lane's 1 m felt so the jetty cup is open), to the jetty cup by the beacon. Course cell x 28; {z: [tile, step]},
+## a ramp at its low (south) cell, its landing the cell north of it.
+const LANE_X := 28
+const LANE := {10: ["straight", 0], 11: ["straight", 0], 13: ["ramp", -1], 14: ["straight", -1], 15: ["straight", -1],
+		17: ["ramp", -2], 18: ["straight", -2], 19: ["straight", -2], 21: ["ramp", -3], 23: ["ramp", -4],
+		24: ["straight", -4], 25: ["straight", -4], 26: ["straight", -4], 27: ["straight", -4], 28: ["straight", -4],
+		29: ["straight", -4], 30: ["straight", -4], 31: ["dead_end", -4]}
+const JETTY_CUP := Vector2(56, 62)
+## The jetty model's beacon basket (course_jetty, jetty marker at (56, 1, 57)
+## turned 180): the fire goes in it.
+const BEACON := Vector3(52.6, 0.75, 64.5)
 
 
 func _initialize() -> void:
@@ -107,6 +121,18 @@ static func make() -> HoleData:
 	for p in RINGS:
 		_put(h, "gather_ring", at(p), 0, {})
 	_put(h, "mead_horn", at(Vector2(31.6, 25.0)), 0, {"stage": 2})
+	# The victory lane, the gate in the doorway and the jetty cup.
+	h.add_tile("straight", 27 - o.x, 0, 9 - o.y, 90)
+	h.add_tile("curve", LANE_X - o.x, 0, 9 - o.y, 270)
+	for z in LANE:
+		var e: Array = LANE[z]
+		h.add_tile(String(e[0]), LANE_X - o.x, int(e[1]), z - o.y, 180 if e[0] == "dead_end" else 0)
+	_put(h, "gate", at(Vector2(53.0, 18.0)), 90, {"width": 1.9, "height": 1.5, "lift": 1.6, "hold": "boss"})
+	var cup4 := at(JETTY_CUP)
+	cup4.y = -4 * TileCatalog.STEP
+	_put(h, "cup", cup4, 0, {"stage": BossFight.LANE})
+	var bp := Vector3(BEACON.x - ORIGIN.x, BEACON.y - ORIGIN.y, BEACON.z - ORIGIN.z)
+	_put(h, "beacon", bp, 0, {"pole": false, "height": 2.85, "base": bp.y})
 	_put(h, "brazier", at(Vector2(35.4, 16.6)), 0, {"stage": 3})
 	for p in [Vector2(39.6, 15.6), Vector2(46.4, 15.6), Vector2(20.0, 40.0), Vector2(52.0, 40.0), Vector2(20.0, 16.0)]:
 		_put(h, "torch", at(p), 0, {})
@@ -176,9 +202,24 @@ func _shots(out: String) -> void:
 	await _shot(out + "phase3.png", Vector3(43, 5.0, 33), Vector3(43, 4.0, 18), 60)
 	await _shot(out + "throne.png", Vector3(43, 3.8, 25), Vector3(43, 4.6, 16), 62)
 	await _shot(out + "side.png", Vector3(8, 12, 50), Vector3(38, 2, 26), 60)
+	await _shot(out + "lane.png", Vector3(54.5, 4.6, 16.5), Vector3(56, 1.5, 40), 64)
+	await _shot(out + "lane_side.png", Vector3(66, 9, 30), Vector3(55, 1.5, 44), 62)
+	await _shot(out + "jetty.png", Vector3(59, 3.2, 52), Vector3(55, 2.0, 64), 64)
+	# He falls: the gate opens; the last cup is sunk: the beacon catches.
+	var king: MoundKing = built.boss
+	king.show_state(MoundKing.IDLE, true, 3)
+	king.topple()
+	for g in built.held_gates:
+		(g as MovingPart).release()
+	await _wait(MovingPart.OPEN_TIME + 0.5)
+	await _shot(out + "gate_open.png", Vector3(49, 3.9, 21), Vector3(56, 3.2, 17.5), 62)
+	for bc in built.beacons:
+		(bc as Beacon).light()
+	await _wait(Beacon.CATCH_TIME + 0.4)
+	await _shot(out + "beacon_lit.png", Vector3(59, 3.2, 52), Vector3(54, 2.6, 64), 64)
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 50
-	await _shot(out + "top.png", Vector3(38, 80, 30), Vector3(38, 0, 30.01), 60)
+	cam.size = 62
+	await _shot(out + "top.png", Vector3(40, 80, 38), Vector3(40, 0, 38.01), 60)
 
 
 func _wait(s: float) -> void:

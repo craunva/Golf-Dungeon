@@ -5,7 +5,8 @@ extends Marker3D
 ## turn it and size it in the editor and the course rebuilds round it.
 ##
 ## The marker stands at the middle of the piece, on its floor: its y is the
-## floor height (snapped to the 0.5 m hole steps when read), its -Z is the
+## floor height (snapped to the 0.5 m hole steps when read; not a jetty,
+## whose boards sit just under the felt of a lane laid on it), its -Z is the
 ## piece's "forward" (the way play runs over a terrace, the way a mound's
 ## door or the arrival faces, the open end of the boss chamber).
 ##
@@ -60,7 +61,8 @@ func to_plain(course: Node3D) -> Dictionary:
 	var xf := course.global_transform.affine_inverse() * global_transform if is_inside_tree() and course.is_inside_tree() \
 			else _local_to(course)
 	var f := -xf.basis.z
-	return {"kind": KIND_NAMES[kind], "pos": Vector3(xf.origin.x, snappedf(xf.origin.y, TileCatalog.STEP), xf.origin.z),
+	var y := xf.origin.y if kind == Kind.JETTY else snappedf(xf.origin.y, TileCatalog.STEP)
+	return {"kind": KIND_NAMES[kind], "pos": Vector3(xf.origin.x, y, xf.origin.z),
 			"yaw": atan2(-f.x, -f.z), "size": size, "height": height, "hole": hole, "note": note, "dressing": dressing,
 			"room": room, "room_offset": room_offset, "open_sides": open_sides, "door": door,
 			"name": String(name)}

@@ -228,9 +228,20 @@ func _test_hole18() -> void:
 	for st in (plan.guards as Dictionary).values():
 		per_stage[int(st)] += 1
 	_check(h.clear == "boss" and plan.warnings.is_empty() and (plan.cups as Dictionary).size() == 3
-			and HoleValidator.check(h, false).ok, "hole 18 is a valid boss hole with its rune cups (%s)" % [plan.warnings])
+			and HoleValidator.check(h, false).ok, "hole 18 is a valid boss hole with its rune cups and the jetty cup (%s)" % [plan.warnings])
 	_check(size.x >= 30 and size.y >= 24 and per_stage[1] == 3 and per_stage[2] == 3 and per_stage[3] == 3,
 			"on a %d x %d m field with three guards a phase (one co-op extra in 1 and 2) %s" % [size.x, size.y, per_stage])
+	# Step 5: the gate, the lane down to the jetty, the beacon.
+	var lane: Vector3 = plan.lane_cup
+	var c3: Vector3 = plan.cups[3]
+	_check(lane != Vector3.INF and lane.y < c3.y - 1.5 and CombatRules._flat(lane, c3) > 30.0,
+			"the jetty cup is well down the victory lane (%.1f m lower, %.0f m on)" % [c3.y - lane.y, CombatRules._flat(lane, c3)])
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var built := HoleBuilder.build(h, holder, HoleTheme.get_theme("dungeon"))
+	_check((built.held_gates as Array).size() == 1 and (built.beacons as Array).size() == 1,
+			"it builds one gate held for the boss and one beacon")
+	holder.free()
 
 
 func _test_plan_and_copy() -> void:
@@ -312,7 +323,28 @@ func _test_live() -> void:
 	d.marks = []
 	cp._sync_king(CombatRules.from_dict(d) as BossFight, cp.rules)
 	_check(king.pose == MoundKing.FORWARD, "and points it forward when the attack fires")
+	# His gate and the beacon follow the fight (a held gate and a beacon given to CombatPlay).
+	var gate := MovingPart.create("gate", {"hold": "boss"}, Transform3D.IDENTITY, HoleTheme.get_theme("dungeon"))
+	var beacon := Beacon.make(HoleTheme.get_theme("dungeon"))
+	game.add_child(gate)
+	game.add_child(beacon)
+	cp.boss_gates = [gate]
+	cp.beacons = [beacon]
+	d = cp.rules.to_dict()
+	d.boss.defeated = true
+	d.boss.stage = BossFight.LANE
+	cp._sync_king(CombatRules.from_dict(d) as BossFight, cp.rules)
+	_check(gate.is_open() and not beacon.lit, "he falls: the gate opens, the beacon waits for the last cup")
+	d.phase = CombatRules.PHASE_FINISHED
+	cp._sync_king(CombatRules.from_dict(d) as BossFight, cp.rules)
+	_check(beacon.lit, "the last cup sunk: the beacon is lit")
 	cp._sync_king(cp.rules as BossFight, null)
+	_check(not gate.is_open(), "the fight from the start: the gate is shut again")
+	beacon.douse()
+	cp.boss_gates = []
+	cp.beacons = []
+	gate.queue_free()
+	beacon.queue_free()
 	for e in b.live_guards():
 		cp.referee.rules.knock(e.id)
 		(cp.cutouts[e.id] as Cutout).knock_down()
