@@ -27,8 +27,7 @@ CUTS = {
     # Landing after a hop: a wood drop and a small rock tick.
     "land_1": (B24, "InMotionAudio - Wood/WOODImpt_Drops20_InMotionAudio_Wood.wav", 0.040, 0.200, 0.08, -1.0),
     "land_2": (B24, "Sonic Bat - Videogame Foley Essentials Vol. II/SBvfe2_Medium Rock Dropping 011.wav", 0.000, 0.180, 0.10, -1.0),
-    # Cup: a die dropped on a table, bouncing and rattling to a stop.
-    "cup": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Dice, Contact, Die, Roll, On Table_UberDuo_Game.wav", 0.125, 1.450, 0.45, -1.0),
+    # Cup: cup_1..3 are Casey's own recordings (tools/clean_recording.py), not made here.
     # Lip-out: quick rattles.
     "lip_1": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Dice, Contact, Die, Roll, On Table_UberDuo_Game.wav", 0.125, 0.420, 0.12, -1.0),
     "lip_2": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Scrabble, Shotgun, Tiles, Drop_UberDuo_Game.wav", 0.180, 0.560, 0.15, -1.0),

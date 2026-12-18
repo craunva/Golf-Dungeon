@@ -7,7 +7,7 @@ extends RefCounted
 ##   putt_*: wooden chess pieces knocking (PuttSound blends soft and hard)
 ##   wall_*: stone knocks, for walls and rails
 ##   land_*: a wood drop and a small rock tick, landing after a hop
-##   cup: a die rattling to a stop; lip_*: quick rattles
+##   cup_*: Casey's own recordings of a ball dropping into a cup (tools/clean_recording.py --lp 3000); lip_*: quick rattles
 ##   fall: a short whoosh; stinger_under / _par / _over: the hole is done
 ## Every play gets a small random pitch change. Combat cues stay CombatSound's
 ## code-made sounds (on the SFX bus). No rolling sound yet: Casey will record one.
@@ -15,7 +15,7 @@ extends RefCounted
 const DIR := "res://audio/sfx/"
 ## Variations per sound (files name_1.wav .. name_N.wav; 1 means name.wav).
 const SOUNDS := {
-	"putt": 3, "wall": 4, "land": 2, "cup": 1, "lip": 2, "fall": 1,
+	"putt": 3, "wall": 4, "land": 2, "cup": 3, "lip": 2, "fall": 1,
 	"stinger_under": 1, "stinger_par": 1, "stinger_over": 1,
 }
 ## Buses under Master. SFX: everything in the world; UI: menus and the
