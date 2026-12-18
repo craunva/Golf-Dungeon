@@ -322,7 +322,7 @@ func _test_live() -> void:
 	d.phase = CombatRules.PHASE_ENEMY
 	d.marks = []
 	cp._sync_king(CombatRules.from_dict(d) as BossFight, cp.rules)
-	_check(king.pose == MoundKing.FORWARD, "and points it forward when the attack fires")
+	_check(king.pose == MoundKing.FORWARD and CombatSound.played.has("sweep"), "and points it forward when the attack fires, with the sweep's sound")
 	# His gate and the beacon follow the fight (a held gate and a beacon given to CombatPlay).
 	var gate := MovingPart.create("gate", {"hold": "boss"}, Transform3D.IDENTITY, HoleTheme.get_theme("dungeon"))
 	var beacon := Beacon.make(HoleTheme.get_theme("dungeon"))
@@ -335,9 +335,11 @@ func _test_live() -> void:
 	d.boss.stage = BossFight.LANE
 	cp._sync_king(CombatRules.from_dict(d) as BossFight, cp.rules)
 	_check(gate.is_open() and not beacon.lit, "he falls: the gate opens, the beacon waits for the last cup")
+	_check(CombatSound.played.has("grind") and CombatSound.played.has("lift") and CombatSound.played.has("crumble"),
+			"with the gate grinding, the corruption lifting and him crumbling (%s)" % [CombatSound.played])
 	d.phase = CombatRules.PHASE_FINISHED
 	cp._sync_king(CombatRules.from_dict(d) as BossFight, cp.rules)
-	_check(beacon.lit, "the last cup sunk: the beacon is lit")
+	_check(beacon.lit and CombatSound.last_played == "catch", "the last cup sunk: the beacon is lit (and catches with a whoomp)")
 	cp._sync_king(cp.rules as BossFight, null)
 	_check(not gate.is_open(), "the fight from the start: the gate is shut again")
 	beacon.douse()

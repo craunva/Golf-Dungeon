@@ -8,10 +8,23 @@ extends RefCounted
 ##   heal:  two soft tones stepping up, when a heal spot or item heals
 ##   turn:  two bright tones stepping up: you are the last to putt (timer on)
 ##   hurry: three quick higher pings: 10 s left on that timer
+## The Mound-King (boss step 6, 2026-12-18), heavier and lower than the rest:
+##   sweep:   his sword sweep fires: a hissing swing over a low falling tone
+##   gale:    the grave-gale: a long breathy wind over two low dark tones
+##   slam:    the staff slam: a deep boom with a crack of noise
+##   crumble: he topples and falls apart: stone tumbling, a long low thud
+##   lift:    the corruption lifts: a warm chord opening upward
+##   grind:   the gate grinding up: low rattles in a row
+##   catch:   the beacon catches: a soft whoomp and a rising glow
+## The boss cues are recorded sounds (res://audio/sfx/boss_*.wav, cut by
+## tools/make_sfx.py, sources in audio/CREDITS.md); the code-made ones below
+## are only used when a file is missing.
 ## Each is made once and shared.
 
 const MIX_RATE := 44100
-const NAMES := ["mark", "hit", "knock", "heal", "turn", "hurry"]
+const NAMES := ["mark", "hit", "knock", "heal", "turn", "hurry", "sweep", "gale", "slam", "crumble", "lift", "grind", "catch"]
+const RECORDED := ["sweep", "gale", "slam", "crumble", "lift", "grind", "catch"]
+const RECORDED_PATH := "res://audio/sfx/boss_%s.wav"
 
 static var _streams := {}
 ## The last cue played, and every cue so far (tests).
@@ -19,7 +32,9 @@ static var last_played := ""
 static var played: Array[String] = []
 
 
-static func stream(which: String) -> AudioStreamWAV:
+static func stream(which: String) -> AudioStream:
+	if not _streams.has(which) and which in RECORDED and ResourceLoader.exists(RECORDED_PATH % which):
+		_streams[which] = load(RECORDED_PATH % which)
 	if not _streams.has(which):
 		match which:
 			"mark":
@@ -41,6 +56,20 @@ static func stream(which: String) -> AudioStreamWAV:
 			"hurry":
 				# Three quick high pings.
 				_streams[which] = _make(0.48, [[880.0, 880.0, 0.5, 0.06, 0.004], [880.0, 880.0, 0.5, 0.06, 0.004, 0.15], [1047.0, 1047.0, 0.6, 0.07, 0.004, 0.3]], 0.0, 2500.0, 0.03, [0.0])
+			"sweep":
+				_streams[which] = _make(0.6, [[160.0, 70.0, 0.6, 0.25, 0.08]], 0.9, 1800.0, 0.12, [0.03, 0.09, 0.16])
+			"gale":
+				_streams[which] = _make(1.5, [[98.0, 92.0, 0.4, 0.7, 0.3], [147.0, 131.0, 0.25, 0.6, 0.4]], 0.8, 700.0, 0.35, [0.0, 0.35, 0.7, 1.0])
+			"slam":
+				_streams[which] = _make(0.9, [[62.0, 34.0, 1.0, 0.35, 0.004], [124.0, 70.0, 0.35, 0.15, 0.004]], 0.6, 1200.0, 0.04, [0.0])
+			"crumble":
+				_streams[which] = _make(1.4, [[70.0, 45.0, 0.8, 0.5, 0.01, 0.85], [110.0, 90.0, 0.3, 0.15, 0.005]], 0.7, 800.0, 0.05, [0.0, 0.12, 0.27, 0.41, 0.6, 0.85, 0.95])
+			"lift":
+				_streams[which] = _make(1.8, [[262.0, 262.0, 0.4, 0.8, 0.3], [330.0, 330.0, 0.35, 0.8, 0.3, 0.25], [392.0, 392.0, 0.35, 0.8, 0.3, 0.5], [523.0, 528.0, 0.3, 0.7, 0.3, 0.75]], 0.05, 900.0, 0.4, [0.0])
+			"grind":
+				_streams[which] = _make(1.6, [[55.0, 62.0, 0.45, 1.0, 0.1]], 0.8, 600.0, 0.03, [0.0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.84, 0.98, 1.12, 1.26])
+			"catch":
+				_streams[which] = _make(1.0, [[90.0, 140.0, 0.5, 0.3, 0.05], [220.0, 330.0, 0.25, 0.4, 0.2, 0.15]], 0.9, 500.0, 0.25, [0.0])
 	return _streams[which]
 
 

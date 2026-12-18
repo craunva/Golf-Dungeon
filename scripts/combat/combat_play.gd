@@ -397,12 +397,16 @@ func _sync_king(b: BossFight, prev: CombatRules) -> void:
 	# fight starts over); the beacon catches when the last cup is sunk.
 	for g in boss_gates:
 		if is_instance_valid(g):
+			var gate := g as MovingPart
 			if b.defeated:
-				(g as MovingPart).release()
+				if not gate.is_open():
+					CombatSound.play(game, gate.global_position + Vector3(0, 1.0, 0), "grind", -2.0)
+				gate.release()
 			else:
-				(g as MovingPart).shut()
+				gate.shut()
 	for bc in beacons:
-		if is_instance_valid(bc) and b.defeated and b.phase == CombatRules.PHASE_FINISHED and not b.wiped:
+		if is_instance_valid(bc) and b.defeated and b.phase == CombatRules.PHASE_FINISHED and not b.wiped and not (bc as Beacon).lit:
+			CombatSound.play(game, (bc as Beacon).global_position + Vector3(0, 3.0, 0), "catch", 0.0)
 			(bc as Beacon).light()
 	if not is_instance_valid(boss_board):
 		return
@@ -413,6 +417,15 @@ func _sync_king(b: BossFight, prev: CombatRules) -> void:
 		pose = MoundKing.RAISED
 	elif b.phase == CombatRules.PHASE_ENEMY and (marked.call(prev) or boss_board.pose == MoundKing.FORWARD):
 		pose = MoundKing.FORWARD
+	if pose == MoundKing.FORWARD and boss_board.pose != MoundKing.FORWARD and prev != null:
+		# His attack fires: a sound for each kind.
+		for m in prev.marks:
+			if int(m.get("enemy", 0)) == BossFight.BOSS_ID:
+				var cue: String = {"wedge": "sweep", "field": "gale"}.get(String(m.get("kind", "")), "slam")
+				CombatSound.play(game, boss_board.global_position + Vector3(0, 1.5, 0), cue, -1.0)
+				break
+	if b.defeated and not boss_board.fallen:
+		CombatSound.play_flat(game, "lift", -6.0)   # the corruption lifts (he crumbles: MoundKing)
 	if not b.defeated and boss_board.fallen:
 		boss_board.stand_up()   # the fight started over
 	boss_board.show_state(pose, b.stage >= BossFight.STAGES, b.hits_landed)

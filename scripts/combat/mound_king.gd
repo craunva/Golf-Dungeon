@@ -191,7 +191,7 @@ func topple() -> void:
 	_tween.tween_callback(_scraps)
 	_tween.tween_property(_tipper, "scale", Vector3(0.01, 0.01, 0.01), 0.5)
 	_tween.tween_callback(func(): _tipper.visible = false)
-	CombatSound.play(self, global_position + Vector3(0, 1.5, 0), "knock")
+	CombatSound.play(self, global_position + Vector3(0, 1.5, 0), "crumble", 0.0)
 
 
 ## Back on the throne (the fight started over).

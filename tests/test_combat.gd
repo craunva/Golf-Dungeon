@@ -684,8 +684,14 @@ func _test_builder() -> void:
 
 ## The cues are short, made in code, and low (not glassy, like the putt sound).
 func _test_sounds() -> void:
+	for which in CombatSound.RECORDED:
+		var rec := CombatSound.stream(which)
+		_check(rec != null and rec.resource_path.ends_with("boss_%s.wav" % which) and rec.get_length() > 0.3 and rec.get_length() < 7.0,
+				"%s cue: the recorded sound (%.1f s)" % [which, rec.get_length() if rec else 0.0])
 	for which in CombatSound.NAMES:
-		var st := CombatSound.stream(which)
+		if which in CombatSound.RECORDED:
+			continue
+		var st := CombatSound.stream(which) as AudioStreamWAV
 		var n := st.data.size() / 2
 		var e := 0.0
 		var ed := 0.0
