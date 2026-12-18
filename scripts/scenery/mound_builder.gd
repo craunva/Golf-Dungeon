@@ -26,6 +26,8 @@ const TRI_CAP := 60000
 ## TRI_CAP, clutter still stopping by it: the finale's walls alone ran to
 ## ~45k and a rank 1 mound to 61k (2026-12-13). GUESS budget.
 const RANK_TRI_CAP := [60000, 70000, 80000]
+## Triangles kept back from the cap for the floor and dome when clutter is placed.
+const CLUTTER_RESERVE := 12000
 const MAX_SET_PIECES := 6
 ## Crypt wall niches with a sleeping skeleton (CryptProps), at most this many
 ## a mound, on straight wall runs; chance per theme.
@@ -825,7 +827,10 @@ func _props() -> void:
 	# Clutter along the walls, then a few bits on open floor.
 	var kinds: Array = CLUTTER.get(theme, CLUTTER.warrior)
 	for s in spots:
-		if tris > TRI_CAP - 8000:
+		# Stop short enough to leave room for the floor and the outside dome,
+		# built after this (about 2k and 7k triangles; at 8k short a roots
+		# mound ran to 61.6k, 2026-12-18).
+		if tris > TRI_CAP - CLUTTER_RESERVE:
 			break
 		var c: Vector2i = s[0]
 		var d: Vector2i = s[1]
