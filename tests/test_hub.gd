@@ -314,6 +314,23 @@ func _test_stations() -> void:
 		await process_frame
 		_check(launched.size() == 1 and launched[0][1].mode == "hard" and launched[0][1].chapter.id == chapters[0].id and hub.last_mode == "hard",
 				"its Hard button plays it on Hard, and Continue remembers that")
+	# Practice (Casey 2026-12-18): the back nine and the last hole alone, in the course.
+	if not chapters.is_empty():
+		for kind in ChapterDef.PRACTICE:
+			var pb: Button = hub.panel_button("Practice_%s_%s" % [chapters[0].id, kind])
+			_check(pb != null, "the map has the first chapter's practice: %s" % kind)
+			if pb:
+				pb.pressed.emit()
+				await process_frame
+				var pc: ChapterDef = launched.back()[1].chapter
+				var want := chapters[0].holes.size() if kind == "back9" else 1
+				_check(launched.back()[0] == "run" and pc.random_holes == 0 and pc.holes.size() == want and pc.course == chapters[0].course
+						and pc.holes.back() == chapters[0].holes.back() and pc.arrangement.entries.size() == want and pc.id == "",
+						"%s plays %d handcrafted hole(s) in %s, ending on the last; clearing it cleanses nothing" % [kind, want, pc.course])
+		var flag := ChapterDef.practice_from_args(PackedStringArray(["--desktop", "--hole18"]))
+		var flag9 := ChapterDef.practice_from_args(PackedStringArray(["--back9=1"]))
+		_check(flag != null and flag.holes.size() == 1 and flag9 != null and flag9.holes.size() == chapters[0].holes.size()
+				and ChapterDef.practice_from_args(PackedStringArray(["--hub"])) == null, "--hole18 and --back9 pick the same practice runs")
 	hub.panel_button("QuickRun_easy").pressed.emit()
 	await process_frame
 	_check(launched.back()[0] == "run" and launched.back()[1].chapter == null and launched.back()[1].mode == "easy", "Quick play plays a 9-hole run")

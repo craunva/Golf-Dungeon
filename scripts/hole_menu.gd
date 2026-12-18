@@ -81,6 +81,10 @@ var _place_wait := 0.0
 func _ready() -> void:
 	if not _skipped_once or force_skip:
 		_skipped_once = true
+		var practice := ChapterDef.practice_from_args(OS.get_cmdline_user_args())
+		if practice and not force_skip:
+			_start_practice_from_boot.call_deferred(practice)   # --back9 / --hole18
+			return
 		if "--hub" in OS.get_cmdline_user_args() and not force_skip:
 			open_hub.call_deferred()   # straight into the mead hall
 			return
@@ -428,6 +432,8 @@ func _build_run_row() -> Control:
 	for i in chapters.size():
 		if ChapterDef.is_unlocked(chapters, i):
 			run_kinds.append(chapters[i])
+			for kind in ChapterDef.PRACTICE:
+				run_kinds.append({"chapter": chapters[i], "number": i + 1, "kind": kind})
 	run_kinds.append(MOUND_KIND)
 	step_run_kind(0)
 	return row
@@ -449,6 +455,11 @@ func step_run_kind(d: int) -> void:
 		_run_label.text = "Barrow mound (prototype)"
 		_run_label.tooltip_text = "Generated scenery test: 3 random holes in a burial mound, then one outside."
 		return
+	if run_kinds[run_kind] is Dictionary:
+		var pk: Dictionary = run_kinds[run_kind]
+		_run_label.text = (pk.chapter as ChapterDef).practice_label(int(pk.number), String(pk.kind))
+		_run_label.tooltip_text = "Practice in the chapter's scenery; hearts carry over. Clearing it does not cleanse the chapter."
+		return
 	var c: ChapterDef = run_kinds[run_kind]
 	if c == null:
 		_run_label.text = "9-hole run"
@@ -463,6 +474,10 @@ func step_run_kind(d: int) -> void:
 func _start_picked_run(mode: String) -> void:
 	if run_kinds[run_kind] is String:
 		start_mound(mode)
+		return
+	if run_kinds[run_kind] is Dictionary:
+		var pk: Dictionary = run_kinds[run_kind]
+		start_chapter((pk.chapter as ChapterDef).practice(String(pk.kind)), mode)
 		return
 	var c: ChapterDef = run_kinds[run_kind]
 	if c:
@@ -481,6 +496,14 @@ func start_chapter(c: ChapterDef, mode: String) -> RunDirector:
 	var director := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, c)
 	director.start()
 	return director
+
+
+## `--back9` / `--hole18`: a practice run straight from boot (it comes back
+## to the mead hall when left or over).
+func _start_practice_from_boot(c: ChapterDef) -> void:
+	var d := RunDirector.begin(get_tree(), "normal", [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, c)
+	d.return_scene = "res://hub.tscn"
+	d.start()
 
 
 ## Scenery prototype (2026-12-11): 3 random holes in a generated burial

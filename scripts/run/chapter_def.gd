@@ -229,6 +229,7 @@ func subset(from: int) -> ChapterDef:
 	c.progress = progress
 	c.generator = generator.duplicate(true)
 	c.random_holes = 0
+	c.course = course   # played in the chapter's scenery (2026-12-18)
 	for k in range(from, holes.size()):
 		c.holes.append(holes[k])
 	if arrangement:
@@ -236,6 +237,41 @@ func subset(from: int) -> ChapterDef:
 		for k in range(from, arrangement.entries.size()):
 			c.arrangement.entries.append(arrangement.entries[k].duplicate())
 	return c
+
+
+## Practice runs (Casey 2026-12-18): the back nine (every handcrafted hole,
+## in order, walking between them in the course, hearts carried, the boss on
+## the last) or the last hole alone. Clearing one marks nothing.
+const PRACTICE := ["back9", "last"]
+
+
+func practice(kind: String) -> ChapterDef:
+	var c := subset(0 if kind == "back9" else holes.size() - 1)
+	c.title = title + (": back nine" if kind == "back9" else ": last hole")
+	return c
+
+
+## Its name in menus, e.g. "Chapter 1 back nine (holes 10-18)".
+func practice_label(number: int, kind: String) -> String:
+	var first := random_holes + 1
+	var last := random_holes + holes.size()
+	if kind == "back9":
+		return "Chapter %d back nine (holes %d-%d)" % [number, first, last]
+	return "Chapter %d hole %d alone" % [number, last] + (": the Mound-King" if id == "chapter_1" else "")
+
+
+## `--back9[=N]` / `--hole18[=N]` (chapter N, default 1): the practice run
+## the command line asks for, or null.
+static func practice_from_args(args: PackedStringArray) -> ChapterDef:
+	for a in args:
+		for flag: String in ["--back9", "--hole18"]:
+			if a == flag or a.begins_with(flag + "="):
+				var list := ChapterDef.all()
+				var n := int(a.trim_prefix(flag + "=")) if a.contains("=") else 1
+				if n < 1 or n > list.size():
+					return null
+				return list[n - 1].practice("back9" if flag == "--back9" else "last")
+	return null
 
 
 static func load_file(file: String) -> ChapterDef:

@@ -784,6 +784,7 @@ func _map_panel(col: VBoxContainer) -> void:
 		var cleared := ChapterDef.is_cleared(c.id)
 		col.add_child(UIStyle.label(c.label(i + 1) + ("  (cleansed: fresh random holes)" if cleared else ""), 17, UIStyle.TEXT, true))
 		col.add_child(_mode_row("Chapter_" + c.id, c))
+		col.add_child(_practice_row(c, i + 1))
 	col.add_child(UIStyle.label("Quick play: 9 random holes", 17, UIStyle.TEXT, true))
 	col.add_child(_mode_row("QuickRun", null))
 	# Every hole, the generator and the workshop: the flat menu's hole list
@@ -792,6 +793,21 @@ func _map_panel(col: VBoxContainer) -> void:
 	fp.name = "FreePlay"
 	fp.pressed.connect(func(): _launch("free_play"), CONNECT_DEFERRED)
 	col.add_child(fp)
+
+
+## Practice (Casey 2026-12-18): the chapter's handcrafted back nine in its
+## scenery, or its last hole alone (the boss), on the last mode played.
+func _practice_row(c: ChapterDef, number: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	for kind in ChapterDef.PRACTICE:
+		var b := UIStyle.button("Practice: " + ("back nine" if kind == "back9" else "hole %d alone" % (c.random_holes + c.holes.size())), 15, 34)
+		b.name = "Practice_%s_%s" % [c.id, kind]
+		b.tooltip_text = c.practice_label(number, kind)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): _launch("run", {"chapter": c.practice(kind), "mode": last_mode}), CONNECT_DEFERRED)
+		row.add_child(b)
+	return row
 
 
 func _mode_row(prefix: String, c: ChapterDef) -> HBoxContainer:
