@@ -10,6 +10,8 @@ extends SceneTree
 ## --leave-after=N: leave the match when N of our putts are done (a player
 ## dropping out). With --rejoin it joins again straight away and plays on
 ## (rejoin keeps its strokes and hearts).
+## --body=ID: our ghost body (GhostLook); on the second hole we switch to the
+## little one, so the host can see a look change arrive mid-match.
 ## --vr (cross-play): each combat hole swaps the desktop player for the VR
 ## player (no headset, so its hands stay still), so the host sees a VR club
 ## and the VR shaft shows the hearts. The bot still putts through take_putt.
@@ -52,6 +54,9 @@ func _join(session: NetSession) -> bool:
 
 func _run() -> void:
 	_leave_after = int(_arg("leave-after", "999"))
+	GhostLook.settings_path = "user://net_peer_settings_%d.cfg" % OS.get_process_id()   # never Casey's settings
+	GhostLook.reload()
+	GhostLook.set_current({"body": _arg("body", "shroud")})
 	var out := _arg("result", "user://net_peer_result.json")
 	var session := NetSession.instance(self)
 	result.joined = await _join(session)
@@ -130,6 +135,14 @@ func _combat_step(game: Node) -> bool:
 	if session and session.run and session.run.over and cp.run_hole_done():
 		result.run = session.run.to_dict()
 		result.run_text = game.score_text()
+	if session:
+		result.host_body = session.player_look(1).body
+	var host_ghost := cp.remote_avatar(1)
+	if host_ghost and is_instance_valid(host_ghost):
+		result.host_ghost_body = host_ghost.look.body
+	if int(result.get("holes", 0)) >= 2 and _arg("body", "") != "" and not result.has("switched_body"):
+		result.switched_body = true
+		GhostLook.set_current({"body": "little_one"})
 	var host_ball := cp.remote_ball(1)
 	if host_ball:
 		if _host_tee == Vector3.INF:
@@ -168,6 +181,8 @@ func _combat_step(game: Node) -> bool:
 		result.left_mid_hole = true
 		return false
 	if game.can_putt():
+		if game.player.has_method("move_to_ball"):
+			game.player.move_to_ball()   # VR: walk up to the ball (others see the ghost move)
 		if _combat_planner == null:
 			_combat_planner = HolePlanner.new(game.hole)
 		var ball: GolfBall = game.ball
@@ -193,6 +208,7 @@ func _swap_to_vr(game: Node) -> void:
 
 
 func _write(path: String) -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(GhostLook.settings_path))
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	f.store_string(JSON.stringify(result, "  "))
 	f.close()

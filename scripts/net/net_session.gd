@@ -27,7 +27,7 @@ extends Node
 ## match plays in rounds. The connection comes from a NetTransport (ENet on
 ## the network, EOS online).
 
-const PROTOCOL := 9   # 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
+const PROTOCOL := 10   # 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -52,6 +52,9 @@ signal ball_sample(from_id: int, t: float, pos: Vector3, rot: Quaternion, hidden
 signal shot_started(from_id: int, shot: int, speed: float)
 ## A player's club (their only avatar), about 15 times a second.
 signal club_pose(from_id: int, xf: Transform3D, shown: bool, length: float)
+## A player's ghost body (GhostAvatar): where it stands on the floor and which
+## way it faces (yaw 0 = facing -Z), 30 times a second with the club.
+signal avatar_pose(from_id: int, pos: Vector3, yaw: float)
 ## Combat: someone's ball tipped a cutout over (for the live animation; the
 ## referee only counts it from their stroke report).
 signal knock_seen(from_id: int, enemy_id: int)
@@ -64,7 +67,7 @@ static var last_message := ""
 
 var transport: NetTransport
 var active := false
-## Host's lobby list, mirrored to clients: id -> {name}
+## Host's lobby list, mirrored to clients: id -> {name, look} (look: GhostLook)
 var players := {}
 var join_order: Array[int] = []
 var local_name := "Player"
@@ -127,6 +130,11 @@ func my_id() -> int:
 	return multiplayer.get_unique_id()
 
 
+## Player `id`'s ghost look ({body, cloth, hat}).
+func player_look(id: int) -> Dictionary:
+	return GhostLook.clean(players.get(id, {}).get("look", {}))
+
+
 func player_name(id: int) -> String:
 	return String(players.get(id, {}).get("name", "Player %d" % id))
 
@@ -167,7 +175,7 @@ func _hosting(peer: MultiplayerPeer, player_name_text: String) -> String:
 	active = true
 	_accepted = true
 	local_name = _clean_name(player_name_text)
-	players = {1: {"name": local_name}}
+	players = {1: {"name": local_name, "look": GhostLook.current()}}
 	join_order = [1]
 	players_changed.emit()
 	return ""
@@ -265,7 +273,7 @@ func _on_peer_connected(_id: int) -> void:
 
 
 func _on_connected() -> void:
-	_hello.rpc_id(1, PROTOCOL, local_name, player_key(local_name))
+	_hello.rpc_id(1, PROTOCOL, local_name, player_key(local_name), GhostLook.current())
 
 
 ## Who this player is across a dropped connection: this install's id plus
@@ -310,7 +318,7 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _hello(protocol: int, name_text: String, key := "") -> void:
+func _hello(protocol: int, name_text: String, key := "", look := {}) -> void:
 	if not is_host():
 		return
 	var id := multiplayer.get_remote_sender_id()
@@ -331,13 +339,13 @@ func _hello(protocol: int, name_text: String, key := "") -> void:
 		# Back after a drop: the same golfer under their new peer id.
 		var was: Dictionary = _dropped[key]
 		_dropped.erase(key)
-		players[id] = {"name": _unique_name(String(was.name))}
+		players[id] = {"name": _unique_name(String(was.name)), "look": GhostLook.clean(look)}
 		join_order.append(id)
 		rejoin_player(int(was.id), id)
 		_send_players()
 		_send_begin(id)
 		return
-	players[id] = {"name": _unique_name(_clean_name(name_text))}
+	players[id] = {"name": _unique_name(_clean_name(name_text)), "look": GhostLook.clean(look)}
 	join_order.append(id)
 	if in_match:
 		add_late_player(id)
@@ -614,6 +622,40 @@ func send_club(club: Node3D) -> void:
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _club(xf: Transform3D, shown: bool, length: float) -> void:
 	club_pose.emit(multiplayer.get_remote_sender_id(), xf, shown, length)
+
+
+## Our ghost body's pose for the others (see avatar_pose).
+func send_avatar(pos: Vector3, yaw: float) -> void:
+	_avatar.rpc(pos, yaw)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _avatar(pos: Vector3, yaw: float) -> void:
+	avatar_pose.emit(multiplayer.get_remote_sender_id(), pos, yaw)
+
+
+## We picked a new ghost look (GhostLook.set_current): the host updates the
+## player list and sends it to everyone.
+func send_look(look: Dictionary) -> void:
+	if not active:
+		return
+	if is_host():
+		_set_look(my_id(), look)
+	else:
+		_look_rpc.rpc_id(1, look)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _look_rpc(look: Dictionary) -> void:
+	if is_host():
+		_set_look(multiplayer.get_remote_sender_id(), look)
+
+
+func _set_look(id: int, look: Dictionary) -> void:
+	if not players.has(id):
+		return
+	players[id].look = GhostLook.clean(look)
+	_send_players()
 
 
 ## We reached our ball on this hole (connected runs: the last-golfer timer

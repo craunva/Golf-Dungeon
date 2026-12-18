@@ -208,6 +208,7 @@ var _opt_wobble: Button
 var _opt_aim: Button
 var _opt_kick: Button
 var _opt_ball: Button
+var _opt_ghost: Button
 ## Volume sliders by bus (GameSound): label shown beside each.
 const VOLUME_BUSES := {"Master": "Volume", "SFX": "Effects"}
 var _opt_volumes := {}
@@ -311,6 +312,27 @@ func aim_direction() -> Vector3:
 ## The club model (the player's avatar), for multiplayer to show to others.
 func club_node() -> Node3D:
 	return _putter
+
+
+## How far the ghost body (GhostAvatar) stands to the side of the ball line at
+## address: clear of the club's lie lean (about 0.33 m) plus the widest hem.
+const GHOST_STANCE := 0.85
+
+## Where this player's ghost body stands for others (and for the follow cam):
+## walking, at the walker (first person, so our own is hidden); at the ball,
+## beside the ball line on the golfer's side, facing the ball.
+func avatar_pose() -> Dictionary:
+	if is_walking():
+		return {"pos": _walker, "yaw": _walk_yaw, "first_person": true}
+	var spot := _putt_spot
+	if spot == Vector3.ZERO and game and game.ball:
+		spot = game.ball.global_position
+	var dir := aim_direction()
+	var golfer_side := -dir.cross(Vector3.UP)
+	var feet := spot + golfer_side * GHOST_STANCE
+	feet.y = spot.y - GolfBall.RADIUS
+	var face := -golfer_side
+	return {"pos": feet, "yaw": atan2(-face.x, -face.z), "first_person": false}
 
 
 func help_text() -> String:
@@ -1065,6 +1087,12 @@ func set_ball_trail(on: bool) -> void:
 	_refresh_options()
 
 
+## Cycles this player's ghost body (GhostLook.BODIES); saved, synced, repainted.
+func next_ghost_body() -> void:
+	GhostLook.next_body()
+	_refresh_options()
+
+
 func set_ball_style(i: int) -> void:
 	BallLook.set_style(i)
 	_refresh_options()
@@ -1135,9 +1163,17 @@ func _build_options(layer: CanvasLayer) -> void:
 	_opt_trail = UIStyle.button("")
 	_opt_trail.pressed.connect(func(): set_ball_trail(not BallTrail.enabled))
 	box.add_child(_opt_trail)
+	var look_row := HBoxContainer.new()
+	look_row.add_theme_constant_override("separation", 8)
+	box.add_child(look_row)
 	_opt_ball = UIStyle.button("")
 	_opt_ball.pressed.connect(func(): set_ball_style(BallLook.style + 1))
-	box.add_child(_opt_ball)
+	_opt_ball.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	look_row.add_child(_opt_ball)
+	_opt_ghost = UIStyle.button("")
+	_opt_ghost.pressed.connect(next_ghost_body)
+	_opt_ghost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	look_row.add_child(_opt_ghost)
 	# Sound: overall and effects volume on one row (saved in [audio]).
 	var vol_row := HBoxContainer.new()
 	vol_row.add_theme_constant_override("separation", 8)
@@ -1175,7 +1211,8 @@ func _refresh_options() -> void:
 	_opt_aim.text = "Aim line: " + ("on" if show_aim_line else "off")
 	_opt_kick.text = "Camera kick on hard hits: " + ("on" if camera_kick else "off")
 	_opt_trail.text = "Ball trail: " + ("on" if BallTrail.enabled else "off")
-	_opt_ball.text = "Ball: %s  (%d of %d)" % [BallLook.style_name(), BallLook.style + 1, BallLook.STYLES.size()]
+	_opt_ball.text = "Ball: %s" % BallLook.style_name()
+	_opt_ghost.text = "Ghost: %s" % GhostLook.body_name()
 	GameSound.ensure_buses()
 	for bus in _opt_volumes:
 		(_opt_volumes[bus] as HSlider).set_value_no_signal(GameSound.volume(bus))

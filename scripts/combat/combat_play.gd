@@ -79,6 +79,7 @@ var _phase := ""
 var _my_fallen := false
 var _remote := {}      # id -> {node, samples: [[t, pos, rot]], offset, streaming}
 var _clubs := {}       # id -> {node, target}
+var _avatars := {}     # id -> GhostAvatar (other golfers' ghost bodies)
 var _marks_root: Node3D
 var _cairns := {}      # player id -> Node3D
 var _marked_round := -1
@@ -115,6 +116,8 @@ func _ready() -> void:
 		session.ball_sample.connect(_on_sample)
 		session.shot_started.connect(_on_shot_started)
 		session.club_pose.connect(_on_club)
+		session.avatar_pose.connect(_on_avatar)
+		session.players_changed.connect(_on_players_changed)
 		session.knock_seen.connect(_on_knock_seen)
 	for c in cutouts.values():
 		(c as Cutout).hit.connect(_on_cutout_hit)
@@ -471,6 +474,9 @@ func _physics_process(delta: float) -> void:
 			var club: Node3D = game.player.club_node() if game.player and game.player.has_method("club_node") else null
 			if club and club.is_inside_tree():
 				session.send_club(club)
+			if game.player and game.player.has_method("avatar_pose"):
+				var pose: Dictionary = game.player.avatar_pose()
+				session.send_avatar(pose.pos, pose.yaw)
 
 
 func _process(delta: float) -> void:
@@ -562,6 +568,33 @@ func _on_club(id: int, xf: Transform3D, shown: bool, length: float = PutterModel
 	PutterModel.set_length(_clubs[id].node, clampf(length, 0.3, 2.0))
 
 
+## Another golfer's ghost body (GhostAvatar), made on their first pose.
+func _on_avatar(id: int, pos: Vector3, yaw: float) -> void:
+	if id == my_id() or rules == null or rules.player(id).is_empty():
+		return
+	var g: GhostAvatar = _avatars.get(id)
+	if g == null or not is_instance_valid(g):
+		g = GhostAvatar.make(session.player_look(id), _color(id))
+		g.name = "Avatar_%d" % id
+		game.add_child(g)
+		_avatars[id] = g
+		g.set_target(pos, yaw, true)
+		return
+	g.set_target(pos, yaw)
+
+
+func remote_avatar(id: int) -> GhostAvatar:
+	return _avatars.get(id)
+
+
+## A golfer picked another look: repaint their ghost.
+func _on_players_changed() -> void:
+	for id in _avatars:
+		var g: GhostAvatar = _avatars[id]
+		if is_instance_valid(g):
+			g.set_look(session.player_look(id))
+
+
 # ---------------------------------------------------------------- state
 
 ## New state from the referee.
@@ -650,6 +683,9 @@ func _sync_me(round_start: bool) -> void:
 
 
 func _sync_remote() -> void:
+	var own: GhostAvatar = game.get("own_ghost")
+	if own and is_instance_valid(own):
+		own.set_color(_color(my_id()))
 	for id in _remote.keys():
 		if rules.player(id).is_empty():
 			# A golfer who came back under a new id (rejoin): the new id gets a fresh ghost.
@@ -688,6 +724,14 @@ func _sync_remote() -> void:
 		if p.is_empty() or p.gone:
 			_clubs[id].node.queue_free()
 			_clubs.erase(id)
+	for id in _avatars.keys():
+		var p := rules.player(id)
+		if p.is_empty() or p.gone:
+			if is_instance_valid(_avatars[id]):
+				_avatars[id].queue_free()
+			_avatars.erase(id)
+		elif is_instance_valid(_avatars[id]):
+			_avatars[id].set_color(_color(id))
 
 
 func remote_ball(id: int) -> Node3D:
@@ -774,7 +818,8 @@ func _exit_tree() -> void:
 				(pair[0] as Signal).disconnect(pair[1])
 	if session:
 		for pair in [[session.state_changed, _on_session_state], [session.ball_sample, _on_sample],
-				[session.shot_started, _on_shot_started], [session.club_pose, _on_club], [session.knock_seen, _on_knock_seen]]:
+				[session.shot_started, _on_shot_started], [session.club_pose, _on_club], [session.knock_seen, _on_knock_seen],
+				[session.avatar_pose, _on_avatar], [session.players_changed, _on_players_changed]]:
 			if (pair[0] as Signal).is_connected(pair[1]):
 				(pair[0] as Signal).disconnect(pair[1])
 	var mine: Array = [_marks_root]
@@ -782,6 +827,7 @@ func _exit_tree() -> void:
 		mine.append(r.node)
 	for c in _clubs.values():
 		mine.append(c.node)
+	mine.append_array(_avatars.values())
 	mine.append_array(_cairns.values())
 	for n in mine:
 		if is_instance_valid(n) and not (n as Node).is_queued_for_deletion():

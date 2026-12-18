@@ -189,6 +189,7 @@ var pointer: VRPointer
 var _menu_score: Label
 var _menu_vignette: Button
 var _menu_trail: Button
+var _menu_ghost: Button
 var _menu_ball: Button
 var _menu_volume: Button
 var _menu_effects: Button
@@ -502,6 +503,25 @@ func toggle_ball_trail() -> void:
 func next_ball_style() -> void:
 	BallLook.next_style()
 	_refresh_menu()
+
+
+## Cycles this player's ghost body (others see it; GhostLook).
+func next_ghost_body() -> void:
+	GhostLook.next_body()
+	_refresh_menu()
+
+
+## Where this player's ghost body stands for the others: on the floor under
+## the headset, facing where it looks. Always first person (our own is never
+## shown in the headset).
+func avatar_pose() -> Dictionary:
+	var c := camera.global_position
+	var b := camera.global_basis
+	var f := -b.z + b.y   # still a heading when looking straight down
+	f.y = 0.0
+	if f.length() < 0.01:
+		f = -global_basis.z
+	return {"pos": Vector3(c.x, global_position.y, c.z), "yaw": atan2(-f.x, -f.z), "first_person": true}
 
 
 func toggle_vignette() -> void:
@@ -881,7 +901,7 @@ func _show_toast(text: String) -> void:
 # --- In-hole menu ------------------------------------------------------------------
 
 func _build_menu() -> void:
-	menu_panel = VRPanel.create(Vector2(400, 680), 0.6)
+	menu_panel = VRPanel.create(Vector2(400, 730), 0.6)
 	menu_panel.name = "Menu"
 	menu_panel.visible = false
 	# Parked out of reach of the pointer until opened.
@@ -902,6 +922,7 @@ func _build_menu() -> void:
 		["Comfort vignette", toggle_vignette],
 		["Ball trail", toggle_ball_trail],
 		["Ball", next_ball_style],
+		["Ghost", next_ghost_body],
 		["Volume", func(): GameSound.step_volume("Master"); _refresh_menu()],
 		["Effects", func(): GameSound.step_volume("SFX"); _refresh_menu()],
 		["Swap putter hand", swap_putter_hand],
@@ -919,6 +940,7 @@ func _build_menu() -> void:
 			"Comfort vignette": _menu_vignette = b
 			"Ball trail": _menu_trail = b
 			"Ball": _menu_ball = b
+			"Ghost": _menu_ghost = b
 			"Volume": _menu_volume = b
 			"Effects": _menu_effects = b
 			"Leave": _menu_leave = b
@@ -933,6 +955,7 @@ func _refresh_menu() -> void:
 	_menu_vignette.text = "Comfort vignette: %s" % ("on" if vignette_enabled else "off")
 	_menu_trail.text = "Ball trail: %s" % ("on" if BallTrail.enabled else "off")
 	_menu_ball.text = "Ball: %s" % BallLook.style_name()
+	_menu_ghost.text = "Ghost: %s" % GhostLook.body_name()
 	GameSound.ensure_buses()
 	_menu_volume.text = "Volume: %d%%" % roundi(GameSound.volume("Master") * 100.0)
 	_menu_effects.text = "Effects volume: %d%%" % roundi(GameSound.volume("SFX") * 100.0)

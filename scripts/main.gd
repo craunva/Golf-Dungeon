@@ -33,6 +33,11 @@ var is_vr := false
 var player: Node
 ## Replays the last putt from another angle (PuttReplay; V on desktop).
 var replay: PuttReplay
+## The local player's own ghost body (desktop; null in VR).
+var own_ghost: GhostAvatar
+## Our own ghost only shows to cameras at least this far away (overhead,
+## replays, the photo camera), so it never crowds the aim view. GUESS.
+const OWN_GHOST_MIN_VIEW := 2.5
 ## Seconds from the cup rattle to the hole-finished stinger.
 const HOLED_STINGER_DELAY := 0.55
 ## What the last hit sounded like (PuttSound.params), for tests.
@@ -119,6 +124,17 @@ func _ready() -> void:
 	player.name = "Player"
 	player.set("game", self)
 	add_child(player)
+
+	# Our own ghost body (GhostAvatar): desktop only, seen from the third-person
+	# cameras (aim, follow cam, replays), hidden while walking in first
+	# person. VR never shows its own; others see ours through CombatPlay.
+	if not is_vr:
+		own_ghost = GhostAvatar.make(GhostLook.current(), GhostBall.COLORS[0])
+		own_ghost.name = "OwnGhost"
+		own_ghost.follow = player
+		own_ghost.min_camera_distance = OWN_GHOST_MIN_VIEW
+		own_ghost.add_to_group(GhostLook.GROUP)
+		add_child(own_ghost)
 
 	replay = PuttReplay.new()
 	replay.game = self

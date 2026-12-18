@@ -11,6 +11,7 @@ extends SceneTree
 ## (The turn-based mode and its tests were removed 2026-12-13.)
 
 var failures := 0
+var _ghost_colliders := 0
 
 
 func _initialize() -> void:
@@ -277,14 +278,21 @@ func _test_combat_match() -> void:
 	var port := 36000 + randi() % 4000
 	var result_path := "user://net_peer_combat.json"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(result_path))
+	GhostLook.settings_path = "user://test_net_ghost_settings.cfg"
+	GhostLook.reload()
+	GhostLook.set_current({"body": "wanderer"})
 	_check(session.host(port, "Host") == "", "hosting a combat match")
 	# The guest plays as the VR player (cross-play: VR guest, desktop host).
-	var pid := _spawn_peer(port, ["--name=Host", "--result=" + result_path, "--vr"])
+	var pid := _spawn_peer(port, ["--name=Host", "--result=" + result_path, "--vr", "--body=drifter"])
 	if not await _wait_players(session, 2):
 		_check(false, "combat guest joined")
 		OS.kill(pid)
 		return
 	var guest: int = session.join_order[1]
+	_check(session.player_look(guest).body == "drifter", "the guest's ghost body arrives with its hello (%s)" % session.player_look(guest).body)
+	var ghost_bodies := []   # what the guest's ghost showed on the host
+	var ghost_moved := false
+	var ghost_start := Vector3.INF
 	_check(session.player_name(guest) == "Host 2", "a taken name gets a number (\"%s\")" % session.player_name(guest))
 	var h := HoleData.load_json("res://holes/crypt_sampler.json")
 	for e in CombatRules.place_enemies(h, 5, [CombatRules.SLIME, CombatRules.CASTER]):
@@ -339,6 +347,15 @@ func _test_combat_match() -> void:
 			var head_cm := roundi(PutterModel.length_of(cp._clubs[guest].node) * 100.0)
 			if cm == head_cm and not club_lengths.has(cm):
 				club_lengths.append(cm)
+		var gg := cp.remote_avatar(guest)
+		if gg and is_instance_valid(gg):
+			if not ghost_bodies.has(gg.look.body):
+				ghost_bodies.append(gg.look.body)
+			_ghost_colliders = maxi(_ghost_colliders, gg.find_children("*", "CollisionObject3D", true, false).size())
+			if ghost_start == Vector3.INF:
+				ghost_start = gg.global_position
+			elif gg.global_position.distance_to(ghost_start) > 0.3:
+				ghost_moved = true
 		var gb := cp.remote_ball(guest)
 		if gb and first.is_empty():
 			if guest_start == Vector3.INF:
@@ -356,6 +373,9 @@ func _test_combat_match() -> void:
 			var at: Vector3 = game.ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
 			var shot := planner.next_shot(at)
 			game.take_putt(shot.dir if not shot.is_empty() else game.hole.cup - at, shot.speed if not shot.is_empty() else 2.0)
+	_check(ghost_bodies.size() >= 1 and ghost_bodies[0] == "drifter", "the host shows the guest as its ghost body (%s)" % [ghost_bodies])
+	_check(ghost_bodies.has("little_one"), "the guest's new pick mid-match repaints its ghost on the host (%s)" % [ghost_bodies])
+	_check(ghost_moved and _ghost_colliders == 0, "the guest's ghost follows its streamed pose and has no colliders (moved %s, from %s)" % [ghost_moved, ghost_start])
 	_check(not first.is_empty(), "the first combat hole was finished")
 	if first.is_empty():
 		OS.kill(pid)
@@ -393,6 +413,8 @@ func _test_combat_match() -> void:
 	if r is Dictionary:
 		_check(int(r.my_turns) >= 1 and int(r.samples) > 5 and r.puppet_moved, "guest putted, and saw the host's ball stream (%d samples)" % int(r.samples))
 		_check(int(r.cutouts) == 2 and int(r.get("holes", 0)) == 2, "guest saw both cutouts and played both holes")
+		_check(r.get("host_body", "") == "wanderer" and r.get("host_ghost_body", "") == "wanderer",
+				"the guest sees the host's ghost body (%s, ghost %s)" % [r.get("host_body", ""), r.get("host_ghost_body", "")])
 		_check(r.get("stuck_refunded", false), "the guest's stuck ball went back, the host took the stroke back and the guest putted again that round")
 		var same := true
 		var guest_run: Dictionary = r.get("run", {})
@@ -413,6 +435,9 @@ func _test_combat_match() -> void:
 		_check(String(r.get("run_text", "")).contains("Run complete") and String(r.get("run_text", "")).contains("Waiting for the host"),
 				"the guest sees the run's scoreboard and waits for the host")
 	session.leave()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(GhostLook.settings_path))
+	GhostLook.settings_path = "user://settings.cfg"
+	GhostLook.reload()
 	CombatReferee.enemy_phase_time = old[0]
 	CombatReferee.settle_time = old[1]
 	RunDirector.next_delay = old[2]
