@@ -19,9 +19,12 @@ extends Node3D
 var game: Node   # set by main.gd before _ready
 
 enum Stroke { SWING, METER }
-enum CamMode { FOLLOW, STAY, OVERHEAD }
+## WALK (Casey, 2026-12-18, the default): right after the hit you walk as
+## your ghost from where the camera stood (Tab, Enter, Space or a click: back
+## to the ball). The others are the older follow cam options.
+enum CamMode { FOLLOW, STAY, OVERHEAD, WALK }
 const STROKE_NAMES := ["Mouse swing", "Drag meter"]
-const CAM_NAMES := ["Follow the ball", "Stay at the ball", "Overhead"]
+const CAM_NAMES := ["Follow the ball", "Stay at the ball", "Overhead", "Walk after it"]
 
 const MIN_DIST := 0.4
 const MAX_DIST := 4.0
@@ -118,13 +121,17 @@ const WALK_STEP_UP := 0.6        # steps up to this (ramps, ledges, rails are ig
 const WALK_MAX_DROP := 2.5       # never walks off a drop deeper than this
 const WALK_BRIDGE := 0.25        # steps over holes in the floor up to this wide (cups)
 const WALK_LOOK_SPEED := 0.005   # rad per pixel of right-drag
+const WALK_MOUSE_LOOK_SPEED := 0.003   # rad per pixel with the mouse locked (GUESS)
 const WALK_HINT_TIME := 4.0      # seconds the one-line hint shows when a walk starts
 
 var yaw := 0.0                   # aim; 0 = looking down -Z
 var pitch := deg_to_rad(-28.0)
 var distance := 1.4
 var stroke_mode := Stroke.SWING
-var cam_mode := CamMode.FOLLOW
+var cam_mode := CamMode.WALK
+## WALK mode: start walking once the stroke is over (the swing's follow-through
+## ends when the button is let go).
+var _walk_after_putt := false
 var sensitivity := 1.0
 ## Tempo wobble on/off (options), on by default.
 var wobble := true
@@ -193,6 +200,10 @@ var walk_eye := WALK_EYE
 ## A left click while walking goes back to the ball. The hub turns this off:
 ## there a click picks a station to walk to.
 var walk_click_returns := true
+## Lock the mouse while walking (the hub turns it off: you click its signs).
+var capture_walk_mouse := true
+var _walk_captured := false
+var _window_focused := true
 
 var _aim: MeshInstance3D
 var _aim_mat: StandardMaterial3D
@@ -268,7 +279,7 @@ func _ready() -> void:
 	layer.add_child(_meter)
 	# One quiet line when a walk starts (Casey likes minimal text; the full
 	# controls are in the H help).
-	_walk_hint = UIStyle.label("Tab: back to your ball", 18, UIStyle.MUTED)
+	_walk_hint = UIStyle.label("Tab or click: back to your ball", 18, UIStyle.MUTED)
 	_walk_hint.anchor_left = 0.5
 	_walk_hint.anchor_right = 0.5
 	_walk_hint.anchor_top = 1.0
@@ -301,8 +312,42 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_end_slowmo()
-	if swing_active:
+	if swing_active or _walk_captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_walk_captured = false
+
+
+## Free walk locks the mouse into the game (Casey, 2026-12-18): plain mouse
+## movement turns the view, no right button. Let go whenever a panel needs the
+## cursor (options, help, the run scoreboard), the game is paused (replay) or
+## the window loses focus; taken again on the way back into the walk.
+func wants_walk_capture() -> bool:
+	if not walking or not capture_walk_mouse or not _window_focused or options.visible or get_tree().paused:
+		return false
+	for panel in ["help_panel", "run_panel"]:
+		var c: Variant = game.get(panel) if game else null
+		if c is Control and is_instance_valid(c) and (c as Control).is_visible_in_tree():
+			return false
+	return true
+
+
+func _update_mouse_capture() -> void:
+	if wants_walk_capture():
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_walk_captured = true
+	elif _walk_captured:
+		_walk_captured = false
+		if not swing_active and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_window_focused = false
+		_update_mouse_capture()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_window_focused = true
 
 
 func aim_direction() -> Vector3:
@@ -343,7 +388,8 @@ func help_text() -> String:
 			"C or middle mouse  hold to crouch and read the green",
 			"Wheel  zoom",
 			"L  aim line on/off",
-			"Tab  walk around (WASD or arrows, Shift to hurry, right-drag to look); Tab again: back to the ball",
+			"After a putt you walk as your ghost: WASD or arrows, Shift to hurry, the mouse looks",
+			"Tab, Space or a click  back to your ball to putt; Tab at the ball: walk around",
 			"O  putting options",
 			"R  reset the ball",
 			"V  replay your last putt from another angle (V again: next view, Esc: back)",
@@ -442,10 +488,11 @@ func _walk_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not options.visible and walk_click_returns:
 			end_walk()
 			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion and _walk_look:
+	elif event is InputEventMouseMotion and (_walk_look or _walk_captured):
 		var mm := event as InputEventMouseMotion
-		_walk_yaw -= mm.relative.x * WALK_LOOK_SPEED
-		_walk_pitch = clampf(_walk_pitch - mm.relative.y * WALK_LOOK_SPEED, deg_to_rad(-85), deg_to_rad(85))
+		var speed := WALK_MOUSE_LOOK_SPEED if _walk_captured and not _walk_look else WALK_LOOK_SPEED
+		_walk_yaw -= mm.relative.x * speed
+		_walk_pitch = clampf(_walk_pitch - mm.relative.y * speed, deg_to_rad(-85), deg_to_rad(85))
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match (event as InputEventKey).keycode:
 			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE:
@@ -459,6 +506,7 @@ func _walk_input(event: InputEvent) -> void:
 
 
 func cancel_stroke() -> void:
+	_walk_after_putt = false
 	charging = false
 	power = 0.0
 	if swing_active:
@@ -608,6 +656,10 @@ func _process(delta: float) -> void:
 	var ball: GolfBall = game.ball
 	if swing_active:
 		_step_swing(delta)
+	if _walk_after_putt and not swing_active and not _swinging and not charging:
+		_walk_after_putt = false
+		if not walking and not game.can_putt():
+			start_walk()   # from where the camera stands, facing the aim: watch it roll
 	if walking:
 		var move := Vector2.ZERO
 		if not options.visible:
@@ -622,6 +674,7 @@ func _process(delta: float) -> void:
 		step_walk(move, Input.is_key_pressed(KEY_SHIFT), delta)
 		_walk_hint_t -= delta
 	_walk_hint.visible = walking and _walk_hint_t > 0.0
+	_update_mouse_capture()
 	if not swing_active and not options.visible and not walking:
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 			yaw += AIM_KEY_SPEED * delta
@@ -698,14 +751,15 @@ func _clear_of_walls(ball_pos: Vector3, want: Vector3) -> Vector3:
 ## and walkways; it steps over rails and ramps, never walks off an edge) and
 ## cannot putt. Tab (or Enter, Space, a left click) goes back to the ball.
 ## In a connected run the next hole starts this way, from the cup just
-## played, facing the next tee. No avatar yet (Casey still choosing), so
-## the walker is just the eye.
+## played, facing the next tee (or, walking already since the putt, from
+## wherever they walked to).
 func walk_to_hole(points: Array) -> void:
 	_following = false
 	_freeze_cam = false
 	var d: Vector3 = game.hole.tee_direction()
 	yaw = atan2(-d.x, -d.z)
-	start_walk()
+	if not walking:
+		start_walk()   # already walking after the putt: stay where they walked to
 	if points.size() >= 2:
 		var to_tee: Vector3 = points[-1] - camera.global_position
 		if Vector2(to_tee.x, to_tee.z).length() > 0.01:
@@ -756,6 +810,7 @@ func end_walk() -> void:
 	_walk_look = false
 	_settle_t = 0.0
 	_walk_hint_t = 0.0
+	_update_mouse_capture()
 
 
 ## Floor height under `p` (hole floors and walkways), NAN where there is none.
@@ -865,6 +920,7 @@ func _on_putt(_strokes: int) -> void:
 	_follow_pitch = pitch
 	_follow_dist = distance
 	_ground_y = game.ball.global_position.y
+	_walk_after_putt = cam_mode == CamMode.WALK and not walking
 
 
 func _on_rest() -> void:
@@ -875,7 +931,7 @@ func _on_rest() -> void:
 	_settle_t = 0.0
 	if _fell:
 		yaw = _yaw_at_putt          # back where it was hit from: same aim as before
-	elif cam_mode == CamMode.FOLLOW:
+	elif cam_mode == CamMode.FOLLOW or cam_mode == CamMode.WALK:
 		yaw = _follow_yaw           # carry on facing the way the ball went
 	_fell = false
 
@@ -903,7 +959,7 @@ func _update_follow(delta: float, ball: GolfBall) -> void:
 		_freeze_cam = true
 	var k := 1.0 - exp(-3.0 * delta)
 	match cam_mode:
-		CamMode.FOLLOW:
+		CamMode.FOLLOW, CamMode.WALK:   # WALK: the view if they go back mid-roll
 			if flat.length() > FOLLOW_TURN_MIN_SPEED:
 				var travel := atan2(-flat.x, -flat.z)
 				# Slower balls turn the camera less, so the wobble of a ball
@@ -1038,7 +1094,9 @@ func _load_settings() -> void:
 		return
 	show_aim_line = cfg.get_value("desktop", "show_aim_line", false)
 	stroke_mode = clampi(cfg.get_value("desktop", "stroke", Stroke.SWING), 0, 1) as Stroke
-	cam_mode = clampi(cfg.get_value("desktop", "camera", CamMode.FOLLOW), 0, 2) as CamMode
+	# "after_putt" since walking became the default (2026-12-18); the old
+	# "camera" key is ignored, so everyone starts on the new default once.
+	cam_mode = clampi(cfg.get_value("desktop", "after_putt", CamMode.WALK), 0, CamMode.size() - 1) as CamMode
 	sensitivity = clampf(cfg.get_value("desktop", "swing_sensitivity", 1.0), MIN_SENSITIVITY, MAX_SENSITIVITY)
 	wobble = cfg.get_value("desktop", "tempo_wobble", true)
 	camera_kick = cfg.get_value("desktop", "camera_kick", true)
@@ -1049,7 +1107,7 @@ func _save_settings() -> void:
 	cfg.load(settings_path)   # keep any other saved settings
 	cfg.set_value("desktop", "show_aim_line", show_aim_line)
 	cfg.set_value("desktop", "stroke", stroke_mode)
-	cfg.set_value("desktop", "camera", cam_mode)
+	cfg.set_value("desktop", "after_putt", cam_mode)
 	cfg.set_value("desktop", "swing_sensitivity", sensitivity)
 	cfg.set_value("desktop", "tempo_wobble", wobble)
 	cfg.set_value("desktop", "camera_kick", camera_kick)
@@ -1152,7 +1210,7 @@ func _build_options(layer: CanvasLayer) -> void:
 	_opt_wobble.pressed.connect(func(): set_wobble(not wobble))
 	box.add_child(_opt_wobble)
 	_opt_cam = UIStyle.button("")
-	_opt_cam.pressed.connect(func(): set_cam_mode(((cam_mode + 1) % 3) as CamMode))
+	_opt_cam.pressed.connect(func(): set_cam_mode(((cam_mode + 1) % CamMode.size()) as CamMode))
 	box.add_child(_opt_cam)
 	_opt_kick = UIStyle.button("")
 	_opt_kick.pressed.connect(func(): set_camera_kick(not camera_kick))

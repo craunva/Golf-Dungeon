@@ -159,6 +159,7 @@ func _ready() -> void:
 			stations[i].number = i + 1
 		player.walk_eye = EYE_DESKTOP
 		player.walk_click_returns = false
+		player.capture_walk_mouse = false   # its signs are clicked
 		player.walk_place(spawn_point, atan2(-spawn_dir.x, -spawn_dir.z), 0.0, true)
 	_build_title()
 	set_restore(_start_restore())

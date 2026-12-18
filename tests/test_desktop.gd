@@ -33,6 +33,7 @@ func _run() -> void:
 	await _test_swing()
 	await _test_crouch()
 	await _test_free_walk()
+	await _test_walk_after_putt()
 	await _test_follow()
 	await _test_slowmo()
 	await _test_options()
@@ -43,11 +44,13 @@ func _run() -> void:
 	quit(1 if failures else 0)
 
 
-func _fresh_main() -> Node:
+func _fresh_main(follow := true) -> Node:
 	var main: Node = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	for i in 20:
 		await physics_frame
+	if follow:
+		main.player.cam_mode = DP.CamMode.FOLLOW   # the older suites check the follow cam; walking has its own
 	return main
 
 
@@ -323,6 +326,62 @@ func _test_crouch() -> void:
 ## Free walking (2026-12-03): Tab leaves the ball and walks from the camera,
 ## WASD moves along the view and keeps to floors, right-drag looks, no
 ## putting while walking, Tab or a click goes back to the ball.
+## Casey (2026-12-18): after a putt the desktop player walks as their ghost
+## from where the camera stood, isn't moved when the ball stops, and goes back
+## to the ball themselves; the mouse is locked while walking and let go for
+## the aim, the options and help.
+func _test_walk_after_putt() -> void:
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	_check(DP.new().cam_mode == DP.CamMode.WALK, "walking after a putt is the default")
+	dp.cam_mode = DP.CamMode.WALK
+	var cam_before: Vector3 = dp.camera.global_position
+	main.take_putt(Vector3.FORWARD, 2.0)
+	await _frames(3)
+	_check(dp.is_walking(), "right after the putt the player walks")
+	_check(Vector2(dp.walker_position().x - cam_before.x, dp.walker_position().z - cam_before.z).length() < 0.05,
+			"from where the camera stood (no jump)")
+	_check(dp._walk_captured and dp.wants_walk_capture(), "walking locks the mouse")
+	var turned: float = dp._walk_yaw
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(100, 0)
+	dp._walk_input(mm)
+	_check(dp._walk_yaw < turned - 0.1, "plain mouse movement turns the view, no button held")
+	_check(not main.can_putt() or not dp.is_walking(), "no putting from afar")
+	var at: Vector3 = dp.walker_position()
+	for i in 900:
+		await physics_frame
+		if main.ball.at_rest:
+			break
+	await _frames(10)
+	_check(main.ball.at_rest and dp.is_walking() and dp.walker_position().distance_to(at) < 0.05,
+			"the ball stopping doesn't move the player back to it")
+	_check(dp.avatar_pose().first_person and dp.avatar_pose().pos.distance_to(dp.walker_position()) < 0.01,
+			"others see the ghost where the player walks")
+	dp.show_options(true)
+	await _frames(1)
+	_check(not dp._walk_captured, "the options panel frees the mouse")
+	dp.show_options(false)
+	main.show_help(true)
+	await _frames(1)
+	_check(not dp._walk_captured, "and so does the help panel")
+	main.show_help(false)
+	dp._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(not dp._walk_captured, "and leaving the window")
+	dp._notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	await _frames(1)
+	_check(dp._walk_captured, "coming back to a walk locks it again")
+	var key := InputEventKey.new()
+	key.keycode = KEY_TAB
+	key.pressed = true
+	dp._input(key)
+	await _frames(30)
+	_check(not dp.is_walking() and main.can_putt() and not dp._walk_captured, "Tab goes back to the ball to putt, mouse free for the aim")
+	var to_ball: Vector3 = main.ball.global_position - dp.camera.global_position
+	_check(Vector2(to_ball.x, to_ball.z).length() < DP.MAX_DIST + 0.5, "the camera is back in the aim view at the ball")
+	await _free(main)
+
+
 func _test_free_walk() -> void:
 	var main := await _fresh_main()
 	var dp: Node = main.player
@@ -548,7 +607,7 @@ func _test_options() -> void:
 	dp._unhandled_input(click)
 	await _free(main)
 
-	main = await _fresh_main()
+	main = await _fresh_main(false)
 	dp = main.player
 	_check(dp.stroke_mode == DP.Stroke.METER and is_equal_approx(dp.sensitivity, 1.5) and dp.cam_mode == DP.CamMode.STAY and not dp.wobble, "the options are saved and load next time")
 	await _free(main)
