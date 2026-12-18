@@ -29,11 +29,12 @@ const ORIGIN := Vector3(20, 3, 40)
 const ZONES := [
 	[11, 14, 13, 20, -1],   # zone 1
 	[17, 20, 14, 20, 0],    # zone 3 (with the ramps' landings at x 16)
-	[21, 21, 12, 18, 0],    # the crumbled wall's column: two gaps
+	[21, 21, 12, 14, 0],    # the crumbled wall's column: the gap nearer the tee,
+	[21, 21, 17, 18, 0],    # the gap nearer the throne (z 15-16: the old wall, out of play)
 	[22, 25, 12, 19, 0],    # zone 2
 ]
-## The gentle slope down into zone 1: a ramp per row, slope cell at x 15,
-## landing at x 16, the sides between them opened.
+## The gentle slope down into zone 1 (Casey: 4 m long, reaching toward the
+## tee): a gentle ramp per row over x 15-16, the sides between them opened.
 const SLOPE_X := 15
 const SLOPE_Z := [14, 20]
 ## The pier: behind the throne, out over the shore (course cell x 18).
@@ -46,13 +47,13 @@ const STEPS := [Vector2(27.4, 33.4), Vector2(45.6, 30.6), Vector2(38.8, 37.0)]
 const JETTY_CUP := Vector2(36, 46)
 # {kind, course point, stage, min_players}.
 const GUARDS := [
-	[CombatRules.SHIELD, Vector2(29.6, 30.6), 1, 0],
+	[CombatRules.SHIELD, Vector2(27.2, 30.4), 1, 0],
 	[CombatRules.SHIELD, Vector2(27.4, 37.0), 1, 0],
 	[CombatRules.SHIELD, Vector2(23.4, 29.4), 1, 2],
 	[CombatRules.CASTER, Vector2(44.6, 26.6), 2, 0],
 	[CombatRules.CASTER, Vector2(48.8, 35.4), 2, 0],
 	[CombatRules.CASTER, Vector2(49.4, 25.4), 2, 2],
-	[CombatRules.RUNE_STONE, Vector2(32.6, 35.6), 3, 0],
+	[CombatRules.RUNE_STONE, Vector2(34.0, 35.4), 3, 0],
 	[CombatRules.RUNE_STONE, Vector2(39.6, 35.0), 3, 0],
 	[CombatRules.RUNE_STONE, Vector2(36.0, 31.4), 3, 0],
 ]
@@ -60,10 +61,10 @@ const GUARDS := [
 # grave-wind, posts to bank off).
 const HUMPS := [Vector2(45.0, 33.6), Vector2(49.4, 30.6), Vector2(46.6, 24.4), Vector2(50.2, 37.6)]
 const STONES := [Vector2(44.6, 29.0), Vector2(48.2, 27.6), Vector2(47.4, 36.6)]
-# The crumbled wall between zones 3 and 2: a heap of tumbled stones in the
-# middle of its column, a gap above and below it.
-const WALL_HEAP := [Vector2(42.2, 29.8), Vector2(41.9, 30.9), Vector2(42.3, 32.0), Vector2(42.0, 33.0)]
-const RINGS := [Vector2(32.4, 31.2), Vector2(39.8, 31.2), Vector2(36.0, 29.6)]
+# The old wall between zones 3 and 2 stands in course cells (21, 15-16),
+# left out of the field so rails go round it; the course draws its stones
+# (BossChamber `ruins`). A gap either side of it.
+const RINGS := [Vector2(34.4, 31.0), Vector2(39.8, 31.2), Vector2(36.6, 29.4)]
 ## The jetty model's beacon basket (course_jetty, jetty marker at (36, 2.75,
 ## 52) turned 180): the fire goes in it.
 const BEACON := Vector3(32.6, 2.75, 59.5)
@@ -104,7 +105,7 @@ static func make() -> HoleData:
 				h.add_tile("plaza", x - o.x, zn[4], z - o.y)
 	# The slope: ramps turned so they climb east (r 270: north edge east).
 	for z in range(SLOPE_Z[0], SLOPE_Z[1] + 1):
-		h.add_tile("ramp", SLOPE_X - o.x, -1, z - o.y, 270)
+		h.add_tile("ramp_gentle", SLOPE_X - o.x, -1, z - o.y, 270)
 		for x in [SLOPE_X, SLOPE_X + 1]:
 			if z > SLOPE_Z[0]:
 				h.add_open_edge(x - o.x, -1, z - o.y, "n")
@@ -133,22 +134,15 @@ static func make() -> HoleData:
 	for p in STONES:
 		_put(h, "rock", at(p), (k * 41) % 360, {"radius": 0.3, "height": 1.15, "cover": 0.35})
 		k += 1
-	# Stubs of the old wall (tall dark stones) and tumbled stones between.
-	for i in WALL_HEAP.size():
-		var stub := {"radius": 0.46, "height": 0.95 if i == 1 else 0.7, "cover": 0.6} if i % 2 == 1 else {"radius": 0.5, "cover": 0.6}
-		_put(h, "rock", at(WALL_HEAP[i]), (k * 53) % 360, stub)
-		k += 1
-	_put(h, "rock", at(Vector2(41.2, 31.4)), 200, {"radius": 0.3})
-	_put(h, "rock", at(Vector2(43.0, 30.4)), 110, {"radius": 0.26})
 	for p in RINGS:
 		_put(h, "gather_ring", at(p), 0, {})
 	_put(h, "mead_horn", at(Vector2(49.0, 32.8)), 0, {"stage": 2})
-	_put(h, "brazier", at(Vector2(32.2, 38.8)), 0, {"stage": 3})
+	_put(h, "brazier", at(Vector2(33.8, 39.4)), 0, {"stage": 3})
 	# The gate between the throne and the pier.
 	_put(h, "gate", at(Vector2(36.0, 41.0)), 0, {"width": 1.9, "height": 1.5, "lift": 1.6, "hold": "boss"})
 	var bp := Vector3(BEACON.x - ORIGIN.x, BEACON.y - ORIGIN.y, BEACON.z - ORIGIN.z)
 	_put(h, "beacon", bp, 0, {"pole": false, "height": 2.85, "base": bp.y})
-	for p in [Vector2(33.4, 40.4), Vector2(38.6, 40.4), Vector2(21.4, 25.4), Vector2(50.6, 23.4), Vector2(50.6, 38.6)]:
+	for p in [Vector2(33.6, 40.4), Vector2(38.6, 40.4), Vector2(21.4, 25.4), Vector2(50.6, 23.4), Vector2(50.6, 38.6)]:
 		_put(h, "torch", at(p, step_at(p)), 0, {})
 	h.refresh()
 	return h
@@ -215,6 +209,11 @@ func _shots(out: String) -> void:
 	await _shot(out + "phase1.png", Vector3(34, 6.0, 26), Vector3(25, 2.5, 34), 62)
 	await _shot(out + "phase2.png", Vector3(38, 6.0, 25), Vector3(47, 3, 31), 64)
 	await _shot(out + "wall.png", Vector3(37, 3.9, 31), Vector3(44, 3.2, 31), 66)
+	await _shot(out + "wall_near.png", Vector3(39.2, 4.4, 27.6), Vector3(42, 3.4, 31), 60)
+	await _shot(out + "stone.png", Vector3(42.4, 3.9, 27.2), Vector3(44.6, 3.6, 29), 55)
+	await _shot(out + "slope.png", Vector3(36, 3.9, 25.5), Vector3(28, 2.6, 33), 64)
+	await _shot(out + "slope_side.png", Vector3(31, 3.3, 22.6), Vector3(31, 2.7, 33), 60)
+	await _shot(out + "guards1.png", Vector3(33.5, 5.2, 28), Vector3(25.5, 2.5, 33), 60)
 	await _shot(out + "phase3.png", Vector3(36, 4.8, 28), Vector3(36, 4.0, 38), 60)
 	await _shot(out + "side.png", Vector3(12, 14, 12), Vector3(36, 2, 34), 60)
 	await _shot(out + "jetty.png", Vector3(40, 5.0, 40), Vector3(35, 3.0, 52), 64)

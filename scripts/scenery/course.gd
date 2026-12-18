@@ -1282,6 +1282,28 @@ class _Builder extends PaletteMesher:
 					p.y = y
 					box(Transform3D(Basis(Vector3.UP, float(s.yaw)), p + Vector3(0, 1.2, 0)), Vector3(0.7, 2.4, 0.7), "stone", 2)
 					walls.append([p + Vector3(0, 1.2, 0), Vector3(0.7, 2.4, 0.7), float(s.yaw)])
+		# Stubs of the old walls out on the field (`ruins`): the same stones,
+		# lower and broken.
+		for run in String(s.get("ruins", "")).split(";", false):
+			var v := run.split(",")
+			if v.size() != 4:
+				continue
+			var a := Vector2(float(v[0]), float(v[1]))
+			var b := Vector2(float(v[2]), float(v[3]))
+			var steps := maxi(1, ceili((b - a).length() / 1.6))
+			for k in steps:
+				var m := a.lerp(b, (k + 0.5) / steps)
+				var hh := 0.8 + 0.7 * (noise.get_noise_2d(m.x * 0.9, m.y * 0.9) + 0.5)
+				var p := xf * Vector3(m.x, 0, m.y)
+				p.y = y
+				var dir := (b - a).normalized()
+				var yaw := float(s.yaw) + atan2(-dir.y, dir.x) + rng.randf_range(-0.12, 0.12)
+				var wb := Basis(Vector3.UP, yaw)
+				var wname := "course_wall_low" if hh < 1.0 else ("course_wall_a" if k % 2 == 0 else "course_wall_b")
+				var wxf := Transform3D(wb.scaled_local(Vector3(1, hh / (0.7 if hh < 1.0 else 1.6), 1)), p + Vector3(0, -0.05, 0))
+				if not model(wxf, wname):
+					box(Transform3D(wb, p + Vector3(0, hh / 2.0 - 0.05, 0)), Vector3(1.65, hh, 0.9), "stone", 1)
+				walls.append([p + Vector3(0, 1.0, 0), Vector3(1.65, 2.0, 0.9), yaw])
 		# Corner stones where two standing walls meet.
 		for c in [["n", "w"], ["n", "e"], ["s", "w"], ["s", "e"]]:
 			if c[0] in open or c[1] in open:

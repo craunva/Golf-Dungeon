@@ -1937,18 +1937,41 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 	body.add_child(cs)
 	# Visual: a squashed low-poly sphere with its top vertices nudged, so
 	# every rock looks a little different.
-	var sm := SphereMesh.new()
-	sm.radius = radius
-	sm.height = height if height > 0.0 else radius * 1.2
-	sm.radial_segments = 7
-	sm.rings = 4
-	var arrays := sm.get_mesh_arrays()
+	# A standing stone (`height`) is a rough block as wide at its foot as in
+	# its middle (Casey 2026-12-18), its top rounded off.
+	var arrays: Array
+	if height > 0.0:
+		var cm := CylinderMesh.new()
+		cm.bottom_radius = radius
+		cm.top_radius = radius * 0.8
+		cm.height = height
+		cm.radial_segments = 6
+		cm.rings = 3
+		arrays = cm.get_mesh_arrays()
+	else:
+		var sm := SphereMesh.new()
+		sm.radius = radius
+		sm.height = radius * 1.2
+		sm.radial_segments = 7
+		sm.rings = 4
+		arrays = sm.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var seed_v := absi(hash(Vector3i(roundi(pos.x * 100), roundi(pos.y * 100), roundi(pos.z * 100))))
 	for i in verts.size():
 		var v := verts[i]
 		var k := float((seed_v / (i + 1) + i * 7) % 11) / 11.0
-		verts[i] = v * (0.85 + 0.3 * k)
+		if height > 0.0:
+			# Rough sides; the foot stays on the floor, the top is domed.
+			var top := v.y > height * 0.49
+			v.x *= 0.9 + 0.2 * k
+			v.z *= 0.9 + 0.2 * k
+			if top:
+				v.y += height * 0.06 * k
+				v.x *= 0.85
+				v.z *= 0.85
+			verts[i] = v
+		else:
+			verts[i] = v * (0.85 + 0.3 * k)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = null
 	var st := SurfaceTool.new()
@@ -1956,7 +1979,7 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = kept_mesh(st)
-	mi.position = pos + Vector3.UP * (height * 0.46 if height > 0.0 else radius * 0.35)
+	mi.position = pos + Vector3.UP * (height * 0.5 - 0.02 if height > 0.0 else radius * 0.35)
 	mi.rotation.y = deg_to_rad(r)
 	mi.material_override = theme.material("stone_dark" if height > 0.0 else "stone_light", 2)
 	body.add_child(mi)

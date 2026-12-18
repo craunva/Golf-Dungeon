@@ -100,6 +100,7 @@ room = Vector2(14, 2)
 room_offset = Vector2(0, 9)
 open_sides = "n,e,w"
 door = "s:0:2.6"
+ruins = "6,-2.7,6,0.7"
 
 [node name="Jetty" type="Marker3D" parent="Shapes"]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 36, 2.75, 52)

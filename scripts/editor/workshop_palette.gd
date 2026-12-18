@@ -603,7 +603,7 @@ static func palette_tiles() -> Array:
 const TILE_GROUPS := {
 	"Floor": ["plaza", "fine", "deck", "tee", "room_cup"],
 	"Walls": ["corner", "curve", "bend", "diagonal", "doorway", "split", "chicane", "funnel"],
-	"Slopes": ["ramp", "ledge", "hill_e", "hill_w", "hill_both", "camber", "crown", "hump", "rollers", "mound", "dip", "room_mound", "room_dip", "bowl"],
+	"Slopes": ["ramp", "ramp_gentle", "ledge", "hill_e", "hill_w", "hill_both", "camber", "crown", "hump", "rollers", "mound", "dip", "room_mound", "room_dip", "bowl"],
 	"Hazards": ["gap", "half_gap", "pit", "side_pit", "crumble"],
 }
 const OBJECT_GROUPS := {

@@ -235,8 +235,16 @@ func _test_boss_field(plan: Dictionary, built: Dictionary, h18: HoleData) -> voi
 			"the boss field: the back wall stands behind the throne with a doorway to the pier, the rest open %s" % on)
 	var verts: PackedVector3Array = (built.main as Array)[Mesh.ARRAY_VERTEX]
 	var tall := 0
+	# Not counting the old wall's stubs (`ruins`), which stand on cells the hole leaves out.
+	var ruins: Array[Rect2] = []
+	for run in String(s.get("ruins", "")).split(";", false):
+		var v4 := run.split(",")
+		var ra := Vector2(p.x, p.z) + Vector2(float(v4[0]), float(v4[1]))
+		var rb := Vector2(p.x, p.z) + Vector2(float(v4[2]), float(v4[3]))
+		ruins.append(Rect2(ra, Vector2.ZERO).expand(rb).grow(1.3))
 	for v in verts:
-		if absf(v.x - p.x) < half.x - 1.6 and absf(v.z - p.z) < half.y - 1.6 and v.y > p.y + 0.5:
+		if absf(v.x - p.x) < half.x - 1.6 and absf(v.z - p.z) < half.y - 1.6 and v.y > p.y + 0.5 \
+				and not ruins.any(func(r: Rect2): return r.has_point(Vector2(v.x, v.z))):
 			tall += 1
 	_check(tall == 0, "nothing of the course stands on the boss field (%d points over it)" % tall)
 	var worst := 0.0

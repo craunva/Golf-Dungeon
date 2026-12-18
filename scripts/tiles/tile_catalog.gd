@@ -304,6 +304,14 @@ static func _build_defs() -> Dictionary:
 			{"cell": Vector2i(0, -1), "d": "w", "type": "wall", "h": 0},
 		],
 	})
+	# Gentle ramp (Casey 2026-12-18, hole 18's slope "a little too steep"):
+	# the same one step spread over both cells, 7 degrees. Slow putts can
+	# creep back down it for a few seconds (see the ramp's note).
+	var gentle: Dictionary = list.back().duplicate(true)
+	gentle.id = "ramp_gentle"
+	gentle.name = "Gentle ramp (up 1 over 2)"
+	gentle.slope_cells = 2
+	list.append(gentle)
 	var out := {}
 	for d in list:
 		out[d.id] = d

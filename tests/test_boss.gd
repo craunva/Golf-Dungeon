@@ -232,6 +232,21 @@ func _test_hole18() -> void:
 	# Casey's sketch (2026-12-18): smaller than the first 34 x 26 m field.
 	_check(size.x <= 32 and size.y <= 20 and size.x * size.y >= 400 and per_stage[1] == 3 and per_stage[2] == 3 and per_stage[3] == 3,
 			"on a %d x %d m field with three guards a phase (one co-op extra in 1 and 2) %s" % [size.x, size.y, per_stage])
+	# Casey (2026-12-18): a phase 1 guard hovered over the slope. Every guard,
+	# cup, step and prop stands on flat floor at its own height.
+	var lay := HoleLayout.new(h)
+	var off := []
+	for o: Dictionary in h.objects:
+		if o.type in ["gate", "beacon", "boss", "torch"]:   # torches stand on the corner kerbs
+			continue
+		var q := HoleBuilder.object_point(o)
+		var f := lay.floor_at(Vector2(q.x, q.z))
+		var flat := true
+		for d: Vector2 in [Vector2(0.45, 0), Vector2(-0.45, 0), Vector2(0, 0.45), Vector2(0, -0.45)]:
+			flat = flat and absf(lay.floor_at(Vector2(q.x, q.z) + d) - f) < 0.02
+		if is_nan(f) or absf(f - q.y) > 0.03 or not flat:
+			off.append("%s at (%.1f, %.1f)" % [o.type, q.x, q.z])
+	_check(off.is_empty(), "every guard, cup and prop of hole 18 stands on flat floor %s" % [off])
 	# Step 5: the gate, the lane down to the jetty, the beacon.
 	var lane: Vector3 = plan.lane_cup
 	var c3: Vector3 = plan.cups[3]

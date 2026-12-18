@@ -54,6 +54,11 @@ const KIND_NAMES := ["terrace", "mound", "chamber", "jetty", "spot", "arrival"]
 ## Chamber: one doorway in a wall, "side:along:width" (along = local x on n/s
 ## sides, local z on e/w sides, from the room's middle).
 @export var door := ""
+## Chamber: stubs of the old building's walls standing on the field, as
+## "x1,z1,x2,z2" runs (shape-local metres) separated by ";". The hole leaves
+## those cells out (railed off), so they only keep the old building's shape
+## (Casey 2026-12-18).
+@export var ruins := ""
 
 
 ## Plain data for Course.build (course-local metres).
@@ -64,7 +69,7 @@ func to_plain(course: Node3D) -> Dictionary:
 	var y := xf.origin.y if kind == Kind.JETTY else snappedf(xf.origin.y, TileCatalog.STEP)
 	return {"kind": KIND_NAMES[kind], "pos": Vector3(xf.origin.x, y, xf.origin.z),
 			"yaw": atan2(-f.x, -f.z), "size": size, "height": height, "hole": hole, "note": note, "dressing": dressing,
-			"room": room, "room_offset": room_offset, "open_sides": open_sides, "door": door,
+			"room": room, "room_offset": room_offset, "open_sides": open_sides, "door": door, "ruins": ruins,
 			"name": String(name)}
 
 
