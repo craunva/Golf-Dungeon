@@ -101,7 +101,7 @@ func _build() -> void:
 	col.add_child(UIStyle.label("Play together: everyone putts at once, then the hole's enemies act. A 9-hole run carries your hearts from hole to hole. Same network, or online in a named room.", 15, UIStyle.MUTED, true))
 
 	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS)
+	cfg.load(NetSession.settings_path)
 	_name_edit = _line(cfg.get_value("net", "name", "VR player" if is_vr else "Player"), "Your name")
 	_name_edit.editable = not is_vr   # no keyboard in the headset
 	col.add_child(_row("Name", _name_edit))
@@ -339,11 +339,11 @@ func _refresh() -> void:
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS)
+	cfg.load(NetSession.settings_path)
 	cfg.set_value("net", "name", _name_edit.text.strip_edges())
 	cfg.set_value("net", "address", _address_edit.text.strip_edges())
 	cfg.set_value("net", "room", _room_edit.text.strip_edges())
-	cfg.save(SETTINGS)
+	cfg.save(NetSession.settings_path)
 
 
 func host_game(port: Variant = null) -> String:

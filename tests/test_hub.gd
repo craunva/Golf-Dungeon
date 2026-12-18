@@ -32,10 +32,13 @@ const LOOK_SETTINGS := "user://test_hub_look.cfg"
 
 
 func _run() -> void:
+	var real := FileAccess.get_file_as_string("user://settings.cfg")
 	DP.settings_path = "user://test_hub_settings.cfg"
-	GhostLook.reload()   # first: a first static call can reset its static vars
 	GhostLook.settings_path = LOOK_SETTINGS
+	GhostLook.reload()
 	BallLook.settings_path = LOOK_SETTINGS
+	BallTrail.settings_path = LOOK_SETTINGS
+	GameSound.settings_path = LOOK_SETTINGS
 	ChapterDef.progress_path = "user://test_hub_progress.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ChapterDef.progress_path))
 	await _test_hall()
@@ -45,6 +48,7 @@ func _run() -> void:
 	_test_menu()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(DP.settings_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(LOOK_SETTINGS))
+	_check(FileAccess.get_file_as_string("user://settings.cfg") == real, "the player's real settings file is untouched")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ChapterDef.progress_path))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)

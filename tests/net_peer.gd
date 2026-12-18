@@ -55,6 +55,7 @@ func _join(session: NetSession) -> bool:
 func _run() -> void:
 	_leave_after = int(_arg("leave-after", "999"))
 	GhostLook.settings_path = "user://net_peer_settings_%d.cfg" % OS.get_process_id()   # never Casey's settings
+	NetSession.settings_path = GhostLook.settings_path
 	GhostLook.reload()
 	GhostLook.set_current({"body": _arg("body", "shroud")})
 	var out := _arg("result", "user://net_peer_result.json")

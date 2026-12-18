@@ -17,14 +17,17 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var real := FileAccess.get_file_as_string("user://settings.cfg")
 	GhostLook.settings_path = TEST_SETTINGS
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	GhostLook.reload()
+	_check(GhostLook.settings_path == TEST_SETTINGS, "the scratch settings path holds after the first static call")
 	_test_look()
 	await _test_own_ghost()
 	await _test_no_collision()
 	await _test_sway()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
+	_check(FileAccess.get_file_as_string("user://settings.cfg") == real, "the player's real settings file is untouched")
 	print("PASS (0 failures)" if failures == 0 else "FAIL (%d failures)" % failures)
 	quit(1 if failures else 0)
 

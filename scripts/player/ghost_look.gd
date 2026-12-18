@@ -25,8 +25,19 @@ const DEFAULT := {"body": "shroud", "cloth": "plain", "hat": "none"}
 ## Local players' ghosts join this group, so a new pick repaints them at once.
 const GROUP := "ghost_look_local"
 
-## Tests and shot tools point this at a scratch file.
-static var settings_path := "user://settings.cfg"
+## Tests and shot tools point this at a scratch file. Kept in an Engine meta,
+## not the script: this script is reloaded on its first static call (it and
+## NetSession refer to each other), which reset a plain static var, so a test
+## that set its scratch path first went on to use the player's real settings
+## (2026-12-18: test_ghost failing in the full suite, test_hub writing a pick
+## into Casey's settings).
+const PATH_META := &"ghost_look_settings_path"
+const DEFAULT_PATH := "user://settings.cfg"
+static var settings_path: String:
+	get:
+		return String(Engine.get_meta(PATH_META, DEFAULT_PATH))
+	set(v):
+		Engine.set_meta(PATH_META, v)
 static var _current := {}
 
 

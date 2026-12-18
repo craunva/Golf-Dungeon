@@ -18,7 +18,11 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+const NET_SETTINGS := "user://test_net_settings.cfg"
+
+
 func _run() -> void:
+	NetSession.settings_path = NET_SETTINGS   # the install id: never the player's file
 	_test_transport()
 	_test_room_names()
 	_test_late_rules()
@@ -28,6 +32,7 @@ func _run() -> void:
 	await _test_status_text()
 	await _test_combat_match()
 	await _test_late_join_and_rejoin()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(NET_SETTINGS))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 

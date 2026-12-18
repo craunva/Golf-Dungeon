@@ -32,6 +32,15 @@ const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
 const SETTINGS := "user://settings.cfg"
+## Where the install id (and the lobby's name/address) are kept; tests point
+## it at a scratch file. In an Engine meta like GhostLook.settings_path, as
+## this script and GhostLook refer to each other and a reload resets statics.
+const PATH_META := &"net_settings_path"
+static var settings_path: String:
+	get:
+		return String(Engine.get_meta(PATH_META, SETTINGS))
+	set(v):
+		Engine.set_meta(PATH_META, v)
 ## The host sends its moving-part clock this often (seconds).
 const CLOCK_INTERVAL := 1.0
 ## A client's moving-part clock is only corrected when it is this many
@@ -280,12 +289,12 @@ func _on_connected() -> void:
 ## the name (two copies on one PC with different names are different players).
 static func player_key(name_text: String) -> String:
 	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS)
+	cfg.load(settings_path)
 	var install := str(cfg.get_value("net", "install_id", ""))
 	if install == "":
 		install = "%x%x" % [randi(), Time.get_ticks_usec()]
 		cfg.set_value("net", "install_id", install)
-		cfg.save(SETTINGS)
+		cfg.save(settings_path)
 	return "%s:%s" % [install, name_text.strip_edges().left(20)]
 
 

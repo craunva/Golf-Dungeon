@@ -46,11 +46,18 @@ if (-not $Content -and $Filter -eq "") { $suites = $suites | Where-Object { $con
 $env:GOLF_TEST_NO_LIBRARY = "1"
 if (-not $suites) { Write-Host "No test suites match '$Filter'"; exit 1 }
 
+# Suites must use scratch settings files, never the player's own (2026-12-18:
+# test_ghost and test_hub wrote into it). A suite that changes it fails, and the
+# file is put back as it was.
+$userSettings = Join-Path $env:APPDATA "Godot\app_userdata\Golf\settings.cfg"
+function Read-UserSettings { if (Test-Path $userSettings) { [IO.File]::ReadAllBytes($userSettings) } else { $null } }
+
 $failed = @()
 $total = [Diagnostics.Stopwatch]::StartNew()
 foreach ($s in $suites) {
 	$log = Join-Path $logDir "$($s.BaseName).log"
 	$sw = [Diagnostics.Stopwatch]::StartNew()
+	$before = Read-UserSettings
 	& $godot --headless --fixed-fps 90 --path $root -s "res://tests/$($s.Name)" 2>&1 | ForEach-Object { "$_" } | Out-File -Encoding utf8 $log
 	$code = $LASTEXITCODE
 	$sw.Stop()
@@ -59,6 +66,13 @@ foreach ($s in $suites) {
 	$errors = @($lines | Where-Object { $_ -match "SCRIPT ERROR|Parse Error|String formatting error" })
 	# A script error (parse error, bad call) fails the suite even if it printed PASS.
 	$ok = ($code -eq 0) -and ($lines -match "^PASS \(").Count -gt 0 -and $errors.Count -eq 0
+	$after = Read-UserSettings
+	$same = ($null -eq $before -and $null -eq $after) -or ($null -ne $before -and $null -ne $after -and [Linq.Enumerable]::SequenceEqual([byte[]]$before, [byte[]]$after))
+	if (-not $same) {
+		$ok = $false
+		$errors += "changed the player's real settings.cfg (put back); use a scratch settings_path"
+		if ($null -eq $before) { Remove-Item $userSettings -Force } else { [IO.File]::WriteAllBytes($userSettings, $before) }
+	}
 	$status = if ($ok) { "PASS" } else { "FAIL" }
 	Write-Host ("{0}  {1,-20} {2,5:N1}s" -f $status, $s.BaseName, $sw.Elapsed.TotalSeconds)
 	if (-not $ok) {
