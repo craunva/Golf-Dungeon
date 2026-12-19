@@ -45,9 +45,19 @@ static func floor_below(space: PhysicsDirectSpaceState3D, x: float, z: float, fr
 		var under: float = y - Sculpt.DECK_THICKNESS - 0.02
 		var q2 := PhysicsRayQueryParameters3D.create(Vector3(x, under, z), Vector3(x, under - 4.0, z), mask)
 		var hit2 := space.intersect_ray(q2)
-		if not hit2.is_empty() and hit2.position.y >= near_y - 0.6:
+		if not hit2.is_empty() and hit2.position.y >= near_y - 0.6 and not _ground_under_hole(hit, hit2):
 			return hit2.position.y
 	return y
+
+
+## Is `lower` scenery ground (walk layer only) under the hole floor `upper`?
+## Then the walker steps up onto the hole instead of walking into its stone
+## base (Casey, 2026-12-19: with no walkway, the course's grass runs on under
+## a raised tee).
+static func _ground_under_hole(upper: Dictionary, lower: Dictionary) -> bool:
+	var a := upper.get("collider") as CollisionObject3D
+	var b := lower.get("collider") as CollisionObject3D
+	return a != null and b != null and (a.collision_layer & FLOOR_LAYER) != 0 and (b.collision_layer & FLOOR_LAYER) == 0
 
 
 ## The floor height an object stands on: its params.base when it was placed

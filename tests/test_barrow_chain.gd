@@ -23,7 +23,7 @@ func _run() -> void:
 		if layout == null:
 			failures += 1
 			continue
-		_test_chain(layout)
+		await _test_chain(layout)
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -118,6 +118,59 @@ func _test_chain(layout: ChapterLayout) -> void:
 		sizes.append("%s %dk" % [e.id, (b.tris + b.glow_tris) / 1000])
 		under = under and b.tris + b.glow_tris < MoundBuilder.tri_cap(int(e.get("rank", 0)))
 	_check(under, "every piece builds under its triangle cap (%s) in %d ms" % [", ".join(sizes), Time.get_ticks_msec() - t0])
+	await _test_walks(layout)
+
+
+## Casey (2026-12-19): no stone walkway is laid between the chain's holes;
+## the mounds' floors and the surface carry the walk from each cup to the
+## next tee (feet following the floor as the desktop walker's do).
+func _test_walks(layout: ChapterLayout) -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var stage := ChapterStage.new()
+	stage.layout = layout
+	var laid := false
+	for k in range(1, layout.size()):
+		laid = laid or stage.needs_walkway(k)
+	_check(not laid, "no walkway is laid between the chain's holes")
+	for e in layout.scenery:
+		if not layout.scenery_built.has(e.id):
+			layout.scenery_built[e.id] = MoundBuilder.build(e)
+		world.add_child(MoundBuilder.make_node(layout.scenery_built[e.id]))
+	for k in layout.size():
+		var holder := Node3D.new()
+		world.add_child(holder)
+		HoleBuilder.build(layout.hole(k), holder, HoleTheme.get_theme("dungeon"))
+	for i in 2:
+		await physics_frame
+	var space := world.get_world_3d().direct_space_state
+	var bad: Array = []
+	for i in range(1, layout.size()):
+		if not walk_reaches(space, layout.walk_points(i)):
+			bad.append(i + 1)
+	_check(bad.is_empty(), "the scenery's own ground carries every walk to the next tee %s" % ("" if bad.is_empty() else "(not to holes %s)" % bad))
+	stage.free()
+	world.queue_free()
+	await process_frame
+
+
+## Feet follow the floor along `pts` (up a step at most, down at most 2.5 m,
+## as DesktopPlayer.step_walk) and end on the last point's floor.
+static func walk_reaches(space: PhysicsDirectSpaceState3D, pts: Array[Vector3]) -> bool:
+	if pts.size() < 2:
+		return true
+	var feet := pts[0].y
+	for k in pts.size() - 1:
+		var a := pts[k]
+		var b := pts[k + 1]
+		var n := maxi(1, ceili(Vector2(b.x - a.x, b.z - a.z).length() / 0.25))
+		for t in range(1, n + 1):
+			var p := a.lerp(b, float(t) / n)
+			var y := HoleBuilder.floor_below(space, p.x, p.z, feet + 0.6, feet, HoleBuilder.FLOOR_LAYER | ChapterStage.WALK_LAYER)
+			if is_nan(y) or y < feet - 2.5:
+				return false
+			feet = y
+	return absf(feet - pts[-1].y) < 0.3
 
 
 static func other_doors(mounds: Array) -> Array:

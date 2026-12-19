@@ -268,6 +268,21 @@ func _test_xf() -> void:
 	_check(ok, "the hole-to-course transform matches ChapterLayout's quarter turns")
 
 
+## A thin 4 x 4 m slab with its top at `top`, on `layer`.
+func _box_body(parent: Node3D, layer: int, top: Vector3) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.collision_layer = layer
+	b.collision_mask = 0
+	var s := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(4, 0.1, 4)
+	s.shape = box
+	s.position = top - Vector3(0, 0.05, 0)
+	b.add_child(s)
+	parent.add_child(b)
+	return b
+
+
 ## A chapter run's arranged block: a course entry at the block's origin,
 ## built by the stage round the handcrafted holes.
 func _test_run(def: ChapterDef) -> void:
@@ -302,5 +317,24 @@ func _test_run(def: ChapterDef) -> void:
 	var hit := world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
 			layout.hole(1).tee + Vector3(3.0, 20, 3.0), layout.hole(1).tee + Vector3(3.0, -40, 3.0), ChapterStage.WALK_LAYER))
 	_check(not hit.is_empty(), "the course floor is walkable (walk layer)")
+	# Casey (2026-12-19): no stone path over the course, its ground is the way.
+	_check(stage.walks.is_empty() and not stage.needs_walkway(2) and not stage.needs_walkway(3),
+			"no walkway is laid between two holes on the course")
+	_check(stage.needs_walkway(1), "the walk from a hole with no scenery round it still gets one")
+	# With no walkway up to a raised tee, a walker on the grass steps up onto
+	# the hole (step 0.5 m) instead of walking on under it through its base.
+	var space := world.get_world_3d().direct_space_state
+	var green := _box_body(world, HoleBuilder.FLOOR_LAYER, Vector3(5000, 0.5, 5000))
+	var grass := _box_body(world, ChapterStage.WALK_LAYER, Vector3(5000, 0.0, 5000))
+	for i in 2:
+		await physics_frame
+	var y := HoleBuilder.floor_below(space, 5000, 5000, 0.6, 0.0, HoleBuilder.FLOOR_LAYER | ChapterStage.WALK_LAYER)
+	_check(is_equal_approx(y, 0.5), "from the grass the walker steps up onto a hole floor 0.5 m higher (%.2f)" % y)
+	grass.collision_layer = HoleBuilder.FLOOR_LAYER
+	await physics_frame
+	y = HoleBuilder.floor_below(space, 5000, 5000, 0.6, 0.0, HoleBuilder.FLOOR_LAYER | ChapterStage.WALK_LAYER)
+	_check(is_equal_approx(y, 0.0), "under a hole's own low bridge it still keeps to the floor below (%.2f)" % y)
+	green.free()
+	grass.free()
 	_check(not is_nan(stage.scenery_floor_y(1)), "a ball off a course hole falls out below its base")
 	world.queue_free()

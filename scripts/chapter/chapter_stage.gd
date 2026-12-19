@@ -10,6 +10,7 @@ extends Node3D
 ## own root; their data is already in world space (ChapterLayout.shifted).
 ## Walkways are plain stone paths with a gold guide line (build_walkway); the
 ## theme gives their materials, so a dungeon theme can dress them later.
+## They are laid only between holes with no scenery round them (needs_walkway).
 
 ## Physics layer 4: walkway floors. Only the VR player's floor-follow looks
 ## at it; the ball, its floor probes and combat zones never touch it, so a
@@ -49,7 +50,7 @@ func show_hole(i: int) -> Dictionary:
 	for k in [i, i + 1]:
 		if not built.has(k) and layout.hole(k) != null:
 			_build_hole(k)
-		if not walks.has(k) and not layout.connector_to(k).is_empty() and (k > i or built.has(k - 1)):
+		if not walks.has(k) and needs_walkway(k) and (k > i or built.has(k - 1)):
 			var w := build_walkway(layout.connector_to(k), theme)
 			w.name = "Walk%d" % k
 			add_child(w)
@@ -57,6 +58,25 @@ func show_hole(i: int) -> Dictionary:
 	_sync_scenery(i - 1)
 	_set_lights()
 	return built.get(i, {})
+
+
+## Is a stone walkway laid to hole `k`? Only where nothing else is underfoot:
+## when generated or hand-built scenery stands round both holes (mounds,
+## the surface between them, the back nine's course), its own ground is the
+## way over and no path is laid (Casey, 2026-12-19: the grey path looked bad
+## and hid the scenery). Plain connected runs still get one, since the gap
+## between their holes is empty.
+func needs_walkway(k: int) -> bool:
+	if layout.connector_to(k).is_empty():
+		return false
+	return not (_in_scenery(k - 1) and _in_scenery(k))
+
+
+func _in_scenery(k: int) -> bool:
+	for e in layout.scenery:
+		if (e.holes as Array).any(func(h): return int(h) == k):
+			return true
+	return false
 
 
 ## The party has started the new hole: the one behind and its walkway go.
