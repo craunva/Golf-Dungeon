@@ -36,6 +36,7 @@ func _run() -> void:
 	await _test_walk_after_putt()
 	await _test_follow_then_walk()
 	await _test_turn_warning()
+	await _test_walk_start_on_green()
 	await _test_follow()
 	await _test_slowmo()
 	await _test_options()
@@ -331,6 +332,49 @@ func _test_crouch() -> void:
 ## Free walking (2026-12-03): Tab leaves the ball and walks from the camera,
 ## WASD moves along the view and keeps to floors, right-drag looks, no
 ## putting while walking, Tab or a click goes back to the ball.
+## Casey (2026-12-19): a walk never starts off the hole: when the spot under
+## the camera (or our putting stance) has no hole floor, it starts on the
+## green just behind the ball instead.
+func _test_walk_start_on_green() -> void:
+	var main := await _fresh_main(false)
+	var dp: Node = main.player
+	await _wait_rest(main)
+	var ball: Vector3 = main.ball.global_position
+	var near := ball + Vector3(0.3, 0, 0.3)
+	var p: Vector3 = dp.walk_start_point(near)
+	_check(Vector2(p.x - near.x, p.z - near.z).length() < 0.01 and absf(p.y - (ball.y - GolfBall.RADIUS)) < 0.1,
+			"a spot over the green: the walk starts right there")
+	var off := ball + Vector3(60, 3, 60)
+	p = dp.walk_start_point(off)
+	var flat := Vector2(p.x - ball.x, p.z - ball.z).length()
+	_check(flat < DP.BALL_STAND_BACK + 0.05 and not is_nan(dp._green_floor(p.x, p.z, p.y)),
+			"a spot off the hole: the walk starts on the green at the ball (%.2f m from it)" % flat)
+	var aim: Vector3 = dp.aim_direction()
+	_check(flat < 0.05 or Vector2(p.x - ball.x, p.z - ball.z).normalized().dot(Vector2(-aim.x, -aim.z).normalized()) > 0.9,
+			"just behind the ball along the aim")
+	# Tab with the aim camera hanging past the edge (pulled far back).
+	dp.distance = 40.0
+	await _frames(30)
+	var cam: Vector3 = dp.camera.global_position
+	var cam_on := not is_nan(dp._green_floor(cam.x, cam.z, ball.y - GolfBall.RADIUS))
+	var yaw_before: float = atan2(-(-dp.camera.global_basis.z).x, -(-dp.camera.global_basis.z).z)
+	var key := InputEventKey.new()
+	key.keycode = KEY_TAB
+	key.pressed = true
+	dp._input(key)
+	await _frames(3)
+	var w: Vector3 = dp.walker_position()
+	if cam_on:
+		print("  (the far camera still hangs over the hole here; Tab case not checked)")
+	else:
+		_check(dp.is_walking() and Vector2(w.x - ball.x, w.z - ball.z).length() < DP.BALL_STAND_BACK + 0.05,
+				"Tab with the camera off the hole starts the walk on the green at the ball")
+		_check(absf(angle_difference(dp._walk_yaw, yaw_before)) < 0.05, "keeping the view direction")
+	dp.end_walk()
+	dp.distance = DP.new().distance
+	await _free(main)
+
+
 ## Casey (2026-12-18): the last golfer's 30 s timer is announced as it
 ## starts, walking or at the ball, with a cue and (walking) how to get back,
 ## and again more strongly at 10 s left.
@@ -433,11 +477,12 @@ func _test_walk_after_putt() -> void:
 	_check(DP.new().cam_mode == DP.CamMode.FOLLOW, "the follow cam is the default (walking right away is an option)")
 	dp.cam_mode = DP.CamMode.WALK
 	var cam_before: Vector3 = dp.camera.global_position
+	var want: Vector3 = dp.walk_start_point(cam_before)   # the camera's spot, or the ball if it hangs off the hole
 	main.take_putt(Vector3.FORWARD, 2.0)
 	await _frames(3)
 	_check(dp.is_walking(), "right after the putt the player walks")
-	_check(Vector2(dp.walker_position().x - cam_before.x, dp.walker_position().z - cam_before.z).length() < 0.05,
-			"from where the camera stood (no jump)")
+	_check(Vector2(dp.walker_position().x - want.x, dp.walker_position().z - want.z).length() < 0.05,
+			"from where the camera stood, or on the green at the ball if that is off the hole")
 	_check(dp._walk_captured and dp.wants_walk_capture(), "walking locks the mouse")
 	var turned: float = dp._walk_yaw
 	var mm := InputEventMouseMotion.new()

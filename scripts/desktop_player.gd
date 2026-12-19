@@ -134,6 +134,9 @@ var cam_mode := CamMode.FOLLOW
 ## WALK mode: start walking once the stroke is over (the swing's follow-through
 ## ends when the button is let go).
 var _walk_after_putt := false
+## How far behind the ball (along the aim) a walk starts when the usual spot
+## is off the hole.
+const BALL_STAND_BACK := 0.35
 ## FOLLOW / STAY / OVERHEAD: walk from the putting stance once the ball stops.
 var _walk_when_stopped := false
 var _putt_stand := {}
@@ -820,13 +823,40 @@ func start_walk() -> void:
 	var fwd := -camera.global_basis.z
 	_walk_yaw = atan2(-fwd.x, -fwd.z)
 	_walk_pitch = WALK_PITCH
-	var y := _floor_at(from, from.y)
-	if is_nan(y):
-		y = game.ball.global_position.y - GolfBall.RADIUS
-	_walker = Vector3(from.x, y, from.z)
+	_walker = walk_start_point(from)
 	_walk_eye_y = from.y
 	walking = true
 	_walk_hint_t = WALK_HINT_TIME
+
+
+## Where a walk from above `from` starts: on the hole's floor under it, else
+## (Casey, 2026-12-19: the aim camera can hang past the green's edge over the
+## scenery) on the green at the ball, a little behind it along the aim, so we
+## never drop off the hole. Only the hole's own floor counts (not walkways or
+## scenery ground), so this holds wherever the walkways go.
+## `stand_y`: the floor height expected under `from` (default the ball's).
+func walk_start_point(from: Vector3, stand_y := NAN) -> Vector3:
+	var ball: Vector3 = game.ball.global_position if game and game.ball else from
+	var near_y := ball.y - GolfBall.RADIUS
+	var y := _green_floor(from.x, from.z, near_y if is_nan(stand_y) else stand_y)
+	if not is_nan(y):
+		return Vector3(from.x, y, from.z)
+	var aim := aim_direction()
+	aim.y = 0.0
+	var behind := ball - aim.normalized() * BALL_STAND_BACK if aim.length() > 0.01 else ball
+	for p in [behind, ball]:
+		y = _green_floor(p.x, p.z, near_y)
+		if not is_nan(y):
+			return Vector3(p.x, y, p.z)
+	return Vector3(ball.x, near_y, ball.z)
+
+
+## The hole floor's height under (x, z) near `near_y`, or NAN off the hole.
+func _green_floor(x: float, z: float, near_y: float) -> float:
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	if space == null:
+		return NAN
+	return HoleBuilder.floor_below(space, x, z, near_y + 1.5, near_y, HoleBuilder.FLOOR_LAYER)
 
 
 ## Put the walker on floor point `at`, looking along `to_yaw` (starts a walk
@@ -996,13 +1026,9 @@ func _on_rest() -> void:
 func walk_from_stand() -> void:
 	var from_xf := camera.global_transform
 	var at: Vector3 = _putt_stand.get("pos", camera.global_position)
-	var y := _floor_at(at, at.y + 0.3)
-	if is_nan(y):
-		# Our stance was off the floor (a ball by a rail): stand on the ball's spot.
-		at = _putt_spot - Vector3(0, GolfBall.RADIUS, 0) if _putt_spot != Vector3.ZERO else game.ball.global_position
-		y = at.y
 	start_walk()
-	_walker = Vector3(at.x, y, at.z)
+	# Our stance off the hole (a ball by an open edge): on the green at the ball.
+	_walker = walk_start_point(at, at.y)
 	var to_ball: Vector3 = game.ball.global_position - _walker
 	if Vector2(to_ball.x, to_ball.z).length() > 0.05:
 		_walk_yaw = atan2(-to_ball.x, -to_ball.z)

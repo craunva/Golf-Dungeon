@@ -12,12 +12,17 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+const NET_SETTINGS := "user://test_vr_menu_settings.cfg"
+
+
 func _run() -> void:
+	NetSession.settings_path = NET_SETTINGS   # the lobby's name and address: never the player's file
 	await _test_panel_and_pointer()
 	await _test_scroll()
 	await _test_vr_hole_menu()
 	await _test_in_hole_menu()
 	await _test_vr_lobby()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(NET_SETTINGS))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
