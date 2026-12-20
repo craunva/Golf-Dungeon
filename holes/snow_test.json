@@ -1,0 +1,41 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 7,
+  "id": "snow-test",
+  "name": "Snow Test Green",
+  "author": "Casey",
+  "theme": "dungeon",
+  "enclosure": "open_sky",
+  "par": 2,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-2,"r":0},
+    {"t":"room_mound","x":1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-5,"r":0}
+  ],
+  "objects": [
+    {"type":"cup","x":0,"y":0,"z":-5,"r":0,"params":{"offset":[0.0,0.5]}}
+  ],
+  "open_edges": [],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": [],
+  "snow": [
+    {"x":-4,"z":-26,"w":16,"d":14},
+    {"x":-6,"z":-44,"w":12,"d":4}
+  ]
+}

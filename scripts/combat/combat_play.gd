@@ -540,6 +540,7 @@ func _process(delta: float) -> void:
 		var r: Dictionary = _remote[id]
 		if r.streaming and (r.samples as Array).size() > 0:
 			_replay(r)
+			_plough(r)
 	# While we may putt, other golfers (ghost and club) are see-through, so
 	# they never hide the line (Casey, 2026-12-20).
 	var see: bool = game.can_putt()
@@ -578,6 +579,32 @@ func _replay(r: Dictionary) -> void:
 	node.global_position = (a[1] as Vector3).lerp(b[1], k)
 
 
+## Another golfer's ball ploughs the snow here too, along the path it is
+## shown rolling, so everyone putts over the same tracks (each machine keeps
+## its own SnowField; someone who joins mid-hole misses the earlier tracks).
+func _plough(r: Dictionary) -> void:
+	var snow: SnowField = game.ball.snow if game and game.ball else null
+	var node: Node3D = r.node
+	if snow == null or not node.visible:
+		r.erase("snow_at")
+		return
+	var p := node.global_position
+	var at := Vector2(p.x, p.z)
+	if not snow.bounds().grow(0.2).has_point(at):
+		r.erase("snow_at")
+		return
+	# Only while it rolls: a ball in the air leaves the snow alone.
+	var floor_y := HoleBuilder.floor_below(node.get_world_3d().direct_space_state, p.x, p.z, p.y + 0.02, p.y)
+	if is_nan(floor_y) or p.y - floor_y > GolfBall.RADIUS + 0.03:
+		r.erase("snow_at")
+		return
+	var from: Vector2 = r.get("snow_at", at)
+	if from.distance_to(at) > 1.0:
+		from = at   # set down somewhere else, not rolled there
+	snow.pack_line(from, at)
+	r.snow_at = at
+
+
 func _on_sample(id: int, t: float, pos: Vector3, _rot: Quaternion, hidden := false) -> void:
 	if id == my_id() or not _remote.has(id):
 		return
@@ -601,6 +628,7 @@ func _on_shot_started(id: int, _round: int, speed: float) -> void:
 	var r: Dictionary = _remote[id]
 	r.streaming = true
 	(r.samples as Array).clear()
+	r.erase("snow_at")
 	PuttSound.play(game, (r.node as Node3D).global_position, speed)
 
 

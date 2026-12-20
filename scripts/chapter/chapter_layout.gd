@@ -176,6 +176,9 @@ static func shifted(h: HoleData, o: Vector3i) -> HoleData:
 	for e in w.sculpt_rails:
 		e.x = int(e.x) + o.x * fine
 		e.z = int(e.z) + o.z * fine
+	for e in w.snow:
+		e.x = int(e.x) + o.x * fine
+		e.z = int(e.z) + o.z * fine
 	w.refresh()
 	return w
 
@@ -203,6 +206,7 @@ static func placed(h: HoleData, o: Vector3i, rot: int) -> HoleData:
 	w.rails = turned.rails
 	w.sculpt = turned.sculpt
 	w.sculpt_rails = turned.sculpt_rails
+	w.snow = SnowField.turned(h.snow, r)
 	w.refresh()
 	return shifted(w, o) if o != Vector3i.ZERO else w
 

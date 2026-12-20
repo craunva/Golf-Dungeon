@@ -28,6 +28,7 @@ func _ensure_sim() -> void:
 	sim_ball.out_of_bounds_y = edit.hole.min_floor_y() - 2.0
 	sim_ball.cups = built.cups
 	sim_ball.pipes = built.pipes
+	sim_ball.snow = built.snow
 	sim_ball.place(Vector3(0, -50, 0))
 	_sim = {"vp": vp, "world": world}
 

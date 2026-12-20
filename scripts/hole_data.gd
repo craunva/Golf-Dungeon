@@ -20,6 +20,11 @@ extends Resource
 ##               makes it a bridge deck at that level (0 = solid ground, default)
 ##   sculpt_rails: [{x, z, d}]  fine square edges with a thin rail (squares
 ##               have no rails unless placed by hand, Casey 2026-11-29)
+##   snow:       [{x, z, w, d}]  rectangles of fresh snow on the fine grid
+##               (version 7, see SnowField): from fine square (x, z), w squares
+##               along x and d along z. Snow lies on whatever floor is under it
+##               and slows the ball until it has been ploughed. Saved only
+##               when the hole has some.
 ##   clear:      how the hole is cleared (version 4): "hole_out" (default),
 ##               "either" (hole out, or knock over every enemy) or, from
 ##               version 5, "sealed" (a rune seal covers the cup until every
@@ -33,11 +38,10 @@ extends Resource
 ##               objects too ("mead_horn", "brazier", "heal_spot", see Pickup).
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
 ## `sculpt_rails`; 4 = adds `clear`; 5 = adds the "sealed" clear mode; 6 = adds
-## the "boss" clear mode. Older
-## files load unchanged.
+## the "boss" clear mode; 7 = adds `snow`. Older files load unchanged.
 
 const FORMAT := "golfdungeon.hole"
-const VERSION := 6
+const VERSION := 7
 ## The ways a hole can be cleared (Casey: hole out, clear all enemies, both,
 ## or either; the first and last are built).
 const CLEAR_MODES := ["hole_out", "either", "sealed", "boss"]
@@ -48,6 +52,7 @@ const MAX_LAYER := 3
 const MAX_SIZE := Vector3i(64, 16, 64)
 const MAX_TILES := 2048
 const MAX_OBJECTS := 512
+const MAX_SNOW := 256
 
 @export var id := ""
 @export var hole_name := "Untitled Hole"
@@ -67,6 +72,8 @@ const MAX_OBJECTS := 512
 @export var rails: Array[Dictionary] = []
 @export var sculpt: Array[Dictionary] = []
 @export var sculpt_rails: Array[Dictionary] = []
+## Fresh snow: rectangles {x, z, w, d} on the fine grid (see SnowField).
+@export var snow: Array[Dictionary] = []
 
 ## Derived from the tiles by refresh(): ball start point and cup centre (top of floor).
 var tee := Vector3.ZERO
@@ -107,6 +114,19 @@ func add_square(x: int, z: int, h: Array, cut := "", layer := 0) -> HoleData:
 		q.layer = layer
 	sculpt.append(q)
 	return self
+
+
+## Fresh snow over w by d fine squares from (x, z) (see SnowField).
+func add_snow(x: int, z: int, w: int, d: int) -> HoleData:
+	snow.append({"x": x, "z": z, "w": w, "d": d})
+	return self
+
+
+## Fresh snow over a rectangle in hole metres, snapped to the fine grid.
+func add_snow_rect(r: Rect2) -> HoleData:
+	var a := (r.position / Sculpt.Q).round()
+	var b := (r.end / Sculpt.Q).round()
+	return add_snow(int(a.x), int(a.y), maxi(1, int(b.x - a.x)), maxi(1, int(b.y - a.y)))
 
 
 func is_sculpt_railed(x: int, z: int, d: String, layer := 0) -> bool:
@@ -195,6 +215,8 @@ func to_dict() -> Dictionary:
 	}
 	if not scenery.is_empty():
 		d["scenery"] = scenery
+	if not snow.is_empty():
+		d["snow"] = snow.duplicate(true)
 	return d
 
 
@@ -208,9 +230,12 @@ func to_json() -> String:
 		keys.append("scenery")
 	for k in keys:
 		lines.append('  "%s": %s,' % [k, JSON.stringify(d[k])])
-	for list_key in ["tiles", "objects", "open_edges", "rails", "sculpt", "sculpt_rails"]:
+	var list_keys := ["tiles", "objects", "open_edges", "rails", "sculpt", "sculpt_rails"]
+	if d.has("snow"):
+		list_keys.append("snow")
+	for list_key in list_keys:
 		var arr: Array = d[list_key]
-		var last: bool = list_key == "sculpt_rails"
+		var last: bool = list_key == list_keys[-1]
 		if arr.is_empty():
 			lines.append('  "%s": []%s' % [list_key, "" if last else ","])
 			continue
@@ -313,6 +338,15 @@ static func from_dict(d: Dictionary) -> HoleData:
 			if int(e.get("layer", 0)) > 0:
 				re.layer = clampi(int(e.layer), 0, MAX_LAYER)
 			h.sculpt_rails.append(re)
+	var snow_lim := MAX_SIZE.x * Sculpt.PER_CELL
+	for e in (d.get("snow", []) as Array).slice(0, MAX_SNOW):
+		var ok: bool = e is Dictionary
+		for k in ["x", "z", "w", "d"]:
+			ok = ok and (e.get(k) is float or e.get(k) is int) and absf(float(e[k])) <= snow_lim
+		if not ok or int(e.w) < 1 or int(e.d) < 1:
+			h.load_warnings.append("Skipped a bad snow patch %s" % [e])
+			continue
+		h.add_snow(int(e.x), int(e.z), int(e.w), int(e.d))
 	h.refresh()
 	for w in h.load_warnings:
 		push_warning(w)
@@ -336,7 +370,8 @@ static func load_json(path: String) -> HoleData:
 
 
 ## Upgrade older versions in small steps. 1 -> 2 only adds the optional
-## `rails` list, so a v1 file needs no changes.
+## `rails` list, so a v1 file needs no changes; the same goes for every step
+## since (6 -> 7 adds the optional `snow` list).
 static func _migrate(d: Dictionary, _from_version: int) -> Dictionary:
 	return d
 

@@ -186,6 +186,23 @@ const PIPE_TRAVEL_SPEED := 2.5
 static func pipe_exit_speed(speed_in: float, drop: float) -> float:
 	return clampf(sqrt(2.0 * GRAVITY * maxf(drop, 0.0)) * PIPE_KEEP + speed_in * PIPE_CARRY, PIPE_MIN_EXIT, PIPE_MAX_EXIT)
 
+# --- Fresh snow (bonus chapter "The Longest Night", 2026-12-20) -------------
+## Snow lying on the green (HoleData.snow, SnowField) only ever adds drag,
+## and only until a ball has ploughed it: felt, bounces and the cup are as
+## above. Fresh snow slows the ball SNOW_DRAG times as hard as felt, so a
+## putt through it rolls about 45% as far; a ball leaves a track of packed
+## snow SNOW_TRACK_RADIUS to each side, which rolls exactly like felt.
+## GUESSes to tune with Casey on holes/snow_test.json.
+const SNOW_DRAG := 2.5
+const SNOW_TRACK_RADIUS := 0.05
+
+
+## Felt drag in snow: `fresh` is how much of the ball's front is pushing into
+## fresh snow (0..1, SnowField.fresh_ahead).
+static func snow_decel(v: float, fresh: float) -> float:
+	return felt_decel(v) * (1.0 + (SNOW_DRAG - 1.0) * fresh)
+
+
 # --- Ball material (leave the surface to decide, see above) ---------------
 const BALL_FRICTION := 1.0
 const BALL_BOUNCE := 0.0

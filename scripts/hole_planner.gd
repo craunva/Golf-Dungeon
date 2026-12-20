@@ -79,6 +79,9 @@ var _sim_flew := false
 ## 2026-12-15).
 var _sim_flights := 0
 var _min_floor := 0.0
+## Fresh snow (HoleData.snow) as rectangles. The roll model treats all of it
+## as fresh: the bot plans for the slow roll and never counts on a track.
+var _snow: Array[Rect2] = []
 ## Floor points (x, floor height, z). Index 0 is the cup.
 var waypoints: Array[Vector3] = []
 var is_centre: Array[bool] = []
@@ -162,6 +165,7 @@ func _init(h: HoleData) -> void:
 	_collect_obstacles()
 	_collect_posts()
 	_min_floor = h.min_floor_y()
+	_snow = SnowField.rects_of(h)
 	_build_grids()
 	# A little short of the real roll-out, so planned putts never need the
 	# very last of the power.
@@ -626,6 +630,8 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 			on_kicker = now_kicker
 		v -= pull * SIM_DT
 		var decel := BallPhysics.felt_decel(v)
+		if not _snow.is_empty() and SnowField.in_rects(_snow, p):
+			decel *= BallPhysics.SNOW_DRAG
 		if absf(g) < FLAT_SLOPE:
 			decel = GolfBall.slow_decel(decel, absf(v))
 		v = maxf(0.0, v - decel * SIM_DT)
@@ -659,6 +665,18 @@ func _settle_back(a: Vector2, dir: Vector2, s: float) -> float:
 			return t if absf(g) < FLAT_SLOPE * 2.0 else -1.0
 		prev = h
 	return -1.0
+
+
+## Does the straight line from a to b pass over snow? Such a putt needs the
+## full roll model: the flat one knows nothing of where the snow lies.
+func crosses_snow(a: Vector2, b: Vector2) -> bool:
+	if _snow.is_empty():
+		return false
+	var n := maxi(1, ceili(a.distance_to(b) / 0.1))
+	for k in n + 1:
+		if SnowField.in_rects(_snow, a.lerp(b, float(k) / n)):
+			return true
+	return false
 
 
 ## Putt speed (m/s) from a that stops about at b (plus `extra`), or -1 if
@@ -729,7 +747,7 @@ func shot_ok(a: Vector2, b: Vector2, to_cup: bool, relax := 0) -> bool:
 		return false
 	var extra := CUP_OVERSHOOT if to_cup else 0.0
 	var d := a.distance_to(b) + extra
-	if not los.slope:
+	if not los.slope and not crosses_snow(a, b):
 		return d <= flat_reach
 	# Over a ramp: the hardest putt must get there, and (downhill) the
 	# softest must not run far past. In between, some speed stops close to it.

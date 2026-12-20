@@ -35,6 +35,10 @@ var out_of_bounds_y := -2.0
 
 ## Cup centres (at floor level); main.gd sets them from the hole.
 var cups: Array[Vector3] = []
+## Fresh snow on this hole (HoleBuilder.build "snow"), or null: the ball is
+## slowed where its front pushes into fresh snow and packs a track as it rolls.
+var snow: SnowField = null
+var _snow_fresh := 0.0
 ## Hidden pipes (HoleLayout.pipes, from HoleBuilder.build "pipes"): a ball
 ## that drops into a mouth (the cup's lip rules) is carried out of sight to
 ## the exit and rolls out (BallPhysics.pipe_exit_speed).
@@ -336,8 +340,17 @@ func _physics_process(delta: float) -> void:
 				along -= downhill * slope_accel * (1.0 - BallPhysics.RAMP_CLIMB_GRAVITY) * delta
 				v = along + n * v.dot(n)
 		var speed := along.length()
+		if snow:
+			_snow_fresh = 0.0
+			var at := Vector2(global_position.x, global_position.z)
+			if speed > 0.0:
+				_snow_fresh = snow.fresh_ahead(at, Vector2(along.x, along.z).normalized())
+			snow.pack(at)
 		if speed > 0.0:
 			var decel := roll_resistance + BallPhysics.felt_decel(speed) - BallPhysics.ROLL_DECEL
+			if _snow_fresh > 0.0:
+				# Fresh snow: the felt's drag, SNOW_DRAG times over.
+				decel *= 1.0 + (BallPhysics.SNOW_DRAG - 1.0) * _snow_fresh
 			# Ease into a stop, only where the ball could really stop. On a ramp
 			# the extra brake would hold the ball halfway up.
 			if n.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)):

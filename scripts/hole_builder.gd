@@ -543,9 +543,22 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			_:
 				push_warning("Unknown object type '%s' skipped" % o.type)
 
+	# --- Fresh snow (HoleData.snow) -------------------------------------------
+	# The field is what the ball reads and ploughs; the sheet draws it. Cups
+	# and pipe mouths are kept clear. Not in the workshop's per-cell pieces.
+	var snow: SnowField = null
+	if only.is_empty():
+		snow = SnowField.from_hole(data)
+		if snow:
+			for cut_pos in cuts:
+				snow.clear_disc(Vector2(cut_pos.x, cut_pos.z), CUP_RADIUS + 0.04)
+			var sheet := SnowLayer.make(snow, data, layout, sculpt_layers, theme.palette.felt)
+			if sheet:
+				root.add_child(sheet)
+
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "seals": seals, "boss": boss, "held_gates": held, "beacons": beacons}
+	return {"snow": snow, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "seals": seals, "boss": boss, "held_gates": held, "beacons": beacons}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
