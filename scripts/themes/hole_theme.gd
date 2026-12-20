@@ -27,6 +27,8 @@ static func get_theme(theme_id: String) -> HoleTheme:
 			return _painted_style()
 		"dungeon_diorama":
 			return _diorama_style()
+		"deep":
+			return _deep()
 	# Unknown ids fall back to the dungeon so maps still load.
 	if theme_id != "dungeon":
 		push_warning("Unknown theme '%s', using dungeon" % theme_id)
@@ -99,6 +101,52 @@ static func _dungeon() -> HoleTheme:
 	return t
 
 
+## "The Drowned Hall" (bonus chapter, 2026-12-20): under the sea, in the
+## realm of Ran and Aegir. Sea-grass felt, barnacled blue-grey stone, drift
+## wood, and Aegir's gold (his hall is lit by gold, not fire). The same
+## palette roles as the dungeon, so every tile and prop builds unchanged;
+## the `env_*` keys give the water colours to build_environment and `mood`.
+static func _deep() -> HoleTheme:
+	var t := _dungeon()
+	t.id = "deep"
+	t.palette.merge({
+		"felt": Color("#3F8F6A"),
+		"stone_light": Color("#8FA3A6"),
+		"stone_dark": Color("#34464F"),
+		"torch": Color("#FFD27A"),
+		"shadow": Color("#061620"),
+		"gold": Color("#E8C24A"),
+		"accent": Color("#62E0C8"),
+		"wood": Color("#8C7A62"),
+		"wood_dark": Color("#4E4436"),
+		"iron": Color("#3E5258"),
+		"clay": Color("#8E6A58"),
+		"bone": Color("#D6D2BE"),
+		"wax": Color("#E4E2CC"),
+		# Water (open sky = looking up at the surface far above).
+		"env_sky_top": Color("#0B3550"),
+		"env_sky_horizon": Color("#1E6670"),   # = env_fog, so the far sea floor has no seam
+		"env_ground": Color("#1E6670"),
+		"env_fog": Color("#1E6670"),
+		"env_ambient": Color("#6FB6BC"),
+		"env_key": Color("#C8F2EC"),
+	}, true)
+	return t
+
+
+## Overrides for the chapter scenery's moods (ChapterStage._apply_mood,
+## MoundBuilder.mood keys): "inside" a sunken mound or "outdoor" on the
+## sea floor. {} for the dungeon, which keeps the mound moods as they are.
+func mood(kind: String) -> Dictionary:
+	if id != "deep":
+		return {}
+	if kind == "outdoor":
+		return {"ambient_color": Color("#5FA4AE"), "ambient_energy": 0.85, "background_color": Color("#0E3E4A"),
+				"fog_color": Color("#1E6670"), "fog_density": 0.02, "moon_energy": 1.0, "light": Color("#9CF0E0")}
+	return {"ambient_color": Color("#4E8890"), "ambient_energy": 0.8, "background_color": Color("#041218"),
+			"fog_color": Color("#0E3340"), "fog_density": 0.034, "moon_energy": 0.35, "light": Color("#FFD48A")}
+
+
 ## Shared material for a palette role. `shade` picks one of a few tints so
 ## stone blocks are not all identical.
 func material(role: String, shade := 0) -> StandardMaterial3D:
@@ -140,10 +188,14 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		# Dusk courtyard: purple to amber sky, same palette.
 		var sky := Sky.new()
 		var sm := ProceduralSkyMaterial.new()
-		sm.sky_top_color = Color("#3A2E5C")
-		sm.sky_horizon_color = Color("#E0915A")
-		sm.ground_horizon_color = Color("#E0915A").darkened(0.3)
+		var deep := palette.has("env_fog")
+		sm.sky_top_color = palette.get("env_sky_top", Color("#3A2E5C"))
+		sm.sky_horizon_color = palette.get("env_sky_horizon", Color("#E0915A"))
+		sm.ground_horizon_color = palette.get("env_ground", Color("#E0915A").darkened(0.3))
 		sm.ground_bottom_color = shadow
+		if deep:
+			sm.sun_angle_max = 1.0   # no sun disc down here
+			sm.sky_curve = 0.25
 		sky.sky_material = sm
 		e.background_mode = Environment.BG_SKY
 		e.sky = sky
@@ -160,6 +212,19 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		e.fog_depth_end = 1900.0
 		e.fog_depth_curve = 0.8
 		e.fog_sky_affect = 0.0
+		if deep:
+			# Under water: the murk closes in much nearer than the dusk haze,
+			# so the far sea floor melts into the water colour (the far land
+			# and mountains of the barrow valley are not built down here).
+			e.ambient_light_color = palette.env_ambient
+			e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			e.ambient_light_energy = 0.85
+			e.fog_light_color = palette.env_fog
+			e.fog_density = 1.0
+			e.fog_depth_begin = 28.0
+			e.fog_depth_end = 150.0
+			e.fog_depth_curve = 1.4
+			e.fog_sky_affect = 1.0
 	else:
 		# Indoor crypt: deep indigo void and fog, so the hole edges fade out
 		# and the drop below feels deep. No ceiling yet (guess: keeps the
@@ -174,6 +239,10 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		e.fog_density = 0.02
 		e.fog_height = hole.min_floor_y() - 0.6
 		e.fog_height_density = 0.6
+		if palette.has("env_fog"):
+			e.ambient_light_color = palette.env_ambient
+			e.fog_light_color = (palette.env_fog as Color).darkened(0.5)
+			e.fog_density = 0.03
 	env.environment = e
 	parent.add_child(env)
 
@@ -181,7 +250,7 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moonlight"
 	moon.rotation_degrees = Vector3(-62, 35, 0)
-	moon.light_color = Color("#B9B6E8")
+	moon.light_color = palette.get("env_key", Color("#B9B6E8"))
 	moon.light_energy = 0.7 if hole.enclosure == "indoor" else 0.9
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 25.0

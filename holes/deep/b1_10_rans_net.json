@@ -1,0 +1,39 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 6,
+  "id": "b1-10-rans-net",
+  "name": "Ran's Net",
+  "author": "Claude for Casey (bonus chapter)",
+  "theme": "deep",
+  "enclosure": "open_sky",
+  "par": 2,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"funnel","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-2,"r":0},
+    {"t":"room_cup","x":-1,"y":0,"z":-4,"r":0}
+  ],
+  "objects": [
+    {"type":"pillar","x":0,"y":0,"z":-3,"r":0,"params":{"radius":0.14,"offset":[-0.9,0.6]}},
+    {"type":"pillar","x":0,"y":0,"z":-3,"r":0,"params":{"radius":0.14,"offset":[0.0,-0.3]}},
+    {"type":"pillar","x":-1,"y":0,"z":-3,"r":0,"params":{"radius":0.14,"offset":[0.2,-0.3]}},
+    {"type":"pillar","x":0,"y":0,"z":-4,"r":0,"params":{"radius":0.14,"offset":[-0.9,0.8]}},
+    {"type":"rock","x":1,"y":0,"z":-4,"r":0,"params":{"radius":0.2,"offset":[-0.6,0.0]}},
+    {"type":"torch","x":-1,"y":0,"z":-2,"r":0,"params":{"offset":[-0.9,0.9]}},
+    {"type":"torch","x":1,"y":0,"z":-5,"r":0,"params":{"offset":[0.9,1.0]}},
+    {"type":"bones","x":1,"y":0,"z":-2,"r":70,"params":{"offset":[-0.239,0.513]}}
+  ],
+  "open_edges": [],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

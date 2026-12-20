@@ -1,0 +1,32 @@
+{
+	"id": "bonus_drowned_hall",
+	"title": "The Drowned Hall",
+	"bonus": true,
+	"theme": "deep",
+	"difficulty": [1, 4],
+	"progress": [0.15, 0.4],
+	"generator": "sea_currents",
+	"course": "aegir_reef",
+	"holes": [
+		"res://holes/deep/b1_10_rans_net.json",
+		"res://holes/deep/b1_11_kelp_lanes.json",
+		"res://holes/deep/b1_12_whale_road.json",
+		"res://holes/deep/b1_13_undertow.json",
+		"res://holes/deep/b1_14_wreck.json",
+		"res://holes/deep/b1_15_tide_gates.json",
+		"res://holes/deep/b1_16_aegirs_cellar.json",
+		"res://holes/deep/b1_17_drowned_draugr.json",
+		"res://holes/deep/b1_18_aegirs_kettle.json"
+	],
+	"arrangement": [
+		{"offset": [-10, 21, -23], "rot": 3},
+		{"offset": [1, 20, -23], "rot": 2},
+		{"offset": [-10, 19, -13], "rot": 3},
+		{"offset": [-3, 18, -9], "rot": 3},
+		{"offset": [12, 17, -3], "rot": 2},
+		{"offset": [6, 15, 9], "rot": 1},
+		{"offset": [-7, 14, 9], "rot": 2},
+		{"offset": [-3, 12, 18], "rot": 3},
+		{"offset": [6, 11, 20], "rot": 3}
+	]
+}

@@ -1,0 +1,40 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 6,
+  "id": "b1-11-kelp-lanes",
+  "name": "Kelp Lanes",
+  "author": "Claude for Casey (bonus chapter)",
+  "theme": "deep",
+  "enclosure": "open_sky",
+  "par": 3,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-1,"r":0},
+    {"t":"straight","x":-1,"y":0,"z":-2,"r":0},
+    {"t":"chicane","x":-1,"y":0,"z":-3,"r":0},
+    {"t":"straight","x":-1,"y":0,"z":-4,"r":0},
+    {"t":"rollers","x":1,"y":0,"z":-2,"r":0},
+    {"t":"hump","x":1,"y":0,"z":-3,"r":0},
+    {"t":"rollers","x":1,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-6,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-6,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-5,"r":0},
+    {"t":"room_cup","x":0,"y":0,"z":-6,"r":0}
+  ],
+  "objects": [
+    {"type":"rock","x":0,"y":0,"z":-5,"r":0,"params":{"radius":0.22,"offset":[0.0,-0.2]}},
+    {"type":"torch","x":-1,"y":0,"z":-1,"r":0,"params":{"offset":[-0.9,0.9]}},
+    {"type":"torch","x":1,"y":0,"z":-6,"r":0,"params":{"offset":[0.9,-0.9]}},
+    {"type":"urn","x":-1,"y":0,"z":-6,"r":0,"params":{"radius":0.1,"offset":[-0.7,-0.7]}}
+  ],
+  "open_edges": [],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

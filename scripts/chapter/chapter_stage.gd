@@ -242,8 +242,11 @@ func _apply_mood() -> void:
 		if here:
 			break
 	var a := MoundBuilder.mood(theme_id)
-	a.ambient_energy = float(a.ambient_energy) * dark
 	var o := MoundBuilder.mood("outdoor")
+	if theme:
+		a.merge(theme.mood("inside"), true)   # under the sea (bonus chapter)
+		o.merge(theme.mood("outdoor"), true)
+	a.ambient_energy = float(a.ambient_energy) * dark
 	var t := clampf(_outside, 0.0, 1.0)
 	var parent := get_parent()
 	if parent == null:

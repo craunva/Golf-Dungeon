@@ -41,6 +41,9 @@ var shade: Callable
 ## Optional colour multiplier at a point (Vector3 -> Color): smooth hue drift
 ## across big surfaces such as ground, blended per vertex.
 var tint: Callable
+## A colour every face is multiplied by (white = none): the sunken barrows
+## and the sea floor of the bonus chapter wash everything blue-green.
+var wash := Color.WHITE
 var main_st := SurfaceTool.new()
 var glow_st := SurfaceTool.new()
 var tris := 0
@@ -83,6 +86,8 @@ func face(pts: Array, n: Vector3, key: String, tone := 1, vary := 0.0) -> void:
 			if tint.is_valid():
 				var t: Color = tint.call(p, n)
 				c = Color(clampf(k * t.r, 0.0, 1.0), clampf(k * t.g, 0.0, 1.0), clampf(k * t.b, 0.0, 1.0))
+		if wash != Color.WHITE and not glow:
+			c = Color(c.r * wash.r, c.g * wash.g, c.b * wash.b)
 		main_st.set_color(c)
 		main_st.set_normal(n)
 		main_st.set_uv(uv)
@@ -107,6 +112,30 @@ func _painted_uvs(pts: Array, n: Vector3, key: String) -> Array:
 		out.append(Vector2((region % 4 + INSET + t.x * (1.0 - 2.0 * INSET)) / 4.0, (region / 4 + INSET + t.y * (1.0 - 2.0 * INSET)) / 4.0))
 	return out
 
+
+## One kelp strand (the bonus chapter's sea floor, Course and the sunken
+## barrows' surface): a narrow ribbon of leaves swaying up from a holdfast,
+## `s` about its height in 4 m.
+func kelp(p: Vector3, s: float) -> void:
+	var h := 4.0 * s
+	var n := 6
+	var lean := Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6))
+	var yaw := rng.randf_range(0, TAU)
+	var side := Vector3(cos(yaw), 0, sin(yaw)) * 0.22 * minf(s, 1.6)
+	var prev_a := p - side
+	var prev_b := p + side
+	for i in range(1, n + 1):
+		var t := float(i) / n
+		var mid := p + Vector3(0, h * t, 0) + lean * t * t + Vector3(sin(t * 5.0 + yaw) * 0.25, 0, cos(t * 4.0 + yaw) * 0.2)
+		var w := side * (1.0 - 0.6 * t) * (1.0 + 0.3 * sin(t * 9.0))
+		var a := mid - w
+		var b := mid + w
+		var nn := (b - prev_a).cross(prev_b - prev_a).normalized()
+		face([prev_a, prev_b, b, a], nn, "leaf" if i % 2 else "moss", 1)
+		face([prev_a, a, b, prev_b], -nn, "leaf" if i % 2 else "moss", 2)
+		prev_a = a
+		prev_b = b
+	blob(Transform3D(Basis.IDENTITY, p + Vector3(0, 0.05, 0)), 0.22, "root", 0.6, 5)
 
 ## A box under `xf`; `skip` leaves faces out by their outward axis ("-y" ...).
 ## Sides are a tone darker than the top (the crisp low-poly read).
@@ -151,7 +180,7 @@ func model(xf: Transform3D, name: String) -> bool:
 			if shade.is_valid():
 				k *= shade.call(p)
 		k = clampf(k, 0.0, 1.0)
-		main_st.set_color(Color(k, k, k))
+		main_st.set_color(Color(k * wash.r, k * wash.g, k * wash.b) if c.a > 0.5 else Color(k, k, k))
 		main_st.set_normal(n)
 		main_st.set_uv(uv[i])
 		main_st.set_uv2(uv2[i] if i < uv2.size() else Vector2.ZERO)

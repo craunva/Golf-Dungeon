@@ -3,7 +3,7 @@ extends SceneTree
 ## for checking by eye, with draw calls per view: inside each mound, each
 ## outdoor hole, the open entrances of mounds 2 and 3 from outside, and a
 ## high view over the whole chain.
-##   godot --path . -s res://tools/barrow_chain_shots.gd -- --seed=21 --out=<path prefix>
+##   godot --path . -s res://tools/barrow_chain_shots.gd -- --seed=21 --out=<path prefix> [--chapter=chapter_1]
 ## Needs a window (not --headless).
 
 var report: Array[String] = []
@@ -17,12 +17,15 @@ func _initialize() -> void:
 func _run() -> void:
 	var out := "user://chain_"
 	var run_seed := 21
+	var chapter_id := "chapter_1"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.trim_prefix("--out=")
 		elif a.begins_with("--seed="):
 			run_seed = int(a.trim_prefix("--seed="))
-	var def := ChapterDef.load_file("res://chapters/chapter_1.json")
+		elif a.begins_with("--chapter="):
+			chapter_id = a.trim_prefix("--chapter=")
+	var def := ChapterDef.load_file("res://chapters/%s.json" % chapter_id)
 	var t0 := Time.get_ticks_msec()
 	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "You"}], null, run_seed, RunState.LENGTH, def)
 	await d.start()

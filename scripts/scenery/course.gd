@@ -44,6 +44,11 @@ extends Node3D
 @export var half_width := 52.0
 @export var side_rise := 0.2
 @export var seed_value := 7
+## "valley" (chapter 1's dusk valley down to the fjord) or "seabed" (the
+## bonus chapter, 2026-12-20: the sea floor under Aegir's hall: sand and sea
+## grass washed blue-green, kelp instead of trees, sea stacks rising into the
+## murk instead of far land and mountains, no stream, no sky river of fog).
+@export_enum("valley", "seabed") var style := "valley"
 ## Designing aids (spots, terrace labels, the stand-in barrow).
 @export var show_spots := true
 @export var show_arrival := true
@@ -191,7 +196,7 @@ func read_plan() -> Dictionary:
 			stream.append(Vector2(q.x, q.z))
 	return {"area": area, "north_z": north_z, "top_y": top_y, "shore_z": shore_z, "shore_y": shore_y,
 			"valley_x": valley_x, "half_width": half_width, "side_rise": side_rise, "seed": seed_value,
-			"shapes": shapes, "stream": stream}
+			"shapes": shapes, "stream": stream, "style": style}
 
 
 ## The shapes of one kind ("terrace", ...), from a plan.
@@ -367,10 +372,15 @@ class _Builder extends PaletteMesher:
 	var _wl := PackedFloat32Array()      # water level per stream sample
 	var _clear: Array = []               # [Vector2 centre, radius] kept free of props
 	var _buckets := {}                   # Vector2i (8 m) -> stream sample indices
+	var sea := false                     # the seabed style (bonus chapter)
+	const SEA_WASH := Color(0.74, 0.9, 0.97)
 
 	func setup(p: Dictionary, o: Dictionary) -> void:
 		plan = p
 		opts = o
+		sea = String(p.get("style", "valley")) == "seabed"
+		if sea:
+			wash = SEA_WASH
 		var a: Rect2 = p.area
 		x0 = a.position.x
 		z0 = a.position.y
@@ -402,7 +412,10 @@ class _Builder extends PaletteMesher:
 		_water_levels()
 		_terrain()
 		_stream_water()
-		_sea_and_backdrop()
+		if sea:
+			_seabed_backdrop()
+		else:
+			_sea_and_backdrop()
 		for s in plan.shapes:
 			match String(s.kind):
 				"mound":
@@ -419,7 +432,10 @@ class _Builder extends PaletteMesher:
 						_spot(s)
 				"terrace":
 					_terrace_dressing(s)
-		_trees()
+		if sea:
+			_kelp_forest()
+		else:
+			_trees()
 
 	# ---------------------------------------------------------------- heights
 
@@ -605,7 +621,7 @@ class _Builder extends PaletteMesher:
 		for iz in nz:
 			for ix in nx:
 				heights[iz * nx + ix] = height(x0 + ix * 2.0, z0 + iz * 2.0)
-		tint = _grass_tint
+		tint = _sand_tint if sea else _grass_tint
 		for iz in nz - 1:
 			for ix in nx - 1:
 				var p := [_v(ix, iz), _v(ix + 1, iz), _v(ix + 1, iz + 1), _v(ix, iz + 1)]
@@ -627,8 +643,8 @@ class _Builder extends PaletteMesher:
 					if nn.y < 0:
 						nn = -nn
 					var my := (a.y + b.y + c.y) / 3.0
-					var key := "moss"
 					var mid := (a + b + c) / 3.0
+					var key := _sea_ground(mid) if sea else "moss"
 					if nn.y < 0.55 and _mound_rise(mid.x, mid.z) < 0.2 and not _near_mound(mid.x, mid.z) \
 							and _bank_top(mid) == -INF:
 						key = "earth"
@@ -688,6 +704,135 @@ class _Builder extends PaletteMesher:
 		var bare := smoothstep(0.92, 0.6, n.y) if n.y >= 0.55 else 0.0
 		c = c.lerp(Color(1.12, 0.92, 0.72), bare * 0.7)
 		return Color(c.r * k, c.g * k, c.b * k)
+
+	# ---------------------------------------------------------------- the sea floor
+
+	## Sand with patches of sea grass (moss, washed blue-green).
+	func _sea_ground(p: Vector3) -> String:
+		return "moss" if noise.get_noise_2d(p.x * 0.06 + 40.0, p.z * 0.06) > 0.18 else "sack"
+
+	## Ripples in the sand: a soft banding across the current, a little drift.
+	func _sand_tint(p: Vector3, n: Vector3) -> Color:
+		var rip := 0.94 + 0.06 * sin(p.x * 0.7 + p.z * 0.35 + noise.get_noise_2d(p.x * 0.2, p.z * 0.2) * 3.0)
+		var drift := noise.get_noise_2d(p.x * 0.04 + 300.0, p.z * 0.04) * 0.5 + 0.5
+		var c := Color(1.0, 0.98, 0.92).lerp(Color(0.9, 0.97, 1.0), drift)
+		var bare := smoothstep(0.92, 0.6, n.y) if n.y >= 0.55 else 0.0
+		c = c.lerp(Color(0.86, 0.84, 0.82), bare * 0.6)
+		return Color(c.r * rip, c.g * rip, c.b * rip)
+
+	## Past the playable floor: low dunes out to where the murk (the deep
+	## theme's fog, ~150 m) hides everything, and sea stacks standing up into
+	## it like the legs of the world. Far smaller than the valley's 1.7 km of
+	## land, since nothing past ~160 m shows through the water.
+	const SEA_RINGS: Array[float] = [0.0, 8.0, 20.0, 40.0, 70.0, 110.0, 170.0]
+	func _seabed_backdrop() -> void:
+		var a: Rect2 = plan.area
+		var c := a.get_center()
+		var ring: Array = []
+		for r in SEA_RINGS.size():
+			var row: Array = []
+			for k in FAR_SIDES:
+				var ang := TAU * k / FAR_SIDES
+				var d := Vector2(cos(ang), sin(ang))
+				var q := c + d * (_rect_reach(a, d) - 4.0 + SEA_RINGS[r])
+				var y := _g(q.x, q.y) - 0.5
+				if r > 0:
+					var t := SEA_RINGS[r]
+					y = lerpf(y, float(plan.shore_y), smoothstep(0.0, 60.0, t)) + noise.get_noise_2d(q.x * 0.03, q.y * 0.03) * minf(t, 60.0) * 0.12
+				row.append(Vector3(q.x, y, q.y))
+			ring.append(row)
+		tint = _sand_tint
+		for r in SEA_RINGS.size() - 1:
+			for k in FAR_SIDES:
+				var k2 := (k + 1) % FAR_SIDES
+				var p0: Vector3 = ring[r][k]
+				var p1: Vector3 = ring[r][k2]
+				var p2: Vector3 = ring[r + 1][k2]
+				var p3: Vector3 = ring[r + 1][k]
+				for tri in [[p0, p1, p2], [p0, p2, p3]]:
+					var ta: Vector3 = tri[0]
+					var tb: Vector3 = tri[1]
+					var tc: Vector3 = tri[2]
+					var nn := (tc - ta).cross(tb - ta).normalized()
+					if nn.y < 0:
+						nn = -nn
+					face(tri, nn, _sea_ground((ta + tb + tc) / 3.0), 1)
+		tint = Callable()
+		# Sea stacks: tall tapering rock towers round the edge, some close.
+		for k in 26:
+			var ang := rng.randf_range(0, TAU)
+			var dir := Vector2(cos(ang), sin(ang))
+			var q := c + dir * (_rect_reach(a, dir) + rng.randf_range(-6.0, 120.0))
+			if _blocked(q.x, q.y):
+				continue
+			var hh := rng.randf_range(14.0, 46.0)
+			var r := rng.randf_range(3.0, 7.0)
+			var base := _g(clampf(q.x, a.position.x, a.end.x), clampf(q.y, a.position.y, a.end.y)) - 1.5
+			lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(q.x, base, q.y)),
+					[Vector2(r, 0), Vector2(r * 0.8, hh * 0.35), Vector2(r * 0.9, hh * 0.6), Vector2(r * 0.45, hh * 0.92), Vector2(0, hh)],
+					"stone" if k % 3 else "rune", 7, [], false)
+			# Kelp up its foot.
+			for j in 4:
+				var a2 := rng.randf_range(0, TAU)
+				var kp := Vector3(q.x + cos(a2) * (r + 0.6), base + 1.4, q.y + sin(a2) * (r + 0.6))
+				_kelp(kp, rng.randf_range(1.2, 2.2))
+
+	func _kelp(p: Vector3, s: float) -> void:
+		kelp(p, s)
+
+	## Any placed green within `r` m of `p`?
+	func _near_pad(p: Vector3, r: float) -> bool:
+		var n := ceili(r / 2.0) + 1
+		var c := Vector2i(roundi(p.x / 2.0), roundi(p.z / 2.0))
+		for dx in range(-n, n + 1):
+			for dz in range(-n, n + 1):
+				var q := c + Vector2i(dx, dz)
+				if _pad_cells.has(q) and Vector2(q.x * 2.0 - p.x, q.y * 2.0 - p.z).length() < r + 1.0:
+					return true
+		return false
+
+	## Kelp beds and boulders over the playable floor (the valley's trees).
+	func _kelp_forest() -> void:
+		var a: Rect2 = plan.area
+		var pad_hits := func(x: float, z: float) -> bool:
+			var c := Vector2i(roundi(x / 2.0), roundi(z / 2.0))
+			for dx in range(-2, 3):
+				for dz in range(-2, 3):
+					if _pad_cells.has(c + Vector2i(dx, dz)) or _keep.has(c + Vector2i(dx, dz)):
+						return true
+			return false
+		var placed := 0
+		for k in 1400:
+			if placed >= 520:
+				break
+			var x := rng.randf_range(a.position.x, a.end.x)
+			var z := rng.randf_range(a.position.y, a.end.y)
+			# Kelp grows in beds: dense where the noise is high, none elsewhere.
+			if noise.get_noise_2d(x * 0.035 + 11.0, z * 0.035) < -0.05 and rng.randf() > 0.12:
+				continue
+			if _blocked(x, z) or pad_hits.call(x, z):
+				continue
+			var p := Vector3(x, _g(x, z) - 0.05, z)
+			placed += 1
+			if rng.randf() < 0.82:
+				_kelp(p, rng.randf_range(0.55, 1.5))
+			else:
+				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), rng.randf_range(0.5, 1.4), rng.randf_range(0.4, 0.9), "stone", 1.0, 0.6, 6, 2)
+
+	## A sea dressing prop from the Blender kit, standing on the floor at `p`
+	## facing `yaw`; `fallback` draws a stand-in when the glb is missing.
+	func _sea_prop(name: String, p: Vector3, yaw: float, scale := 1.0, away := Vector3.ZERO) -> void:
+		# Props never stand on a hole: step out (`away`, flat) until clear.
+		var r := 4.0 * scale
+		for k in 16:
+			if away == Vector3.ZERO or not _near_pad(p, r):
+				break
+			p += away.normalized() * 1.0
+		var q := Vector3(p.x, _g(p.x, p.z) - 0.1, p.z)
+		var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale), q)
+		if not model(xf, name):
+			rock(xf, 2.0 * scale, 1.2 * scale, "iron", 1.0, 0.6, 7, 1)
+		_clear.append([Vector2(q.x, q.z), 3.5 * scale])
 
 	# ---------------------------------------------------------------- water
 
@@ -1398,7 +1543,30 @@ class _Builder extends PaletteMesher:
 		return p
 
 	func _dressing(s: Dictionary, d: String, xf: Transform3D, half: Vector2, y: float) -> void:
+		var yaw := float(s.yaw)
 		match d:
+			# The sea floor (bonus chapter). Each stands just off the terrace.
+			"kettle":
+				# Aegir's brewing kettle, past the terrace's far end.
+				_sea_prop("deep_kettle", xf * Vector3(0, 0, -half.y - 6.5), yaw + 0.4, 1.15, xf.basis * Vector3.FORWARD)
+			"anchor":
+				_sea_prop("deep_anchor", xf * Vector3(half.x + 3.0, 0, -half.y * 0.3), yaw + 1.1, 1.0, xf.basis * Vector3.RIGHT)
+			"ribs":
+				# A whale's ribcage along the terrace's side.
+				_sea_prop("deep_ribs", xf * Vector3(-half.x - 4.5, 0, 0), yaw, 1.0, xf.basis * Vector3.LEFT)
+			"figurehead":
+				_sea_prop("deep_figurehead", xf * Vector3(half.x + 2.5, 0, half.y * 0.5), yaw - 0.6, 1.3, xf.basis * Vector3.RIGHT)
+			"wreck":
+				# The sunken longship the golfers came in, on its side by the terrace.
+				var w := xf * Vector3(-half.x - 5.0, 0, -1.0)
+				w.y = _g(w.x, w.z) - 0.6
+				_longship(Transform3D(Basis(Vector3.UP, yaw + 0.2) * Basis(Vector3.BACK, 0.45), w), 1.0)
+				_clear.append([Vector2(w.x, w.z), 8.0])
+			"kelp_ring":
+				for k in 22:
+					var a := TAU * k / 22 + rng.randf_range(-0.1, 0.1)
+					var p := xf * Vector3(cos(a) * (half.x + rng.randf_range(1.8, 3.5)), 0, sin(a) * (half.y + rng.randf_range(1.8, 3.5)))
+					_kelp(Vector3(p.x, _g(p.x, p.z) - 0.05, p.z), rng.randf_range(0.8, 1.6))
 			"ship_stones":
 				# A ship-shaped ring of standing stones round the terrace.
 				var n := 24

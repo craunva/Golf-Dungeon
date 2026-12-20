@@ -1,0 +1,13 @@
+{
+	"name": "sea_currents",
+	"note": "Bonus chapter, The Drowned Hall: currents and wreckage. Sweeping curves and bobsled turns like the swell, rollers and humps like sand ripples, split lanes through kelp, open edges over the deep and a few crumbled decks.",
+	"moves": {"turn": 1.2, "feature": 1.2},
+	"turns": {"curve": 2.0, "corner": 0.6, "diagonal": 0.6},
+	"features": {"bumpy": 1.4, "lane_walls": 1.4, "hazard": 0.8, "chicane": 1.2},
+	"rooms": {"bobsled": 2.0, "curve": 1.4, "loop": 1.2, "divider": 1.0},
+	"bumps": {"rollers": 2.0, "hump": 1.5, "camber": 1.0, "mound": 0.6, "dip": 0.8},
+	"room_decor": {"pillar": 1.2, "mound": 0.6, "dip": 0.8},
+	"open_edges": 1.4,
+	"bobsled_bank": 0.8,
+	"combat": {"focus": 1.2, "sealed": 0.5}
+}

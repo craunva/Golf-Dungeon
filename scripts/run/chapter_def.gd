@@ -18,9 +18,13 @@ extends RefCounted
 ##    "arrangement": [{"offset": [x, y, z], "rot": r}, ...]}   optional: where
 ##        each handcrafted hole sits in one walkable course (ChapterArrangement,
 ##        set in the chapter map); without it they are chained like random holes
-##    "course": "barrow_valley"}   optional: the land the handcrafted holes are
+##    "course": "barrow_valley",   optional: the land the handcrafted holes are
 ##        played in (Course, res://scenery/courses/<id>.tscn, 2026-12-14); its
 ##        space is the arrangement's space
+##    "bonus": true}   optional (2026-12-20): a bonus chapter, open from the
+##        start, listed after the campaign's chapters, named "Bonus: <title>";
+##        it is not on the campaign's road (Continue and the hall's
+##        restoration skip it)
 ## A hole path that is empty or does not load becomes a generated placeholder
 ## (see RunState.make_polished), so a chapter is playable before all 9 exist.
 ## Handcrafted holes keep the par saved in their file (Casey sets it by hand).
@@ -46,6 +50,8 @@ var path := ""
 var arrangement: ChapterArrangement = null
 ## The handcrafted holes' course backdrop id (Course), "" = none.
 var course := ""
+## A bonus chapter (open from the start, after the campaign, not on its road).
+var bonus := false
 ## The random holes' generator profile, ready to use (HoleGenerator.profile_from).
 var generator: Dictionary = HoleGenerator.profile_from(null)
 ## A practice run (`practice`): the chapter's own number of its first hole
@@ -70,6 +76,7 @@ static func from_dict(d: Dictionary, file := "") -> ChapterDef:
 	c.generator = HoleGenerator.profile_from(d.get("generator", null))
 	var cid := String(d.get("course", ""))
 	c.course = cid if Course.exists(cid) else ""
+	c.bonus = bool(d.get("bonus", false))
 	for p in d.get("holes", []):
 		if c.holes.size() < POLISHED_HOLES:
 			c.holes.append(String(p) if p is String else "")
@@ -233,6 +240,7 @@ func subset(from: int) -> ChapterDef:
 	c.generator = generator.duplicate(true)
 	c.random_holes = 0
 	c.course = course   # played in the chapter's scenery (2026-12-18)
+	c.bonus = bonus
 	for k in range(from, holes.size()):
 		c.holes.append(holes[k])
 	if arrangement:
@@ -260,9 +268,10 @@ func practice(kind: String) -> ChapterDef:
 func practice_label(number: int, kind: String) -> String:
 	var first := random_holes + 1
 	var last := random_holes + holes.size()
+	var who := ("Bonus: " + title) if bonus else "Chapter %d" % number
 	if kind == "back9":
-		return "Chapter %d back nine (holes %d-%d)" % [number, first, last]
-	return "Chapter %d hole %d alone" % [number, last] + (": the Mound-King" if id == "chapter_1" else "")
+		return "%s back nine (holes %d-%d)" % [who, first, last]
+	return "%s hole %d alone" % [who, last] + (": the Mound-King" if id == "chapter_1" else "")
 
 
 ## `--back9[=N]` / `--hole18[=N]` (chapter N, default 1): the practice run
@@ -290,16 +299,18 @@ static func load_file(file: String) -> ChapterDef:
 	return from_dict(d, file)
 
 
-## Every chapter in res://chapters, in file-name order.
+## Every chapter in res://chapters, in file-name order, bonus chapters last.
 static func all() -> Array[ChapterDef]:
 	var out: Array[ChapterDef] = []
+	var extra: Array[ChapterDef] = []
 	var names := Array(DirAccess.get_files_at(DIR)) if DirAccess.dir_exists_absolute(DIR) else []
 	names.sort()
 	for n in names:
 		if String(n).ends_with(".json"):
 			var c := load_file(DIR + "/" + n)
 			if c:
-				out.append(c)
+				(extra if c.bonus else out).append(c)
+	out.append_array(extra)
 	return out
 
 
@@ -315,8 +326,10 @@ static func owning(hole_path: String) -> Dictionary:
 	return {}
 
 
-## Short name for menus and the HUD ("Chapter 1: The Barrow").
+## Short name for menus and the HUD ("Chapter 1: The Barrow", "Bonus: The Drowned Hall").
 func label(number: int) -> String:
+	if bonus:
+		return "Bonus: %s" % title
 	return "Chapter %d: %s" % [number, title]
 
 
@@ -346,6 +359,7 @@ static func mark_cleared(chapter_id: String) -> void:
 	cfg.save(progress_path)
 
 
-## Chapter `i` of `list` can be played once the one before it is cleared.
+## Chapter `i` of `list` can be played once the one before it is cleared;
+## a bonus chapter is open from the start.
 static func is_unlocked(list: Array[ChapterDef], i: int) -> bool:
-	return i <= 0 or is_cleared(list[i - 1].id)
+	return i <= 0 or list[i].bonus or is_cleared(list[i - 1].id)

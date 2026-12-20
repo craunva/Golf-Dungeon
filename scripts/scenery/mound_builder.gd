@@ -82,6 +82,8 @@ static func build(p: Dictionary) -> Dictionary:
 		return {"kind": "course", "id": p.id, "holes": p.holes, "entry": p}
 	var b := MoundBuilder.new(int(p.seed))
 	b.plan = p
+	if p.get("sea", false):
+		b.wash = SEA_WASH
 	if p.kind == "mound":
 		b._mound()
 	else:
@@ -105,6 +107,7 @@ static func build(p: Dictionary) -> Dictionary:
 		out.mids = p.mids
 		out.theme = p.theme
 		out.rank = int(p.get("rank", 0))
+		out.sea = bool(p.get("sea", false))
 	return out
 
 
@@ -142,6 +145,8 @@ static func make_node(built: Dictionary) -> Node3D:
 			var l := OmniLight3D.new()
 			l.name = name
 			var m := mood(built.theme)
+			if built.get("sea", false):
+				m.light = SEA_LIGHT
 			l.light_color = m.light
 			l.light_energy = (2.8 if name == "MoundLight" else 1.8) * float(MoundPlan.RANK_LIGHT[clampi(int(built.get("rank", 0)), 0, 2)])
 			l.omni_range = 14.0
@@ -150,6 +155,12 @@ static func make_node(built: Dictionary) -> Node3D:
 			l.set_script(load("res://scripts/scenery/flicker_light.gd"))
 			root.add_child(l)
 	return root
+
+
+## Sunken barrows (bonus chapter "The Drowned Hall"): every face washed
+## toward the sea, and Aegir's gold light instead of torch orange.
+const SEA_WASH := Color(0.72, 0.9, 0.98)
+const SEA_LIGHT := Color("#FFD890")
 
 
 ## Room mood per mound theme ("" or "outdoor" = the surface at dusk).
@@ -1553,6 +1564,10 @@ func _trees_and_stones() -> void:
 
 
 func _tree(p: Vector3, s: float) -> void:
+	if plan.get("sea", false):
+		for k in 3:   # under the sea: a clump of kelp instead
+			kelp(p + Vector3(rng.randf_range(-0.7, 0.7), 0, rng.randf_range(-0.7, 0.7)), s * rng.randf_range(0.7, 1.2))
+		return
 	lathe(Transform3D(Basis.IDENTITY, p), [Vector2(0.16 * s, 0.0), Vector2(0.12 * s, 1.4 * s), Vector2(0.0, 1.5 * s)], "wood_dark", 5, [], false)
 	for k in 3:
 		var y := (1.0 + k * 0.9) * s

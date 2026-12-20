@@ -1,0 +1,116 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/scenery/course.gd" id="1_rgu0i"]
+[ext_resource type="Script" path="res://scripts/scenery/course_shape.gd" id="2_bgekv"]
+
+[node name="AegirReef" type="Node3D" unique_id=781282511]
+script = ExtResource("1_rgu0i")
+area = Rect2(-50, -76, 100, 136)
+north_z = -70.0
+top_y = 11.5
+shore_z = 90.0
+shore_y = 3.0
+valley_x = 0.0
+half_width = 44.0
+side_rise = 0.12
+seed_value = 41
+style = "seabed"
+
+[node name="Shapes" type="Node3D" parent="." unique_id=397883588]
+
+[node name="Arrival" type="Marker3D" parent="Shapes" unique_id=2139281975]
+transform = Transform3D(-0.70710677, 0, -0.70710677, 0, 1, 0, 0.70710677, 0, -0.70710677, -30, 10.5, -60)
+script = ExtResource("2_bgekv")
+kind = 5
+size = Vector2(10, 8)
+note = "Out of the last sunken barrow"
+
+[node name="Terrace10" type="Marker3D" parent="Shapes" unique_id=182205537]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -16, 10.5, -46)
+script = ExtResource("2_bgekv")
+size = Vector2(12, 14)
+hole = 10
+note = "Ran's net"
+dressing = "kelp_ring"
+
+[node name="Terrace11" type="Marker3D" parent="Shapes" unique_id=1513528640]
+transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, 2, 10, -40)
+script = ExtResource("2_bgekv")
+size = Vector2(10, 18)
+hole = 11
+note = "through the kelp beds"
+
+[node name="Terrace12" type="Marker3D" parent="Shapes" unique_id=1163497847]
+transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, -16, 9.5, -22)
+script = ExtResource("2_bgekv")
+size = Vector2(12, 14)
+hole = 12
+note = "under the whale's ribs"
+dressing = "ribs"
+
+[node name="Terrace13" type="Marker3D" parent="Shapes" unique_id=962355000]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 2, 9, -14)
+script = ExtResource("2_bgekv")
+size = Vector2(18, 18)
+hole = 13
+note = "the undertow"
+
+[node name="Terrace14" type="Marker3D" parent="Shapes" unique_id=890001508]
+transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, 22, 8.5, 0)
+script = ExtResource("2_bgekv")
+size = Vector2(8, 16)
+hole = 14
+note = "the wreck of our ship"
+dressing = "wreck,figurehead"
+
+[node name="Terrace15" type="Marker3D" parent="Shapes" unique_id=977559950]
+transform = Transform3D(1.1924881e-08, 0, 1, 0, 1, 0, -1, 0, 1.1924881e-08, 6, 7.5, 14)
+script = ExtResource("2_bgekv")
+size = Vector2(10, 18)
+hole = 15
+note = "the tide gates"
+dressing = "anchor"
+
+[node name="Terrace16" type="Marker3D" parent="Shapes" unique_id=1388674604]
+transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, -14, 7, 22)
+script = ExtResource("2_bgekv")
+size = Vector2(10, 14)
+hole = 16
+note = "down into Aegir's cellar"
+
+[node name="Terrace17" type="Marker3D" parent="Shapes" unique_id=1056289635]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 0, 6, 36)
+script = ExtResource("2_bgekv")
+size = Vector2(12, 14)
+hole = 17
+note = "Ran's drowned crew"
+dressing = "kelp_ring"
+
+[node name="Terrace18" type="Marker3D" parent="Shapes" unique_id=1389470091]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 20, 5.5, 40)
+script = ExtResource("2_bgekv")
+size = Vector2(10, 24)
+hole = 18
+note = "up Aegir's kettle"
+dressing = "kettle"
+
+[node name="MoundWest" type="Marker3D" parent="Shapes" unique_id=1631884219]
+transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, -36, 9.5, -24)
+script = ExtResource("2_bgekv")
+kind = 1
+size = Vector2(16, 16)
+height = 6.0
+
+[node name="MoundEast" type="Marker3D" parent="Shapes" unique_id=2030057052]
+transform = Transform3D(1.1924881e-08, 0, 1, 0, 1, 0, -1, 0, 1.1924881e-08, 34, 8, -30)
+script = ExtResource("2_bgekv")
+kind = 1
+size = Vector2(18, 18)
+height = 7.0
+
+[node name="MoundSouth" type="Marker3D" parent="Shapes" unique_id=1646775327]
+transform = Transform3D(0.70710677, 0, -0.70710677, 0, 1, 0, 0.70710677, 0, 0.70710677, -30, 6, 46)
+script = ExtResource("2_bgekv")
+kind = 1
+size = Vector2(14, 14)
+height = 5.0

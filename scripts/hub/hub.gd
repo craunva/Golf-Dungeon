@@ -305,7 +305,7 @@ func _start_restore() -> int:
 			return int(a.trim_prefix("--restore="))
 	var n := 0
 	for c in ChapterDef.all():
-		if ChapterDef.is_cleared(c.id):
+		if ChapterDef.is_cleared(c.id) and not c.bonus:
 			n += 1
 	return n
 
@@ -661,10 +661,11 @@ func station_prompt(s: Node3D) -> String:
 ## the last one. Null when there are no chapters (Continue plays a 9-hole run).
 static func next_chapter() -> ChapterDef:
 	var list := ChapterDef.all()
+	var road := list.filter(func(c): return not c.bonus)
 	for i in list.size():
-		if ChapterDef.is_unlocked(list, i) and not ChapterDef.is_cleared(list[i].id):
+		if not list[i].bonus and ChapterDef.is_unlocked(list, i) and not ChapterDef.is_cleared(list[i].id):
 			return list[i]
-	return list[list.size() - 1] if not list.is_empty() else null
+	return road[road.size() - 1] if not road.is_empty() else null
 
 
 static func chapter_label(c: ChapterDef) -> String:

@@ -79,6 +79,7 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 	if walkable:
 		d.chapter = ChapterLayout.new()
 		if chapter_def:
+			d.chapter.theme = chapter_def.theme
 			# Handcrafted holes laid out in the chapter map go where Casey put them.
 			var plan := chapter_def.arranged_plan()
 			if not plan.is_empty():

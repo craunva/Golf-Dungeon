@@ -117,6 +117,7 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int, ran
 		"ground_level": ground_level,
 		"ground_y": ground_level * TileCatalog.STEP - SINK,
 		"door": {}, "entrance": {}, "rank": rank,
+		"sea": layout.theme == "deep",   # sunken barrows (bonus chapter): washed blue-green
 	}
 	plan.door = _pick_door(layout, room, shell, hole_cells, walk, last)
 	var first: Dictionary = layout.placements[group[0]]
@@ -358,7 +359,7 @@ static func plan_surface(layout: ChapterLayout, mound: Dictionary, k: int, seed_
 	for c in cells:
 		sum += ChapterLayout.cell_centre(c, 0)
 	return {
-		"kind": "surface", "id": "surface%d" % k, "holes": [k], "seed": seed_value,
+		"kind": "surface", "id": "surface%d" % k, "holes": [k], "seed": seed_value, "sea": layout.theme == "deep",
 		"ground_y": h.min_floor_y() - SINK,
 		"hole_cells": _sorted(cells), "walks": walks,
 		"mound_cells": _sorted(mcells), "mound_id": mound.id, "next_mound": next.get("id", ""),

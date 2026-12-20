@@ -285,7 +285,10 @@ func _test_stations() -> void:
 	var player: Node = hub.player
 	var launched := []
 	hub.launch_hook = func(kind: String, data: Dictionary): launched.append([kind, data])
-	var chapters := ChapterDef.all()
+	# The campaign's road (bonus chapters are open from the start, off it).
+	var chapters: Array[ChapterDef] = []
+	chapters.assign(ChapterDef.all().filter(func(c): return not c.bonus))
+	var bonuses := ChapterDef.all().filter(func(c): return c.bonus)
 
 	# The hall locks the mouse too (Casey, 2026-12-18: signs are used with E).
 	await process_frame
@@ -321,6 +324,8 @@ func _test_stations() -> void:
 	_check(chapters.is_empty() or hard != null, "the map lists the first chapter with its modes")
 	if chapters.size() > 1:
 		_check(hub.panel_button("Chapter_%s_normal" % chapters[1].id) == null, "and not the next one while it is locked")
+	for b in bonuses:
+		_check(hub.panel_button("Chapter_%s_normal" % b.id) != null, "a bonus chapter is open on the map from the start: %s" % b.title)
 	if hard:
 		hard.pressed.emit()
 		await process_frame

@@ -61,6 +61,10 @@ func _run() -> void:
 		await _inspect(out, plan)
 		quit(0)
 		return
+	if "--tour" in OS.get_cmdline_user_args():
+		await _tour(out, plan)
+		quit(0)
+		return
 	# Down into each hole's cup (the ground must not cap it).
 	for k in placed.size():
 		var cup: Vector3 = (placed[k] as HoleData).cup
@@ -80,6 +84,28 @@ func _run() -> void:
 	await _shot(out + "top.png", Vector3(8, 120, -6), Vector3(8, 0, -6.01), 60)
 	quit(0)
 
+
+
+## Any course (`--tour`, 2026-12-20, made for the bonus chapter's sea
+## floor): each terrace from behind its start, the arrival, a high view and
+## a top view of the whole area.
+func _tour(out: String, plan: Dictionary) -> void:
+	var a: Rect2 = plan.area
+	for s in Course.shapes_of(plan, "terrace"):
+		var p: Vector3 = s.pos
+		var f := Vector3(-sin(float(s.yaw)), 0, -cos(float(s.yaw)))
+		var half := (s.size as Vector2).y / 2.0
+		await _shot(out + "t%d.png" % int(s.hole), p - f * (half + 7.0) + f.cross(Vector3.UP) * 3.0 + Vector3(0, 6.0, 0), p + f * 2.0, 62)
+	for s in Course.shapes_of(plan, "arrival"):
+		var p: Vector3 = s.pos
+		var f := Vector3(-sin(float(s.yaw)), 0, -cos(float(s.yaw)))
+		await _shot(out + "arrival.png", p - f * 2.0 + Vector3(0, 2.4, 0), p + f * 30.0 + Vector3(0, -6, 0), 70)
+	var c := a.get_center()
+	await _shot(out + "high.png", Vector3(a.end.x + 10, 40, a.position.y - 10), Vector3(c.x, 0, c.y), 60)
+	await _shot(out + "low.png", Vector3(c.x - 30, 14, a.end.y - 6), Vector3(c.x + 10, 4, c.y - 10), 65)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(a.size.x, a.size.y) + 10
+	await _shot(out + "top.png", Vector3(c.x, 120, c.y), Vector3(c.x, 0, c.y - 0.01), 60)
 
 
 ## Close looks for a cleanup pass: every mound's door, the stream from its
