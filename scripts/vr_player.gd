@@ -543,6 +543,10 @@ func _reset_hole() -> void:
 
 func _process(delta: float) -> void:
 	_smooth_putter(delta)
+	# See-through while the round keeps us from putting (Casey, 2026-12-20).
+	var wait: bool = game != null and game.has_method("can_putt") \
+			and not game.can_putt() and _cooldown == 0.0
+	PutterModel.fade_toward(putter, PutterModel.WAIT_TRANSPARENCY if wait else 0.0, delta)
 	_fit_length(delta)
 	_level_head()
 	_update_vignette(delta)

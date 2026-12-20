@@ -22,6 +22,9 @@ uniform float ripple = 0.012;
 uniform float billow = 0.0;
 // Per-ghost time offset, so two ghosts never ripple in step.
 uniform float phase = 0.0;
+// See-through amount (SeeThrough): used only by the SEE_THROUGH variant,
+// so the solid ghost stays in the opaque pass.
+uniform float alpha = 1.0;
 
 void vertex() {
 	float span = max(rigid_y - hem_y, 0.05);
@@ -57,4 +60,7 @@ void fragment() {
 	ALBEDO = texture(cloth_tex, UV).rgb * tint.rgb;
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.3;
+#ifdef SEE_THROUGH
+	ALPHA = alpha;
+#endif
 }

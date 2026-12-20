@@ -19,6 +19,13 @@ const HEAD_SIZE := Vector3(0.135, 0.022, 0.03)   # toe-heel, front-back, height
 const LIE_DEG := 22.0
 ## How far the shaft joins from the middle of the blade, toward the heel (m).
 const SHAFT_TO_HEEL := 0.028
+## How see-through your own club is while you can't putt (another golfer
+## still putting, the enemy phase, already putted this round), so you can
+## tell at a glance when it's your go again (Casey, 2026-12-20). 0 = solid.
+## GUESS: "slightly translucent".
+const WAIT_TRANSPARENCY := 0.55
+## How fast a club fades between solid and see-through (transparency per s).
+const FADE_RATE := 5.0
 
 
 ## The head's fixed rotation on the shaft.
@@ -90,3 +97,22 @@ static func set_length(p: Node3D, length: float) -> void:
 	shaft.position = Vector3(0, 0, -length / 2)
 	var head := p.get_node("Head") as Node3D
 	head.position = head_position(length)
+
+
+## Make the club's meshes see-through by `t` (0 solid, 1 invisible). Labels
+## on it (VR hearts) stay solid. At 0 the meshes draw in the opaque pass again
+## (SeeThrough: through the materials, as the Mobile renderer needs).
+static func set_transparency(p: Node3D, t: float) -> void:
+	SeeThrough.apply(p, t)
+
+
+static func transparency_of(p: Node3D) -> float:
+	return SeeThrough.amount(p)
+
+
+## Move the club's see-through amount toward `target`; returns the new amount.
+static func fade_toward(p: Node3D, target: float, delta: float) -> float:
+	var t := transparency_of(p)
+	if t != target:
+		set_transparency(p, move_toward(t, target, FADE_RATE * delta))
+	return transparency_of(p)

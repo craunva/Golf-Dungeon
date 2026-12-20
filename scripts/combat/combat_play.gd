@@ -540,10 +540,18 @@ func _process(delta: float) -> void:
 		var r: Dictionary = _remote[id]
 		if r.streaming and (r.samples as Array).size() > 0:
 			_replay(r)
+	# While we may putt, other golfers (ghost and club) are see-through, so
+	# they never hide the line (Casey, 2026-12-20).
+	var see: bool = game.can_putt()
 	for id in _clubs:
 		var c: Dictionary = _clubs[id]
 		var n: Node3D = c.node
 		n.global_transform = n.global_transform.interpolate_with(c.target, 1.0 - exp(-20.0 * delta))
+		PutterModel.fade_toward(n, GhostAvatar.SEE_THROUGH if see else 0.0, delta * GhostAvatar.FADE_RATE / PutterModel.FADE_RATE)
+	for id in _avatars:
+		var g: GhostAvatar = _avatars[id]
+		if is_instance_valid(g):
+			g.see_through = see
 
 
 func _replay(r: Dictionary) -> void:

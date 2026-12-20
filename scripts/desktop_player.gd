@@ -1140,11 +1140,15 @@ func is_slowmo() -> bool:
 ## Stand the putter behind the ball, held by an unseen right-handed golfer.
 func _update_putter(ball_pos: Vector3) -> void:
 	var hit_follow := _swing_hit and swing_active
+	# Solid only while we may putt; see-through while the round holds us back
+	# (Casey, 2026-12-20). The follow-through stays solid.
+	var solid: bool = game.can_putt() or _swinging or hit_follow
+	PutterModel.fade_toward(_putter, 0.0 if solid else PutterModel.WAIT_TRANSPARENCY, get_process_delta_time())
 	if walking:
 		_putter.visible = true
 		_putter.global_transform = walk_club_transform()
 		return
-	_putter.visible = (game.can_putt() or _swinging or hit_follow) and crouch < 0.5
+	_putter.visible = (solid or game.waiting_to_putt()) and crouch < 0.5
 	if not _putter.visible:
 		return
 	if hit_follow:

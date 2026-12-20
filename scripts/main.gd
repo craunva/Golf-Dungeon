@@ -349,6 +349,14 @@ func can_putt() -> bool:
 			and (combat == null or combat.can_putt())
 
 
+## Our ball rests on the hole and only the round keeps us from putting
+## (another golfer still putting, the enemy phase, or we already putted):
+## the desktop club stands at the ball see-through instead of hiding.
+func waiting_to_putt() -> bool:
+	return not is_holed and ball.at_rest and not ball.puppet and not (replay and replay.playing) \
+			and combat != null and not combat.can_putt()
+
+
 ## The ball's start: the tee, or the workshop's chosen spot.
 func start_point() -> Vector3:
 	return hole.tee if start_at == Vector3.INF else start_at

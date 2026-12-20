@@ -51,12 +51,22 @@ const MAX_GLIDE := 8.0   # over desktop Shift-walking (7 m/s)
 ## Hide when a camera comes within this of the ghost's middle (m).
 const NEAR_HIDE := 0.6
 const NEAR_SHOW := 0.7
+## While we may putt, other golfers' ghosts turn this see-through (0 solid,
+## 1 gone) so their big sheets never hide the line (Casey, 2026-12-20).
+## GUESS: "very translucent, see right through them".
+const SEE_THROUGH := 0.82
+## Fade speed (transparency per second).
+const FADE_RATE := 4.0
 ## Ring under the hem: gap from the hem and width (m).
 const RING_GAP := 0.03
 const RING_WIDTH := 0.04
 
 var look := {}
 var color := Color.WHITE
+## See-through while the local golfer may putt (CombatPlay sets it); the
+## amount fades toward SEE_THROUGH or 0.
+var see_through := false
+var transparency := 0.0
 ## The owner's say (a remote golfer who is gone or holed may hide it).
 var shown := true:
 	set(v):
@@ -112,7 +122,8 @@ func set_look(d: Dictionary) -> void:
 func set_color(c: Color) -> void:
 	color = c
 	if ring:
-		(ring.material_override as StandardMaterial3D).albedo_color = c
+		var mat := ring.material_override as StandardMaterial3D
+		mat.albedo_color = Color(c, mat.albedo_color.a)   # keeps a see-through ring's alpha
 
 
 ## Where to stand: `pos` on the floor, facing yaw (radians, 0 = facing -Z
@@ -175,6 +186,7 @@ func _build_body(id: String) -> void:
 	var r := maxf(maxf(-box.position.x, box.end.x), maxf(-box.position.z, box.end.z)) * 0.92 + RING_GAP
 	ring.mesh = ring_mesh(r, r + RING_WIDTH)
 	_refresh_visible()
+	_apply_transparency(transparency)
 
 
 func _build_hat(id: String) -> void:
@@ -188,6 +200,7 @@ func _build_hat(id: String) -> void:
 	hat = (load(path) as PackedScene).instantiate() as Node3D
 	hat.name = "Hat"
 	(anchor if anchor else body).add_child(hat)
+	_apply_transparency(transparency)
 
 
 ## A flat ring (annulus) mesh on the XZ plane, facing up.
@@ -221,6 +234,22 @@ func _process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, _target_yaw, k)
 	_step_sway(delta)
 	_check_near()
+	var want := SEE_THROUGH if see_through else 0.0
+	if transparency != want:
+		_apply_transparency(move_toward(transparency, want, FADE_RATE * delta))
+
+
+## Every mesh of the ghost (sheet, eyes, ring, hat) see-through by `t`. A
+## see-through ghost casts no shadow: a solid shadow under a sheet you can
+## see through would still hide the green.
+func _apply_transparency(t: float) -> void:
+	transparency = t
+	SeeThrough.apply(self, t)
+	for m in find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi == body or (hat and hat.is_ancestor_of(mi)):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if t > 0.0 \
+					else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 ## The damped spring that drives the hem from the smoothed motion.
