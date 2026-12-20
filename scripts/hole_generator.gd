@@ -91,6 +91,8 @@ static func params(difficulty: int) -> Dictionary:
 
 ## Holes the planner needs more lay-up putts than this for are too long.
 const MAX_PLANNED_SHOTS := 6
+## Spots tried for a hole's enemies before it goes without (see generate_attempt).
+const ENEMY_TRIES := 3
 
 
 ## Par from the planner's shot count. The planner only plays straight putts
@@ -309,29 +311,37 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	var brought := h.objects.filter(func(o): return o.type in HoleBuilder.ENEMY_TYPES).size()
 	if brought > 0:
 		plan.kinds = plan.kinds.slice(0, maxi(0, plan.kinds.size() - brought))
-	var placed := CombatRules.place_enemies(h, crng.randi(), plan.kinds, planner)
-	if not placed.is_empty():
+	var placed: Array[Dictionary] = []
+	var with := shots
+	# The cutouts are boards the planner goes round: par again with them. A
+	# spot that blocks the line can push par past the difficulty's range (a
+	# par 4 difficulty 1 hole, about 1 seed in 30), so try other spots and
+	# leave the enemies out if none keeps par in range.
+	var base := h.objects.size()
+	for t in ENEMY_TRIES:
+		placed = CombatRules.place_enemies(h, crng.randi(), plan.kinds, planner)
+		if placed.is_empty():
+			break
 		for e in placed:
 			h.objects.append(CombatRules.enemy_object(e))
-		# The cutouts are boards the planner goes round: par again with them.
-		var with := HolePlanner.new(h).tee_shots()
-		if with < 1 or with > MAX_PLANNED_SHOTS:
-			h.objects = h.objects.filter(func(o): return not o.type in HoleBuilder.ENEMY_TYPES)
-			placed.clear()
-			plan.heal = false
-		else:
-			shots = with
-			h.par = par_for(shots)
-			if plan.focus:
-				# A combat hole (Casey, 2026-12-13): either the cup is sealed
-				# until every enemy is down (then hole out), or knocking every
-				# enemy over clears it. The planner never knocks enemies, so a
-				# sealed hole's par gets a stroke for every two of them.
-				if crng.randf() < float(prof.combat.get("sealed", 0.5)):
-					h.clear = "sealed"
-					h.par = mini(5, h.par + placed.size() / 2)
-				else:
-					h.clear = "either"
+		with = HolePlanner.new(h).tee_shots()
+		if with >= 1 and with <= MAX_PLANNED_SHOTS and par_for(with) <= p.par[1]:
+			break
+		h.objects.resize(base)   # only the ones just placed: a set piece's own stay
+		placed.clear()
+	if not placed.is_empty():
+		shots = with
+		h.par = par_for(shots)
+		if plan.focus:
+			# A combat hole (Casey, 2026-12-13): either the cup is sealed
+			# until every enemy is down (then hole out), or knocking every
+			# enemy over clears it. The planner never knocks enemies, so a
+			# sealed hole's par gets a stroke for every two of them.
+			if crng.randf() < float(prof.combat.get("sealed", 0.5)):
+				h.clear = "sealed"
+				h.par = mini(5, h.par + placed.size() / 2)
+			else:
+				h.clear = "either"
 	# Healing: a green heal spot on some holes with enemies, a rare Mead Horn
 	# off the ideal line (never the Brazier: handcrafted holes only, Casey).
 	var extras: Array[String] = []

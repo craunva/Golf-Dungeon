@@ -33,6 +33,7 @@ func _run() -> void:
 	_test_forks()
 	_test_save_round_trip()
 	_test_enemies()
+	_test_enemy_par()
 	await _test_bot()
 	await _test_menu()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -163,6 +164,19 @@ func _test_rules() -> void:
 ## first holes have at most one, the hardest carry them as hole objects and
 ## at least one of those is a combat-focused hole (cleared by holing out or
 ## knocking every enemy over). Uses the holes _test_rules made.
+## Enemies are placed after par is set and the planner goes round them; on
+## these seeds the first spot pushed a difficulty 1 hole to par 4 (about 1
+## seed in 30, which made the menu's random-seed check flaky, 2026-12-20).
+## Other spots are tried, else the hole goes without, so par stays in range.
+func _test_enemy_par() -> void:
+	var bad: Array[String] = []
+	for seed in [300935, 356368]:
+		var h := HoleGenerator.generate(1, seed)
+		if h == null or h.par < 2 or h.par > 3:
+			bad.append("seed %d par %s" % [seed, "none" if h == null else str(h.par)])
+	_check(bad.is_empty(), "enemies never push a difficulty 1 hole past par 3 %s" % [bad])
+
+
 func _test_enemies() -> void:
 	var early_ok := true
 	for h in made_holes.get(1, []):
