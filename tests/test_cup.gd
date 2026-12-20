@@ -123,7 +123,13 @@ func _test_skim() -> void:
 	var r := await _putt(0.0, BallPhysics.cup_capture_speed(0.0) * 2.2)
 	print("skim: arrives %.2f m/s, leaves at %s, holed later %s" % [r.arrive, r.leave.snapped(Vector3.ONE * 0.01), r.holed])
 	_check(r.passed, "a much too fast putt skims over the hole")
-	_check(absf(r.leave.x) < 0.05 and r.leave.z < -r.arrive * 0.8, "it carries straight on, a little slower")
+	var out := Vector2(r.leave.x, r.leave.z).length()
+	# It clips the far rim (2026-12-20): carries on, but clearly slower.
+	_check(absf(r.leave.x) < 0.05 and out < r.arrive * 0.85 and out > r.arrive * 0.6, "it carries straight on, clearly slower after clipping the far rim (%.2f of %.2f m/s)" % [out, r.arrive])
+	# Harder still it barely notices the cup.
+	var fast := await _putt(0.0, BallPhysics.cup_capture_speed(0.0) * 4.0)
+	var fast_out := Vector2(fast.leave.x, fast.leave.z).length()
+	_check(fast.passed and fast_out > fast.arrive * 0.8, "a very fast ball loses less at the rim (%.2f of %.2f m/s)" % [fast_out, fast.arrive])
 
 
 ## Casey (2026-12-07): only balls that really fall in count. A ball whose

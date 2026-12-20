@@ -59,6 +59,8 @@ var _cup_mode := CupMode.NONE
 var _cup := Vector3.ZERO
 var _lip_turn := 0.0
 var _rattled := false
+var _cup_sink := 0.0
+var _skim_hop := 0.0
 var _was_grounded := false
 var _last_velocity := Vector3.ZERO
 ## Velocity as this script last left it, for spotting bounces (sounds only;
@@ -194,6 +196,7 @@ func place(pos: Vector3) -> void:
 	# so keep teleporting it until the server agrees.
 	_place_hold = 3
 	_cup_mode = CupMode.NONE
+	_skim_hop = 0.0
 	_pipe = {}
 	visible = true
 	_was_grounded = false
@@ -451,6 +454,13 @@ func _bounce_off_floor_faces(v: Vector3) -> Vector3:
 	if best_into < BallPhysics.FACE_BOUNCE_MIN_SPEED:
 		return v
 	v += best_n * (best_into * BallPhysics.WALL_BOUNCE - v.dot(best_n))
+	# A face is a wall: it may not throw the ball upwards. Clipping the top
+	# edge of a pit's far wall just below the rim, Jolt pushed the ball off
+	# the edge's top face at up to 2.5 m/s, so fast balls flew back out of
+	# spike pits (Casey, 2026-12-20). Keep the vertical speed it came in with
+	# (a ball rolling into a step keeps at most 0).
+	var cap := _last_velocity.y if _air_frames >= 2 else maxf(_last_velocity.y, 0.0)
+	v.y = minf(v.y, cap)
 	linear_velocity = v
 	return v
 
@@ -518,6 +528,12 @@ func _update_cup() -> void:
 			_cup_mode = out[0]
 			_lip_turn = out[1]
 			_rattled = false
+			# How far (share of its radius) the ball sinks crossing the opening
+			# by free fall: a fast ball sinks less, so it hits the far rim
+			# higher on its body, losing less but still hopping off it.
+			var half := sqrt(maxf(0.0, HoleBuilder.CUP_RADIUS * HoleBuilder.CUP_RADIUS - side * side))
+			var t_cross := 2.0 * half / maxf(flat.length(), 0.01)
+			_cup_sink = clampf(0.5 * BallPhysics.GRAVITY * t_cross * t_cross / RADIUS, 0.0, 1.0)
 			if _cup_mode == CupMode.LIP_OUT or _cup_mode == CupMode.SKIM:
 				lipped_out.emit()
 				# Crossing on the rim is played out here, so stop colliding for
@@ -566,7 +582,15 @@ func _update_cup() -> void:
 			if not over and not _rattled:
 				# Leaving the opening: swing round the rim (lip-out) or carry on.
 				var keep := BallPhysics.CUP_LIP_KEEP if _cup_mode == CupMode.LIP_OUT else BallPhysics.CUP_SKIM_KEEP
+				var in_speed := flat.length()
+				if _cup_mode == CupMode.SKIM:
+					# It clips the far rim: the deeper it sank, the more it loses
+					# and the higher it hops (Casey, 2026-12-20: fast balls glided
+					# over the cup untouched).
+					keep -= BallPhysics.CUP_SKIM_RIM_LOSS * _cup_sink
 				flat = flat.rotated(Vector3.UP, _lip_turn) * keep
+				if _cup_mode == CupMode.SKIM:
+					_skim_hop = in_speed * BallPhysics.CUP_SKIM_HOP * _cup_sink
 				_rattled = true   # reused here as "exit applied"
 			# Carry the ball across the opening level with the felt, cancelling
 			# this step's gravity, until it is clear of the far edge. Left to the
@@ -577,7 +601,8 @@ func _update_cup() -> void:
 				var g := BallPhysics.GRAVITY
 				linear_velocity = Vector3(flat.x, maxf(v.y, 0.0) + g * get_physics_process_delta_time(), flat.z)
 			else:
-				linear_velocity = Vector3(flat.x, v.y, flat.z)
+				linear_velocity = Vector3(flat.x, maxf(v.y, _skim_hop), flat.z)
+				_skim_hop = 0.0
 				_cup_mode = CupMode.NONE
 				collision_mask = SOLID_MASK
 

@@ -166,6 +166,13 @@ const CUP_LIP_MIN_DEG := 12.0
 ## Share of the speed a ball keeps after lipping out, and after skimming over.
 const CUP_LIP_KEEP := 0.6
 const CUP_SKIM_KEEP := 0.9
+## A skimming ball clips the far rim (2026-12-20): it keeps CUP_SKIM_KEEP
+## less CUP_SKIM_RIM_LOSS x how far it sank (share of its radius) and hops up
+## at CUP_SKIM_HOP x its speed x that share. At the Walkabout-size cup a
+## 4 m/s ball through the centre sinks 0.3 of its radius: keeps 75% and
+## hops about 1 cm; at 8 m/s it barely notices the cup.
+const CUP_SKIM_RIM_LOSS := 0.5
+const CUP_SKIM_HOP := 0.25
 ## A ball over the hole slower than this always falls in.
 const CUP_ALWAYS_DROP_SPEED := 0.15
 

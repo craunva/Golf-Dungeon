@@ -29,6 +29,7 @@ func _run() -> void:
 	await _test_pillar()
 	await _test_no_bounce_rolling_off_ramp()
 	await _test_bounce_lab()
+	await _test_pit_no_escape()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -268,6 +269,47 @@ func _test_bounce_lab() -> void:
 	_check(peaks.size() >= 2 and peaks[0] > 0.1, "a 0.5 m drop bounces back up over 10 cm (%s mm)" % [mm])
 	_check(peaks.size() >= 2 and peaks[1] < peaks[0] * 0.5, "and each bounce is much smaller than the last")
 	_check(not came_back and main.ball.global_position.z < -4.3, "the bounce carries the ball over the low wall (ends at z %.2f)" % main.ball.global_position.z)
+
+
+## Casey (2026-12-20): a fast ball into a spike pit could clip the far wall
+## just below the rim and be thrown back up and out. Once a ball is below the
+## rim inside a pit it must never climb back above it.
+func _test_pit_no_escape() -> void:
+	var h := HoleData.new()
+	h.add_tile("tee", 0, 0, 0)
+	h.add_tile("pit", 0, 0, -1)
+	h.add_tile("plaza", 0, 0, -2)
+	h.add_tile("cup", 0, 0, -3)
+	var worst := -INF
+	var line := ""
+	for sp in [6.0, 8.0, 9.5, 10.5, 11.5, 12.0]:
+		main.queue_free()
+		await process_frame
+		main = load("res://main.tscn").instantiate()
+		main.hole_data = h
+		root.add_child(main)
+		for i in 20:
+			await physics_frame
+		main.ball.place(Vector3(0, 0, 0.3))
+		for i in 3:
+			await physics_frame
+		main.ball.putt(Vector3.FORWARD, sp, 20.0)
+		var below := false
+		var rise := -INF
+		for f in 120:
+			await physics_frame
+			var p: Vector3 = main.ball.global_position
+			var in_pit := p.z < -1.5 and p.z > -2.5
+			if in_pit and p.y < GolfBall.RADIUS - 0.012:
+				below = true
+			if below:
+				rise = maxf(rise, p.y - GolfBall.RADIUS)
+			if p.y < -0.6:
+				break
+		line += " %.1f:%.3f" % [sp, rise]
+		worst = maxf(worst, rise)
+	print("pit: highest point after dropping below the rim (m) " + line)
+	_check(worst < 0.0, "a fast ball that drops below a spike pit's rim never climbs back out (highest %.3f m)" % worst)
 
 
 func _check(ok: bool, what: String) -> void:
