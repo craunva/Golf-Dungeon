@@ -1,0 +1,145 @@
+extends SceneTree
+## The hole card instead of text over the flag (Casey, 2026-12-20):
+##   godot --headless --fixed-fps 90 --path . -s res://tests/test_hole_card.gd
+## No label floats over the cup and no hole name shows. Desktop: the card top
+## left (hole number, par, strokes, hearts, what clears the hole). VR: the
+## same card on the off-hand wrist, shown only while you look at it; the end
+## of a run puts the scoreboard on a panel in front of you.
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_test_card()
+	await _test_desktop()
+	await _test_clear_lines()
+	_test_wrist_maths()
+	await _test_vr()
+	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
+	quit(1 if failures else 0)
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1
+
+
+func _game(h: HoleData) -> Node:
+	var game: Node = load("res://main.tscn").instantiate()
+	game.hole_data = h
+	root.add_child(game)
+	current_scene = game
+	for i in 5:
+		await physics_frame
+	return game
+
+
+func _free(game: Node) -> void:
+	game.queue_free()
+	await process_frame
+
+
+func _test_card() -> void:
+	var c := HoleCard.new()
+	c.show_info({"hole": "3", "hole_sub": "of 9", "par": 4, "strokes": 2, "hearts": "♥♥", "clear": "Cup sealed", "clear_kind": "sealed", "lines": ["Enemy phase!"]})
+	var t := c.plain_text()
+	_check(t.begins_with("Hole 3 of 9  Par 4  Strokes 2") and t.contains("Cup sealed") and t.contains("Enemy phase!"), "the card holds number, par, strokes, clear line and status (%s)" % t.replace("\n", " | "))
+	c.show_info({"par": -1, "strokes": 5})
+	_check(c.plain_text() == "Strokes 5", "no number or par (a boss hole off a run): strokes only")
+	c.free()
+
+
+func _test_desktop() -> void:
+	var h := HoleData.load_json("res://holes/test_hole.json")
+	var game: Node = await _game(h)
+	var labels: Array = game.find_children("*", "Label3D", false, false)
+	_check(labels.is_empty(), "no text floats over the flag")
+	_check(game.hud_card != null and game.hud_card.is_visible_in_tree(), "desktop: the hole card shows")
+	var t: String = game.hud_card.plain_text()
+	_check(t.contains("Par %d" % h.par) and t.contains("Strokes 0") and not t.contains(h.hole_name), "it shows par and strokes, not the hole's name (%s)" % t.replace("\n", " | "))
+	_check(not game.glance_text().contains(h.hole_name), "the glance text has no hole name either")
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.3))
+	_check(game.hud_card.plain_text().contains("Strokes 1"), "a putt counts on the card")
+	await _free(game)
+
+
+func _with_slime(clear: String) -> HoleData:
+	var h := HoleData.load_json("res://holes/test_hole.json")
+	h.objects.append(CombatRules.enemy_object({"kind": CombatRules.SLIME, "pos": Vector3(-0.7, 0, -4.5), "r": 0}))
+	h.clear = clear
+	return h
+
+
+func _test_clear_lines() -> void:
+	var game: Node = await _game(HoleData.load_json("res://holes/test_hole.json"))
+	var info: Dictionary = game.hud_info()
+	_check(info.clear == "" and info.hearts == CombatPlay.hearts_text(3, 3), "no enemies: no clear line, the hearts show")
+	await _free(game)
+	for c in [["hole_out", "hole_out", "won't"], ["either", "either", "or hole out"], ["sealed", "sealed", "Cup sealed: defeat all"]]:
+		game = await _game(_with_slime(c[0]))
+		info = game.hud_info()
+		_check(info.clear_kind == c[1] and String(info.clear).contains(c[2]) and String(info.clear).contains("1 left") == (c[0] != "hole_out"),
+				"%s hole: the card says what clears it (%s)" % [c[0], info.clear])
+		_check(not "Cup sealed: knock" in "\n".join(PackedStringArray(info.lines)), "%s: the old sealed line is not repeated below" % c[0])
+		if c[0] == "sealed":
+			for e in game.combat.rules.enemies:
+				e.alive = false
+			info = game.hud_info()
+			_check(info.clear_kind == "open" and String(info.clear).contains("Cup open"), "sealed: once every enemy is down it says the cup is open")
+		await _free(game)
+
+
+func _test_wrist_maths() -> void:
+	var hand := Transform3D(Basis(), Vector3(0, 1.0, -0.3))
+	var face := WristCard.wrist_transform(hand, true)
+	_check(face.basis.z.is_equal_approx(Vector3.RIGHT) and face.basis.y.is_equal_approx(Vector3.UP), "left wrist: the face looks out the back of the hand, top to the thumb")
+	_check(WristCard.wrist_transform(hand, false).basis.z.is_equal_approx(Vector3.LEFT), "right wrist: mirrored")
+	# Eyes 0.4 m out along the face's normal, looking at it.
+	var eyes_at := face.origin + face.basis.z * 0.4
+	var eyes := Transform3D(Basis(), eyes_at).looking_at(face.origin, Vector3.UP)
+	_check(WristCard.is_looked_at(face, eyes), "looking at the wrist: it shows")
+	var away := Transform3D(Basis(), eyes_at).looking_at(eyes_at + face.basis.z + Vector3(0, 0.2, 0), Vector3.UP)
+	_check(not WristCard.is_looked_at(face, away), "looking elsewhere: hidden")
+	var behind := Transform3D(Basis(), face.origin - face.basis.z * 0.4).looking_at(face.origin, Vector3.UP)
+	_check(not WristCard.is_looked_at(face, behind), "the face turned away from the eyes: hidden")
+	var far := Transform3D(Basis(), face.origin + face.basis.z * 1.5).looking_at(face.origin, Vector3.UP)
+	_check(not WristCard.is_looked_at(face, far), "too far off: hidden")
+
+
+func _test_vr() -> void:
+	var game: Node = await _game(_with_slime("either"))
+	var vr: Node = load("res://scripts/vr_player.gd").new()
+	vr.game = game
+	game.add_child(vr)
+	await physics_frame
+	game.player = vr
+	game._refresh_hud()
+	var w: WristCard = vr.wrist
+	_check(w != null and w.card.plain_text().contains("Par") and w.card.plain_text().contains("or hole out"), "VR: the wrist card has par, strokes and the clear line (%s)" % w.card.plain_text().replace("\n", " | "))
+	for i in 10:
+		await process_frame
+	_check(not w.visible and w.panel.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "not looked at: hidden and not drawn")
+	# Put the off (left) hand up in front of the eyes, back of the hand toward them.
+	var eyes: Transform3D = vr.camera.global_transform
+	var hand := Transform3D(Basis(Vector3.UP, -PI / 2.0), eyes.origin + Vector3(0, -0.15, -0.35))
+	var face := WristCard.wrist_transform(hand, true)
+	var look := Transform3D(Basis(), eyes.origin).looking_at(face.origin, Vector3.UP)
+	for i in 30:
+		w.follow(hand, true, look, 1.0 / 60.0)
+	_check(WristCard.is_looked_at(face, look) and w.visible and w.shown == 1.0 and w.panel.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS,
+			"looking at the wrist fades the card in")
+	for i in 30:
+		w.follow(hand, true, look, 1.0 / 60.0, true)
+	_check(not w.visible, "the menu open hides it")
+	_check(w.panel.body.collision_layer == 0, "the pointer passes through it")
+	var run := RunState.new()
+	run.setup("normal", [{"id": 1, "name": "You"}], 1, 2)
+	vr.show_run_over(run, "The run is over.  A: back to the hole menu")
+	_check(vr.run_board != null and vr.run_board.is_inside_tree() and vr.run_board.find_child("RunScoreboard", true, false) != null,
+			"the end of a run puts the scoreboard on a panel in front of you")
+	await _free(game)

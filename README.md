@@ -23,7 +23,7 @@
 - After a putt the camera follows the ball (pulls back for jumps, closes in near the cup, briefly slows down for a near miss or lip-out, watches a fall from the edge).
 - Every putt clicks: a soft tick for gentle putts up to a solid clack for hard ones. Hard hits give the camera a small nod.
 - Slopes carry light stripes across them; the steeper the slope, the closer the stripes. Same on desktop and in VR.
-- H or the "? Help" button (top right): shows the controls and the details the HUD leaves out (full scoreboard, enemies, news). The HUD itself only shows hole, par, strokes, whose turn and hearts.
+- H or the "? Help" button (top right): shows the controls and the details the HUD leaves out (full scoreboard, enemies, news). The HUD card top left only shows hole, par, strokes, hearts, what clears the hole and whose turn it is.
 - O: putting options (stroke mode, swing sensitivity, tempo wobble, camera kick, camera after a putt: follow (default) / stay at the ball / overhead / walk after it, aim line, ball, ghost body). When the ball stops you walk as your ghost from where you putted (the mouse looks around; "walk after it" starts the walk right after the hit); Tab, Space or a click takes you back to the ball. L toggles the aim line (off by default).
 - Mouse wheel: zoom. R: reset the hole. M: back to the hole menu.
 - V: replay your last putt from another angle (side, from the cup, chase, overhead). V again: next view, Space: from the start, Up/Down: slow motion, Esc: back. The game waits while you watch (except in a multiplayer match).
@@ -34,6 +34,7 @@ Everything works with the putter hand alone:
 - Putter-hand stick forward/back: walk the way that controller points (when it points down to putt, the way its top faces). Left/right: 30 degree snap turn.
 - A (or X): jump beside the ball where it lies, side-on to the cup. The left trigger does this too.
 - B (or Y): reset the hole.
+- Look at your other wrist (raise it like a watch): the hole card shows hole, par, strokes, hearts and what clears the hole.
 - Click the putter-hand stick: open the menu (Resume, Reset hole, Replay last putt, Comfort vignette, Swap putter hand, Choose another hole). Replay last putt plays it on a screen floating in front of you; A: next view, B: back. The putter is put away and the same hand gets a laser pointer; trigger picks, stick click closes. The left controller's menu button opens it too.
 - Click the other stick: comfort vignette (darkened edges while moving) on/off.
 - The other hand's stick walks in any direction, including sideways, relative to where that controller points.

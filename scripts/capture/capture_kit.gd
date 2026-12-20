@@ -5,7 +5,7 @@ extends Node
 ## does nothing until one of its keys is pressed and never changes physics or
 ## the rules. Off on Quest (Android) and headless. How to use it: CAPTURE.md.
 ##   F9          clean mode: off, clean (no help button, prompts or cursor),
-##               bare (no 2D HUD and no text over the cup either)
+##               bare (no 2D HUD and no VR wrist card either)
 ##   Shift+F9    brightness boost: off, x1.4, x2 (VR: the spectator view only)
 ##   F10         photo camera (fly), F10 or Esc again: back to the game as it was
 ##   F11         VR spectator window: smoothed first person, over the shoulder, off
@@ -24,7 +24,7 @@ const SPECTATOR_NAMES := ["off", "smoothed first person", "over the shoulder"]
 ## Help buttons, prompts and hints: faded out in clean mode (modulate, so the
 ## game's own visible toggles are left alone).
 const GROUP_DEV := "capture_dev"
-## 3D HUD text (the line over the cup): hidden in bare mode.
+## 3D HUD (the VR wrist card): hidden in bare mode.
 const GROUP_HUD3D := "capture_hud3d"
 ## Visual layer 20: things only the headset should see (comfort vignette, the
 ## toast in front of the eyes). The spectator camera leaves it out.

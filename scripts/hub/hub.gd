@@ -591,8 +591,38 @@ func hub_text() -> String:
 	return text
 
 
+## The hall keeps a plain text line (no hole card) and the practice cup's
+## sign over its cup.
+var _hud_label: Label
+var _cup_label: Label3D
+
+
+func _build_hud() -> void:
+	super._build_hud()
+	_cup_label = Label3D.new()
+	_cup_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_cup_label.font_size = 48
+	_cup_label.pixel_size = 0.002
+	_cup_label.outline_size = 12
+	_cup_label.position = hole.cup + Vector3(0, 1.35, 0)
+	_cup_label.add_to_group(CaptureKit.GROUP_HUD3D)
+	add_child(_cup_label)
+	if hud_card:
+		var layer := hud_card.get_parent()
+		hud_card.queue_free()
+		hud_card = null
+		_hud_label = Label.new()
+		_hud_label.position = Vector2(16, 12)
+		_hud_label.add_theme_font_size_override("font_size", 22)
+		_hud_label.add_theme_color_override("font_outline_color", Color.BLACK)
+		_hud_label.add_theme_constant_override("outline_size", 6)
+		layer.add_child(_hud_label)
+
+
 func _refresh_hud() -> void:
 	super._refresh_hud()
+	if _cup_label:
+		_cup_label.text = _plain_glance()
 	if _hud_label:
 		_hud_label.text = hub_text()
 

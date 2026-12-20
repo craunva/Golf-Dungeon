@@ -472,7 +472,7 @@ func _test_solo_zone_and_hole() -> void:
 			"the hole's slime was built with the hole (id = its object index) and its zone is marked before the first putt")
 	_check(game.glance_text().contains(CombatPlay.hearts_text(3, 3)) and not game.glance_text().contains("Enemies standing")
 			and game.score_text().contains("Enemies standing"), "HUD: hearts at a glance, the enemy count in the details")
-	_check(game._hud_3d.text == game.glance_text(), "the label over the cup shows only the at-a-glance text")
+	_check(game.hud_info().lines.is_empty() and game.hud_info().clear_kind == "hole_out", "the card: no status lines, says hole out clears it")
 	# The zone hugs the floor and stops at the lane's rail (Casey).
 	var m: Dictionary = cp.rules.marks[0]
 	var reach: Array = m.reach
@@ -506,7 +506,7 @@ func _test_solo_zone_and_hole() -> void:
 	await _wait(game, func(): return cp.rules.is_finished())
 	var me := cp.rules.player(1)
 	_check(cp.rules.is_finished() and me.holed and me.strokes == 2, "holed in 2 (par 2): %s" % me.strokes)
-	_check(game.score_text().contains("Hole cleared") and game.score_text().contains("Par") and game._hud_label.text.contains("R: play again"),
+	_check(game.score_text().contains("Hole cleared") and game.score_text().contains("Par") and game.hud_card.plain_text().contains("R: play again"),
 			"cleared, the Par mark, R to play again")
 	game.queue_free()
 	await process_frame

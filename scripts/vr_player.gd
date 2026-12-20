@@ -218,6 +218,8 @@ func _ready() -> void:
 	_attach_putter(right)
 	_build_vignette()
 	_build_toast()
+	wrist = WristCard.new()
+	add_child(wrist)
 	_build_menu()
 	# Start beside the tee, facing the cup (the hub: on foot at its spawn).
 	await get_tree().process_frame
@@ -226,6 +228,46 @@ func _ready() -> void:
 		stand_at(spawn, game.get("spawn_dir"))
 	else:
 		move_to_ball()
+
+
+## The hole card on the off-hand wrist, shown while you look at it.
+var wrist: WristCard
+## The end-of-run scoreboard floating in front of you (VR has no screen HUD).
+var run_board: VRPanel
+
+
+## main.gd: what the hole card shows (HoleCard info).
+func show_hud_info(info: Dictionary) -> void:
+	if wrist:
+		wrist.show_info(info)
+
+
+## main.gd: the run is over: put the scoreboard up in front of the player,
+## once, where they look (replaces the old text over the cup).
+func show_run_over(run: RunState, footer: String) -> void:
+	if run_board and is_instance_valid(run_board):
+		return
+	run_board = VRPanel.create(Vector2(560, 760), 0.9)
+	run_board.name = "RunBoard"
+	run_board.body.collision_layer = 0
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	run_board.set_ui(center)
+	center.add_child(RunScoreboard.build(run, footer.split("  ", false, 1)[-1]))
+	get_parent().add_child(run_board)
+	var eyes := camera.global_transform
+	var fwd := -eyes.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var at := eyes.origin + fwd * 1.3
+	run_board.global_position = Vector3(at.x, eyes.origin.y - 0.1, at.z)
+	run_board.look_at(run_board.global_position - fwd, Vector3.UP)
+
+
+## A short line in front of the eyes (CombatPlay: the last golfer's timer).
+func toast(text: String, seconds := 2.0) -> void:
+	_show_toast(text)
+	_toast_time = seconds
 
 
 ## Hearts on the club shaft (combat design doc: you see them while lining
@@ -452,7 +494,9 @@ func stand_at(stand: Vector3, facing: Vector3) -> void:
 ## Connected run: the next hole is on and its ball waits on the tee. The
 ## player walks there (stick, or for real) or jumps with A as on any hole.
 func walk_to_hole(_points: Array) -> void:
-	_show_toast("%s: walk to the tee  (A: jump there)" % game.hole.hole_name)
+	# No hole names in the game (Casey, 2026-12-20).
+	var n: String = game.hud_info().hole if game.has_method("hud_info") else ""
+	_show_toast(("Hole %s: walk to the tee  (A: jump there)" % n) if n != "" else "Walk to the tee  (A: jump there)")
 	_toast_time = 4.0
 
 
@@ -550,6 +594,8 @@ func _process(delta: float) -> void:
 	_fit_length(delta)
 	_level_head()
 	_update_vignette(delta)
+	var off_hand := left if putter_hand == right else right
+	wrist.follow(off_hand.global_transform, off_hand == left, camera.global_transform, delta, menu_open)
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast.visible = _toast_time > 0.0

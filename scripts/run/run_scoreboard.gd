@@ -1,7 +1,7 @@
 class_name RunScoreboard
 extends RefCounted
-## The end-of-run scoreboard panel (desktop; VR shows RunState.scoreboard_text
-## over the cup and in the pause menu): the result, a row per hole with each
+## The end-of-run scoreboard panel (desktop, and in VR on a panel in front of
+## the player when the run ends, and in the pause menu): the result, a row per hole with each
 ## golfer's strokes, then totals against par and the hearts left.
 
 

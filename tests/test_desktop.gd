@@ -835,9 +835,9 @@ func _test_milestone2() -> void:
 ## the "?" button (Casey, 2026-12-01: the HUD text was overwhelming).
 func _test_hud_help() -> void:
 	var main := await _fresh_main()
-	var hud: String = main._hud_label.text
-	_check(hud.contains("Par") and hud.contains("Strokes") and hud.split("\n").size() == 1,
-			"the HUD is one line: hole, par, strokes (%s)" % hud.replace("\n", " | "))
+	var hud: String = main.hud_card.plain_text()
+	_check(hud.contains("Par") and hud.contains("Strokes") and hud.split("\n").size() == 2,
+			"the HUD card: par and strokes, and the hearts (%s)" % hud.replace("\n", " | "))
 	_check(not hud.contains("mouse") and not hud.contains("options"), "no control hints on the HUD")
 	_check(main.help_button.visible and not main.help_panel.visible, "a help button shows, the help panel starts hidden")
 	var h := InputEventKey.new()
@@ -855,7 +855,7 @@ func _test_hud_help() -> void:
 	main.is_holed = true
 	main.strokes = main.hole.par
 	main._refresh_hud()
-	_check(main._hud_label.text.contains("Par") and main._hud_label.text.contains("R: play again"),
+	_check(main.hud_card.plain_text().contains("Par") and main.hud_card.plain_text().contains("R: play again"),
 			"after holing the HUD shows the result and what to press next")
-	_check(not main._hud_3d.text.contains("R:"), "the label over the cup leaves out the keys (VR sees it too)")
+	_check(not "R: play again" in "\n".join(PackedStringArray(main.hud_info().lines)), "the card's info leaves out the keys (the VR wrist shows it too)")
 	await _free(main)

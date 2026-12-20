@@ -22,6 +22,7 @@ func _run() -> void:
 			var hc := h.duplicate_hole()
 			for e in CombatRules.place_enemies(hc, 5, [CombatRules.SLIME, CombatRules.CASTER]):
 				hc.objects.append(CombatRules.enemy_object(e))
+			hc.clear = "sealed"
 			main.hole_data = hc
 		root.add_child(main)
 		current_scene = main

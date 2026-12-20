@@ -44,19 +44,18 @@ func _check(ok: bool, what: String) -> void:
 
 func _test_clean(kit: CaptureKit, main: Node) -> void:
 	var help: Button = main.help_button
-	var hud: Label = main._hud_label
-	var label3d: Label3D = main._hud_3d
+	var hud: HoleCard = main.hud_card
 	kit.set_clean(CaptureKit.Clean.CLEAN)
-	_check(help.modulate.a == 0.0 and hud.is_visible_in_tree() and label3d.visible,
+	_check(help.modulate.a == 0.0 and hud.is_visible_in_tree(),
 			"clean mode fades the help button out and keeps the HUD")
 	main.is_holed = true
 	main._refresh_hud()
-	_check(not "M: hole menu" in hud.text, "clean mode leaves the play-again prompt off the HUD")
+	_check(not "M: hole menu" in hud.plain_text(), "clean mode leaves the play-again prompt off the HUD")
 	main.is_holed = false
 	kit.set_clean(CaptureKit.Clean.BARE)
-	_check(not hud.is_visible_in_tree() and not label3d.visible, "bare mode hides the 2D HUD and the text over the cup")
+	_check(not hud.is_visible_in_tree(), "bare mode hides the 2D HUD")
 	kit.set_clean(CaptureKit.Clean.OFF)
-	_check(help.modulate.a == 1.0 and hud.is_visible_in_tree() and label3d.visible and help.visible,
+	_check(help.modulate.a == 1.0 and hud.is_visible_in_tree() and help.visible,
 			"clean mode off puts everything back as it was")
 
 

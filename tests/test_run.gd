@@ -289,8 +289,8 @@ func _test_solo_run() -> void:
 			"the last hole ends the run and shows the scoreboard")
 	var grid: GridContainer = game2.run_panel.find_child("Grid", true, false)
 	_check(grid != null and grid.get_child_count() == 3 * 5, "the scoreboard has a row per hole plus totals and hearts")
-	_check(game2.score_text().contains("You: 2 strokes over 2 holes (-2)") and game2._hud_3d.text.contains("Run complete"),
-			"score text (pause menu) and the label over the cup (VR) show the run")
+	_check(game2.score_text().contains("You: 2 strokes over 2 holes (-2)") and game2.hud_card.plain_text().contains("Run complete"),
+			"score text (pause menu) and the hole card show the run")
 	cp._unhandled_input(_enter())   # leaves the scene mid-call: must not touch the viewport after
 	await _wait(func(): return current_scene and current_scene.scene_file_path == "res://menu.tscn", 5.0)
 	_check(RunDirector.current(self) == null and current_scene and current_scene.scene_file_path == "res://menu.tscn",

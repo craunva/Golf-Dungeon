@@ -68,8 +68,9 @@ var course_setup := {}
 var spawn_point := Vector3.INF
 var spawn_dir := Vector3.FORWARD
 
-var _hud_label: Label
-var _hud_3d: Label3D
+## The hole at a glance, top left (desktop). VR shows the same card on the
+## off-hand wrist (VRPlayer.wrist).
+var hud_card: HoleCard
 var help_button: Button
 var help_panel: PanelContainer
 var _help_label: Label
@@ -258,8 +259,6 @@ func move_to_hole(i: int) -> void:
 		combat = CombatPlay.new()
 		combat.session = session
 		_add_combat(built)
-	if _hud_3d:
-		_hud_3d.position = hole.cup + Vector3(0, 1.35, 0)
 	if player and player.has_method("walk_to_hole"):
 		player.walk_to_hole(chapter.walk_points(i))
 	_refresh_hud()
@@ -455,7 +454,7 @@ func score_text() -> String:
 
 ## Only what matters mid-putt (Casey, 2026-12-01: the HUD was overwhelming):
 ## hole, par and strokes, whose turn, hearts in combat, and the result.
-## Shown on the desktop HUD and on the label over the cup (desktop and VR).
+## The tests and the help panel read it; the HUD itself shows hud_info().
 func glance_text() -> String:
 	if combat and combat.session:
 		return combat.status_text(false)
@@ -482,7 +481,65 @@ func _plain_glance() -> String:
 	var par := "" if hole.clear == "boss" else "  Par %d" % hole.par
 	if run:
 		return "%s%s  Strokes: %d" % [run.header(), par, strokes]
-	return "%s%s  Strokes: %d" % [hole.hole_name, par, strokes]
+	# No hole names in the game (Casey, 2026-12-20).
+	return "%s  Strokes: %d" % [par.strip_edges(), strokes]
+
+
+## What the hole card shows (desktop top left, VR wrist): hole number, par,
+## strokes, hearts, what clears the hole and the few lines that matter now.
+## Same facts as glance_text(), laid out for HoleCard.
+func hud_info() -> Dictionary:
+	var info := {"hole": "", "hole_sub": "", "par": -1 if hole.clear == "boss" else hole.par,
+			"strokes": strokes, "hearts": "", "clear": "", "clear_kind": "", "lines": []}
+	var run := run_state()
+	if run:
+		var i := mini(run.index, run.length - 1)
+		info.hole = str(run.hole_number(i))
+		if run.is_practice():
+			info.hole_sub = "" if run.length == 1 else "(%d of %d)" % [i + 1, run.length]
+		else:
+			info.hole_sub = "of %d" % run.length
+	var lines: Array = []
+	var rules: CombatRules = combat.rules if combat else null
+	if rules:
+		var me: Dictionary = rules.player(combat.my_id()) if combat.session else (rules.players[0] if not rules.players.is_empty() else {})
+		if not me.is_empty():
+			info.hearts = CombatPlay.hearts_text(me.hearts, me.max_hearts)
+			if combat.session:
+				info.strokes = int(me.strokes)
+		var left := rules.alive_enemies()
+		var many := "%d left" % left
+		match rules.clear:
+			CombatRules.Clear.SEALED:
+				if left > 0:
+					info.clear = "Cup sealed: defeat all enemies (%s)" % many
+					info.clear_kind = "sealed"
+				elif not rules.is_finished():
+					info.clear = "Cup open: hole out"
+					info.clear_kind = "open"
+			CombatRules.Clear.EITHER:
+				if left > 0 and not rules.is_finished():
+					info.clear = "Defeat all enemies or hole out (%s)" % many
+					info.clear_kind = "either"
+			CombatRules.Clear.BOSS:
+				info.clear = combat.boss_line()
+				info.clear_kind = "boss"
+			_:
+				if not rules.enemies.is_empty() and not rules.is_finished():
+					info.clear = "Hole out to clear (defeating enemies won't)"
+					info.clear_kind = "hole_out"
+		var text := combat.status_text(false) if combat.session else combat.solo_glance()
+		var skip := [info.hearts, info.clear, combat.boss_line()]
+		if run and combat.session:
+			skip.append(text.split("\n")[0])   # the run header: the card has the number
+		for line in text.split("\n"):
+			if line.is_empty() or line in skip or line.begins_with("Cup sealed"):
+				continue
+			lines.append(line)
+	if is_holed and (combat == null or combat.session == null):
+		lines.push_front(_plain_glance())
+	info.lines = lines
+	return info
 
 
 ## The desktop help panel's text: the details left off the HUD, then the controls.
@@ -512,25 +569,15 @@ func controls_text() -> String:
 
 
 func _build_hud() -> void:
-	# Floating text above the cup works in both modes; the 2D HUD is desktop only.
-	_hud_3d = Label3D.new()
-	_hud_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_hud_3d.font_size = 48
-	_hud_3d.pixel_size = 0.002
-	_hud_3d.outline_size = 12
-	_hud_3d.position = hole.cup + Vector3(0, 1.35, 0)
-	_hud_3d.add_to_group(CaptureKit.GROUP_HUD3D)   # bare capture mode hides it
-	add_child(_hud_3d)
+	# No text over the flag (Casey, 2026-12-20): desktop has the card top
+	# left, VR the same card on the wrist.
 	if is_vr:
 		return
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	_hud_label = Label.new()
-	_hud_label.position = Vector2(16, 12)
-	_hud_label.add_theme_font_size_override("font_size", 22)
-	_hud_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_hud_label.add_theme_constant_override("outline_size", 6)
-	layer.add_child(_hud_label)
+	hud_card = HoleCard.new()
+	hud_card.position = Vector2(16, 12)
+	layer.add_child(hud_card)
 
 	# Help: a "?" button top right (and the H key) opens a panel with the
 	# controls and the details the HUD leaves out.
@@ -575,7 +622,7 @@ func _build_hud() -> void:
 ## The end-of-run scoreboard in the middle of the screen (desktop).
 func show_run_scoreboard() -> void:
 	var run := run_state()
-	if run == null or _hud_label == null:
+	if run == null or hud_card == null:
 		return
 	if run_panel:
 		run_panel.queue_free()
@@ -583,7 +630,7 @@ func show_run_scoreboard() -> void:
 	run_panel.set_anchors_preset(Control.PRESET_CENTER)
 	run_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	run_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_hud_label.get_parent().add_child(run_panel)
+	hud_card.get_parent().add_child(run_panel)
 
 
 func show_help(on: bool) -> void:
@@ -597,15 +644,16 @@ func show_help(on: bool) -> void:
 func _refresh_hud() -> void:
 	var run := run_state()
 	var run_over := run != null and run.over and combat.run_hole_done()
-	if _hud_3d:
-		# VR has no scoreboard panel: the label over the cup shows the run.
-		_hud_3d.text = glance_text() if not run_over else run.scoreboard_text() + "\n" + combat.run_next_line()
-	if _hud_label:
-		var text := glance_text()
+	var info := hud_info()
+	if hud_card:
 		if is_holed and (combat == null or combat.session == null) and run == null and CaptureKit.clean_level == CaptureKit.Clean.OFF:
-			text += "\nR: play again   M: hole menu"
-		_hud_label.text = text
-	if run_over and run_panel == null and _hud_label:
+			(info.lines as Array).append("R: play again   M: hole menu")
+		hud_card.show_info(info)
+	if player and player.has_method("show_hud_info") and not practice:
+		player.show_hud_info(info)
+		if run_over:
+			player.show_run_over(run, combat.run_next_line())
+	if run_over and run_panel == null and hud_card:
 		show_run_scoreboard()
 	if _help_label and help_panel.visible:
 		_help_details.text = help_details()

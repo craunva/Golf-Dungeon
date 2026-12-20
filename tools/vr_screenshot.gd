@@ -82,6 +82,38 @@ func _run() -> void:
 		cam = lobby.room.camera
 		for i in 3:
 			p.step(0.0, Vector2.ZERO, 1.0 / 60)
+	elif args.what == "wrist":
+		# The hole card on the left wrist, raised and looked at (a sealed hole
+		# with a slime, a stroke taken).
+		var h := HoleData.load_json("res://holes/crypt_sampler.json")
+		for e in CombatRules.place_enemies(h, 3, [CombatRules.SLIME]):
+			h.objects.append(CombatRules.enemy_object(e))
+		h.clear = "sealed"
+		var main: Node = load("res://main.tscn").instantiate()
+		main.hole_data = h
+		root.add_child(main)
+		current_scene = main
+		for i in 10:
+			await physics_frame
+		var vr: Node = load("res://scripts/vr_player.gd").new()
+		vr.game = main
+		main.add_child(vr)
+		for i in 5:
+			await physics_frame
+		main.get_node("Player").queue_free()
+		main.player = vr
+		vr.move_to_ball()
+		main.strokes = 1
+		main._refresh_hud()
+		vr.camera.position = EYE + Vector3(0, -vr.global_position.y, 0)
+		# Forearm across the body, back of the hand up toward the eyes.
+		vr.left.transform = Transform3D(Basis(Vector3.UP, -PI / 2.0).rotated(Vector3.RIGHT, -0.5), vr.camera.position + Vector3(-0.1, -0.3, -0.3))
+		main.hud_card.visible = false   # the desktop card (no headset here)
+		await process_frame
+		vr.camera.look_at(WristCard.wrist_transform(vr.left.global_transform, true).origin, Vector3.UP)
+		for i in 20:
+			await process_frame
+		cam = vr.camera
 	elif args.what == "pause":
 		var main: Node = load("res://main.tscn").instantiate()
 		main.hole_path = "res://holes/test_hole.json"
@@ -124,7 +156,7 @@ func _run() -> void:
 		cam = menu.vr_camera
 		for i in 3:
 			p.step(0.0, Vector2.ZERO, 1.0 / 60)
-	cam.fov = 90
+	cam.fov = 40 if args.what == "wrist" else 90   # wrist: zoomed in to read the card
 	cam.make_current()
 	for i in int(args.frames):
 		await process_frame
