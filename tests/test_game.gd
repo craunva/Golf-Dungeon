@@ -481,6 +481,33 @@ func _test_vr_warp_and_move() -> void:
 		var f: Vector3 = s0.controller_forward(yaw * Basis(Vector3.RIGHT, deg_to_rad(pitch)))
 		_check(f.dot(want) > 0.98, "controller pitched %d deg walks along its heading (%s)" % [pitch, f.snapped(Vector3.ONE * 0.01)])
 
+	# The putter hand walks the way the drawn club points (Casey, 2026-12-20),
+	# also with the wrist rolled, when the shaft and the controller's nose part.
+	for roll in [0.0, 35.0, -50.0]:
+		for pitch in [0.0, -20.0, -60.0, -85.0]:
+			vr.right.transform = Transform3D(yaw * Basis(Vector3.RIGHT, deg_to_rad(pitch)) * Basis(Vector3.BACK, deg_to_rad(roll)), Vector3(0.1, 1.0, -0.2))
+			vr.snap_putter()
+			var shaft: Vector3 = -vr.putter.global_basis.z
+			var cf: Vector3 = s0.club_forward(vr.putter.global_basis)
+			if Vector2(shaft.x, shaft.z).length() > 0.5:
+				shaft.y = 0
+				_check(absf(cf.dot(shaft.normalized())) > 0.999, "club rolled %d pitched %d: walks along the shaft (%s vs %s)" % [roll, pitch, cf.snapped(Vector3.ONE * 0.01), shaft.normalized().snapped(Vector3.ONE * 0.01)])
+			var heading: Vector3 = vr.global_basis * want
+			if roll == 0.0:
+				_check(cf.dot(heading) > 0.98, "unrolled club pitched %d walks along the controller's heading (%s)" % [pitch, cf.snapped(Vector3.ONE * 0.01)])
+	vr.right.transform = Transform3D(yaw * Basis(Vector3.RIGHT, deg_to_rad(-20)) * Basis(Vector3.BACK, deg_to_rad(40)), Vector3(0.1, 1.0, -0.2))
+	vr.snap_putter()
+	var shaft_flat: Vector3 = -vr.putter.global_basis.z
+	shaft_flat.y = 0
+	var p0: Vector3 = vr.global_position
+	var was_hand = vr.putter_hand
+	vr.putter_hand = vr.right
+	vr._move(Vector2(0, 1), 0.5, vr.right)
+	var moved2: Vector3 = vr.global_position - p0
+	vr.global_position = p0
+	vr.putter_hand = was_hand
+	_check(moved2.length() > 0.1 and moved2.normalized().dot(shaft_flat.normalized()) > 0.999, "stick forward walks along the rolled club, not the controller nose (%s)" % moved2.snapped(Vector3.ONE * 0.01))
+
 	# Auto length: whatever height the hand is at, the head sits on the floor.
 	main.ball.place(Vector3(0, 0, -4))   # keep the ball out of the way
 	var floor_y: float = vr.global_position.y

@@ -677,6 +677,29 @@ static func controller_forward(b: Basis) -> Vector3:
 	return fwd.normalized() if fwd.length() > 0.001 else Vector3.FORWARD
 
 
+## The flat direction the club points, from the putter's own (smoothed, drawn)
+## rotation: its shaft (-Z) flattened. The putter is the grip pose turned
+## SHAFT_PITCH_DEG about X after FACE_ROLL_DEG about the shaft, so taking the
+## roll back out gives the frame the wrist tips the shaft in; the heading of
+## that tipping plane (`h`) stands in as the shaft nears vertical, as while
+## putting, and a shaft leaning back past vertical (toward your feet) still
+## walks you forward, so the walk never flips over in a putting stance.
+static func club_forward(putter_basis: Basis) -> Vector3:
+	var f := putter_basis.orthonormalized() * Basis(Vector3.BACK, deg_to_rad(FACE_ROLL_DEG)).inverse()
+	var h := Vector3.UP.cross(f.x)
+	h.y = 0
+	if h.length() < 0.2:
+		return controller_forward(f)   # hinge near vertical: wrist rolled flat
+	h = h.normalized()
+	var shaft := -f.z
+	shaft.y = 0
+	if shaft.dot(h) < 0.0:
+		shaft = -shaft
+	var w := clampf(shaft.length() / 0.5, 0.0, 1.0)
+	var fwd := (shaft.normalized() if shaft.length() > 0.001 else h) * w + h * (1.0 - w)
+	return fwd.normalized()
+
+
 ## Pick the club length that puts the head's sole on the floor below it.
 func _fit_length(delta: float) -> void:
 	if not AUTO_LENGTH:
@@ -715,7 +738,13 @@ func _move(stick: Vector2, delta: float, hand: XRController3D = null) -> void:
 		return
 	var fwd := -camera.global_basis.z
 	if MOVE_WITH_CONTROLLER and hand != null:
-		fwd = controller_forward(hand.global_basis)
+		# The putter hand walks the way the club you see points (Casey,
+		# 2026-12-20): the shaft sits SHAFT_PITCH_DEG off the controller's nose,
+		# so with the wrist rolled the nose and the club point different ways.
+		if hand == putter_hand and putter.visible:
+			fwd = club_forward(putter.global_basis)
+		else:
+			fwd = controller_forward(hand.global_basis)
 	fwd.y = 0
 	if fwd.length() < 0.01:
 		fwd = -global_basis.z
