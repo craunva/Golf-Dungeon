@@ -8,12 +8,30 @@ var main: Node
 var cup := Vector3.ZERO
 
 
+## The viking flag (Casey, 2026-12-20): a stick with a pennant, spearhead
+## and bands, the pennant turned to face the tee, nothing the ball can hit.
+func _test_flag() -> void:
+	var theme := HoleTheme.get_theme("dungeon")
+	var cup_at := Vector3(0, 0, -4)
+	var f := HoleBuilder.build_flag(cup_at, theme, Vector3(3, 0, -4))
+	for n in ["Pole", "Pennant", "Spearhead"]:
+		_check(f.get_node_or_null(n) != null, "the flag has its %s" % n.to_lower())
+	var face: Vector3 = f.basis.z
+	_check(face.is_equal_approx(Vector3.RIGHT), "the pennant faces the tee (%s)" % face)
+	_check(f.find_children("*", "CollisionObject3D", true, false).is_empty(), "nothing on the flag collides")
+	var tail := HoleBuilder.pennant_point(HoleBuilder.FLAG_LENGTH, HoleBuilder.FLAG_HOIST / 2.0)
+	_check(absf(tail.z) < 0.05 and tail.x > 0.25, "the pennant ripples a little, it does not curl (%s)" % tail)
+	_check(HoleBuilder.build_flag(cup_at, theme).basis.is_equal_approx(Basis()), "no tee given: unturned")
+	f.free()
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
 
 func _run() -> void:
 	_test_outcome_map()
+	_test_flag()
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
 	for i in 20:

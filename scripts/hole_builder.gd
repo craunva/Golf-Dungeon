@@ -198,9 +198,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			disc.position = cup_pos + Vector3(0, 0.002, 0)
 			disc.material_override = theme.material("stone_dark", 1)
 			root.add_child(disc)
-			_build_cup(root, cup_pos, theme, floor_phys)
+			_build_cup(root, cup_pos, theme, floor_phys, data.tee)
 			continue
-		var s := _build_cup(root, cup_pos, theme, floor_phys)
+		var s := _build_cup(root, cup_pos, theme, floor_phys, data.tee)
 		sensors.append(s)
 		if sensor == null:
 			sensor = s
@@ -1570,7 +1570,7 @@ static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleThe
 	parent.add_child(mi)
 
 
-static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys: PhysicsMaterial) -> Area3D:
+static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys: PhysicsMaterial, tee := Vector3.INF) -> Area3D:
 	# Cup bottom.
 	var cup_body := StaticBody3D.new()
 	cup_body.name = "Cup"
@@ -1606,30 +1606,172 @@ static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys:
 	rim.material_override = theme.material("gold")
 	root.add_child(rim)
 
-	# Flag: gold pole and pennant, easy to find in VR.
+	root.add_child(build_flag(cup, theme, tee))
+	return sensor
+
+
+## The flag (Casey, 2026-12-20: a slight viking theme, still plainly a
+## mini-golf flag): the usual tall stick from the cup with a pennant near the
+## top, but the stick is dark wood with gold bands and a gold spearhead, and
+## the pennant is a swallow-tailed crimson banner (like the mead hall's) with
+## a gold hoist band, gold edges and a gold sun cross, rippled as if in wind.
+const FLAG_POLE_HEIGHT := 1.2
+const FLAG_POLE_RADIUS := 0.0065
+const FLAG_HOIST := 0.17      # pennant height at the pole
+const FLAG_LENGTH := 0.30     # pole to tail tips
+const FLAG_NOTCH := 0.085     # depth of the swallow tail
+const FLAG_TOP := 1.11        # top edge of the pennant above the cup floor line
+const FLAG_RED := Color("#B32A2A")
+const FLAG_ASH := Color("#EDE3CF")
+
+
+## `tee`: the pennant turns its face that way, so it reads from the tee.
+static func build_flag(cup: Vector3, theme: HoleTheme, tee := Vector3.INF) -> Node3D:
 	var flag := Node3D.new()
 	flag.name = "Flag"
 	flag.position = cup
-	root.add_child(flag)
+	var d := (tee - cup) * Vector3(1, 0, 1) if tee != Vector3.INF else Vector3.ZERO
+	if d.length() > 0.01:
+		flag.rotation.y = atan2(d.x, d.z)
+	var base := -CUP_DEPTH
+	var gold := theme.material("gold")
+	# Pale ash, so the stick still reads from the tee as the old gold one did.
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = FLAG_ASH
+	wood.roughness = 0.7
 	var pole := MeshInstance3D.new()
+	pole.name = "Pole"
 	var pm := CylinderMesh.new()
-	pm.top_radius = 0.006
-	pm.bottom_radius = 0.006
-	pm.height = 1.2
-	pm.radial_segments = 12   # a 12 mm pole: the default 64 sides cannot be seen
+	pm.top_radius = FLAG_POLE_RADIUS
+	pm.bottom_radius = FLAG_POLE_RADIUS
+	pm.height = FLAG_POLE_HEIGHT
+	pm.radial_segments = 10
 	pm.rings = 1
 	pole.mesh = pm
-	pole.position = Vector3(0, 0.6 - CUP_DEPTH, 0)
-	pole.material_override = theme.material("gold")
+	pole.position = Vector3(0, base + FLAG_POLE_HEIGHT / 2.0, 0)
+	pole.material_override = wood
 	flag.add_child(pole)
+	# Gold bands up the stick (one just above the floor, so it reads at the cup).
+	var bm := CylinderMesh.new()
+	bm.top_radius = FLAG_POLE_RADIUS + 0.003
+	bm.bottom_radius = FLAG_POLE_RADIUS + 0.003
+	bm.height = 0.014
+	bm.radial_segments = 10
+	bm.rings = 1
+	for y in [CUP_DEPTH + 0.03, 0.42, 0.74, FLAG_TOP - FLAG_HOIST - 0.02]:
+		var band := MeshInstance3D.new()
+		band.name = "Band"
+		band.mesh = bm
+		band.position = Vector3(0, base + y, 0)
+		band.material_override = gold
+		flag.add_child(band)
+	# Spearhead finial: a collar and a leaf-shaped point.
+	var tip := MeshInstance3D.new()
+	tip.name = "Spearhead"
+	var tm := CylinderMesh.new()
+	tm.top_radius = 0.0
+	tm.bottom_radius = 0.013
+	tm.height = 0.05
+	tm.radial_segments = 4   # a flat-sided blade, low poly like the props
+	tm.rings = 1
+	tip.mesh = tm
+	tip.position = Vector3(0, base + FLAG_POLE_HEIGHT + 0.033, 0)
+	tip.material_override = gold
+	flag.add_child(tip)
+	var collar := MeshInstance3D.new()
+	collar.name = "Collar"
+	var colm := CylinderMesh.new()
+	colm.top_radius = 0.013
+	colm.bottom_radius = FLAG_POLE_RADIUS + 0.002
+	colm.height = 0.016
+	colm.radial_segments = 4
+	colm.rings = 1
+	collar.mesh = colm
+	collar.position = Vector3(0, base + FLAG_POLE_HEIGHT, 0)
+	collar.material_override = gold
+	flag.add_child(collar)
 	var cloth := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(0.25, 0.16, 0.005)
-	cloth.mesh = cm
-	cloth.position = Vector3(0.125, 1.0 - CUP_DEPTH, 0)
-	cloth.material_override = theme.material("gold", 1)
+	cloth.name = "Pennant"
+	cloth.mesh = _pennant_mesh()
+	cloth.position = Vector3(FLAG_POLE_RADIUS, base + FLAG_TOP - FLAG_HOIST / 2.0, 0)
+	cloth.material_override = _pennant_material(theme)
+	cloth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	flag.add_child(cloth)
-	return sensor
+	return flag
+
+
+## Where a point (x along the fly from the hoist, y from the middle) of the
+## pennant sits once rippled: a wave that grows toward the tails and a little
+## droop at the far end.
+static func pennant_point(x: float, y: float) -> Vector3:
+	var u := x / FLAG_LENGTH
+	var z := 0.022 * sin(u * TAU * 0.85 + 0.6) * u
+	return Vector3(x, y - 0.018 * u * u, z)
+
+
+## The swallow-tailed pennant as a grid, UVs over its bounding box (x across
+## the length, y across the height), for the painted texture.
+static func _pennant_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols := 12
+	var h := FLAG_HOIST / 2.0
+	var notch_from := FLAG_LENGTH - FLAG_NOTCH
+	# Two halves (top, bottom), each a strip of columns between its outer edge
+	# and the middle, or the notch line where the tails part.
+	for side in [1.0, -1.0]:
+		for i in cols:
+			var xs := [FLAG_LENGTH * i / cols, FLAG_LENGTH * (i + 1) / cols]
+			var quad := []
+			for x in xs:
+				var inner := maxf(0.0, (x - notch_from) / FLAG_NOTCH) * h
+				quad.append([x, side * inner])
+				quad.append([x, side * h])
+			# quad: a_in, a_out, b_in, b_out
+			var tris := [[0, 1, 3], [0, 3, 2]] if side > 0 else [[0, 3, 1], [0, 2, 3]]
+			for t in tris:
+				for k in t:
+					var x: float = quad[k][0]
+					var y: float = quad[k][1]
+					st.set_uv(Vector2(x / FLAG_LENGTH, 0.5 - y / FLAG_HOIST))
+					st.add_vertex(pennant_point(x, y))
+	st.generate_normals()
+	return st.commit()
+
+
+## The pennant's paint: crimson, a gold band at the hoist, gold edges along
+## the top and bottom, and a gold sun cross (a ring with a cross, an old
+## Norse sign) in the middle of the field. Made once per theme.
+static func _pennant_material(theme: HoleTheme) -> StandardMaterial3D:
+	var key := "_pennant"
+	if theme.has_meta(key):
+		return theme.get_meta(key)
+	var w := 192
+	var hh := 108
+	var img := Image.create(w, hh, false, Image.FORMAT_RGBA8)
+	var red := FLAG_RED
+	var gold: Color = theme.palette.get("gold", Color("#E8B83C"))
+	img.fill(red)
+	img.fill_rect(Rect2i(0, 0, 22, hh), gold)               # hoist band
+	img.fill_rect(Rect2i(22, 0, 3, hh), red.darkened(0.35))  # its stitched seam
+	img.fill_rect(Rect2i(0, 0, w, 6), gold)                  # top edge
+	img.fill_rect(Rect2i(0, hh - 6, w, 6), gold)             # bottom edge
+	var c := Vector2(78, hh / 2.0)
+	for y in hh:
+		for x in range(26, w):
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(c)
+			var ring := d > 21.0 and d < 28.0
+			var cross := d < 28.0 and (absf(x + 0.5 - c.x) < 3.5 or absf(y + 0.5 - c.y) < 3.5)
+			if ring or cross:
+				img.set_pixel(x, y, gold)
+	img.generate_mipmaps()
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.85
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	theme.set_meta(key, m)
+	return m
 
 
 ## The rune seal over a sealed hole's cup: a StaticBody3D on the floor
