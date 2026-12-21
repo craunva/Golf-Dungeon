@@ -370,6 +370,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var lights := 0
 	var enemies := {}   # object index -> Cutout
 	var pickups := {}   # object index -> Pickup
+	var presents := {}  # object index -> Present
+	var doors := {}     # object index -> Door
 	var boss: MoundKing = null
 	var held: Array = []      # gates shut until the boss falls (MovingPart.is_held)
 	var beacons: Array = []   # Beacon
@@ -504,7 +506,32 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				bc.set_meta("no_merge", true)
 				root.add_child(bc)
 				beacons.append(bc)
-			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone":
+			"door_slammer":
+				# A Yule Lad and the door he slams (Door): the object stands in
+				# the doorway, he stands beside the open leaf.
+				var door := Door.make(theme)
+				door.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+				root.add_child(door)
+				var lad := Cutout.make(oi, o.type)
+				lad.transform = door.transform * Transform3D(Basis.IDENTITY, Vector3(Door.LAD_AT.x, 0, Door.LAD_AT.y))
+				root.add_child(lad)
+				door.lad = lad
+				enemies[oi] = lad
+				doors[oi] = door
+			"present", "present_lad":
+				# Presents: solid boxes; the Lad hides in the "present_lad" one.
+				var pr := Present.make(oi, o.type == "present_lad")
+				pr.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+				root.add_child(pr)
+				presents[oi] = pr
+			"lantern":
+				# A lamp post beside the green and its ring on it: no collision.
+				var lamp := Pickup.make(oi, o.type)
+				lamp.post = float(params.get("post", lamp.post))
+				lamp.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+				root.add_child(lamp)
+				pickups[oi] = lamp
+			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker":
 				# Cardboard cutout enemies: fixed where they stand, facing the
 				# way they were turned (the picture faces local +Z).
 				var c := Cutout.make(oi, o.type)
@@ -548,7 +575,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	# and pipe mouths are kept clear. Not in the workshop's per-cell pieces.
 	var snow: SnowField = null
 	if only.is_empty():
-		snow = SnowField.from_hole(data)
+		# A snowman lays snow during play, anywhere on the hole: the field
+		# then covers every floor, even with no snow laid at the start.
+		var lays_snow := data.objects.any(func(ob): return ob.get("type", "") in SNOW_MAKERS)
+		snow = SnowField.from_hole(data, lays_snow, _floor_area(data, sculpt_layers) if lays_snow else Rect2())
 		if snow:
 			for cut_pos in cuts:
 				snow.clear_disc(Vector2(cut_pos.x, cut_pos.z), CUP_RADIUS + 0.04)
@@ -558,7 +588,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"snow": snow, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "seals": seals, "boss": boss, "held_gates": held, "beacons": beacons}
+	return {"snow": snow, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "seals": seals, "boss": boss, "held_gates": held, "beacons": beacons}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
@@ -805,10 +835,34 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 	return m
 
 
-## Enemy object types (cardboard cutouts, CombatRules kinds).
-const ENEMY_TYPES := ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone"]
-## Recovery items and heal spots (Pickup): no collision.
-const PICKUP_TYPES := ["mead_horn", "brazier", "heal_spot"]
+## Enemy object types (CombatRules kinds): cardboard cutouts, and the Lad
+## hiding in a present (Present).
+const ENEMY_TYPES := ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone",
+		"snowman", "nutcracker", "door_slammer", "present_lad"]
+## Recovery items, heal spots and lanterns (Pickup): no collision.
+const PICKUP_TYPES := ["mead_horn", "brazier", "heal_spot", "lantern"]
+## Presents (Present): "present_lad" is also an enemy, "present" a decoy.
+const PRESENT_TYPES := ["present", "present_lad"]
+## Objects that lay fresh snow during play (the snow field covers the whole hole).
+const SNOW_MAKERS := ["snowman"]
+
+
+## The floors of a hole as one rectangle (hole metres, x and z).
+static func _floor_area(data: HoleData, sculpt_layers: Array[Sculpt]) -> Rect2:
+	var rects: Array[Rect2] = []
+	var half := Vector2.ONE * TileCatalog.CELL / 2
+	for tile in data.tiles:
+		var def := TileCatalog.get_def(tile.t)
+		for c in def.get("cells", []):
+			var wc := HoleLayout.world_cell(tile, c)
+			rects.append(Rect2(Vector2(wc.x, wc.z) * TileCatalog.CELL - half, half * 2.0))
+	for sc in sculpt_layers:
+		for c in sc.index:
+			rects.append(Rect2(Sculpt.corners(c)[0], Vector2(Sculpt.Q, Sculpt.Q)))
+	var box := Rect2()
+	for r in rects:
+		box = r if box.size == Vector2.ZERO else box.merge(r)
+	return box
 
 
 ## Where an object stands: its floor point in hole space.

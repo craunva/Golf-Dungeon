@@ -10,15 +10,32 @@ extends Node3D
 ##              golfer (handcrafted holes only, Casey).
 ##   heal_spot: a green rune stone. While it has charges and someone is hurt,
 ##              CombatRules marks a green zone round it; it greys out once used up.
+##   lantern:   The Longest Night's healing (Casey 2026-12-20). A lamp post
+##              beside the green, dark at first, with a faint ring on the
+##              felt. A ball rolling through the ring lights it (`light`),
+##              and from then on its warm pool heals like a heal spot. The
+##              post stands `post` metres to the object's right (its `r`
+##              turns it), off the green where the builder can manage it;
+##              like the rest it has no collision.
 ## Made in code (no model files). The object's id is its index in the hole.
 
-const KINDS := ["mead_horn", "brazier", "heal_spot"]
+const KINDS := ["mead_horn", "brazier", "heal_spot", "lantern"]
+## Lantern: how high the lamp hangs, and how far its arm reaches in from the post.
+const LANTERN_HEIGHT := 1.0
+const LANTERN_ARM := 0.3
+const LANTERN_WARM := Color(1.0, 0.74, 0.34)
 
 var kind := "mead_horn"
 var item_id := 0
 var used := false
+## Lantern: lit (CombatPlay, from the rules or our own ball rolling past).
+var lit := false
+## Lantern: where the post stands, metres along local +X from the ring's middle.
+var post := 0.95
 
 var _model: Node3D
+var _glass: StandardMaterial3D
+var _pool: MeshInstance3D
 var _t := 0.0
 var _mats: Array[StandardMaterial3D] = []
 
@@ -40,9 +57,13 @@ func _ready() -> void:
 			_build_horn()
 		"brazier":
 			_build_brazier()
+		"lantern":
+			_build_lantern()
 		_:
 			_build_rune()
-	if kind != "heal_spot":
+	if kind == "lantern":
+		add_child(_ring(CombatRules.LANTERN_LIGHT_RADIUS, Color(0.85, 0.9, 1.0, 0.3)))
+	elif kind != "heal_spot":
 		add_child(_ring(CombatRules.ITEM_RADIUS, Color(0.95, 0.78, 0.3, 0.35)))
 
 
@@ -57,6 +78,8 @@ func _process(delta: float) -> void:
 		var flame := _model.get_node_or_null("Flame") as Node3D
 		if flame:
 			flame.scale = Vector3.ONE * (1.0 + sin(_t * 9.0) * 0.08 + sin(_t * 13.7) * 0.05)
+	elif kind == "lantern" and lit and _glass:
+		_glass.emission_energy_multiplier = 2.4 + sin(_t * 7.0) * 0.25 + sin(_t * 11.3) * 0.15
 
 
 func _mat(c: Color, emit := 0.0) -> StandardMaterial3D:
@@ -174,6 +197,127 @@ func _build_rune() -> void:
 		_model.add_child(bar)
 
 
+## A lamp post with a curled arm and a hanging lamp: iron, a peaked cap, four
+## panes. Dark until `light`. The pool of light on the felt is a soft disc
+## the size of the healing ring.
+func _build_lantern() -> void:
+	var iron := _mat(Color(0.13, 0.14, 0.17))
+	iron.metallic = 0.5
+	iron.roughness = 0.5
+	var foot := Vector3(post, 0, 0)
+	var parts := [
+		# [size, position]: plinth, post, collar, arm, hanger
+		[Vector3(0.11, 0.05, 0.11), foot + Vector3(0, 0.025, 0)],
+		[Vector3(0.045, LANTERN_HEIGHT + 0.22, 0.045), foot + Vector3(0, (LANTERN_HEIGHT + 0.22) / 2, 0)],
+		[Vector3(0.07, 0.03, 0.07), foot + Vector3(0, LANTERN_HEIGHT + 0.2, 0)],
+		[Vector3(LANTERN_ARM + 0.03, 0.028, 0.028), foot + Vector3(-LANTERN_ARM / 2, LANTERN_HEIGHT + 0.2, 0)],
+		[Vector3(0.012, 0.07, 0.012), foot + Vector3(-LANTERN_ARM, LANTERN_HEIGHT + 0.155, 0)],
+	]
+	var lamp := foot + Vector3(-LANTERN_ARM, LANTERN_HEIGHT, 0)
+	# The lamp's frame: a base, four corner bars and a cap.
+	parts.append([Vector3(0.12, 0.016, 0.12), lamp + Vector3(0, -0.07, 0)])
+	parts.append([Vector3(0.13, 0.016, 0.13), lamp + Vector3(0, 0.07, 0)])
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			parts.append([Vector3(0.012, 0.13, 0.012), lamp + Vector3(sx * 0.05, 0, sz * 0.05)])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for part in parts:
+		var a: Array = HoleBuilder._box_arrays(part[0])
+		var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		for i in a[Mesh.ARRAY_INDEX]:
+			st.set_normal(normals[i])
+			st.add_vertex(verts[i] + (part[1] as Vector3))
+	var frame := MeshInstance3D.new()
+	frame.name = "Post"
+	frame.mesh = st.commit()
+	frame.material_override = iron
+	_model.add_child(frame)
+	var cap := MeshInstance3D.new()
+	cap.name = "Cap"
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.0
+	cm.bottom_radius = 0.1
+	cm.height = 0.06
+	cm.radial_segments = 4
+	cap.mesh = cm
+	cap.rotation.y = PI / 4
+	cap.position = lamp + Vector3(0, 0.108, 0)
+	cap.material_override = iron
+	_model.add_child(cap)
+	var panes := MeshInstance3D.new()
+	panes.name = "Glass"
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.095, 0.125, 0.095)
+	panes.mesh = bm
+	panes.position = lamp
+	_glass = _mat(Color(0.3, 0.34, 0.4))
+	_glass.roughness = 0.25
+	panes.material_override = _glass
+	panes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_model.add_child(panes)
+	# The pool of light: bright in the middle, gone at the ring's edge.
+	_pool = MeshInstance3D.new()
+	_pool.name = "Pool"
+	var st2 := SurfaceTool.new()
+	st2.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 40
+	var r := CombatRules.HEAL_RADIUS
+	for i in n:
+		var a0 := TAU * i / n
+		var a1 := TAU * (i + 1) / n
+		st2.set_color(Color(1, 1, 1, 1))
+		st2.add_vertex(Vector3.ZERO)
+		st2.set_color(Color(1, 1, 1, 0))
+		st2.add_vertex(Vector3(cos(a1), 0, sin(a1)) * r)
+		st2.set_color(Color(1, 1, 1, 0))
+		st2.add_vertex(Vector3(cos(a0), 0, sin(a0)) * r)
+	_pool.mesh = st2.commit()
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.vertex_color_use_as_albedo = true
+	pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	pm.albedo_color = Color(LANTERN_WARM.r, LANTERN_WARM.g, LANTERN_WARM.b, 0.0)
+	_pool.material_override = pm
+	_pool.position.y = 0.011
+	_pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_pool.visible = false
+	_model.add_child(_pool)
+	if lit:
+		_show_lit(false)
+
+
+## Lantern: lit for the rest of the hole. `fresh`: it happened just now (a
+## bell, the pool swelling in); otherwise it was already lit when we got here.
+func light(fresh := true) -> void:
+	if kind != "lantern" or lit:
+		return
+	lit = true
+	if _model:
+		_show_lit(fresh)
+	if fresh and is_inside_tree():
+		CombatSound.play(self, global_position + Vector3(0, 0.4, 0), "bell", -7.0)
+
+
+func _show_lit(fresh: bool) -> void:
+	_glass.albedo_color = LANTERN_WARM
+	_glass.emission_enabled = true
+	_glass.emission = LANTERN_WARM
+	_glass.emission_energy_multiplier = 2.4
+	var ring := get_node_or_null("Ring") as Node3D
+	if ring:
+		ring.visible = false
+	_pool.visible = true
+	var pm: StandardMaterial3D = _pool.material_override
+	if fresh and is_inside_tree():
+		var tw := create_tween()
+		tw.tween_property(pm, "albedo_color:a", 0.5, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	else:
+		pm.albedo_color.a = 0.5
+
+
 ## A thin flat ring lying on the floor (the pickup reach).
 func _ring(radius: float, color: Color) -> MeshInstance3D:
 	var st := SurfaceTool.new()
@@ -233,6 +377,7 @@ func spend() -> void:
 ## Back as new (the hole restarted).
 func restore() -> void:
 	used = false
+	lit = false
 	_model.visible = true
 	_model.scale = Vector3.ONE
 	_model.position.y = 0.16 if kind == "mead_horn" else 0.0
@@ -248,5 +393,7 @@ func restore() -> void:
 			_build_horn()
 		"brazier":
 			_build_brazier()
+		"lantern":
+			_build_lantern()
 		_:
 			_build_rune()

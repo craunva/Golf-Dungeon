@@ -82,6 +82,8 @@ const FINE_BRUSH := "fine"
 ## pass under (they need Sculpt.HEADROOM of clear space below).
 const DECK_BRUSH := "deck"
 const FINE_SIZES := [1, 2, 4, 8]
+## Every tool, in panel and Tab order.
+const TOOLS := ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp", "snow"]
 const FINE_STEP := 0.125            # quarter of a tile height step (m)
 var fine_size := 2
 var fine_level := 0
@@ -114,6 +116,7 @@ var _try_play: Array = []          # Play 1..3 buttons
 ## A pipe just placed whose exit the next trigger press sets (-1 = none).
 var _pipe_pending := -1
 var _rail_mode := true              # this Edges drag places (true) or removes rails
+var _snow_mode := true              # this Snow drag lays (true) or clears snow
 
 ## Drop-ball test (Ball tool): a real GolfBall rolls in a hidden life-size copy
 ## of the hole (its own physics world, like HoleBot), shown on the model as a
@@ -746,6 +749,8 @@ func _rebuild() -> void:
 		hole_root = Node3D.new()
 		hole_root.name = "HoleModel"
 		content.add_child(hole_root)
+		_snow_sheet = null
+		_snow_sig = 0
 		_pieces.clear()
 		_pieces_hole_id = edit.hole.id
 	var t_sig := Time.get_ticks_usec()
@@ -775,6 +780,7 @@ func _rebuild() -> void:
 		_pieces[c] = {"node": node, "sig": sigs[c]}
 		made += 1
 	rebuild_profile.pieces = (Time.get_ticks_usec() - t_pieces) / 1000.0
+	_rebuild_snow(layout, layers, hash(sigs))
 	last_rebuild_pieces = made
 	last_rebuild_ms = (Time.get_ticks_usec() - t0) / 1000
 	_build_grid()
@@ -782,6 +788,37 @@ func _rebuild() -> void:
 	_draw_terrace()
 	if cells_past != past:
 		_refresh_ui()   # the status line counts them
+
+
+## The fresh snow (HoleData.snow) as one sheet over the whole model, made
+## again when the snow or any floor under it changed.
+var _snow_sheet: Node3D
+var _snow_sig := 0
+
+
+func _rebuild_snow(layout: HoleLayout, layers: Array[Sculpt], floors_sig: int) -> void:
+	var sig := hash([edit.hole.snow, floors_sig]) if not edit.hole.snow.is_empty() else 0
+	if sig == _snow_sig and (sig == 0 or is_instance_valid(_snow_sheet)):
+		return
+	_snow_sig = sig
+	if is_instance_valid(_snow_sheet):
+		_snow_sheet.queue_free()
+	_snow_sheet = null
+	if sig == 0:
+		return
+	var field := SnowField.from_hole(edit.hole)
+	if field == null:
+		return
+	for o in edit.hole.objects:
+		if o.type == "cup":
+			field.clear_disc(HoleEdit.object_xz(o), HoleBuilder.CUP_RADIUS + 0.04)
+	for t in edit.hole.tiles:
+		if t.t in ["cup", "room_cup"]:
+			field.clear_disc(Vector2(t.x, t.z) * TileCatalog.CELL, HoleBuilder.CUP_RADIUS + 0.04)
+	_snow_sheet = SnowLayer.make(field, edit.hole, layout, layers, HoleTheme.get_theme(edit.hole.theme).palette.felt)
+	if _snow_sheet:
+		_snow_sheet.name = "SnowSheet"
+		hole_root.add_child(_snow_sheet)
 
 
 ## A fingerprint per tile cell that has anything in it: its own contents and

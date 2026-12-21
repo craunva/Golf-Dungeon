@@ -19,10 +19,17 @@ extends RefCounted
 ## The boss cues are recorded sounds (res://audio/sfx/boss_*.wav, cut by
 ## tools/make_sfx.py, sources in audio/CREDITS.md); the code-made ones below
 ## are only used when a file is missing.
+## The Longest Night (Christmas chapter, 2026-12-20), code-made for now:
+##   bell:     a small clear bell: a lantern lights
+##   snowball: a soft muffled thump: a snowball lands
+##   clack:    two dry wooden clicks: a ball bounces off a nutcracker's front
+##   door:     a heavy wooden bang: the Door-Slammer's door
+##   pop:      a quick paper pop and a rising blip: a present bursts open
 ## Each is made once and shared.
 
 const MIX_RATE := 44100
-const NAMES := ["mark", "hit", "knock", "heal", "turn", "hurry", "sweep", "gale", "slam", "crumble", "lift", "grind", "catch"]
+const NAMES := ["mark", "hit", "knock", "heal", "turn", "hurry", "sweep", "gale", "slam", "crumble", "lift", "grind", "catch",
+		"bell", "snowball", "clack", "door", "pop"]
 const RECORDED := ["sweep", "gale", "slam", "crumble", "lift", "grind", "catch"]
 const RECORDED_PATH := "res://audio/sfx/boss_%s.wav"
 
@@ -68,6 +75,16 @@ static func stream(which: String) -> AudioStream:
 				_streams[which] = _make(1.8, [[262.0, 262.0, 0.4, 0.8, 0.3], [330.0, 330.0, 0.35, 0.8, 0.3, 0.25], [392.0, 392.0, 0.35, 0.8, 0.3, 0.5], [523.0, 528.0, 0.3, 0.7, 0.3, 0.75]], 0.05, 900.0, 0.4, [0.0])
 			"grind":
 				_streams[which] = _make(1.6, [[55.0, 62.0, 0.45, 1.0, 0.1]], 0.8, 600.0, 0.03, [0.0, 0.14, 0.28, 0.42, 0.56, 0.7, 0.84, 0.98, 1.12, 1.26])
+			"bell":
+				_streams[which] = _make(0.48, [[784.0, 784.0, 0.5, 0.2, 0.003], [1568.0, 1568.0, 0.12, 0.12, 0.003]], 0.0, 2000.0, 0.02, [0.0])
+			"snowball":
+				_streams[which] = _make(0.3, [[95.0, 70.0, 0.7, 0.07, 0.003]], 0.9, 650.0, 0.05, [0.0])
+			"clack":
+				_streams[which] = _make(0.22, [[410.0, 390.0, 0.6, 0.03, 0.001], [560.0, 540.0, 0.45, 0.025, 0.001, 0.07]], 0.3, 1300.0, 0.008, [0.0, 0.07])
+			"door":
+				_streams[which] = _make(0.46, [[82.0, 58.0, 1.0, 0.16, 0.002], [196.0, 150.0, 0.4, 0.06, 0.002]], 0.8, 1400.0, 0.03, [0.0])
+			"pop":
+				_streams[which] = _make(0.28, [[300.0, 540.0, 0.6, 0.07, 0.003, 0.03]], 0.55, 1300.0, 0.012, [0.0])
 			"catch":
 				_streams[which] = _make(1.0, [[90.0, 140.0, 0.5, 0.3, 0.05], [220.0, 330.0, 0.25, 0.4, 0.2, 0.15]], 0.9, 500.0, 0.25, [0.0])
 	return _streams[which]

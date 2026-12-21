@@ -37,6 +37,8 @@ var data := PackedByteArray()
 var rev := 0
 ## The snow as laid, for reset().
 var _laid := PackedByteArray()
+## Circles kept clear whatever lands on them (the cup, pipe mouths): [x, z, radius].
+var _cuts: Array[Vector3] = []
 
 
 ## The hole's snow, or null when it has none. `whole` makes the mask cover
@@ -228,11 +230,21 @@ func cover(p: Vector2, radius: float) -> void:
 				data[i] = v
 			if v >= 128:
 				data[i + 1] = 0
+	for c in _cuts:
+		if Vector2(c.x, c.y).distance_to(p) <= radius + c.z + EDGE_WOBBLE + TEXEL:
+			_cut(Vector2(c.x, c.y), c.z)
 	rev += 1
 
 
 ## Take the snow away in a circle (the cup and pipe mouths stay clear).
 func clear_disc(p: Vector2, radius: float) -> void:
+	_cuts.append(Vector3(p.x, p.y, radius))
+	_cut(p, radius)
+	rev += 1
+	_laid = data.duplicate()
+
+
+func _cut(p: Vector2, radius: float) -> void:
 	var x0 := maxi(0, floori((p.x - radius - origin.x) / TEXEL))
 	var x1 := mini(size.x - 1, floori((p.x + radius - origin.x) / TEXEL))
 	var z0 := maxi(0, floori((p.y - radius - origin.y) / TEXEL))
@@ -244,8 +256,6 @@ func clear_disc(p: Vector2, radius: float) -> void:
 			var i := (tz * size.x + tx) * 2
 			if v < data[i]:
 				data[i] = v
-	rev += 1
-	_laid = data.duplicate()
 
 
 ## Every track gone: the snow as it was laid (a hole started over).

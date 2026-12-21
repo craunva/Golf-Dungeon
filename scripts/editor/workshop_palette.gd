@@ -26,7 +26,7 @@ func _build_ui() -> void:
 	tools.add_theme_constant_override("h_separation", 4)
 	tools.add_theme_constant_override("v_separation", 4)
 	col.add_child(tools)
-	for t in ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp"]:
+	for t in TOOLS:
 		var b := _button(t.capitalize(), func(): set_tool(t), 15, 34)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
@@ -609,8 +609,8 @@ const TILE_GROUPS := {
 const OBJECT_GROUPS := {
 	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "cup", "tee_spot", "pipe", "plank", "barrel", "crate", "urn", "coffin"],
 	"Moving": ["gate", "sliding_wall", "piston"],
-	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler"],
-	"Items": ["heal_spot", "mead_horn", "brazier"],
+	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "snowman", "nutcracker", "door_slammer", "present_lad", "present"],
+	"Items": ["heal_spot", "mead_horn", "brazier", "lantern"],
 	"Decor": ["torch", "candles", "skull", "bones", "skeleton", "crypt_niche"],
 }
 const ICON_BUTTON := Vector2(98, 80)
@@ -999,6 +999,8 @@ func _refresh_ui() -> void:
 			how = "radius %s m%s" % [slope_radius, " · snap 5 cm" if snap and tool != "raise" else ""]
 			if tool == "raise":
 				how += " · lowering" if raise_down else " · raising"
+		elif tool == "snow":
+			how = "size %d · drag to lay fresh snow, start on snow to clear it" % fine_size
 		elif tool == "ramp":
 			how = "width %s m · drag from one height to another" % maxf(slope_radius * 2.0, 0.5)
 		elif tool == "wall":

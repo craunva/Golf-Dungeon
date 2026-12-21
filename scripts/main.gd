@@ -188,6 +188,8 @@ func _add_combat(built: Dictionary) -> void:
 		combat.game = self
 		combat.cutouts = built.enemies
 		combat.pickups = built.get("pickups", {})
+		combat.presents = built.get("presents", {})
+		combat.doors = built.get("doors", {})
 		combat.seals = built.get("seals", [])
 		combat.boss_board = built.get("boss")
 		combat.boss_gates = built.get("held_gates", [])

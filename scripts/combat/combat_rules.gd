@@ -55,7 +55,34 @@ const BOWLER := "troll_bowler"
 ## A boss guard (Chapter 1 boss, phase 3): a standing rune stone to knock
 ## over. It marks nothing.
 const RUNE_STONE := "rune_stone"
-const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER, RUNE_STONE]
+## The Longest Night (Christmas bonus chapter, Casey 2026-12-20):
+##   snowman:      lobs a snowball over walls at a spot SNOWBALL_MIN to
+##                 SNOWBALL_MAX metres off, towards the nearest ball. A ball
+##                 resting there loses a heart, and fresh snow lies where it
+##                 lands either way (the mark's `snow`; CombatPlay lays it).
+##   nutcracker:   has a front and a back. A ball bounces off his front and he
+##                 stays up; only a hit from behind knocks him over (CombatPlay
+##                 decides, like every knock). Marks a short cone in front.
+##   door_slammer: a Yule Lad holding a door open (Door). The door slams on a
+##                 rolling ball that comes close, in the middle of the stroke.
+##                 He marks nothing: he costs position, not hearts.
+##   present_lad:  a Yule Lad hiding in one of the hole's presents (Present).
+##                 He marks nothing. Hitting his present knocks him over and
+##                 pops every other present of his group; a wrong present
+##                 (an item, PRESENT) pops alone.
+const SNOWMAN := "snowman"
+const NUTCRACKER := "nutcracker"
+const DOOR_SLAMMER := "door_slammer"
+const PRESENT_LAD := "present_lad"
+const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER, RUNE_STONE, SNOWMAN, NUTCRACKER, DOOR_SLAMMER, PRESENT_LAD]
+const SNOWBALL_RADIUS := 0.5
+const SNOWBALL_MIN := 3.0
+const SNOWBALL_MAX := 5.0
+## The snow patch a snowman leaves where it is knocked over.
+const SNOWMAN_PATCH := 0.32
+## The nutcracker's cone: this far out, this many degrees either side of his facing.
+const NUT_RADIUS := 1.1
+const NUT_HALF := 40.0
 ## Patroller: how far it slides each enemy phase, its default track length
 ## (centred on where it was placed, across its facing) and how wide the
 ## purple strip it marks is. A ball resting on that strip loses a heart and is
@@ -83,6 +110,15 @@ const MEAD := "mead_horn"     # refills the collector's hearts
 const BRAZIER := "brazier"    # refills every living golfer (handcrafted holes only)
 ## Zone effects, with Casey's colours: red damages, yellow pushes, purple
 ## pushes and damages, green heals.
+## A lantern (a heal spot that starts dark): a ball rolling this close lights
+## it for the rest of the hole. Lit, its ring heals like a heal spot's, with no
+## charges to run out unless the hole gives it some (Casey 2026-12-20: the
+## chapter's only healing; healing is rarely used, so it is not rationed).
+const LANTERN := "lantern"
+const LANTERN_LIGHT_RADIUS := 0.5
+## A decoy present (an item: `taken` once popped); see PRESENT_LAD.
+const PRESENT := "present"
+
 const COLORS := {"damage": "red", "push": "yellow", "push_damage": "purple", "heal": "green"}
 ## Mark kinds: "circle" (center, radius, reach), "strip" (a, b, width), and
 ## the boss's "wedge" (center, radius, dir, half: degrees either side of dir)
@@ -99,7 +135,7 @@ var players: Array[Dictionary] = []
 var enemies: Array[Dictionary] = []
 ## Recovery items on the hole: {id, kind (MEAD / BRAZIER), pos, taken}
 var items: Array[Dictionary] = []
-## Green heal spots: {id, pos, charges, reach}
+## Green heal spots: {id, pos, charges (-1: no limit), reach, lantern, lit}
 var spots: Array[Dictionary] = []
 ## The attacks marked for the next enemy phase:
 ## {enemy, kind ("circle" | "strip"), effect, color, center, radius, target
@@ -149,13 +185,16 @@ func setup(entries: Array, tee_pos: Vector3, cup_pos: Vector3, hole_par: int, en
 	for i in enemy_list.size():
 		var en: Dictionary = enemy_list[i]
 		enemies.append({"id": int(en.get("id", i + 1)), "kind": String(en.kind), "pos": en.pos, "alive": true,
-				"r": int(en.get("r", 0)), "home": en.pos, "travel": float(en.get("travel", PATROL_TRAVEL)), "t": 0.0, "dir": 1})
+				"r": int(en.get("r", 0)), "home": en.pos, "travel": float(en.get("travel", PATROL_TRAVEL)), "t": 0.0, "dir": 1,
+				"group": int(en.get("group", 0))})
 	items.clear()
 	for it in item_list:
-		items.append({"id": int(it.id), "kind": String(it.kind), "pos": it.pos, "taken": false})
+		items.append({"id": int(it.id), "kind": String(it.kind), "pos": it.pos, "taken": false, "group": int(it.get("group", 0))})
 	spots.clear()
 	for sp in spot_list:
-		spots.append({"id": int(sp.id), "pos": sp.pos, "charges": int(sp.get("charges", HEAL_CHARGES)), "reach": []})
+		var lantern := bool(sp.get("lantern", false))
+		spots.append({"id": int(sp.id), "pos": sp.pos, "charges": int(sp.get("charges", -1 if lantern else HEAL_CHARGES)), "reach": [],
+				"lantern": lantern, "lit": not lantern})
 	cup = cup_pos
 	tee = tee_pos
 	par = hole_par
@@ -242,7 +281,8 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 	p.strokes += 1 + maxi(0, falls)
 	p.pos = pos
 	for k in knocked:
-		knock(int(k), id)
+		touch(int(k), id)
+	_light_near(pos, id)
 	for i in maxi(0, falls):
 		_hurt(p, 1)
 	# A fall already cost a heart and put the ball back, maybe inside a zone:
@@ -277,7 +317,7 @@ func shot_void(id: int, round_no: int, falls := 0, knocked: Array = []) -> bool:
 		return false
 	var p := player(id)
 	for k in knocked:
-		knock(int(k), id)
+		touch(int(k), id)
 	if falls > 0:
 		p.strokes += falls
 		for i in falls:
@@ -305,6 +345,55 @@ func time_out(id: int) -> bool:
 	return shot_done(id, round, p.pos, false)
 
 
+## `by`'s ball touched the hole's object `id` on its way (a stroke report's
+## `knocked` list): a lantern lights, a decoy present pops, an enemy falls.
+func touch(id: int, by := 0) -> bool:
+	if light(id, by) or pop(id):
+		return true
+	for sp in spots:
+		if int(sp.id) == id:
+			return false   # a lantern already lit
+	for it in items:
+		if int(it.id) == id:
+			return false
+	return knock(id, by)
+
+
+## A ball rolled past lantern `id`: it is lit for the rest of the hole. Its
+## ring heals from this round's enemy phase on, if anyone is hurt.
+func light(id: int, by := 0) -> bool:
+	for sp in spots:
+		if int(sp.id) != id or not sp.get("lantern", false) or sp.lit:
+			continue
+		sp.lit = true
+		news.append("%s lit a lantern" % player(by).get("name", "Someone"))
+		if phase == PHASE_PLAYER and _anyone_hurt():
+			_mark_spot(sp)
+		version += 1
+		return true
+	return false
+
+
+## A ball that comes to rest beside a dark lantern lights it too (a stroke
+## that timed out, or a report that left it out).
+func _light_near(pos: Vector3, by: int) -> void:
+	for sp in spots:
+		if sp.get("lantern", false) and not sp.lit and _flat(sp.pos, pos) <= LANTERN_LIGHT_RADIUS \
+				and absf(float(sp.pos.y) - pos.y) < 0.4:
+			light(int(sp.id), by)
+
+
+## A ball hit decoy present `id`: it pops open, empty, and is gone.
+func pop(id: int) -> bool:
+	for it in items:
+		if int(it.id) == id and it.kind == PRESENT and not it.taken:
+			it.taken = true
+			news.append("An empty present")
+			version += 1
+			return true
+	return false
+
+
 ## An enemy was tipped over (by `by`'s ball). Its marked attack is cancelled.
 func knock(enemy_id: int, by := 0) -> bool:
 	var e := enemy(enemy_id)
@@ -312,6 +401,11 @@ func knock(enemy_id: int, by := 0) -> bool:
 		return false
 	e.alive = false
 	marks = marks.filter(func(m): return m.enemy != enemy_id)
+	if e.kind == PRESENT_LAD:
+		# Found: the other presents of his group pop open and show nothing.
+		for it in items:
+			if it.kind == PRESENT and int(it.get("group", 0)) == int(e.get("group", 0)):
+				it.taken = true
 	var who := player(by)
 	news.append("%s knocked over a %s" % [who.get("name", "Someone"), _kind_name(e.kind)])
 	if clear == Clear.SEALED and alive_enemies() == 0:
@@ -368,8 +462,8 @@ func enemy_phase() -> void:
 				hit.fell = _hurt(p, dmg)
 			hits.append(hit)
 	for sp in spots:
-		if healed.has(int(sp.id)):
-			sp.charges = maxi(0, int(sp.charges) - 1)
+		if healed.has(int(sp.id)) and int(sp.charges) > 0:
+			sp.charges = int(sp.charges) - 1
 	for m in marks:
 		if m.has("to"):
 			var e := enemy(int(m.enemy))
@@ -510,14 +604,73 @@ func _mark() -> void:
 					var m := _strip(e.id, "damage", a, a + f * length, LANE_WIDTH)
 					m["boulder"] = true
 					marks.append(m)
-	# A heal spot only lights up while someone playing could use it.
-	var hurt := players.any(func(p): return is_playing(p) and p.hearts < p.max_hearts)
-	for sp in spots:
-		if int(sp.charges) > 0 and hurt:
-			if (sp.reach as Array).is_empty():
-				sp.reach = _reach(sp.pos, HEAL_RADIUS)
-			marks.append({"enemy": -1, "spot": sp.id, "kind": "circle", "effect": "heal", "color": "green",
-					"center": sp.pos, "radius": HEAL_RADIUS, "target": 0, "reach": sp.reach})
+			SNOWMAN:
+				var m := _snowball(e)
+				if not m.is_empty():
+					marks.append(m)
+			NUTCRACKER:
+				marks.append({"enemy": e.id, "kind": "circle", "effect": "damage", "color": "red", "center": e.pos,
+						"radius": NUT_RADIUS, "target": 0, "reach": cone_reach(_reach(e.pos, NUT_RADIUS), NUT_RADIUS, f, NUT_HALF)})
+	# A heal spot only lights up while someone playing could use it, and a
+	# lantern's ring only once the lantern is lit.
+	if _anyone_hurt():
+		for sp in spots:
+			if int(sp.charges) != 0 and sp.get("lit", true):
+				_mark_spot(sp)
+
+
+func _anyone_hurt() -> bool:
+	return players.any(func(p): return is_playing(p) and p.hearts < p.max_hearts)
+
+
+func _mark_spot(sp: Dictionary) -> void:
+	for m in marks:
+		if int(m.get("spot", -1)) == int(sp.id):
+			return
+	if (sp.reach as Array).is_empty():
+		sp.reach = _reach(sp.pos, HEAL_RADIUS)
+	marks.append({"enemy": -1, "spot": sp.id, "kind": "circle", "effect": "heal", "color": "green",
+			"center": sp.pos, "radius": HEAL_RADIUS, "target": 0, "reach": sp.reach})
+
+
+## The snowman's throw for this round: a circle SNOWBALL_MIN to SNOWBALL_MAX
+## metres away, towards the nearest ball. It lands on the ball when the ball is
+## that far off, beyond a nearer ball and short of a farther one. Rails and
+## walls do not stop a lob; a spot with no floor under it is not thrown at.
+func _snowball(e: Dictionary) -> Dictionary:
+	var from: Vector3 = e.pos
+	var best := {}
+	for p in players:
+		if is_playing(p) and (best.is_empty() or _flat(p.pos, from) < _flat(best.pos, from) - 0.001):
+			best = p
+	if best.is_empty():
+		return {}
+	var to: Vector3 = best.pos
+	var d := _flat(to, from)
+	if d < 0.05:
+		return {}
+	var dir := Vector3(to.x - from.x, 0, to.z - from.z) / d
+	var at := from + dir * clampf(d, SNOWBALL_MIN, SNOWBALL_MAX)
+	for y in [to.y, from.y]:
+		at.y = y
+		var reach := _reach(at, SNOWBALL_RADIUS)
+		if reach_fn.is_valid() and (reach.is_empty() or float(reach.max()) < 0.1):
+			continue   # nothing to land on at that height
+		return {"enemy": e.id, "kind": "circle", "effect": "damage", "color": "red", "center": at,
+				"radius": SNOWBALL_RADIUS, "target": 0, "reach": reach, "snow": true, "from": from}
+	return {}
+
+
+## A zone's reach cut down to a cone: spokes more than `half` degrees off
+## `dir` reach nothing. `reach` empty (no physics at hand) is the full circle.
+static func cone_reach(reach: Array, radius: float, dir: Vector3, half: float) -> Array:
+	var out := []
+	var mid := atan2(dir.z, dir.x)
+	for i in ZONE_SPOKES:
+		var a := TAU * i / ZONE_SPOKES
+		var off := absf(rad_to_deg(angle_difference(mid, a)))
+		out.append((float(reach[i]) if reach.size() == ZONE_SPOKES else radius) if off <= half else 0.0)
+	return out
 
 
 ## A strip zone from `a` to `b` (floor points), `width` across.
@@ -636,7 +789,7 @@ func _push(m: Dictionary, pos: Vector3) -> Dictionary:
 ## if it would heal someone. The first ball to stop gets it.
 func _collect(p: Dictionary) -> void:
 	for it in items:
-		if it.taken or _flat(it.pos, p.pos) > ITEM_RADIUS or absf(float(it.pos.y) - float(p.pos.y)) > 0.3:
+		if it.kind == PRESENT or it.taken or _flat(it.pos, p.pos) > ITEM_RADIUS or absf(float(it.pos.y) - float(p.pos.y)) > 0.3:
 			continue
 		if it.kind == BRAZIER:
 			var any := false
@@ -788,7 +941,8 @@ static func _flat(a: Vector3, b: Vector3) -> float:
 
 static func _kind_name(kind: String) -> String:
 	return {SLIME: "slime", CASTER: "rune caster", PATROLLER: "patroller", SHIELD: "shield wall",
-			BOWLER: "troll bowler", RUNE_STONE: "rune stone"}.get(kind, kind)
+			BOWLER: "troll bowler", RUNE_STONE: "rune stone", SNOWMAN: "snowman", NUTCRACKER: "nutcracker",
+			DOOR_SLAMMER: "Door-Slammer", PRESENT_LAD: "Lad in the presents"}.get(kind, kind)
 
 
 # ---------------------------------------------------------------- enemies in holes
@@ -802,8 +956,12 @@ static func enemies_from_hole(h: HoleData) -> Array[Dictionary]:
 	for i in h.objects.size():
 		var o: Dictionary = h.objects[i]
 		if o.type in HoleBuilder.ENEMY_TYPES:
-			out.append({"id": i, "kind": String(o.type), "pos": HoleBuilder.object_point(o), "r": int(o.r),
-					"travel": float((o.get("params", {}) as Dictionary).get("travel", PATROL_TRAVEL))})
+			var params: Dictionary = o.get("params", {})
+			var pos := HoleBuilder.object_point(o)
+			if o.type == DOOR_SLAMMER:
+				pos += Door.lad_offset(int(o.r))   # the object is the doorway; he stands beside it
+			out.append({"id": i, "kind": String(o.type), "pos": pos, "r": int(o.r),
+					"travel": float(params.get("travel", PATROL_TRAVEL)), "group": int(params.get("group", 0))})
 	return out
 
 
@@ -812,12 +970,13 @@ static func items_from_hole(h: HoleData) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for i in h.objects.size():
 		var o: Dictionary = h.objects[i]
-		if o.type == MEAD or o.type == BRAZIER:
-			out.append({"id": i, "kind": String(o.type), "pos": HoleBuilder.object_point(o)})
+		if o.type == MEAD or o.type == BRAZIER or o.type == PRESENT:
+			out.append({"id": i, "kind": String(o.type), "pos": HoleBuilder.object_point(o),
+					"group": int((o.get("params", {}) as Dictionary).get("group", 0))})
 	return out
 
 
-## The hole's green heal spots: [{id (object index), pos, charges}]
+## The hole's green heal spots and its lanterns: [{id (object index), pos, charges, lantern}]
 static func spots_from_hole(h: HoleData) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for i in h.objects.size():
@@ -825,6 +984,9 @@ static func spots_from_hole(h: HoleData) -> Array[Dictionary]:
 		if o.type == "heal_spot":
 			out.append({"id": i, "pos": HoleBuilder.object_point(o),
 					"charges": int((o.get("params", {}) as Dictionary).get("charges", HEAL_CHARGES))})
+		elif o.type == LANTERN:
+			out.append({"id": i, "pos": HoleBuilder.object_point(o), "lantern": true,
+					"charges": int((o.get("params", {}) as Dictionary).get("charges", -1))})
 	return out
 
 

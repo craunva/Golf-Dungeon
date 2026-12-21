@@ -220,6 +220,12 @@ func tool_at(p: Vector3, first: bool) -> bool:
 				return false
 			var e := HoleEdit.nearest_edge(Vector2(p.x, p.z))
 			return edit.toggle_edge(e.cell.x, e.cell.y, e.d)
+		"snow":
+			# Fresh snow on the fine grid, with the brush size. The press
+			# decides whether this drag lays snow or clears it.
+			if first:
+				_snow_mode = not edit.snow_at(Sculpt.fine_of(Vector2(p.x, p.z)))
+			return edit.paint_snow(fine_block(p), _snow_mode)
 	return false
 
 
@@ -346,7 +352,7 @@ func turn(steps: int) -> void:
 		_ghost_key = ""
 		return
 	var deg := 90 if (not _carried.is_empty() and _carried.kind == "tile") or not is_object_brush() else int(HoleEdit.SNAP_DEG)
-	if _carried.is_empty() and is_fine_brush():
+	if _carried.is_empty() and (is_fine_brush() or tool == "snow"):
 		var i := clampi(FINE_SIZES.find(fine_size) - steps, 0, FINE_SIZES.size() - 1)
 		fine_size = FINE_SIZES[i]
 		_refresh_ui()
@@ -1128,8 +1134,7 @@ func set_tool(t: String) -> void:
 
 
 func next_tool() -> void:
-	var tools := ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp"]
-	set_tool(tools[(tools.find(tool) + 1) % tools.size()])
+	set_tool(TOOLS[(TOOLS.find(tool) + 1) % TOOLS.size()])
 
 
 ## Second step of placing a pipe: its exit here, facing away from the mouth
@@ -1225,6 +1230,12 @@ func show_cursor(world: Vector3, visible_now := true) -> void:
 	match tool:
 		"slope", "smooth", "flatten", "raise", "ramp":
 			_show_slope_cursor(p)
+			return
+		"snow":
+			# White = will lay snow here, red = will clear it.
+			var sy := edit.get_layout().floor_at(Vector2(p.x, p.z))
+			var clearing := edit.snow_at(Sculpt.fine_of(Vector2(p.x, p.z)))
+			_show_fine_cursor(p, p.y if is_nan(sy) else sy, Color(0.85, 0.25, 0.2, 0.5) if clearing else Color(0.95, 0.97, 1.0, 0.6))
 			return
 		"paint" when is_fine_brush():
 			_show_fine_cursor(p, fine_height(), Color(0.35, 0.7, 1.0, 0.5) if brush == DECK_BRUSH else Color(0.3, 0.9, 0.4, 0.5))

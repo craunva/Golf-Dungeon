@@ -62,6 +62,17 @@ const OBJECTS := {
 	"heal_spot": {"charges": 2},
 	"mead_horn": {},
 	"brazier": {},
+	# The Longest Night (Christmas bonus chapter, 2026-12-20). The snowman
+	# lobs snowballs; the nutcracker only falls from behind; the Door-Slammer
+	# is a door (the doorway is where it is placed) with a Lad beside it; the
+	# Lad in the presents is one "present_lad" among plain "present" decoys.
+	"snowman": {},
+	"nutcracker": {},
+	"door_slammer": {},
+	"present_lad": {},
+	"present": {},
+	# Lights when a ball rolls past; its ring then heals (Pickup).
+	"lantern": {},
 }
 ## Where a cup object may go (design doc suggestions, not yet confirmed by
 ## Casey; set CUP_RULES false to allow anywhere with floor): flat floor only,
@@ -1041,6 +1052,87 @@ func place_small(id: String, at: Vector2i, r: int, h: float, layer := 0) -> bool
 		hole.objects.append(o)
 	_done()
 	return true
+
+
+# --- Fresh snow (HoleData.snow) ------------------------------------------------
+# Kept in the hole as rectangles; edited here as fine squares.
+
+## Every fine square with fresh snow on it: {Vector2i: true}.
+func snow_cells() -> Dictionary:
+	if not _cache.has("snow"):
+		var cells := {}
+		for e in hole.snow:
+			for z in int(e.d):
+				for x in int(e.w):
+					cells[Vector2i(int(e.x) + x, int(e.z) + z)] = true
+		_cache.snow = cells
+	return _cache.snow
+
+
+func snow_at(c: Vector2i) -> bool:
+	return snow_cells().has(c)
+
+
+## Lay fresh snow on these fine squares (on = false: clear it). Snow only
+## goes where there is floor. One undo step; false if nothing changed.
+func paint_snow(cells: Array[Vector2i], on := true) -> bool:
+	var now := snow_cells().duplicate()
+	var layout := get_layout()
+	var changed_any := false
+	for c in cells:
+		if on == now.has(c):
+			continue
+		if on and is_nan(layout.floor_at(Sculpt.centre(c))):
+			continue
+		if on:
+			now[c] = true
+		else:
+			now.erase(c)
+		changed_any = true
+	if not changed_any:
+		return false
+	var packed := pack_snow(now)
+	if packed.size() > HoleData.MAX_SNOW:
+		return false
+	_begin()
+	hole.snow = packed
+	_done()
+	return true
+
+
+## Fine squares as the fewest rows of rectangles: runs along x, joined down z
+## where the next row has the same run.
+static func pack_snow(cells: Dictionary) -> Array[Dictionary]:
+	var rows := {}
+	for c in cells:
+		if not rows.has(c.y):
+			rows[c.y] = []
+		(rows[c.y] as Array).append(c.x)
+	var zs := rows.keys()
+	zs.sort()
+	var out: Array[Dictionary] = []
+	var open := {}   # Vector2i(x, w) -> index in out, runs of the row above
+	var last_z := -(1 << 30)
+	for z in zs:
+		var xs: Array = rows[z]
+		xs.sort()
+		var runs: Array[Vector2i] = []
+		for x in xs:
+			if not runs.is_empty() and runs[-1].x + runs[-1].y == x:
+				runs[-1].y += 1
+			else:
+				runs.append(Vector2i(x, 1))
+		var next_open := {}
+		for run in runs:
+			if z == last_z + 1 and open.has(run):
+				out[open[run]].d += 1
+				next_open[run] = open[run]
+			else:
+				out.append({"x": run.x, "z": z, "w": run.y, "d": 1})
+				next_open[run] = out.size() - 1
+		open = next_open
+		last_z = z
+	return out
 
 
 ## Remove squares at cells on one layer, or on every layer (-1).

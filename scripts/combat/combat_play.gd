@@ -47,6 +47,10 @@ var solo_enemies: Variant = null
 var cutouts := {}
 ## object index -> Pickup (recovery items, heal spots), from HoleBuilder.
 var pickups := {}
+## The hole's presents (object index -> Present) and Door-Slammer doors
+## (object index -> Door), from HoleBuilder.
+var presents := {}
+var doors := {}
 ## Sealed holes: the rune seals over the cups (HoleBuilder._build_seal).
 ## While enemies stand the ball's cup list is empty, so it never drops in.
 var seals: Array = []
@@ -135,6 +139,8 @@ func _ready() -> void:
 		session.knock_seen.connect(_on_knock_seen)
 	for c in cutouts.values():
 		(c as Cutout).hit.connect(_on_cutout_hit)
+	for pr in presents.values():
+		(pr as Present).hit.connect(_on_present_hit)
 	if not seals.is_empty():
 		_cups = game.ball.cups.duplicate()
 		_set_sealed(true, false)
@@ -205,6 +211,10 @@ func restart() -> void:
 			(cutouts[e.id] as Cutout).global_position = e.pos   # a patroller back to its start
 	for pk in pickups.values():
 		(pk as Pickup).restore()
+	for pr in presents.values():
+		(pr as Present).restore()
+	if game.ball.snow:
+		game.ball.snow.reset()   # tracks and thrown snow go: the snow as it was laid
 	_start_solo()
 
 
@@ -293,6 +303,8 @@ func _on_stuck() -> void:
 func _on_ball_body(body: Node) -> void:
 	if body is Cutout and not (body as Cutout).knocked:
 		_on_cutout_hit(body, game.ball)
+	elif body is Present and not (body as Present).popped:
+		_on_present_hit(body, game.ball)
 
 
 func _on_rest() -> void:
@@ -313,21 +325,98 @@ func _finish(holed: bool) -> void:
 
 
 func _on_cutout_hit(c: Cutout, ball: GolfBall) -> void:
-	if ball != game.ball or not _shooting:
+	if ball != game.ball or not _shooting or c.knocked:
+		return
+	if c.kind == CombatRules.NUTCRACKER and not hit_from_behind(c, ball.global_position):
+		c.flinch()   # his front: the ball bounces off and he stays up
 		return
 	_knocked.append(c.enemy_id)
-	c.knock_down(ball.global_position)
+	_fell(c, ball.global_position)
 	if session:
 		session.send_knock(c.enemy_id)
 
 
+## Did a ball at `ball_pos` meet cutout `c` from behind its picture?
+static func hit_from_behind(c: Cutout, ball_pos: Vector3) -> bool:
+	return (ball_pos - c.global_position).dot(c.facing()) < 0.0
+
+
+## Cutout `c` goes over. A snowman bursts into a small patch of fresh snow.
+func _fell(c: Cutout, from := Vector3.INF) -> void:
+	if c.knocked:
+		return
+	c.knock_down(from)
+	if c.kind == CombatRules.SNOWMAN and game.ball.snow:
+		var p := c.global_position
+		game.ball.snow.cover(Vector2(p.x, p.z), CombatRules.SNOWMAN_PATCH)
+
+
+func _on_present_hit(pr: Present, ball: GolfBall) -> void:
+	if ball != game.ball or not _shooting or pr.popped:
+		return
+	_knocked.append(pr.item_id)
+	_pop(pr, ball.global_position)
+	if session:
+		session.send_knock(pr.item_id)
+
+
+## Present `pr` pops. The Lad's own takes the rest of his group with it.
+func _pop(pr: Present, from := Vector3.INF) -> void:
+	if pr.popped:
+		return
+	pr.pop(pr.has_lad, from)
+	if pr.has_lad:
+		for other in presents.values():
+			if not (other as Present).popped and _present_group(other.item_id) == _present_group(pr.item_id):
+				(other as Present).pop(false)
+
+
+func _present_group(id: int) -> int:
+	if game.hole == null or id < 0 or id >= game.hole.objects.size():
+		return 0
+	return int((game.hole.objects[id].get("params", {}) as Dictionary).get("group", 0))
+
+
+## Our rolling ball lights the dark lanterns it passes.
+func _light_lanterns(ball: GolfBall) -> void:
+	for id in pickups:
+		var pk: Pickup = pickups[id]
+		if pk.kind != CombatRules.LANTERN or pk.lit:
+			continue
+		var d := ball.global_position - pk.global_position
+		if absf(d.y - GolfBall.RADIUS) < 0.4 and Vector2(d.x, d.z).length() <= CombatRules.LANTERN_LIGHT_RADIUS:
+			pk.light()
+			_knocked.append(int(id))
+			if session:
+				session.send_knock(int(id))
+
+
+## Another golfer's ball knocked an enemy over, popped a present or lit a
+## lantern: show it now (the referee's state confirms it when their stroke ends).
 func _on_knock_seen(from_id: int, enemy_id: int) -> void:
-	if from_id == my_id() or not cutouts.has(enemy_id):
+	if from_id == my_id():
 		return
 	var from := Vector3.INF
 	if _remote.has(from_id):
 		from = (_remote[from_id].node as Node3D).global_position
-	(cutouts[enemy_id] as Cutout).knock_down(from)
+	if cutouts.has(enemy_id):
+		_fell(cutouts[enemy_id], from)
+	elif presents.has(enemy_id):
+		_pop(presents[enemy_id], from)
+	elif pickups.has(enemy_id):
+		(pickups[enemy_id] as Pickup).light()
+
+
+## Enemies still standing here: cutouts, and a Lad still hidden in his present.
+func _standing() -> int:
+	var n := 0
+	for c in cutouts.values():
+		if not (c as Cutout).knocked and not (c as Cutout).is_dormant():
+			n += 1
+	for pr in presents.values():
+		if (pr as Present).has_lad and not (pr as Present).popped:
+			n += 1
+	return n
 
 
 # ---------------------------------------------------------------- sealed cup
@@ -342,12 +431,9 @@ func should_seal() -> bool:
 		return true
 	if not rules.cup_sealed():
 		return false
-	if cutouts.is_empty():
+	if cutouts.is_empty() and presents.is_empty():
 		return true
-	for c in cutouts.values():
-		if not (c as Cutout).knocked and not (c as Cutout).is_dormant():
-			return true
-	return false
+	return _standing() > 0
 
 
 func is_sealed() -> bool:
@@ -494,6 +580,7 @@ func _physics_process(delta: float) -> void:
 			_set_sealed(want, true)
 	if _shooting:
 		_shot_t += delta
+		_light_lanterns(ball)
 		if session:
 			_send_acc += delta
 			if _send_acc >= 1.0 / SEND_RATE:
@@ -541,6 +628,7 @@ func _process(delta: float) -> void:
 		if r.streaming and (r.samples as Array).size() > 0:
 			_replay(r)
 			_plough(r)
+			_doors_see(r)
 	# While we may putt, other golfers (ghost and club) are see-through, so
 	# they never hide the line (Casey, 2026-12-20).
 	var see: bool = game.can_putt()
@@ -603,6 +691,24 @@ func _plough(r: Dictionary) -> void:
 		from = at   # set down somewhere else, not rolled there
 	snow.pack_line(from, at)
 	r.snow_at = at
+
+
+## Another golfer's ball rolls up to a Door-Slammer's door: it slams for show
+## here (on their machine it is the real thing).
+func _doors_see(r: Dictionary) -> void:
+	var node: Node3D = r.node
+	if doors.is_empty() or not node.visible:
+		r.erase("door_at")
+		return
+	var at := node.global_position
+	var was: Vector3 = r.get("door_at", at)
+	r.door_at = at
+	var vel := (at - was) * Engine.physics_ticks_per_second
+	if vel.length() > 12.0:
+		return   # set down somewhere else, not rolled there
+	for d in doors.values():
+		if (d as Door).wants_slam(at - Vector3(0, GolfBall.RADIUS, 0), vel):
+			(d as Door).slam(false)
 
 
 func _on_sample(id: int, t: float, pos: Vector3, _rot: Quaternion, hidden := false) -> void:
@@ -767,6 +873,12 @@ func apply_state(d: Dictionary) -> void:
 
 func _sync_enemies() -> void:
 	for e in rules.enemies:
+		if e.kind == CombatRules.PRESENT_LAD:
+			# He is a present, not a cutout, until he is found.
+			var pr: Present = presents.get(e.id)
+			if pr and not e.alive and not pr.popped:
+				_pop(pr)
+			continue
 		var c: Cutout = cutouts.get(e.id)
 		if c == null:
 			# Not built with the hole (a test's own enemy list).
@@ -779,7 +891,7 @@ func _sync_enemies() -> void:
 			if not e.alive:
 				c.remove_now()
 		elif not e.alive and not c.knocked:
-			c.knock_down()
+			_fell(c)
 		elif e.alive and CombatRules._flat(c.global_position, e.pos) > 0.02:
 			c.move_to(e.pos)   # a patroller's step
 
@@ -1467,9 +1579,19 @@ func _sync_pickups(prev: CombatRules) -> void:
 				CombatSound.play(game, pk.global_position, "heal")
 		elif pk and not it.taken and pk.used:
 			pk.restore()
+		var pr: Present = presents.get(int(it.id))
+		if pr and it.taken and not pr.popped:
+			if prev == null:
+				pr.remove_now()
+			else:
+				_pop(pr)
+		elif pr and not it.taken and pr.popped:
+			pr.restore()
 	for sp in rules.spots:
 		var pk: Pickup = pickups.get(int(sp.id))
-		if pk and int(sp.charges) <= 0 and not pk.used:
+		if pk and sp.get("lantern", false) and sp.lit and not pk.lit:
+			pk.light(prev != null)
+		if pk and int(sp.charges) == 0 and not pk.used:
 			pk.spend()
 
 
@@ -1510,6 +1632,8 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 		for m in prev.marks:
 			if m.get("boulder", false):
 				_roll_boulder(m.a, m.b)
+			elif m.get("snow", false):
+				_throw_snowball(m.from, m.center, float(m.radius))
 	if rules.hits.any(func(h): return int(h.get("heal", 0)) > 0):
 		CombatSound.play(game, game.ball.global_position, "heal", -6.0)
 	for h in rules.hits:
@@ -1518,6 +1642,74 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 					else (_remote[h.player].node as Node3D).global_position
 			CombatSound.play(game, at, "hit")
 			break
+
+
+## The snowman's snowball: a white ball lobbed in a high arc that bursts
+## where it lands and leaves fresh snow there, over felt and tracks alike.
+## Every machine lays the same snow at the same moment of the enemy phase.
+const SNOWBALL_FLIGHT := 0.55
+
+func _throw_snowball(from: Vector3, to: Vector3, radius: float) -> void:
+	var ball := MeshInstance3D.new()
+	ball.name = "Snowball"
+	var sm := SphereMesh.new()
+	sm.radius = 0.07
+	sm.height = 0.14
+	sm.radial_segments = 12
+	sm.rings = 6
+	ball.mesh = sm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.96, 0.97, 1.0)
+	mat.roughness = 1.0
+	ball.material_override = mat
+	game.add_child(ball)
+	var a := from + Vector3(0, 0.5, 0)
+	var b := to + Vector3(0, 0.05, 0)
+	var top := 1.2 + CombatRules._flat(a, b) * 0.2
+	ball.global_position = a
+	var fly := func(u: float) -> void:
+		var p := a.lerp(b, u)
+		p.y += top * 4.0 * u * (1.0 - u)
+		ball.global_position = p
+	var tw := ball.create_tween()
+	tw.tween_method(fly, 0.0, 1.0, SNOWBALL_FLIGHT)
+	tw.tween_callback(func():
+		_snow_lands(to, radius)
+		ball.queue_free())
+
+
+func _snow_lands(at: Vector3, radius: float) -> void:
+	if game.ball.snow:
+		game.ball.snow.cover(Vector2(at.x, at.z), radius)
+	CombatSound.play(game, at, "snowball", -5.0)
+	var p := CPUParticles3D.new()
+	p.name = "SnowBurst"
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.amount = 30
+	p.lifetime = 0.6
+	var m := SphereMesh.new()
+	m.radius = 0.018
+	m.height = 0.036
+	m.radial_segments = 6
+	m.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.96, 0.97, 1.0)
+	m.material = mat
+	p.mesh = m
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = radius * 0.5
+	p.direction = Vector3.UP
+	p.spread = 80.0
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 1.6
+	p.gravity = Vector3(0, -5, 0)
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.3
+	game.add_child(p)
+	p.global_position = at + Vector3(0, 0.05, 0)
+	p.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(p.queue_free)
 
 
 ## The troll bowler's boulder rolls down its lane and crumbles at the end.

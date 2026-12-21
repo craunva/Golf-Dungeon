@@ -805,8 +805,12 @@ static func _object_height(o: Dictionary) -> float:
 			return float((params.get("size", [0.6, 0.15, 0.2]) as Array)[1])
 		"gate":
 			return MovingPart.GATE_HEIGHT + float(params.get("lift", 0.35))
-		"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone":
+		"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker":
 			return Cutout.height_of(o.type)
+		"door_slammer":
+			return Door.HEIGHT
+		"present", "present_lad":
+			return Present.HEIGHT + Present.LID
 		"curve_wall":
 			return CurveWall.height_of(o)
 	return 1.0
@@ -904,10 +908,23 @@ func _collect_obstacles() -> void:
 				var gw := float(params.get("width", 1.6))
 				for sx in [-1.0, 1.0]:
 					obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(Vector2(sx * (gw / 2 + 0.05), 0), o.r), "half": Vector2(0.05, 0.06), "rot": rot})
-			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone":
+			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker":
 				# A cardboard cutout is a thin board until someone knocks it over
 				# (a patroller is planned where it starts; it moves between shots).
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(Cutout.body_width(o.type), Cutout.THICKNESS) / 2, "rot": rot})
+			"door_slammer":
+				# The frame's two jambs, the leaf standing open along local +Z,
+				# and the Lad beside it. The plan may go through the doorway;
+				# what the door does to the ball is up to the player.
+				for sx in [-1.0, 1.0]:
+					obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(Vector2(sx * (Door.WIDTH + Door.JAMB) / 2, 0), o.r),
+							"half": Vector2.ONE * Door.JAMB / 2, "rot": rot})
+				obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(Vector2(-Door.WIDTH / 2, Door.WIDTH / 2), o.r),
+						"half": Vector2(Door.LEAF_THICK, Door.WIDTH) / 2, "rot": rot})
+				obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(Door.LAD_AT, o.r),
+						"half": Vector2(Cutout.body_width(o.type), Cutout.THICKNESS) / 2, "rot": rot})
+			"present", "present_lad":
+				obstacles.append({"kind": "rect", "c": c, "half": Vector2.ONE * Present.SIZE / 2, "rot": rot})
 			"low_wall":
 				var ws: Array = params.get("size", [1.6, 0.08, 0.15])
 				jumpers.append({"kind": "wall", "c": c, "half": Vector2(float(ws[0]), float(ws[2])) / 2, "rot": rot,

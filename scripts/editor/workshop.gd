@@ -153,7 +153,7 @@ func vr_step(delta: float) -> void:
 		_selecting = false
 		_trigger_on_panel = false
 		end_stroke()
-	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp"] or (tool in ["paint", "erase"] and not is_object_brush())):
+	elif rs.trigger and not _trigger_on_panel and _carried.is_empty() and (tool in ["edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp", "snow"] or (tool in ["paint", "erase"] and not is_object_brush())):
 		tool_at(hole_point(tip_of(right)), false)
 
 	# Right stick: turn / raise the carried piece or the brush (not while
@@ -265,7 +265,7 @@ const RAY_BOTTOM := -4.0
 const RAY_STEP := 0.05
 const DESK_TOOL_KEYS := {KEY_1: "paint", KEY_2: "erase", KEY_3: "edges", KEY_4: "ball", KEY_5: "select",
 		KEY_6: "slope", KEY_7: "shape", KEY_8: "smooth", KEY_9: "flatten", KEY_0: "wall",
-		KEY_MINUS: "raise", KEY_EQUAL: "ramp"}
+		KEY_MINUS: "raise", KEY_EQUAL: "ramp", KEY_BACKSLASH: "snow"}
 ## VR words in status lines, said the desktop way.
 const DESK_WORDS := [["Pull the trigger", "Click"], ["pull the trigger", "click"],
 		["Grip or B stops", "Right click or Esc stops"], ["Trigger inside it and lift", "Click inside it and drag up"]]
@@ -276,7 +276,7 @@ const DESK_HELP := """Mouse
   Right drag: orbit    Middle drag or Shift + right drag: pan
   Wheel: zoom    Shift + wheel: turn / brush size    Ctrl + wheel: height
 Keys
-  1-9, 0, -, =: tools (Paint ... Ramp)    Tab: next tool
+  1-9, 0, -, =: tools (Paint ... Ramp)    Tab: next tool, Snow last
   Q / E: turn, or brush size for brush tools
   R / F: height (free height for objects)
   W A S D / arrows: pan    Home: reset the view
@@ -871,5 +871,5 @@ func _desk_motion(e: InputEventMouseMotion) -> void:
 	_desk_last_point = p
 	if tool in ["raise", "smooth"]:
 		return   # every frame in _process instead
-	if tool in ["edges", "ball", "select", "shape", "flatten", "wall", "ramp"] or (tool in ["paint", "erase"] and not is_object_brush()):
+	if tool in ["edges", "ball", "select", "shape", "flatten", "wall", "ramp", "snow"] or (tool in ["paint", "erase"] and not is_object_brush()):
 		tool_at(p, false)

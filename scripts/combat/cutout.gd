@@ -32,13 +32,14 @@ const LIFT := 0.035
 const FOOT_HEIGHT := 0.04
 ## Foot width per kind (the picture's silhouette near the floor).
 const BODY_WIDTH := {CombatRules.SLIME: 0.44, CombatRules.CASTER: 0.42, CombatRules.PATROLLER: 0.4,
-		CombatRules.SHIELD: 0.9, CombatRules.BOWLER: 0.5, CombatRules.RUNE_STONE: 0.42}
+		CombatRules.SHIELD: 0.9, CombatRules.BOWLER: 0.5, CombatRules.RUNE_STONE: 0.42,
+		CombatRules.SNOWMAN: 0.42, CombatRules.NUTCRACKER: 0.32, CombatRules.DOOR_SLAMMER: 0.32, CombatRules.PRESENT_LAD: 0.3}
 ## Picture width in metres (0.5 unless listed); height follows the picture's aspect.
 const WIDTH := 0.5
 const WIDTHS := {CombatRules.SHIELD: 0.95, CombatRules.BOWLER: 0.6}
 ## Picture height on the 128-wide paint grid (128 unless listed).
 const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, CombatRules.SHIELD: 80, CombatRules.BOWLER: 160,
-		CombatRules.RUNE_STONE: 160}
+		CombatRules.RUNE_STONE: 160, CombatRules.SNOWMAN: 160, CombatRules.NUTCRACKER: 176, CombatRules.DOOR_SLAMMER: 176}
 ## How long after the touch the collision goes, so the ball still bounces off.
 const SOLID_AFTER_HIT := 0.08
 const TIP_TIME := 0.35
@@ -337,6 +338,17 @@ func move_to(pos: Vector3, time := 0.45) -> void:
 	tw.tween_property(self, "global_position", pos, time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
+## A ball bounced off without knocking it over (a nutcracker's front): a
+## quick stiff rattle.
+func flinch() -> void:
+	if knocked or (_tween and _tween.is_running()):
+		return
+	CombatSound.play(self, global_position + Vector3(0, 0.3, 0), "clack", -6.0)
+	_tween = create_tween()
+	for a in [0.09, -0.07, 0.04, 0.0]:
+		_tween.tween_property(_tipper, "rotation:z", a, 0.05)
+
+
 ## Enemy phase: a little hop as its attack lands.
 func attack() -> void:
 	if knocked:
@@ -438,7 +450,23 @@ static func paint_images(enemy_kind: String) -> Array:
 	for s in shapes:
 		_paint(front, s, 0.0, s.col)
 	# The back: plain cardboard in the same outline, with corrugation stripes.
+	# A kind with a painted back (the nutcracker: his back is where he falls)
+	# gets that instead; its shapes are drawn as seen from behind.
 	var back := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var behind := _back_shapes(enemy_kind)
+	if not behind.is_empty():
+		back.fill(Color(0, 0, 0, 0))
+		for s in behind:
+			if s.get("body", false):
+				_paint(back, s, 6.0, CARD)
+		for s in behind:
+			if s.get("body", false):
+				_paint(back, s, 2.0, s.get("line", Color(0.1, 0.08, 0.1)))
+		for s in behind:
+			_paint(back, s, 0.0, s.col)
+		front.generate_mipmaps()
+		back.generate_mipmaps()
+		return [front, back]
 	for y in h:
 		for x in w:
 			if front.get_pixel(x, y).a > 0.5:
@@ -451,9 +479,186 @@ static func paint_images(enemy_kind: String) -> Array:
 	return [front, back]
 
 
+## A Yule Lad's head on the paint grid, its chin at about y = `top` + 84: a
+## pointed red wool cap with a pale brim and bobble, a big nose, a grey beard
+## and a prankster's grin.
+static func _lad_head(top: float) -> Array:
+	var skin := Color(0.93, 0.74, 0.6)
+	var dark := Color(0.07, 0.05, 0.08)
+	var wool := Color(0.72, 0.16, 0.14)
+	var cream := Color(0.94, 0.91, 0.82)
+	var o := Vector2(0, top)
+	return [
+		{"t": "ellipse", "c": Vector2(64, 62) + o, "r": Vector2(24, 24), "col": skin, "body": true},
+		{"t": "ellipse", "c": Vector2(38, 62) + o, "r": Vector2(6, 8), "col": skin, "body": true},
+		{"t": "ellipse", "c": Vector2(90, 62) + o, "r": Vector2(6, 8), "col": skin, "body": true},
+		{"t": "ellipse", "c": Vector2(64, 78) + o, "r": Vector2(21, 14), "col": Color(0.72, 0.72, 0.74), "body": true},
+		{"t": "trap", "y0": 6.0 + top, "y1": 44.0 + top, "cx": 64.0, "w0": 4.0, "w1": 26.0, "col": wool, "body": true},
+		{"t": "rect", "a": Vector2(52, 24) + o, "b": Vector2(76, 28) + o, "col": wool.darkened(0.25)},
+		{"t": "rect", "a": Vector2(38, 40) + o, "b": Vector2(90, 49) + o, "col": cream, "body": true},
+		{"t": "ellipse", "c": Vector2(64, 9) + o, "r": Vector2(8, 8), "col": cream, "body": true},
+		{"t": "ellipse", "c": Vector2(54, 58) + o, "r": Vector2(3.2, 3.2), "col": dark},
+		{"t": "ellipse", "c": Vector2(74, 58) + o, "r": Vector2(3.2, 3.2), "col": dark},
+		{"t": "line", "a": Vector2(47, 51) + o, "b": Vector2(58, 54) + o, "w": 3.0, "col": dark},
+		{"t": "line", "a": Vector2(81, 51) + o, "b": Vector2(70, 54) + o, "w": 3.0, "col": dark},
+		{"t": "rect", "a": Vector2(53, 73) + o, "b": Vector2(75, 79) + o, "col": dark},
+		{"t": "rect", "a": Vector2(56, 73) + o, "b": Vector2(72, 76) + o, "col": Color(1, 1, 1)},
+		{"t": "ellipse", "c": Vector2(64, 66) + o, "r": Vector2(7, 6), "col": Color(0.9, 0.55, 0.5)},
+	]
+
+
+## A kind's back when it is more than bare cardboard, drawn as seen from
+## behind (the silhouette must mirror the front's; the nutcracker is the same
+## both ways). His wind-up key is where a ball has to hit him.
+static func _back_shapes(enemy_kind: String) -> Array:
+	if enemy_kind != CombatRules.NUTCRACKER:
+		return []
+	var out := _nutcracker_body(true)
+	var gold := Color(0.93, 0.76, 0.3)
+	var coat := Color(0.74, 0.15, 0.14)
+	out.append_array([
+		{"t": "ellipse", "c": Vector2(64, 94), "r": Vector2(25, 17), "col": coat.lightened(0.22)},
+		{"t": "rect", "a": Vector2(61, 92), "b": Vector2(67, 112), "col": gold},
+		{"t": "ellipse", "c": Vector2(53, 90), "r": Vector2(11, 9), "col": gold},
+		{"t": "ellipse", "c": Vector2(75, 90), "r": Vector2(11, 9), "col": gold},
+		{"t": "ellipse", "c": Vector2(53, 90), "r": Vector2(5, 4), "col": coat.lightened(0.22)},
+		{"t": "ellipse", "c": Vector2(75, 90), "r": Vector2(5, 4), "col": coat.lightened(0.22)},
+		{"t": "ellipse", "c": Vector2(64, 93), "r": Vector2(5, 5), "col": gold.darkened(0.25)},
+	])
+	return out
+
+
+## The nutcracker's uniform, the same outline front and back: tall black hat,
+## red coat with gold epaulettes, white breeches, black boots.
+static func _nutcracker_body(from_behind: bool) -> Array:
+	var skin := Color(0.93, 0.74, 0.6)
+	var black := Color(0.1, 0.1, 0.13)
+	var coat := Color(0.74, 0.15, 0.14)
+	var gold := Color(0.93, 0.76, 0.3)
+	var white := Color(0.95, 0.94, 0.9)
+	var out := [
+		{"t": "rect", "a": Vector2(44, 160), "b": Vector2(60, 176), "col": black, "body": true},
+		{"t": "rect", "a": Vector2(68, 160), "b": Vector2(84, 176), "col": black, "body": true},
+		{"t": "rect", "a": Vector2(47, 122), "b": Vector2(60, 162), "col": white, "body": true},
+		{"t": "rect", "a": Vector2(68, 122), "b": Vector2(81, 162), "col": white, "body": true},
+		{"t": "trap", "y0": 70.0, "y1": 128.0, "cx": 64.0, "w0": 26.0, "w1": 31.0, "col": coat, "body": true},
+		{"t": "rect", "a": Vector2(24, 72), "b": Vector2(38, 116), "col": coat, "body": true},
+		{"t": "rect", "a": Vector2(90, 72), "b": Vector2(104, 116), "col": coat, "body": true},
+		{"t": "ellipse", "c": Vector2(31, 121), "r": Vector2(7, 7), "col": skin, "body": true},
+		{"t": "ellipse", "c": Vector2(97, 121), "r": Vector2(7, 7), "col": skin, "body": true},
+		{"t": "rect", "a": Vector2(24, 108), "b": Vector2(38, 113), "col": gold},
+		{"t": "rect", "a": Vector2(90, 108), "b": Vector2(104, 113), "col": gold},
+		{"t": "ellipse", "c": Vector2(31, 72), "r": Vector2(11, 6), "col": gold, "body": true},
+		{"t": "ellipse", "c": Vector2(97, 72), "r": Vector2(11, 6), "col": gold, "body": true},
+		{"t": "rect", "a": Vector2(34, 110), "b": Vector2(94, 118), "col": black},
+		{"t": "rect", "a": Vector2(44, 36), "b": Vector2(84, 72), "col": white if from_behind else skin, "body": true},
+		{"t": "rect", "a": Vector2(37, 40), "b": Vector2(45, 68), "col": white, "body": true},
+		{"t": "rect", "a": Vector2(83, 40), "b": Vector2(91, 68), "col": white, "body": true},
+		{"t": "rect", "a": Vector2(42, 2), "b": Vector2(86, 38), "col": black, "body": true},
+		{"t": "rect", "a": Vector2(42, 30), "b": Vector2(86, 36), "col": gold},
+	]
+	return out
+
+
 static func _shapes(enemy_kind: String) -> Array:
 	var bone := Color(0.92, 0.88, 0.76)
 	var dark := Color(0.07, 0.05, 0.08)
+	if enemy_kind == CombatRules.SNOWMAN:
+		# Three snowballs, a top hat and scarf, one stick arm raised with a snowball.
+		var snow := Color(0.96, 0.97, 1.0)
+		var shade := Color(0.83, 0.89, 0.97)
+		var line := Color(0.22, 0.3, 0.42)
+		var twig := Color(0.42, 0.28, 0.16)
+		var scarf := Color(0.78, 0.17, 0.15)
+		var out := [
+			{"t": "line", "a": Vector2(38, 80), "b": Vector2(12, 62), "w": 4.0, "col": twig, "body": true, "line": line},
+			{"t": "line", "a": Vector2(90, 78), "b": Vector2(112, 48), "w": 4.0, "col": twig, "body": true, "line": line},
+			{"t": "ellipse", "c": Vector2(113, 38), "r": Vector2(11, 11), "col": snow, "body": true, "line": line},
+			{"t": "ellipse", "c": Vector2(64, 126), "r": Vector2(40, 33), "col": snow, "body": true, "line": line},
+			{"t": "ellipse", "c": Vector2(64, 84), "r": Vector2(30, 26), "col": snow, "body": true, "line": line},
+			{"t": "ellipse", "c": Vector2(64, 46), "r": Vector2(22, 20), "col": snow, "body": true, "line": line},
+			{"t": "ellipse", "c": Vector2(72, 134), "r": Vector2(24, 18), "col": shade},
+			{"t": "ellipse", "c": Vector2(70, 90), "r": Vector2(18, 14), "col": shade},
+			{"t": "ellipse", "c": Vector2(60, 122), "r": Vector2(26, 20), "col": snow},
+			{"t": "ellipse", "c": Vector2(61, 82), "r": Vector2(20, 16), "col": snow},
+			{"t": "rect", "a": Vector2(40, 60), "b": Vector2(88, 69), "col": scarf, "body": true, "line": line},
+			{"t": "rect", "a": Vector2(74, 66), "b": Vector2(85, 92), "col": scarf, "body": true, "line": line},
+			{"t": "rect", "a": Vector2(74, 84), "b": Vector2(85, 87), "col": Color(0.95, 0.93, 0.85)},
+			{"t": "rect", "a": Vector2(40, 26), "b": Vector2(88, 32), "col": Color(0.12, 0.12, 0.16), "body": true, "line": line},
+			{"t": "rect", "a": Vector2(48, 4), "b": Vector2(80, 28), "col": Color(0.12, 0.12, 0.16), "body": true, "line": line},
+			{"t": "rect", "a": Vector2(48, 19), "b": Vector2(80, 25), "col": scarf},
+			{"t": "ellipse", "c": Vector2(56, 41), "r": Vector2(3, 3), "col": dark},
+			{"t": "ellipse", "c": Vector2(72, 41), "r": Vector2(3, 3), "col": dark},
+			{"t": "line", "a": Vector2(64, 47), "b": Vector2(80, 51), "w": 5.0, "col": Color(0.95, 0.5, 0.12)},
+			{"t": "ellipse", "c": Vector2(64, 78), "r": Vector2(3, 3), "col": dark},
+			{"t": "ellipse", "c": Vector2(64, 92), "r": Vector2(3, 3), "col": dark},
+			{"t": "ellipse", "c": Vector2(64, 114), "r": Vector2(3, 3), "col": dark},
+		]
+		for i in 5:
+			out.append({"t": "ellipse", "c": Vector2(54 + i * 5, 55.0 + [0.0, 2.5, 3.5, 2.5, 0.0][i]), "r": Vector2(1.6, 1.6), "col": dark})
+		return out
+	if enemy_kind == CombatRules.NUTCRACKER:
+		# A stiff toy soldier with a great square jaw, glaring straight ahead.
+		var out := _nutcracker_body(false)
+		var gold := Color(0.93, 0.76, 0.3)
+		var white := Color(0.95, 0.94, 0.9)
+		out.append_array([
+			{"t": "ellipse", "c": Vector2(64, 18), "r": Vector2(7, 9), "col": gold},
+			{"t": "rect", "a": Vector2(52, 78), "b": Vector2(76, 81), "col": gold},
+			{"t": "rect", "a": Vector2(52, 88), "b": Vector2(76, 91), "col": gold},
+			{"t": "rect", "a": Vector2(52, 98), "b": Vector2(76, 101), "col": gold},
+			{"t": "rect", "a": Vector2(57, 108), "b": Vector2(71, 120), "col": gold},
+			{"t": "ellipse", "c": Vector2(54, 45), "r": Vector2(4.5, 4.5), "col": Color(1, 1, 1)},
+			{"t": "ellipse", "c": Vector2(74, 45), "r": Vector2(4.5, 4.5), "col": Color(1, 1, 1)},
+			{"t": "ellipse", "c": Vector2(55, 46), "r": Vector2(2.2, 2.2), "col": dark},
+			{"t": "ellipse", "c": Vector2(73, 46), "r": Vector2(2.2, 2.2), "col": dark},
+			{"t": "line", "a": Vector2(47, 38), "b": Vector2(60, 41), "w": 3.5, "col": dark},
+			{"t": "line", "a": Vector2(81, 38), "b": Vector2(68, 41), "w": 3.5, "col": dark},
+			{"t": "rect", "a": Vector2(61, 45), "b": Vector2(67, 54), "col": Color(0.85, 0.62, 0.5)},
+			{"t": "rect", "a": Vector2(46, 54), "b": Vector2(82, 58), "col": dark},
+			{"t": "rect", "a": Vector2(48, 58), "b": Vector2(80, 72), "col": dark},
+			{"t": "rect", "a": Vector2(50, 60), "b": Vector2(78, 68), "col": white},
+			{"t": "trap", "y0": 72.0, "y1": 86.0, "cx": 64.0, "w0": 16.0, "w1": 9.0, "col": white},
+		])
+		for x in [57.0, 64.0, 71.0]:
+			out.append({"t": "rect", "a": Vector2(x - 0.7, 60), "b": Vector2(x + 0.7, 68), "col": dark})
+		return out
+	if enemy_kind == CombatRules.DOOR_SLAMMER:
+		# A Yule Lad in a green tunic and striped stockings, one arm out to his door.
+		var skin := Color(0.93, 0.74, 0.6)
+		var tunic := Color(0.2, 0.46, 0.27)
+		var cream := Color(0.94, 0.91, 0.82)
+		var out := [
+			{"t": "rect", "a": Vector2(48, 140), "b": Vector2(60, 168), "col": cream, "body": true},
+			{"t": "rect", "a": Vector2(68, 140), "b": Vector2(80, 168), "col": cream, "body": true},
+			{"t": "ellipse", "c": Vector2(51, 170), "r": Vector2(12, 6), "col": Color(0.4, 0.26, 0.15), "body": true},
+			{"t": "ellipse", "c": Vector2(79, 170), "r": Vector2(12, 6), "col": Color(0.4, 0.26, 0.15), "body": true},
+			{"t": "trap", "y0": 88.0, "y1": 144.0, "cx": 64.0, "w0": 23.0, "w1": 31.0, "col": tunic, "body": true},
+			{"t": "rect", "a": Vector2(26, 92), "b": Vector2(38, 128), "col": tunic, "body": true},
+			{"t": "ellipse", "c": Vector2(32, 132), "r": Vector2(7, 7), "col": skin, "body": true},
+			{"t": "line", "a": Vector2(88, 98), "b": Vector2(116, 88), "w": 12.0, "col": tunic, "body": true},
+			{"t": "ellipse", "c": Vector2(119, 86), "r": Vector2(8, 8), "col": skin, "body": true},
+			{"t": "rect", "a": Vector2(35, 118), "b": Vector2(93, 125), "col": Color(0.4, 0.26, 0.15)},
+			{"t": "rect", "a": Vector2(58, 116), "b": Vector2(70, 127), "col": Color(0.93, 0.76, 0.3)},
+		]
+		for i in 4:
+			for x in [48.0, 68.0]:
+				out.append({"t": "rect", "a": Vector2(x, 143 + i * 7), "b": Vector2(x + 12, 146 + i * 7), "col": Color(0.72, 0.16, 0.14)})
+		out.append_array(_lad_head(4.0))
+		return out
+	if enemy_kind == CombatRules.PRESENT_LAD:
+		# The Lad found in his present: head, shoulders and both hands up.
+		var skin := Color(0.93, 0.74, 0.6)
+		var tunic := Color(0.2, 0.46, 0.27)
+		var out := [
+			{"t": "trap", "y0": 96.0, "y1": 128.0, "cx": 64.0, "w0": 24.0, "w1": 30.0, "col": tunic, "body": true},
+			{"t": "line", "a": Vector2(42, 104), "b": Vector2(22, 70), "w": 11.0, "col": tunic, "body": true},
+			{"t": "line", "a": Vector2(86, 104), "b": Vector2(106, 70), "w": 11.0, "col": tunic, "body": true},
+			{"t": "ellipse", "c": Vector2(20, 64), "r": Vector2(8, 8), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(108, 64), "r": Vector2(8, 8), "col": skin, "body": true},
+		]
+		out.append_array(_lad_head(8.0))
+		return out
 	if enemy_kind == CombatRules.PATROLLER:
 		# A skeleton guard with a spear and a round shield.
 		return [
