@@ -120,6 +120,20 @@ func _sync_shadows() -> void:
 ## A forest entry lays snow over the spot of the hole after its own; it
 ## shows only while that hole is not built (its green has cups and pits the
 ## ground would show in).
+## Cells from a green within which an earlier hole's snow stays standing
+## (the clearing and its ridge of pines).
+const FOREST_KEEP := 8
+var _near_cache := {}
+
+
+func _forest_near(e: Dictionary, i: int) -> bool:
+	var key := "%s:%d" % [e.id, i]
+	if not _near_cache.has(key):
+		var cells: Array = layout.placements[i].get("cells", []) if i < layout.placements.size() else []
+		_near_cache[key] = ForestPlan.near(e, cells, FOREST_KEEP)
+	return _near_cache[key]
+
+
 func _sync_lids() -> void:
 	for id in scenery_nodes:
 		var lid := (scenery_nodes[id] as Node).get_node_or_null("Lid") as Node3D
@@ -214,6 +228,12 @@ func _sync_scenery(from: int) -> void:
 			if int(k) >= from and int(k) <= active + 1:
 				want[e.id] = e
 				break
+	# A forest: ground laid for an earlier hole often reaches to beside this
+	# green, and must not vanish with that hole.
+	if layout.forest:
+		for e in layout.scenery:
+			if not want.has(e.id) and String(e.kind) == "forest" and int(e.index) < active and _forest_near(e, active):
+				want[e.id] = e
 	for id in scenery_nodes.keys():
 		if not want.has(id):
 			if is_instance_valid(scenery_nodes[id]):

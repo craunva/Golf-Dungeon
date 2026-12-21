@@ -224,6 +224,27 @@ static func raised_of(e: Dictionary) -> Dictionary:
 
 
 ## Cells no later walk may cross: the ridge and the villagers' spots.
+## Whether any of the entry's ground lies within `reach` cells of `cells`
+## (a later hole's): its snow is then in plain sight from that green, and
+## ChapterStage keeps it standing (an early entry reaches REACH cells out,
+## often to where a later hole ends up).
+static func near(e: Dictionary, cells: Array, reach: int) -> bool:
+	if cells.is_empty():
+		return false
+	var lo: Vector2i = cells[0]
+	var hi: Vector2i = cells[0]
+	for c: Vector2i in cells:
+		lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
+		hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
+	for g in cells_of(e):
+		if g.x < lo.x - reach or g.x > hi.x + reach or g.y < lo.y - reach or g.y > hi.y + reach:
+			continue
+		for c: Vector2i in cells:
+			if maxi(absi(g.x - c.x), absi(g.y - c.y)) <= reach:
+				return true
+	return false
+
+
 static func blocked(e: Dictionary) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	for c: Vector2i in raised_of(e):

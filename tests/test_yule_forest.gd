@@ -383,7 +383,28 @@ func _test_stage(lay: ChapterLayout) -> void:
 	_check(g != null and g.visible and g.position.z < tee.z - 40.0, "from hole 7 the village shows to the north")
 	var far := ChapterStage.glimpse_spot(lay, 5).z - lay.hole(5).tee.z
 	var near := ChapterStage.glimpse_spot(lay, 8).z - lay.hole(8).tee.z
-	_check(not st.scenery_nodes.has("forest0") and near > far - 0.01, "and is no further off by hole 9 (%.0f m, then %.0f m)" % [-far, -near])
+	_check(near > far - 0.01, "and is no further off by hole 9 (%.0f m, then %.0f m)" % [-far, -near])
+	# Snow laid for an earlier hole stays while it lies beside the green being
+	# played (it left a dark gap behind the tee), and goes once it is far off.
+	var away: Array = (lay.placements[0].cells as Array).map(func(c): return c + Vector2i(200, 0))
+	_check(ForestPlan.near(lay.scenery[0], lay.placements[0].cells, 3) and not ForestPlan.near(lay.scenery[0], away, ChapterStage.FOREST_KEEP),
+			"an entry knows whether its snow lies beside a green")
+	var wrong := 0
+	var kept := 0
+	var gone := 0
+	for i in range(2, 9):
+		st.show_hole(i)
+		st.drop_behind()
+		for e in lay.scenery:
+			if int(e.index) >= i:
+				continue
+			var beside := ForestPlan.near(e, lay.placements[i].cells, ChapterStage.FOREST_KEEP)
+			var by_hole: bool = (e.holes as Array).has(i)
+			wrong += 0 if st.scenery_nodes.has(e.id) == (beside or by_hole) else 1
+			kept += 1 if beside and not by_hole else 0
+			gone += 0 if beside or by_hole else 1
+		await process_frame
+	_check(wrong == 0 and gone > 0, "earlier holes' snow stands while it is within %d cells of the green being played (%d times in this run), and is dropped when far (%d times)" % [ChapterStage.FOREST_KEEP, kept, gone])
 	root.free()
 	await process_frame
 
