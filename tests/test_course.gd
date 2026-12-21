@@ -3,7 +3,8 @@ extends SceneTree
 ## played in (Course, res://scenery/courses/*.tscn).
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_course.gd
 ## Chapter 1's course reads its shapes and stream; fitting puts each hole on
-## its terrace with no walk problems (and the saved arrangement is that fit);
+## a terrace with no walk problems, and in the saved arrangement (holes built
+## round the course) every tee is on its own terrace at its height;
 ## the build stays in budget, keeps the ground under every green and the
 ## stream running downhill; the hole-to-course transform matches how
 ## ChapterLayout turns holes; in a run the arranged block gets a course entry
@@ -38,21 +39,22 @@ func _run() -> void:
 	var arr := ChapterArrangement.fit_to_course(holes, plan)
 	var fit_plan := arr.plan(holes, 10)
 	_check(fit_plan.problems.is_empty(), "fitted to the terraces: no overlaps, every walk found")
+	# Chapter 1's holes are built round the course (2026-12-21,
+	# tools/make_chapter1_back9.gd): each one's tee on its own terrace at the
+	# terrace's height, in the saved arrangement (the rest of a hole runs on
+	# from there, down the valley, over the stream, into the mound).
+	var saved_plan := def.arrangement.plan(holes, 10)
 	var on_terrace := true
+	var off := ""
 	for k in 9:
 		var s: Dictionary = numbered[10 + k]
-		var w: HoleData = fit_plan.holes[k].hole
-		var mid := Vector2.ZERO
-		for c in fit_plan.holes[k].cells:
-			mid += Vector2(c) * TileCatalog.CELL
-		mid /= (fit_plan.holes[k].cells as Array).size()
-		var l := Course._Builder._local(s, mid.x, mid.y)
-		# The boss hole's tee (its field) sits at the chamber's height; its
-		# victory lane runs downhill below it.
-		var floor_y := w.tee.y if s.kind == "chamber" else w.min_floor_y()
-		on_terrace = on_terrace and absf(l.x) <= (s.size as Vector2).x / 2.0 and absf(l.y) <= (s.size as Vector2).y / 2.0 \
-				and absf(floor_y - (s.pos as Vector3).y) < 0.01
-	_check(on_terrace, "each hole's middle is on its own terrace, its lowest floor (the boss hole: its tee) at the terrace height")
+		var w: HoleData = saved_plan.holes[k].hole
+		var l := Course._Builder._local(s, w.tee.x, w.tee.z)
+		var ok := absf(l.x) <= (s.size as Vector2).x / 2.0 and absf(l.y) <= (s.size as Vector2).y / 2.0 and absf(w.tee.y - (s.pos as Vector3).y) < 0.01
+		on_terrace = on_terrace and ok
+		if not ok:
+			off += " %d: tee %s, terrace %s" % [10 + k, w.tee, s.pos]
+	_check(on_terrace, "each hole's tee is on its own terrace, at the terrace height" + off)
 	var e18: Dictionary = arr.entries[8]
 	_check(e18.offset == def.arrangement.entries[8].offset and int(e18.rot) == int(def.arrangement.entries[8].rot) and int(e18.rot) == 0,
 			"the boss hole fits its chamber unturned, its field on the marker: the saved place %s" % e18)
@@ -60,8 +62,8 @@ func _run() -> void:
 	# need not be the automatic fit; it only has to work.
 	_check(def.arrangement != null and def.arrangement.plan(holes, 10).problems.is_empty(),
 			"chapter 1's saved arrangement has no overlaps and every walk is found")
-	# The build.
-	var placed: Array = fit_plan.holes.map(func(e): return e.hole)
+	# The build, round the holes where they are played.
+	var placed: Array = saved_plan.holes.map(func(e): return e.hole)
 	var t0 := Time.get_ticks_msec()
 	var built := Course.build(plan, {"pads": Course.pads_from(placed), "spots": true, "arrival": true})
 	var ms := Time.get_ticks_msec() - t0
@@ -98,13 +100,13 @@ func _run() -> void:
 					var f := lay.floor_at(Vector2(x, z))
 					if is_nan(f):
 						continue
-					if f < (w as HoleData).min_floor_y() - 0.02:
+					if f < (w as HoleData).tee.y - 0.02:
 						n_dips += 1
 					var g := Course.ground_at(built, x, z)
 					if g > f - 0.005:
 						dips = false
 						dip_at = "(%s at %.2f, %.2f: ground %.3f, green %.3f)" % [w.hole_name, x, z, g, f]
-	_check(dips and n_dips > 0, "the ground stays under the green in dips and bowls too (%d dip samples) %s" % [n_dips, dip_at])
+	_check(dips and n_dips > 0, "the ground stays under the green where it runs below its tee too (%d samples) %s" % [n_dips, dip_at])
 	# Casey (2026-12-15): the ground 3 cm under a green capped its cups. It
 	# leaves every cup (and pipe mouth) open down to the cup's bottom.
 	var open := true
@@ -153,6 +155,7 @@ func _run() -> void:
 				var q := lp + lf * float(u) + ls * v
 				level = level and absf(Course.ground_at(built, q.x, q.z) - lp.y) < 0.12
 	_check(level, "the loop mound's way in and out is level from inside to past the trench")
+	_test_back_nine(plan, built, placed, loops)
 	# Its shell is a heightfield like the other mounds (2026-12-16): the grid
 	# keeps the doorway's lines, and the shell height used to keep kerb stones
 	# out of the hollow matches the triangles as drawn.
@@ -257,8 +260,49 @@ func _test_boss_field(plan: Dictionary, built: Dictionary, h18: HoleData) -> voi
 	_check(worst < 0.3 and absf(h18.tee.y - p.y) < 0.01, "the ground lies just under the boss field (at most %.2f m below)" % worst)
 
 
+## The back nine uses the course (Casey, 2026-12-21: bridges over the
+## stream, the hole that goes into the loop mound and back out): some hole
+## crosses the stream on a bridge deck (small floor on layer 1) with timber
+## (a "bridge" object) under it and water below, and some hole has floor
+## through the loop mound's doorway, inside and out, both ways (a rail down
+## the middle splits the way in from the way out).
+func _test_back_nine(plan: Dictionary, built: Dictionary, placed: Array, loops: Array) -> void:
+	var stream: PackedVector2Array = plan.stream
+	var near_stream := func(p: Vector2) -> bool:
+		for i in stream.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, stream[i], stream[i + 1]).distance_to(p) < 0.8:
+				return true
+		return false
+	var bridges := 0
+	for w: HoleData in placed:
+		var over := false
+		for q in w.sculpt:
+			if int(q.get("layer", 0)) == 1:
+				var c := Sculpt.centre(Vector2i(q.x, q.z))
+				over = over or (near_stream.call(c) and Course.ground_at(built, c.x, c.y) < w.tee.y - 1.0)
+		if over and w.objects.any(func(o): return o.type == "bridge"):
+			bridges += 1
+	_check(bridges >= 2, "%d holes cross the stream on a timber bridge deck" % bridges)
+	if loops.size() != 1:
+		return
+	var lp: Vector3 = loops[0].pos
+	var lyaw := float(loops[0].yaw)
+	var lf := Vector2(-sin(lyaw), -cos(lyaw))   # out of the doorway
+	var ls := Vector2(cos(lyaw), -sin(lyaw))
+	var through := false
+	for w: HoleData in placed:
+		var lay := HoleLayout.new(w)
+		var ok := true
+		for u: float in [1.5, 3.92, 6.0]:   # inside, in the doorway, outside
+			for v: float in [-0.6, 0.6]:
+				var p := Vector2(lp.x, lp.z) + lf * u + ls * v
+				ok = ok and absf(lay.floor_at(p) - lp.y) < 0.1
+		through = through or ok
+	_check(through, "a hole runs in through the loop mound's doorway and back out")
+
+
 func _test_xf() -> void:
-	var h := HoleData.load_json("res://holes/dungeon/c1_10_longship.json")
+	var h := HoleData.load_json("res://holes/dungeon/c1_10_stone_ship.json")
 	var ok := true
 	for r in 4:
 		var o := Vector3i(3, 2, -5)

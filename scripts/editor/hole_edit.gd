@@ -45,6 +45,12 @@ const OBJECTS := {
 	# stone block 1.94 m wide, its opening facing the way it is turned).
 	"skeleton": {},
 	"crypt_niche": {},
+	# A timber footbridge (Blender, course_bridge_*; 2026-12-21) under a bridge
+	# deck: decoration only, the deck itself is small floor on layer 1. It runs
+	# along its z, `length` by `width` metres, its top at the deck's ends
+	# (params.base); `arch` > 0 is the arched one, its +x railing broken
+	# mid-span. Posts under the deck are left out where it stands.
+	"bridge": {"length": 10.0, "width": 1.5, "arch": 0.0},
 	# Hidden pipe: a mouth in the floor here, the ball comes out at `to`
 	# (metres from the mouth) facing r. Placed in two steps in the workshop.
 	"pipe": {"to": [0.0, -2.0], "speed": 1.0, "spread": 0.0},   # speed: x exit speed; spread: +- degrees of random aim

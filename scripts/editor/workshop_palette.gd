@@ -611,7 +611,7 @@ const OBJECT_GROUPS := {
 	"Moving": ["gate", "sliding_wall", "piston"],
 	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "snowman", "nutcracker", "door_slammer", "present_lad", "present"],
 	"Items": ["heal_spot", "mead_horn", "brazier", "lantern"],
-	"Decor": ["torch", "candles", "skull", "bones", "skeleton", "crypt_niche"],
+	"Decor": ["torch", "candles", "skull", "bones", "skeleton", "crypt_niche", "bridge"],
 }
 const ICON_BUTTON := Vector2(98, 80)
 ## Settings buttons shown per part kind (others: all).

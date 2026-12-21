@@ -32,10 +32,10 @@ note = "in the stone ship"
 dressing = "ship_stones"
 
 [node name="Terrace11" type="Marker3D" parent="Shapes"]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 4, 11.5, -34)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 3, 11.5, -36)
 script = ExtResource("2")
 kind = 0
-size = Vector2(14, 16)
+size = Vector2(12, 10)
 hole = 11
 note = "down the terrace"
 
@@ -48,10 +48,10 @@ hole = 12
 note = "by the stream"
 
 [node name="Terrace13" type="Marker3D" parent="Shapes"]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 38, 9, -14)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 42, 9, -13)
 script = ExtResource("2")
 kind = 0
-size = Vector2(12, 14)
+size = Vector2(10, 20)
 hole = 13
 note = "through the farmstead gate"
 dressing = "palisade"
@@ -65,10 +65,10 @@ hole = 14
 note = "over the stream"
 
 [node name="Terrace15" type="Marker3D" parent="Shapes"]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 2, 6, 4)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -10, 6, 4)
 script = ExtResource("2")
 kind = 0
-size = Vector2(12, 16)
+size = Vector2(8, 14)
 hole = 15
 note = "along the bank"
 
@@ -76,7 +76,7 @@ note = "along the bank"
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -6, 4.5, 22)
 script = ExtResource("2")
 kind = 0
-size = Vector2(8, 20)
+size = Vector2(8, 10)
 hole = 16
 note = "over the falls"
 

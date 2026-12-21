@@ -584,7 +584,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				pk.position = Vector3(xz.x, base_y, xz.y)
 				root.add_child(pk)
 				pickups[oi] = pk
-			"plank", "barrel", "crate", "urn", "coffin", "candles", "skull", "bones", "skeleton", "crypt_niche":
+			"plank", "barrel", "crate", "urn", "coffin", "candles", "skull", "bones", "skeleton", "crypt_niche", "bridge":
 				_add_prop(o.type, walls, root, Vector3(xz.x, base_y, xz.y), o.r, params, theme, floor_phys)
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
@@ -2414,9 +2414,10 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 				flame.radial_segments = 8
 				flame.rings = 4
 				mesh_at.call(root, flame, Transform3D(Basis.IDENTITY, at + Vector3.UP * (hh + 0.018)), "torch")
-		"skull", "bones", "skeleton", "crypt_niche":
-			# Palette low-poly bone props (CryptProps, 2026-12-12): one palette
-			# mesh each, folded into the hole's palette surface by merge_static.
+		"skull", "bones", "skeleton", "crypt_niche", "bridge":
+			# Palette low-poly bone props (CryptProps, 2026-12-12) and the
+			# Blender bridge: one palette mesh each, folded into the hole's
+			# palette surface by merge_static.
 			var pm := PaletteMesher.new(hash(Vector3i((pos * 100.0).round())))
 			var at := Transform3D.IDENTITY
 			match type:
@@ -2427,6 +2428,11 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 						CryptProps.floor_bone(pm, Transform3D(Basis(Vector3.UP, deg_to_rad(b[1])), b[0]), b[2])
 				"skeleton":
 					CryptProps.sleeping_skeleton(pm, at)
+				"bridge":
+					# Made 10 x 1.5 m (tools/blender/course_props.py), stretched to fit.
+					var s := Vector3(float(params.get("width", 1.5)) / 1.5, 1.0, float(params.get("length", 10.0)) / 10.0)
+					if not pm.model(Transform3D(Basis.from_scale(s), Vector3.ZERO), "course_bridge_arch" if float(params.get("arch", 0.0)) > 0.0 else "course_bridge_flat"):
+						return
 				"crypt_niche":
 					# Faces +z at r = 0 (towards a tee south of it); solid like a wall.
 					at = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)

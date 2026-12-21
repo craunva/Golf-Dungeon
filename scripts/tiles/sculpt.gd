@@ -1191,7 +1191,20 @@ func support_mesh(layout: HoleLayout, bottom_y: float, mat: Material, only_cells
 		list.assign(index.keys())
 	else:
 		list = squares_in(only_cells)
+	# A "bridge" object (timber, legs and all) holds its deck up instead.
+	var bridges: Array[Transform2D] = []
+	for o in hole.objects:
+		if o.type == "bridge":
+			var bp: Dictionary = o.get("params", {})
+			var half := Vector2(float(bp.get("width", 1.5)) / 2 + 0.4, float(bp.get("length", 10.0)) / 2 + 0.3)
+			bridges.append(Transform2D(-deg_to_rad(float(o.r)), HoleEdit.object_xz(o)).affine_inverse().scaled(Vector2.ONE / half))
 	for c in list:
+		var on_bridge := false
+		for b in bridges:
+			var q := b * centre(c)
+			on_bridge = on_bridge or (absf(q.x) < 1.0 and absf(q.y) < 1.0)
+		if on_bridge:
+			continue
 		# Every metre along the deck's outline: on an east or west side every
 		# fourth square in z, on a north or south side every fourth in x.
 		var want := false

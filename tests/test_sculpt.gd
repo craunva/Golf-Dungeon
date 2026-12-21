@@ -619,6 +619,29 @@ func _test_dressing() -> void:
 		sup.free()
 	_check(not in_lane, "but none in the lane that runs under it")
 	_check(Sculpt.new(b.hole, 0).support_mesh(layout, -0.35, null) == null, "ground floor gets no posts")
+	# A "bridge" object (Blender timber, 2026-12-21) holds up the deck it stands
+	# under instead: no posts there, and it builds as a mesh with no collision.
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for c in deck.index:
+		lo = lo.min(Sculpt.centre(c))
+		hi = hi.max(Sculpt.centre(c))
+	var mid := (lo + hi) / 2
+	var bi := b.place_object("bridge", mid, 0.0, false)
+	b.hole.objects[bi].params.length = hi.y - lo.y + 1.0
+	b.hole.objects[bi].params.width = hi.x - lo.x + 1.0
+	_check(Sculpt.new(b.hole, 1).support_mesh(layout, -0.35, StandardMaterial3D.new()) == null, "a bridge object under the deck takes the place of its posts")
+	var node := Node3D.new()
+	root.add_child(node)
+	HoleBuilder.build(b.hole, node, null, {"merge": false})
+	var timber := node.find_children("Bridge", "MeshInstance3D", true, false)
+	var tris := 0
+	for m in timber:
+		tris += (m as MeshInstance3D).mesh.get_faces().size() / 3
+	_check(tris > 1000, "it builds the timber bridge model (%d triangles)" % tris)
+	var size := (timber[0] as MeshInstance3D).get_aabb().size if not timber.is_empty() else Vector3.ZERO
+	_check(absf(size.z - (hi.y - lo.y + 1.0)) < 0.6 and size.x > (hi.x - lo.x + 1.0), "stretched to the deck's length, its railing outside the deck's width (%s)" % size)
+	node.free()
 
 
 ## No seams where small floor meets the floor around it (Casey, 2026-12-12):

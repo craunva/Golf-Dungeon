@@ -18,6 +18,13 @@ Writes into assets/blender/, each in its own frame (Godot coordinates, front
   course_wall_low        the same run tumbled, 0.7 m.
   course_jetty           the 8 x 20 m jetty: deck boards on bearers, piles,
         the carved gate at +z and the beacon basket.
+  course_bridge_flat / _arch   the timber under a hole's bridge deck over
+        the stream (hole object "bridge"): side beams that hide the deck's
+        edge, cross beams, trestles down into the water, dry-stone
+        abutments at the ends, a railing outside the deck. The deck runs
+        along z, 10 m (-5 to 5), 1.5 m wide (HoleBuilder scales both); its
+        felt top is at y 0 (the arch's rises 0.32 m mid-span, as a sine).
+        The arch's +x railing is broken mid-span (hole 12's gap in the rail).
 Run in a live Blender (the MCP) it builds without exporting, to look at.
 
 Barrow rules (Casey, 2026-12-14): subtle, stone, earth, wood and moss tones,
@@ -176,6 +183,82 @@ def course_jetty():
     return p.finish()
 
 
+# ------------------------------------------------------------ the bridges
+
+BRIDGE_L = 10.0
+BRIDGE_DECK = 0.15   # Sculpt.DECK_THICKNESS: the felt slab on top of the timber
+
+
+def course_bridge(name, rise, broken):
+    """Timber under a 1.5 m bridge deck (see the module note). The rails a
+    ball bounces off are the hole's own; this railing stands outside them."""
+    p = Piece(name)
+    L = BRIDGE_L
+
+    def arch(z):
+        return rise * math.sin(math.pi * (z + L / 2) / L)
+
+    # Side beams: hide the deck slab's edge, top a hair over the felt.
+    for s in (-1, 1):
+        beam(p, (s * 0.8, -0.22, -L / 2), (s * 0.8, -0.22, L / 2), 0.17, 0.44, "wood_dark", 2,
+             sag=-rise, rings=11, wobble=0.004)
+    # The underside of the deck between the side beams, following the arch.
+    n = 12
+    for i in range(n):
+        z0, z1 = -L / 2 + L * i / n, -L / 2 + L * (i + 1) / n
+        y0, y1 = arch(z0) - BRIDGE_DECK - 0.02, arch(z1) - BRIDGE_DECK - 0.02
+        p.face([(-0.72, y0, z0), (-0.72, y1, z1), (0.72, y1, z1), (0.72, y0, z0)], "wood_dark", rng.choice([1, 2]), (0, -1, 0))
+    # Cross beams the side beams rest on, ends standing out for the railing.
+    needles = [-L / 2 + 0.55 + i * (L - 1.1) / 6 for i in range(7)]
+    for zc in needles:
+        y = arch(zc) - 0.5
+        beam(p, (-1.12, y, zc), (1.12, y, zc), 0.15, 0.17, "wood", 1, rings=2)
+    # Trestles: two raked legs and braces under four of the cross beams.
+    for zc in needles[1:-1]:
+        if abs(zc) < 0.5 and rise > 0:
+            continue   # the arch's middle is self-supporting
+        top = arch(zc) - 0.58
+        for s in (-1, 1):
+            beam(p, (s * 1.25, -4.0, zc), (s * 0.95, top, zc), 0.17, 0.17, "wood_dark", 2, rings=3, wobble=0.01)
+        beam(p, (-1.1, -1.25, zc), (1.1, -1.25, zc), 0.12, 0.14, "wood_dark", 2, rings=2)
+        beam(p, (-1.15, -2.3, zc), (1.0, top - 0.1, zc), 0.08, 0.1, "wood_dark", 3, rings=2)
+    # Abutments: dry-stone piers under each end, mossy.
+    for e in (-1, 1):
+        zc = e * (L / 2 - 0.3)
+        y = -2.6
+        for course, hh in enumerate((0.75, 0.7, 0.55)):
+            x = -1.25
+            while x < 1.2:
+                ln = min(rng.uniform(0.55, 0.9), 1.25 - x)
+                if ln < 0.25:
+                    break
+                block(p, (x + ln / 2, y, zc + rng.uniform(-0.04, 0.04)), (ln - 0.04, hh, 0.75), rng.choice([1, 2, 2, 3]),
+                      rough=0.06, taper=0.07, moss=(course == 2 and rng.random() < 0.6))
+                x += ln
+            y += hh
+        for s in (-1, 1):
+            rock(p, (s * 1.45, -0.7, zc + e * 0.2), 0.3, 0.35, "stone", 2)
+    # The railing: a post on each cross-beam end, a top rail between.
+    for s in (-1, 1):
+        posts = []
+        for zc in needles:
+            if broken and s > 0 and abs(zc) < 1.0:
+                continue
+            base = arch(zc) - 0.42
+            log(p, (s * 1.02, base, zc), 1.1, 0.06, 0.05, "wood_dark", 2, sides=6)
+            posts.append((zc, base + 1.1))
+        for (z0, y0), (z1, y1) in zip(posts, posts[1:]):
+            if broken and s > 0 and z0 < 0 < z1:
+                # Snapped: one stub hangs down from each side of the gap.
+                beam(p, (s * 1.02, y0 - 0.03, z0), (s * 1.06, y0 - 0.35, z0 + 0.8), 0.07, 0.08, "wood_dark", 3, rings=2)
+                beam(p, (s * 1.02, y1 - 0.03, z1), (s * 1.08, y1 - 0.55, z1 - 0.6), 0.07, 0.08, "wood_dark", 3, rings=2)
+                continue
+            beam(p, (s * 1.02, y0 - 0.03, z0), (s * 1.02, y1 - 0.03, z1), 0.07, 0.08, "wood", 1, rings=2)
+            ym = (y0 + y1) / 2 - 0.45
+            beam(p, (s * 1.02, y0 - 0.5, z0), (s * 1.02, ym, (z0 + z1) / 2), 0.05, 0.06, "wood_dark", 2, rings=2)
+    return p.finish()
+
+
 # ------------------------------------------------------------ build
 
 BUILDERS = {
@@ -187,6 +270,8 @@ BUILDERS = {
     "course_wall_b": lambda: course_wall("course_wall_b", 1.6),
     "course_wall_low": lambda: course_wall("course_wall_low", 0.7, tumbled=True),
     "course_jetty": course_jetty,
+    "course_bridge_flat": lambda: course_bridge("course_bridge_flat", 0.0, False),
+    "course_bridge_arch": lambda: course_bridge("course_bridge_arch", 0.32, True),
 }
 
 
