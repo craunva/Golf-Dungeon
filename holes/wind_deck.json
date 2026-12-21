@@ -1,0 +1,42 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 7,
+  "id": "wind-deck",
+  "name": "Open Deck",
+  "author": "Casey",
+  "theme": "dungeon",
+  "enclosure": "open_sky",
+  "par": 3,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-5,"r":0}
+  ],
+  "objects": [
+    {"type":"pillar","x":0,"y":0,"z":-3,"r":0,"params":{"offset":[1.0,0.0],"radius":0.16,"height":0.6}},
+    {"type":"wind","x":1,"y":0,"z":-2,"r":270,"params":{"size":[1.25,4.0],"offset":[-0.25,1.0]}},
+    {"type":"wind","x":1,"y":0,"z":-4,"r":90,"params":{"size":[1.25,4.0],"offset":[-0.249999955296516,-1.0]}},
+    {"type":"cup","x":1,"y":0,"z":-5,"r":0,"params":{"offset":[-1.0,0.100000381469727]}}
+  ],
+  "open_edges": [
+    {"x":0,"y":0,"z":-2,"d":"w"},
+    {"x":1,"y":0,"z":-2,"d":"e"},
+    {"x":0,"y":0,"z":-3,"d":"w"},
+    {"x":1,"y":0,"z":-3,"d":"e"},
+    {"x":0,"y":0,"z":-4,"d":"w"},
+    {"x":1,"y":0,"z":-4,"d":"e"}
+  ],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

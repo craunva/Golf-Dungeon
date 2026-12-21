@@ -89,7 +89,7 @@ func tool_at(p: Vector3, first: bool) -> bool:
 						_set_status(why)
 						return false
 				var placed := edit.place_object(brush, Vector2(p.x, p.z), rotation_deg, snap, p.y, free_y_at(p, brush))
-				if placed >= 0 and (brush in MovingPart.TYPES or brush == "patroller"):
+				if placed >= 0 and (brush in MovingPart.TYPES or brush in ["patroller", WindField.TYPE]):
 					part_index = placed
 				if placed >= 0 and brush == "pipe":
 					_pipe_pending = placed
@@ -315,7 +315,7 @@ func drop_at(world: Vector3) -> bool:
 		else:
 			var off: Vector2 = _carried.get("off", Vector2.ZERO)
 			ok = edit.move_object(_carried.index, Vector2(p.x, p.z) + off, _carried.r, snap, p.y, free_y_at(p, _carried.type))
-			if _carried.type in MovingPart.TYPES or _carried.type in ["patroller", "pipe"]:
+			if _carried.type in MovingPart.TYPES or _carried.type in ["patroller", "pipe", WindField.TYPE]:
 				part_index = _carried.index
 	_carried = {}
 	_ghost_key = ""
@@ -463,7 +463,7 @@ func current_part() -> Dictionary:
 	if part_index < 0 or part_index >= edit.hole.objects.size():
 		return {}
 	var o: Dictionary = edit.hole.objects[part_index]
-	return o if o.type in MovingPart.TYPES or o.type in ["patroller", "pipe"] else {}
+	return o if o.type in MovingPart.TYPES or o.type in ["patroller", "pipe", WindField.TYPE] else {}
 
 
 ## One line on the current moving part's settings ("" = none).
@@ -473,6 +473,11 @@ func part_summary() -> String:
 		return ""
 	if o.type == "patroller":
 		return "Patroller: track %d cm (Shorter / Longer)" % roundi(float(o.get("params", {}).get("travel", CombatRules.PATROL_TRAVEL)) * 100)
+	if o.type == WindField.TYPE:
+		var lane := WindField.lane_of(o)
+		var push := float(lane.accel)
+		var word := "breeze" if push < BallPhysics.WIND_ACCEL * 0.75 else ("gale" if push > BallPhysics.WIND_ACCEL * 1.25 else "wind")
+		return "Wind lane: %.1f m long, %.1f m wide, %s (push %.1f; Slower / Faster)" % [lane.half.y * 2.0, lane.half.x * 2.0, word, push]
 	if o.type == "pipe":
 		var pp: Dictionary = o.get("params", {})
 		return "Pipe exit: speed x%.2f, aim varies ±%d°" % [float(pp.get("speed", 1.0)), roundi(float(pp.get("spread", 0.0)))]
@@ -488,7 +493,7 @@ func part_summary() -> String:
 func adjust_part(key: String, step: float) -> bool:
 	var o := current_part()
 	if o.is_empty():
-		_set_status("Place or move a gate, sliding wall, piston or patroller first.")
+		_set_status("Place or move a gate, sliding wall, piston, patroller or wind lane first.")
 		return false
 	if o.type == "patroller":
 		# Only its track length: Shorter / Longer in half-metre steps.
@@ -496,6 +501,18 @@ func adjust_part(key: String, step: float) -> bool:
 			return false
 		var cur := float(o.get("params", {}).get("travel", CombatRules.PATROL_TRAVEL))
 		return edit.set_object_param(part_index, "travel", clampf(cur + step * CombatRules.PATROL_STEP, 0.5, 4.0))
+	if o.type == WindField.TYPE:
+		# Slower / Faster: the push. Shorter / Longer: along the wind.
+		# Narrower / Wider: across it. Half-metre steps.
+		var lane := WindField.lane_of(o)
+		if key == "period":
+			return edit.set_object_param(part_index, "strength", clampf(snappedf(float(lane.accel) - step / 0.5 * WindField.STRENGTH_STEP, 0.01), WindField.MIN_STRENGTH, WindField.MAX_STRENGTH))
+		if key == "travel" or key == "width":
+			var size := [lane.half.x * 2.0, lane.half.y * 2.0]
+			var k := 1 if key == "travel" else 0
+			size[k] = clampf(float(size[k]) + step * 0.5, WindField.MIN_SIZE, WindField.MAX_SIZE)
+			return edit.set_object_param(part_index, "size", size)
+		return false
 	if o.type == "pipe":
 		# Slower / Faster: exit speed x0.25 .. x3 in quarters. Narrower /
 		# Wider: random aim 0 .. 30 degrees either way, in 5s.

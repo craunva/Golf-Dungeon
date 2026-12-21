@@ -82,6 +82,21 @@ var _min_floor := 0.0
 ## Fresh snow (HoleData.snow) as rectangles. The roll model treats all of it
 ## as fresh: the bot plans for the slow roll and never counts on a track.
 var _snow: Array[Rect2] = []
+## Wind lanes (WindField), or null. A putt whose line crosses a lane is
+## planned with wind_shot(): the ball's bent path is rolled out and the aim
+## and speed corrected until it stops at the target. Nothing in a lane is a
+## stopping point (a ball does not stop there).
+var _wind: WindField = null
+var _wind_cache := {}
+## Roll-out on flat felt for speeds 0, ROLL_TABLE_STEP, ... (m), for turning
+## a distance error into a speed change.
+var _roll_table := PackedFloat32Array()
+const ROLL_TABLE_STEP := 0.05
+## How close (m) a planned putt through wind must stop to its target, and
+## how near the cup's middle its path must pass.
+const WIND_TOLERANCE := 0.06
+const WIND_CUP_TOLERANCE := 0.025
+const WIND_DT := 1.0 / 45.0
 ## Floor points (x, floor height, z). Index 0 is the cup.
 var waypoints: Array[Vector3] = []
 var is_centre: Array[bool] = []
@@ -166,6 +181,7 @@ func _init(h: HoleData) -> void:
 	_collect_posts()
 	_min_floor = h.min_floor_y()
 	_snow = SnowField.rects_of(h)
+	_wind = WindField.from_hole(h)
 	_build_grids()
 	# A little short of the real roll-out, so planned putts never need the
 	# very last of the power.
@@ -745,6 +761,8 @@ func shot_ok(a: Vector2, b: Vector2, to_cup: bool, relax := 0) -> bool:
 	var los := segment_clear(a, b, to_cup, relax)
 	if not los.ok:
 		return false
+	if _wind and _wind.crosses(a, b):
+		return not wind_shot(a, b, to_cup, relax).is_empty()
 	var extra := CUP_OVERSHOOT if to_cup else 0.0
 	var d := a.distance_to(b) + extra
 	if not los.slope and not crosses_snow(a, b):
@@ -758,6 +776,155 @@ func shot_ok(a: Vector2, b: Vector2, to_cup: bool, relax := 0) -> bool:
 		var soft := _stop_distance(a, dir, 0.3)
 		return soft >= 0.0 and soft <= d + DOWNHILL_SLACK
 	return true
+
+
+# --- Wind ------------------------------------------------------------------------
+
+## Roll-out on flat felt at `speed` and the speed that rolls `d`, from a table.
+func _table_roll(speed: float) -> float:
+	if _roll_table.is_empty():
+		var n := ceili(BallPhysics.MAX_PUTT_SPEED / ROLL_TABLE_STEP) + 1
+		_roll_table.resize(n)
+		for i in n:
+			_roll_table[i] = _stop_distance(Vector2.ZERO, Vector2(0, -1), i * ROLL_TABLE_STEP, true)
+	var x := clampf(speed / ROLL_TABLE_STEP, 0.0, _roll_table.size() - 1.0)
+	var i0 := mini(int(x), _roll_table.size() - 2)
+	return lerpf(_roll_table[i0], _roll_table[i0 + 1], x - i0)
+
+
+func _table_speed(d: float) -> float:
+	_table_roll(0.0)
+	var lo := 0
+	var hi := _roll_table.size() - 1
+	if d >= _roll_table[hi]:
+		return hi * ROLL_TABLE_STEP
+	while hi - lo > 1:
+		var mid := (lo + hi) / 2
+		if _roll_table[mid] < d:
+			lo = mid
+		else:
+			hi = mid
+	var span := _roll_table[hi] - _roll_table[lo]
+	return (lo + (0.0 if span <= 0.0 else (d - _roll_table[lo]) / span)) * ROLL_TABLE_STEP
+
+
+## A ball putted from a along dir at v0 on level felt, pushed by the wind
+## lanes it passes through (the same sums as GolfBall, in two dimensions).
+## Returns {ok, p: where it stops, speed}. With `cup` set, it ends as the
+## ball passes the cup: p is then the nearest it came and speed how fast.
+## With `check` >= 0 the path must be clear (relax as in segment_clear) and
+## on level floor: ok is false where it touches something, falls or meets a
+## slope. Without, only the sums (for finding the aim).
+func _wind_roll(a: Vector2, dir: Vector2, v0: float, cup_at := Vector2.INF, check := -1) -> Dictionary:
+	var p := a
+	var vel := dir * v0
+	var slow := 0.0
+	var s := 0.0
+	var h0 := floor_fast(a) if check >= 0 else 0.0
+	var to_cup := cup_at != Vector2.INF
+	var best := INF
+	for i in 1200:
+		var push := _wind.accel2(p)
+		vel += push * WIND_DT
+		var speed := vel.length()
+		if speed > 0.0:
+			var decel := BallPhysics.felt_decel(speed)
+			if push.length() <= BallPhysics.SLOW_DECEL:
+				decel = GolfBall.slow_decel(decel, speed)
+			var left := maxf(0.0, speed - decel * WIND_DT)
+			vel *= left / speed
+			speed = left
+		var step := vel * WIND_DT
+		if to_cup:
+			# Nearest approach within this step.
+			var rel := cup_at - p
+			var t := 0.0 if step.length_squared() < 1e-12 else clampf(rel.dot(step) / step.length_squared(), 0.0, 1.0)
+			var near := p + step * t
+			if near.distance_to(cup_at) < best:
+				best = near.distance_to(cup_at)
+			if t < 1.0 and rel.dot(vel) <= 0.0 and i > 0:
+				return {"ok": true, "p": near, "speed": speed, "passed": true}
+		p += step
+		s += step.length()
+		if check >= 0:
+			if check == 2 and s < START_RELAX:
+				pass
+			else:
+				var near_cup := to_cup and p.distance_to(cup_at) < CUP_KEEP_OUT + 0.01
+				var m := START_MARGIN if check == 2 or (check == 1 and s < START_RELAX) else (PLAN_MARGIN if check == 0 else MARGIN)
+				if not clear_fast(p, m, near_cup):
+					return {"ok": false, "p": p, "speed": speed}
+				var fh := floor_fast(p)
+				if is_nan(fh) or absf(fh - h0) > 0.002:
+					return {"ok": false, "p": p, "speed": speed}
+		if speed < GolfBall.REST_SPEED:
+			slow += WIND_DT
+			if slow >= GolfBall.REST_TIME:
+				return {"ok": true, "p": p, "speed": 0.0, "passed": false}
+		else:
+			slow = 0.0
+	return {"ok": false, "p": p, "speed": vel.length()}
+
+
+## The putt from a that ends at b through the wind: {dir: Vector2, speed},
+## or {} if there is none (too far, something in the bent path, a slope on
+## the way: the wind sums are for level felt only).
+func wind_shot(a: Vector2, b: Vector2, to_cup: bool, relax := 0) -> Dictionary:
+	var key := [a, b, to_cup, relax]
+	if _wind_cache.has(key):
+		return _wind_cache[key]
+	var res := _wind_shot(a, b, to_cup, relax)
+	_wind_cache[key] = res
+	return res
+
+
+func _wind_shot(a: Vector2, b: Vector2, to_cup: bool, relax: int) -> Dictionary:
+	var line := b - a
+	if line.length() < 0.05:
+		return {}
+	var cup_at := b if to_cup else Vector2.INF
+	# Where the ball should stop: at b, or (for the cup) as if it rolled a
+	# little past, so it arrives with some pace.
+	var aim := b
+	var roll := line.length() + (CUP_OVERSHOOT if to_cup else 0.0)
+	var top := _table_roll(MAX_SPEED)
+	for it in 7:
+		if roll > top * 1.6:
+			return {}
+		var speed := _table_speed(roll)
+		if speed >= MAX_SPEED and it > 0 and roll > top * 1.3:
+			return {}
+		speed = minf(speed, MAX_SPEED)
+		var dir := (aim - a).normalized()
+		var end := _wind_roll(a, dir, speed, cup_at)
+		var across := 0.0
+		var along := 0.0
+		var side := Vector2(-dir.y, dir.x)
+		if to_cup:
+			if end.get("passed", false):
+				across = ((end.p as Vector2) - b).dot(side)
+				along = _table_roll(float(end.speed)) - CUP_OVERSHOOT
+			else:
+				# Stopped (or was carried off) before the cup.
+				across = ((end.p as Vector2) - b).dot(side)
+				along = ((end.p as Vector2) - b).dot(dir) - CUP_OVERSHOOT
+		else:
+			if not end.ok:
+				along = -0.5   # still moving after the time limit: carried round; try harder
+			else:
+				across = ((end.p as Vector2) - b).dot(side)
+				along = ((end.p as Vector2) - b).dot(dir)
+		var good := absf(across) <= (WIND_CUP_TOLERANCE if to_cup else WIND_TOLERANCE) \
+				and (absf(along) <= WIND_TOLERANCE * 2.0 if not to_cup else (along > -CUP_OVERSHOOT * 0.6 and along < 0.35))
+		if good and (not to_cup or end.get("passed", false)):
+			# The sums work: now the same putt with the path checked.
+			var checked := _wind_roll(a, dir, speed, cup_at, relax)
+			if not checked.ok:
+				return {}
+			return {"dir": dir, "speed": speed}
+		aim -= side * across
+		roll = maxf(0.2, roll - along)
+	return {}
 
 
 # --- Graph -----------------------------------------------------------------------
@@ -1062,6 +1229,8 @@ func _stop_spot(p: Vector2) -> bool:
 		var centre := Vector2(hole.tiles[t].x, hole.tiles[t].z) * TileCatalog.CELL
 		if p.distance_to(centre) < 0.05:
 			return true
+	if _wind and _wind.in_lane(p, 0.1):
+		return false   # the wind would carry it on
 	return not is_nan(floor_y(p)) and not _on_slope(p) and jumper_at(p).is_empty()
 
 
@@ -1195,6 +1364,10 @@ func _best_target(p: Vector3, relax: int, need_speed := false) -> Dictionary:
 		var b := Vector2(waypoints[j].x, waypoints[j].z)
 		if not shot_ok(a, b, _is_target_hole(j), relax):
 			continue
+		if _wind and _wind.crosses(a, b):
+			# Through wind: the aim is off the straight line, and so is the speed.
+			var ws := wind_shot(a, b, _is_target_hole(j), relax)
+			return {"j": j, "shots": c[0], "speed": ws.speed, "dir": ws.dir}
 		var speed := 0.0
 		if need_speed:
 			speed = speed_for(a, b, CUP_OVERSHOOT if _is_target_hole(j) else 0.0)
@@ -1241,7 +1414,7 @@ func next_shot(p: Vector3) -> Dictionary:
 		var nd := (tb - a).normalized()
 		return {"dir": Vector3(nd.x, 0, nd.y), "speed": _flat_speed(a.distance_to(tb)), "target": waypoints[near], "shots_left": shots_to_cup[near] + 1}
 	var t: Vector3 = waypoints[best.j]
-	var dir := (Vector2(t.x, t.z) - a).normalized()
+	var dir: Vector2 = best.get("dir", (Vector2(t.x, t.z) - a).normalized())
 	return {"dir": Vector3(dir.x, 0, dir.y), "speed": best.speed, "target": t, "shots_left": best.shots}
 
 
