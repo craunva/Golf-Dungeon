@@ -52,7 +52,7 @@ const GUARDS := [
 	[CombatRules.SHIELD, Vector2(23.4, 29.4), 1, 2],
 	# Above the slope, by the tee (Casey 2026-12-21): turned 45 degrees so a
 	# putt at him from the tee glances off down the slope into zone 1.
-	[CombatRules.SHIELD, Vector2(34.0, 32.0), 1, 0, 225],
+	[CombatRules.SHIELD, Vector2(35.0, 32.0), 1, 0, 225],
 	[CombatRules.CASTER, Vector2(44.6, 26.6), 2, 0],
 	[CombatRules.CASTER, Vector2(48.8, 35.4), 2, 0],
 	[CombatRules.CASTER, Vector2(49.4, 25.4), 2, 2],
