@@ -82,7 +82,27 @@ static func is_looked_at(at: Vector3, eyes: Transform3D) -> bool:
 ## Each frame: put the card by the hand and fade it toward shown or hidden.
 ## `hidden` forces it away (the menu is open).
 func follow(hand: Transform3D, eyes: Transform3D, delta: float, hidden := false) -> void:
-	global_transform = wrist_transform(hand, eyes)
+	follow_hands([hand], eyes, delta, hidden)
+
+
+## Which of `hands` the card is by (index), for tests.
+var hand_index := 0
+
+
+## The card by whichever hand is raised and looked at (Casey, 2026-12-21:
+## also at the club's grip when you hold the putter up). It stays on the
+## hand it is showing by while that one is still looked at.
+func follow_hands(hands: Array, eyes: Transform3D, delta: float, hidden := false) -> void:
+	var pick := hand_index if hand_index < hands.size() else 0
+	if not is_looked_at(wrist_transform(hands[pick], eyes).origin, eyes):
+		for i in hands.size():
+			if is_looked_at(wrist_transform(hands[i], eyes).origin, eyes):
+				pick = i
+				break
+	if pick != hand_index and shown > 0.0:
+		pick = hand_index if hand_index < hands.size() else pick   # fade out where it is first
+	hand_index = pick
+	global_transform = wrist_transform(hands[pick], eyes)
 	var seen := not hidden and is_looked_at(global_position, eyes)
 	_looked = _looked + delta if seen else 0.0
 	var want := 1.0 if seen and (_looked >= SHOW_DELAY or shown > 0.0) else 0.0

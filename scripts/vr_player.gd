@@ -595,7 +595,9 @@ func _process(delta: float) -> void:
 	_level_head()
 	_update_vignette(delta)
 	var off_hand := left if putter_hand == right else right
-	wrist.follow(off_hand.global_transform, camera.global_transform, delta, menu_open)
+	# The card by the raised off hand, or by the putter's grip when the
+	# club is held up (Casey, 2026-12-21).
+	wrist.follow_hands([off_hand.global_transform, putter_hand.global_transform], camera.global_transform, delta, menu_open)
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast.visible = _toast_time > 0.0

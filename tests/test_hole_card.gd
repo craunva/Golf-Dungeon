@@ -139,6 +139,14 @@ func _test_vr() -> void:
 	for i in 30:
 		w.follow(hand, look, 1.0 / 60.0, true)
 	_check(not w.visible, "the menu open hides it")
+	# The putter hand raised and looked at instead (the club held up).
+	var low := Transform3D(Basis(), eyes.origin + Vector3(-0.2, -0.8, -0.2))
+	for i in 40:
+		w.follow_hands([low, hand], look, 1.0 / 60.0)
+	_check(w.hand_index == 1 and w.visible and w.shown == 1.0, "holding the club up by the eyes shows it at the grip")
+	for i in 40:
+		w.follow_hands([low, low], look, 1.0 / 60.0)
+	_check(not w.visible, "both hands down: hidden")
 	_check(w.panel.body.collision_layer == 0, "the pointer passes through it")
 	var run := RunState.new()
 	run.setup("normal", [{"id": 1, "name": "You"}], 1, 2)
