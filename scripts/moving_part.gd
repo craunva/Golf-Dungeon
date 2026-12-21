@@ -158,6 +158,9 @@ func _wake_balls(next: Transform3D) -> void:
 # --- Looks (cozy crypt) -----------------------------------------------------------
 
 func _build(theme: HoleTheme) -> void:
+	if theme.tile_kit:
+		_build_kit(theme)
+		return
 	var stone := theme.material("stone_dark")
 	var iron := StandardMaterial3D.new()
 	iron.albedo_color = Color("#2B2A30")
@@ -192,6 +195,27 @@ func _build(theme: HoleTheme) -> void:
 			_box(size, Vector3(0, size.y / 2, 0), stone)
 			# Brass face plate on the pushing side (local -Z).
 			_box(Vector3(size.x * 0.85, size.y * 0.7, 0.012), Vector3(0, size.y / 2, -size.z / 2 - 0.006), brass)
+
+
+## The same parts in the tile kit's stone, wood and iron (TileKit). Same
+## collision boxes; each fills its box, so the ball meets what it sees.
+func _build_kit(theme: HoleTheme) -> void:
+	TileKit.use(theme)
+	if kind == "gate":
+		var w := float(params.get("width", 1.6))
+		var gh := float(params.get("height", GATE_HEIGHT))
+		_collision(Vector3(w, gh, GATE_THICK), Vector3(0, gh / 2, 0))
+		add_child(TileKit.portcullis(w, gh, GATE_THICK))
+		return
+	var sz: Array = params.get("size", [0.6, 0.15, 0.2])
+	var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))
+	_collision(size, Vector3(0, size.y / 2, 0))
+	add_child(TileKit.block(size, Transform3D.IDENTITY))
+	if kind == "sliding_wall":
+		_box(Vector3(size.x * 0.7, 0.006, 0.03), Vector3(0, size.y + 0.001, 0), theme.material("accent"))
+	else:
+		# Brass face plate on the pushing side (local -Z).
+		_box(Vector3(size.x * 0.85, size.y * 0.7, 0.012), Vector3(0, size.y / 2, -size.z / 2 - 0.006), theme.material("gold"))
 
 
 ## One mesh per material for all the boxes (a portcullis was 30 draw calls).

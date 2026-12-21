@@ -13,8 +13,10 @@ var _mats := {}
 var textures := {}
 var texture_scale := 0.6
 ## Rails, posts, floor edges, pits and tee in Blender stonework (TileKit)
-## instead of grey-box boxes. Looks only. On trial in "dungeon_tiles" (2026-12-21).
+## instead of grey-box boxes. Looks only. Casey approved the look 2026-12-21.
 var tile_kit := false
+## For tools and tests: every theme in the old grey-box boxes, to compare.
+static var grey_box := false
 
 ## Project setting for the key light's shadow splits. 4 on PC; project.godot
 ## overrides it to 2 for Android (Quest) with `.android`, because 4 splits
@@ -30,11 +32,6 @@ static func get_theme(theme_id: String) -> HoleTheme:
 			return _painted_style()
 		"dungeon_diorama":
 			return _diorama_style()
-		"dungeon_tiles":
-			var t := _dungeon()
-			t.id = theme_id
-			t.tile_kit = true
-			return t
 		"deep":
 			return _deep()
 		"yule":
@@ -59,6 +56,7 @@ static func _palette_style() -> HoleTheme:
 static func _diorama_style() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "dungeon_diorama"
+	t.tile_kit = false   # (the style tests keep their own flat or painted boxes)
 	t.palette.merge({
 		"felt": Color("#6DAE48"),
 		"stone_light": Color("#C4B49A"),
@@ -74,6 +72,7 @@ static func _diorama_style() -> HoleTheme:
 static func _painted_style() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "dungeon_painted"
+	t.tile_kit = false
 	t.palette.merge({
 		"felt": Color("#55813A"),
 		"stone_light": Color("#B0A493"),
@@ -91,6 +90,7 @@ static func _painted_style() -> HoleTheme:
 static func _dungeon() -> HoleTheme:
 	var t := HoleTheme.new()
 	t.id = "dungeon"
+	t.tile_kit = not grey_box
 	# Palette low-poly colours (Casey picked art style A, 2026-12-11), matched
 	# to the swatches of the generated barrow (tools/make_barrow.gd).
 	t.palette = {
@@ -156,6 +156,7 @@ static func _deep() -> HoleTheme:
 static func _yule() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "yule"
+	t.tile_kit = false   # its own timber rails and candy-cane posts
 	t.palette.merge({
 		"felt": Color("#4C8A46"),
 		"stone_light": Color("#AEB6C2"),
@@ -233,6 +234,33 @@ func rail_material(shade := 0) -> Material:
 	if not _mats.has("rail"):
 		_mats["rail"] = _snow_topped(palette.timber, false)
 	return _mats["rail"]
+
+
+## The tile kit's material: the shared palette swatches, or for a theme with
+## other colours a copy whose stone, wood and metal columns are the theme's
+## (each keeps its four tones).
+func kit_material() -> Material:
+	var base: StandardMaterial3D = load(PaletteMesher.MAT_PATH)
+	if id != "deep":
+		return base
+	if not _mats.has("kit"):
+		var img := base.albedo_texture.get_image()
+		if img.is_compressed():
+			img.decompress()
+		img.convert(Image.FORMAT_RGBA8)
+		var tones := img.get_height() / 4
+		var wide := img.get_width() / PaletteMesher.KEYS.size()
+		for pair in [["stone", "stone_light"], ["wood", "wood"], ["wood_dark", "wood_dark"], ["iron", "iron"], ["clay", "clay"], ["gold", "gold"], ["moss", "felt"], ["flame", "torch"]]:
+			var x := PaletteMesher.KEYS.find(pair[0]) * wide
+			var mid := img.get_pixel(x + wide / 2, tones + tones / 2)
+			for t in 4:
+				var was := img.get_pixel(x + wide / 2, t * tones + tones / 2)
+				var c: Color = palette[pair[1]]
+				img.fill_rect(Rect2i(x, t * tones, wide, tones), Color(minf(1.0, c.r * was.r / maxf(mid.r, 0.01)), minf(1.0, c.g * was.g / maxf(mid.g, 0.01)), minf(1.0, c.b * was.b / maxf(mid.b, 0.01))))
+		var m: StandardMaterial3D = base.duplicate()
+		m.albedo_texture = ImageTexture.create_from_image(img)
+		_mats["kit"] = m
+	return _mats["kit"]
 
 
 ## The sides and underside of the floor slabs: with the tile kit they only
@@ -575,6 +603,15 @@ func make_torch(with_light: bool) -> Node3D:
 		return _make_lamp(with_light)
 	var root := Node3D.new()
 	root.name = "Torch"
+	if tile_kit:
+		TileKit.use(self)
+		var model := TileKit.scaled("tile_torch", Vector3.ONE, Transform3D.IDENTITY)
+		model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # the flame is the light
+		root.add_child(model)
+		root.add_child(TileKit.shadow_box(Vector3(0.12, 0.78, 0.12), Transform3D(Basis.IDENTITY, Vector3(0, 0.37, 0))))
+		if with_light:
+			root.add_child(_torch_light())
+		return root
 	var post := MeshInstance3D.new()
 	var pm := BoxMesh.new()
 	pm.size = Vector3(0.14, 0.7, 0.14)
@@ -605,14 +642,18 @@ func make_torch(with_light: bool) -> Node3D:
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # it is the light
 	root.add_child(flame)
 	if with_light:
-		var light := OmniLight3D.new()
-		light.light_color = palette.torch
-		light.light_energy = 2.2
-		light.omni_range = 5.0
-		light.omni_attenuation = 1.4
-		light.position = Vector3(0, 0.95, 0)
-		root.add_child(light)
+		root.add_child(_torch_light())
 	return root
+
+
+func _torch_light() -> OmniLight3D:
+	var light := OmniLight3D.new()
+	light.light_color = palette.torch
+	light.light_energy = 2.2
+	light.omni_range = 5.0
+	light.omni_attenuation = 1.4
+	light.position = Vector3(0, 0.95, 0)
+	return light
 
 
 ## The winter village's corner lamp, where the dungeon has a wall torch: a

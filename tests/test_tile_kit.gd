@@ -1,5 +1,6 @@
 extends SceneTree
-## The tile kit's stonework (TileKit, themes with `tile_kit`) is looks only:
+## The tile kit's stonework (TileKit) is looks only: the same collision as
+## the grey-box build.
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_tile_kit.gd
 ## A content suite (run_tests.ps1 -Content, or by name). One check per kind of
 ## thing, not per piece.
@@ -20,14 +21,14 @@ func _check(ok: bool, what: String) -> void:
 func _run() -> void:
 	var world := Node3D.new()
 	root.add_child(world)
-	for path in ["res://holes/tile_showroom.json", "res://holes/new_tiles_showroom.json", "res://holes/sculpt_sampler.json", "res://holes/curve_sampler.json"]:
+	for path in ["res://holes/tile_showroom.json", "res://holes/new_tiles_showroom.json", "res://holes/sculpt_sampler.json", "res://holes/curve_sampler.json", "res://holes/crypt_sampler.json", "res://holes/moving_sampler.json", "res://holes/pipe_sampler.json", "res://holes/dungeon/c1_16_valkyrie_leap.json"]:
 		var solid := []
 		var ms := []
-		for id in ["dungeon", "dungeon_tiles"]:
+		for old in [true, false]:
 			var h := HoleData.load_json(path)
-			h.theme = id
+			HoleTheme.grey_box = old
 			var t0 := Time.get_ticks_usec()
-			var built := HoleBuilder.build(h, world, HoleTheme.get_theme(id))
+			var built := HoleBuilder.build(h, world, HoleTheme.get_theme("dungeon"))
 			ms.append((Time.get_ticks_usec() - t0) / 1000.0)
 			solid.append(_collision(built.root))
 			built.root.free()
