@@ -50,6 +50,9 @@ const GUARDS := [
 	[CombatRules.SHIELD, Vector2(27.2, 30.4), 1, 0],
 	[CombatRules.SHIELD, Vector2(27.4, 37.0), 1, 0],
 	[CombatRules.SHIELD, Vector2(23.4, 29.4), 1, 2],
+	# Above the slope, by the tee (Casey 2026-12-21): turned 45 degrees so a
+	# putt at him from the tee glances off down the slope into zone 1.
+	[CombatRules.SHIELD, Vector2(34.0, 32.0), 1, 0, 225],
 	[CombatRules.CASTER, Vector2(44.6, 26.6), 2, 0],
 	[CombatRules.CASTER, Vector2(48.8, 35.4), 2, 0],
 	[CombatRules.CASTER, Vector2(49.4, 25.4), 2, 2],
@@ -64,7 +67,7 @@ const STONES := [Vector2(44.6, 29.0), Vector2(48.2, 27.6), Vector2(47.4, 36.6)]
 # The old wall between zones 3 and 2 stands in course cells (21, 15-16),
 # left out of the field so rails go round it; the course draws its stones
 # (BossChamber `ruins`). A gap either side of it.
-const RINGS := [Vector2(34.4, 31.0), Vector2(39.8, 31.2), Vector2(36.6, 29.4)]
+const RINGS := [Vector2(35.0, 30.2), Vector2(39.8, 31.2), Vector2(36.6, 29.4)]
 ## The jetty model's beacon basket (course_jetty, jetty marker at (36, 2.75,
 ## 52) turned 180): the fire goes in it.
 const BEACON := Vector3(32.6, 2.75, 59.5)
@@ -122,7 +125,8 @@ static func make() -> HoleData:
 	for g in GUARDS:
 		var st := int(g[2])
 		var look: Vector2 = TEE if st == 1 else (STEPS[0] if st == 2 else STEPS[1])
-		var e := CombatRules.enemy_object({"kind": g[0], "pos": at(g[1], step_at(g[1])), "r": face(g[1], look)})
+		var r: int = g[4] if g.size() > 4 else face(g[1], look)
+		var e := CombatRules.enemy_object({"kind": g[0], "pos": at(g[1], step_at(g[1])), "r": r})
 		e.params["stage"] = st
 		if int(g[3]) > 0:
 			e.params["min_players"] = g[3]
@@ -214,6 +218,23 @@ func _shots(out: String) -> void:
 	await _shot(out + "slope.png", Vector3(36, 3.9, 25.5), Vector3(28, 2.6, 33), 64)
 	await _shot(out + "slope_side.png", Vector3(31, 3.3, 22.6), Vector3(31, 2.7, 33), 60)
 	await _shot(out + "guards1.png", Vector3(33.5, 5.2, 28), Vector3(25.5, 2.5, 33), 60)
+	# Phase 1 as you see it in play: only its guards (no co-op extra) and its flag.
+	for c in (built.enemies as Dictionary).values():
+		var cp := Vector2((c as Cutout).global_position.x, (c as Cutout).global_position.z)
+		var p1 := false
+		for g in GUARDS:
+			p1 = p1 or (int(g[2]) == 1 and int(g[3]) == 0 and cp.distance_to(g[1]) < 0.3)
+		(c as Cutout).set_dormant(not p1)
+	for i in (built.flags as Array).size():
+		(built.flags[i] as Node3D).visible = i == 0
+	await _wait(0.5)
+	await _shot(out + "tee_phase1.png", t + Vector3(0.3, 1.6, -2.4), Vector3(31, 3.0, 34), 72)
+	await _shot(out + "top_phase1.png", Vector3(30, 14, 22), Vector3(30, 2.5, 33), 60)
+	for c in (built.enemies as Dictionary).values():
+		(c as Cutout).set_dormant(false)
+	for f in built.flags:
+		(f as Node3D).visible = true
+	await _wait(0.5)
 	await _shot(out + "phase3.png", Vector3(36, 4.8, 28), Vector3(36, 4.0, 38), 60)
 	await _shot(out + "side.png", Vector3(12, 14, 12), Vector3(36, 2, 34), 60)
 	await _shot(out + "jetty.png", Vector3(40, 5.0, 40), Vector3(35, 3.0, 52), 64)

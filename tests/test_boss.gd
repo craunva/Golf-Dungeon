@@ -36,6 +36,7 @@ func _run() -> void:
 	_test_hole18()
 	await _test_king()
 	await _test_live()
+	await _test_slope_guard()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -230,8 +231,8 @@ func _test_hole18() -> void:
 	_check(h.clear == "boss" and plan.warnings.is_empty() and (plan.cups as Dictionary).size() == 3
 			and HoleValidator.check(h, false).ok, "hole 18 is a valid boss hole with its rune cups and the jetty cup (%s)" % [plan.warnings])
 	# Casey's sketch (2026-12-18): smaller than the first 34 x 26 m field.
-	_check(size.x <= 32 and size.y <= 20 and size.x * size.y >= 400 and per_stage[1] == 3 and per_stage[2] == 3 and per_stage[3] == 3,
-			"on a %d x %d m field with three guards a phase (one co-op extra in 1 and 2) %s" % [size.x, size.y, per_stage])
+	_check(size.x <= 32 and size.y <= 20 and size.x * size.y >= 400 and per_stage[1] == 4 and per_stage[2] == 3 and per_stage[3] == 3,
+			"on a %d x %d m field with three guards a phase, four in phase 1 (one co-op extra in 1 and 2) %s" % [size.x, size.y, per_stage])
 	# Casey (2026-12-18): a phase 1 guard hovered over the slope. Every guard,
 	# cup, step and prop stands on flat floor at its own height.
 	var lay := HoleLayout.new(h)
@@ -306,6 +307,55 @@ func _test_king() -> void:
 	k.queue_free()
 
 
+## Which of the boss hole's flags show, by cup.
+func _shown_flags(cp: CombatPlay) -> Array:
+	var out := []
+	for i in cp.boss_flags.size():
+		if (cp.boss_flags[i] as Node3D).visible:
+			out.append(i)
+	return out if cp.boss_flags.size() >= 3 else ["no flags"]
+
+
+## Casey (2026-12-21): a phase 1 shield stands above the slope by the tee,
+## turned so a putt at him from the tee glances down the slope into zone 1.
+func _test_slope_guard() -> void:
+	var h := HoleData.load_json("res://holes/dungeon/c1_18_golfhalla.json")
+	var game: Node = load("res://main.tscn").instantiate()
+	game.hole_data = h
+	root.add_child(game)
+	current_scene = game
+	for i in 6:
+		await physics_frame
+	var cp: CombatPlay = game.combat
+	var b := cp.rules as BossFight
+	var guard := {}
+	for e in b.enemies:
+		if b.is_live(e) and e.kind == CombatRules.SHIELD and absf(e.pos.y - h.tee.y) < 0.05:
+			guard = e
+	_check(not guard.is_empty(), "a phase 1 shield stands up top by the tee, level with it")
+	if guard.is_empty():
+		game.queue_free()
+		return
+	var to: Vector3 = guard.pos - h.tee
+	to.y = 0
+	game.take_putt(to.normalized(), BallPhysics.speed_for_distance(to.length() + 6.0))
+	var rested := [false]
+	game.ball.came_to_rest.connect(func(): rested[0] = true)
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 20000 and not rested[0]:
+		await physics_frame
+	var p: Vector3 = game.ball.global_position
+	var down := false
+	for e in (cp.rules as BossFight).enemies:
+		if e.id == guard.id:
+			down = not e.alive
+	# Zone 1 is the low floor west of the slope (hole x < 9.5, a step down).
+	_check(down and p.x < 9.5 and p.y < h.tee.y - 0.3,
+			"a putt at him from the tee knocks him over and glances down the slope into zone 1 (rests at %.1f, %.1f, %.2f m down)" % [p.x, p.z, h.tee.y - p.y])
+	game.queue_free()
+	await process_frame
+
+
 func _test_live() -> void:
 	var game: Node = load("res://main.tscn").instantiate()
 	game.hole_data = HoleData.load_json("res://holes/boss_test.json")
@@ -326,6 +376,7 @@ func _test_live() -> void:
 		elif c.is_dormant():
 			hidden += 1
 	_check(live == 2 and hidden == 7, "other phases' guards and the co-op extra are put away (%d live, %d away)" % [live, hidden])
+	_check(_shown_flags(cp) == [0], "only phase 1's flag shows (Casey: the other flags made the fight hard to read) %s" % [_shown_flags(cp)])
 	var zone: Node3D = null
 	for z in cp._marks_root.get_children():
 		if int(z.get_meta("cells", 0)) > 0:
@@ -390,5 +441,6 @@ func _test_live() -> void:
 			caster_up = true
 	_check(caster_up and game.ball.cups.is_empty() and game.can_putt(), "phase 2's guards stand and its cup is sealed")
 	_check(king.cracks == 1, "his crown has one crack")
+	_check(_shown_flags(cp) == [1], "and only phase 2's flag shows now %s" % [_shown_flags(cp)])
 	game.queue_free()
 	await process_frame

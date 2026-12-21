@@ -183,6 +183,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var sensor: Area3D = null
 	var sensors: Array[Area3D] = []
 	var cups: Array[Vector3] = []
+	var flags: Array[Node3D] = []
 	for cup_pos in _cup_spots(data, layout):
 		if not inc.call(cell_of.call(Vector2(cup_pos.x, cup_pos.z))):
 			continue
@@ -202,6 +203,15 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			continue
 		var s := _build_cup(root, cup_pos, theme, floor_phys, data.tee)
 		sensors.append(s)
+		if data.clear == "boss":
+			# A boss hole shows only the flag of the phase under way (Casey
+			# 2026-12-21: the other phases' flags made the fight hard to
+			# read): its flag stays its own node, merged in itself, so
+			# CombatPlay can hide it.
+			var fl := root.get_child(root.get_child_count() - 1) as Node3D
+			fl.set_meta("no_merge", true)
+			merge_static(fl)
+			flags.append(fl)
 		if sensor == null:
 			sensor = s
 	# Sealed holes (clear "sealed"): a rune seal lies over each cup until every
@@ -588,7 +598,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"snow": snow, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "seals": seals, "boss": boss, "held_gates": held, "beacons": beacons}
+	return {"snow": snow, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
