@@ -23,12 +23,12 @@ from mathutils.bvhtree import BVHTree
 
 KEYS = ["earth", "stone", "flag", "wood", "wood_dark", "moss", "iron", "gold", "clay", "bone", "cloth",
         "rune", "root", "fur", "paint_red", "paint_cream", "paint_blue", "paint_black", "wax", "sack", "stem", "leaf",
-        "dark", "flame", "flame_core", "ember", "glow_green", "glow_purple", "rune_glow", "cap_glow"]
+        "dark", "flame", "flame_core", "ember", "glow_green", "glow_purple", "rune_glow", "cap_glow", "snow", "pine"]
 EMISSIVE = ["flame", "flame_core", "ember", "glow_green", "glow_purple", "rune_glow", "cap_glow"]
 REGION = {
     "earth": 0, "stone": 1, "flag": 2, "wood": 3, "wood_dark": 4, "moss": 5, "iron": 6, "gold": 7,
     "clay": 8, "bone": 9, "cloth": 10, "rune": 11, "root": 4, "fur": 14, "paint_red": 13, "paint_cream": 13,
-    "paint_blue": 13, "paint_black": 13, "wax": 9, "sack": 13, "stem": 9, "leaf": 5, "dark": 4,
+    "paint_blue": 13, "paint_black": 13, "wax": 9, "sack": 13, "stem": 9, "leaf": 5, "dark": 4, "snow": 13, "pine": 5,
 }
 TEX_M = 1.6
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))

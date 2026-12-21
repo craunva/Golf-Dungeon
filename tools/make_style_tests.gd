@@ -79,6 +79,9 @@ const COLS := {
 	# Emissive.
 	"flame": "#ff8a2a", "flame_core": "#ffe08a", "ember": "#ff4a12", "glow_green": "#9cff5a",
 	"glow_purple": "#c070ff", "rune_glow": "#8dff7a", "cap_glow": "#b8ff7a",
+	# The Longest Night (2026-12-20): lying snow and dark pine. Added to
+	# palette.png by hand in columns 30 and 31; keep them last.
+	"snow": "#e9eef4", "pine": "#2e5a41",
 }
 const EMISSIVE := ["flame", "flame_core", "ember", "glow_green", "glow_purple", "rune_glow", "cap_glow"]
 ## B: key -> [region 0-15, tint]. Regions: 0 earth, 1 stone, 2 flagstone,
@@ -93,6 +96,7 @@ const REGION := {
 	"stem": [9, "#f0ead8"], "leaf": [5, "#b0c890"], "dark": [4, "#202020"],
 	"flame": [12, "#ffffff"], "flame_core": [12, "#fff0c0"], "ember": [12, "#ff8060"], "glow_green": [15, "#a8ff70"],
 	"glow_purple": [15, "#d090ff"], "rune_glow": [15, "#90ff80"], "cap_glow": [15, "#c8ff90"],
+	"snow": [13, "#f4f6fa"], "pine": [5, "#7aa890"],
 }
 ## Metres per texture repeat on props (B), per region; default 1.0.
 const REGION_M := {0: TEX_M, 1: 1.2, 2: 1.6, 3: 1.4, 4: 1.4, 6: 0.8, 7: 0.6, 8: 0.9, 10: 1.5, 11: 1.6, 12: 0.5, 14: 1.0}

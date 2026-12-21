@@ -19,13 +19,13 @@ const GLOW_PATH := "res://assets/style_test/glow_mat.tres"
 
 const KEYS := ["earth", "stone", "flag", "wood", "wood_dark", "moss", "iron", "gold", "clay", "bone", "cloth",
 		"rune", "root", "fur", "paint_red", "paint_cream", "paint_blue", "paint_black", "wax", "sack", "stem", "leaf",
-		"dark", "flame", "flame_core", "ember", "glow_green", "glow_purple", "rune_glow", "cap_glow"]
+		"dark", "flame", "flame_core", "ember", "glow_green", "glow_purple", "rune_glow", "cap_glow", "snow", "pine"]
 const EMISSIVE := ["flame", "flame_core", "ember", "glow_green", "glow_purple", "rune_glow", "cap_glow"]
 ## Painted atlas region per key (UV2), as make_style_tests.gd REGION.
 const REGION := {
 	"earth": 0, "stone": 1, "flag": 2, "wood": 3, "wood_dark": 4, "moss": 5, "iron": 6, "gold": 7,
 	"clay": 8, "bone": 9, "cloth": 10, "rune": 11, "root": 4, "fur": 14, "paint_red": 13, "paint_cream": 13,
-	"paint_blue": 13, "paint_black": 13, "wax": 9, "sack": 13, "stem": 9, "leaf": 5, "dark": 4,
+	"paint_blue": 13, "paint_black": 13, "wax": 9, "sack": 13, "stem": 9, "leaf": 5, "dark": 4, "snow": 13, "pine": 5,
 }
 const TEX_M := 1.6
 
