@@ -323,7 +323,9 @@ func _test_stations() -> void:
 	var hard: Button = hub.panel_button("Chapter_%s_hard" % chapters[0].id) if not chapters.is_empty() else null
 	_check(chapters.is_empty() or hard != null, "the map lists the first chapter with its modes")
 	if chapters.size() > 1:
-		_check(hub.panel_button("Chapter_%s_normal" % chapters[1].id) == null, "and not the next one while it is locked")
+		# A chapter still being built is a preview (ChapterDef.preview): open early for playtests.
+		_check((hub.panel_button("Chapter_%s_normal" % chapters[1].id) != null) == chapters[1].preview,
+				"and not the next one while it is locked (a preview chapter is listed)")
 	for b in bonuses:
 		_check(hub.panel_button("Chapter_%s_normal" % b.id) != null, "a bonus chapter is open on the map from the start: %s" % b.title)
 	if hard:

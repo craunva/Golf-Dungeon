@@ -97,6 +97,9 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 				d.chapter.forest_last = d.state.length - 1
 				if chapter_def.random_holes < d.state.length:
 					d.chapter.village_from = chapter_def.random_holes   # the handcrafted half
+			elif chapter_def.scenery == "open":
+				# Chapter 2 before its reef is built: holes under the open sky.
+				d.chapter.mound_groups = []
 		if mound:
 			var g: Array = []
 			for k in MOUND_HOLES:

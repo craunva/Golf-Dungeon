@@ -762,7 +762,8 @@ func shot_ok(a: Vector2, b: Vector2, to_cup: bool, relax := 0) -> bool:
 	if not los.ok:
 		return false
 	if _wind and _wind.crosses(a, b):
-		return not wind_shot(a, b, to_cup, relax).is_empty()
+		# The wind sums are for bare, level felt: no snow, slopes or jumps.
+		return not crosses_snow(a, b) and not wind_shot(a, b, to_cup, relax).is_empty()
 	var extra := CUP_OVERSHOOT if to_cup else 0.0
 	var d := a.distance_to(b) + extra
 	if not los.slope and not crosses_snow(a, b):
@@ -856,6 +857,9 @@ func _wind_roll(a: Vector2, dir: Vector2, v0: float, cup_at := Vector2.INF, chec
 					return {"ok": false, "p": p, "speed": speed}
 				var fh := floor_fast(p)
 				if is_nan(fh) or absf(fh - h0) > 0.002:
+					return {"ok": false, "p": p, "speed": speed}
+				# A jump needs its own speed, which the wind sums know nothing of.
+				if not jumpers.is_empty() and not jumper_at(p).is_empty():
 					return {"ok": false, "p": p, "speed": speed}
 		if speed < GolfBall.REST_SPEED:
 			slow += WIND_DT

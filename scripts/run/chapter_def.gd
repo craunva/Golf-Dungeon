@@ -27,6 +27,9 @@ extends RefCounted
 ##        restoration skip it)
 ##    "scenery": "forest"   optional (2026-12-20): what stands round the
 ##        random holes instead of chapter 1's barrow chain (see `scenery`)
+##    "preview": true   optional (2026-12-21): a campaign chapter still being
+##        built that can be played before the one before it is cleared, so
+##        Casey can playtest it; take the key out when the chapter is done
 ## A hole path that is empty or does not load becomes a generated placeholder
 ## (see RunState.make_polished), so a chapter is playable before all 9 exist.
 ## Handcrafted holes keep the par saved in their file (Casey sets it by hand).
@@ -56,8 +59,11 @@ var course := ""
 var bonus := false
 ## What stands round the random holes: "" = the barrow chain (MoundPlan),
 ## "forest" = every hole out of doors in a snowy forest (ForestPlan; The
-## Longest Night, 2026-12-20).
+## Longest Night, 2026-12-20), "open" = nothing yet: holes under the theme's
+## sky with walkways between them (chapter 2 until its reef is built).
 var scenery := ""
+## Playable before the chapter before it is cleared (a chapter being built).
+var preview := false
 ## The random holes' generator profile, ready to use (HoleGenerator.profile_from).
 var generator: Dictionary = HoleGenerator.profile_from(null)
 ## A practice run (`practice`): the chapter's own number of its first hole
@@ -84,6 +90,7 @@ static func from_dict(d: Dictionary, file := "") -> ChapterDef:
 	c.course = cid if Course.exists(cid) else ""
 	c.bonus = bool(d.get("bonus", false))
 	c.scenery = String(d.get("scenery", ""))
+	c.preview = bool(d.get("preview", false))
 	for p in d.get("holes", []):
 		if c.holes.size() < POLISHED_HOLES:
 			c.holes.append(String(p) if p is String else "")
@@ -367,6 +374,6 @@ static func mark_cleared(chapter_id: String) -> void:
 
 
 ## Chapter `i` of `list` can be played once the one before it is cleared;
-## a bonus chapter is open from the start.
+## a bonus chapter, or one marked `preview`, is open from the start.
 static func is_unlocked(list: Array[ChapterDef], i: int) -> bool:
-	return i <= 0 or list[i].bonus or is_cleared(list[i - 1].id)
+	return i <= 0 or list[i].bonus or list[i].preview or is_cleared(list[i - 1].id)

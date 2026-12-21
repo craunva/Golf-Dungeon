@@ -39,6 +39,8 @@ static func get_theme(theme_id: String) -> HoleTheme:
 			return _deep()
 		"yule":
 			return _yule()
+		"reef":
+			return _reef()
 	# Unknown ids fall back to the dungeon so maps still load.
 	if theme_id != "dungeon":
 		push_warning("Unknown theme '%s', using dungeon" % theme_id)
@@ -181,9 +183,49 @@ static func _yule() -> HoleTheme:
 	return t
 
 
-## Rails (straight, curved, thin, corner posts): the wall stone, or for a
-## theme with a "timber" role dark wood with snow on every face that looks up.
+## "Wreck Reef" (chapter 2 "The Ascent", 2026-12-21): wrecked longships
+## snagged on floating rocks, at night under the cloud the fleet sails above.
+## Felt stays green; the slabs' sides are the reef's grey rock, rails are
+## weathered ship's oak and corner posts tarred timber (`rail`, `post`
+## roles). `env_night` with `env_cloud` hangs a still, overcast night sky: a
+## cloud ceiling with one warm rift, a sea of cloud below, no stars, no
+## aurora, no snowfall (as the concept picture, chapter2/1-wreck-reef.jpg).
+## Wind lanes read against it (their sheet is pale blue-green). First pass.
+static func _reef() -> HoleTheme:
+	var t := _dungeon()
+	t.id = "reef"
+	t.palette.merge({
+		"felt": Color("#4F8C4A"),
+		"stone_light": Color("#7C7F8C"),
+		"stone_dark": Color("#3A3D4A"),
+		"rail": Color("#7A6046"),
+		"post": Color("#3B2E28"),
+		"torch": Color("#FFB45E"),
+		"shadow": Color("#070A14"),
+		"gold": Color("#E8BC46"),
+		"accent": Color("#7FD8D0"),
+		"wood": Color("#806042"),
+		"wood_dark": Color("#463428"),
+		"iron": Color("#454A56"),
+		"env_night": true,
+		"env_cloud": true,
+		"env_sky_top": Color("#222C52"),
+		"env_sky_horizon": Color("#141C40"),
+		"env_fog": Color("#141C40"),
+		"env_ambient": Color("#93A4CC"),
+		"env_key": Color("#CBD6FF"),
+		"env_aurora": Color("#4A5690"),      # the cloud's paler bellies and the heaps below
+		"env_aurora_high": Color("#D2B08E"),  # the rift where the dawn above shows through
+	}, true)
+	return t
+
+
+## Rails (straight, curved, thin, corner posts): the wall stone, a theme's
+## own "rail" colour, or for a theme with a "timber" role dark wood with snow
+## on every face that looks up.
 func rail_material(shade := 0) -> Material:
+	if palette.has("rail"):
+		return material("rail")   # one material whatever the shade: one draw
 	if not palette.has("timber"):
 		return material("stone_light", shade)
 	# One material whatever the shade: every rail of a hole merges into one
@@ -201,6 +243,8 @@ func base_material() -> Material:
 
 ## Corner posts: as the rails, or candy canes (red and white stripes, snow on top).
 func post_material() -> Material:
+	if palette.has("post"):
+		return material("post")
 	if not palette.has("candy"):
 		return material("stone_light", 2)
 	if not _mats.has("post"):
@@ -313,7 +357,7 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		# out of doors. The sky is still (no TIME), so it is drawn once.
 		var sky := Sky.new()
 		var sm := ShaderMaterial.new()
-		sm.shader = NIGHT_SKY
+		sm.shader = CLOUD_SKY if palette.has("env_cloud") else NIGHT_SKY
 		sm.set_shader_parameter("top", palette.env_sky_top)
 		sm.set_shader_parameter("horizon", palette.env_sky_horizon)
 		sm.set_shader_parameter("aurora_low", palette.env_aurora)
@@ -330,9 +374,10 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		e.fog_light_color = palette.env_fog
 		e.fog_density = NIGHT_FOG
 		e.fog_sky_affect = 0.0
-		var fall := Snowfall.new()
-		fall.name = "Snowfall"
-		parent.add_child(fall)
+		if palette.has("snow"):
+			var fall := Snowfall.new()
+			fall.name = "Snowfall"
+			parent.add_child(fall)
 	elif hole.enclosure == "open_sky":
 		# Dusk courtyard: purple to amber sky, same palette.
 		var sky := Sky.new()
@@ -449,6 +494,61 @@ void sky() {
 		c += mix(aurora_low, aurora_high, clamp(band * 3.2, 0.0, 1.0)) * curtain * rays * north * 0.4;
 	}
 	COLOR = c;
+}
+"""
+	return sh
+
+
+static var CLOUD_SKY: Shader = _cloud_sky_shader()
+
+## The night under the cloud (theme "reef"): a low overcast ceiling in slow
+## rolls, paler where it is thin, with one rift where the dawn above the
+## cloud leaks through; darker toward the horizon and below it, where the
+## reef hangs over a second sea of cloud. Still (no TIME), so it is drawn
+## once. The same uniforms as NIGHT_SKY: aurora_low is the cloud's pale
+## bellies, aurora_high the light in the one rift to the north.
+static func _cloud_sky_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """shader_type sky;
+uniform vec3 top : source_color = vec3(0.1, 0.13, 0.21);
+uniform vec3 horizon : source_color = vec3(0.04, 0.06, 0.12);
+uniform vec3 aurora_low : source_color = vec3(0.34, 0.38, 0.48);
+uniform vec3 aurora_high : source_color = vec3(0.56, 0.63, 0.78);
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+	return noise(p) * 0.5 + noise(p * 2.1 + 3.7) * 0.3 + noise(p * 4.3 + 9.1) * 0.2;
+}
+void sky() {
+	vec3 d = normalize(EYEDIR);
+	vec3 c;
+	if (d.y < 0.0) {
+		// Below the reef: a second sea of cloud far down, in soft heaps.
+		vec2 uv = d.xz / (0.3 - d.y);
+		float heaps = fbm(uv * 1.6 + vec2(2.0, 8.0));
+		float down = smoothstep(0.0, 0.3, -d.y);
+		c = mix(horizon, horizon * 0.62, down);
+		c = mix(c, aurora_low * 0.6, smoothstep(0.42, 0.78, heaps) * down * 0.55);
+	} else {
+		// The ceiling as a flat sheet far overhead, seen in perspective.
+		vec2 uv = d.xz / (d.y + 0.18);
+		float rolls = fbm(uv * 1.1 + vec2(4.0, 1.5));
+		float up = smoothstep(0.0, 0.5, d.y);
+		c = mix(horizon, top, pow(clamp(d.y, 0.0, 1.0), 0.35));
+		c = mix(c, aurora_low, smoothstep(0.35, 0.8, rolls) * 0.5 * up);
+		// One rift, to the north (-Z), where the dawn above leaks through.
+		vec2 r = (uv - vec2(0.35, -1.5)) * vec2(0.55, 1.0);
+		float rift = smoothstep(0.9, 0.2, length(r) + (rolls - 0.5) * 0.7);
+		c = mix(c, aurora_high, rift * 0.6 * smoothstep(0.02, 0.3, d.y));
+	}
+	// A grain of noise: the dark gradients band in 8 bits without it.
+	c += (hash(d.xz * 937.0 + d.y * 211.0) - 0.5) * 0.005;
+	COLOR = max(c, vec3(0.0));
 }
 """
 	return sh

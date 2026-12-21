@@ -93,6 +93,8 @@ static func params(difficulty: int) -> Dictionary:
 const MAX_PLANNED_SHOTS := 6
 ## Spots tried for a hole's enemies before it goes without (see generate_attempt).
 const ENEMY_TRIES := 3
+## Wind lanes tried on a hole (each costs a planner run) before it keeps what it has.
+const WIND_TRIES := 4
 
 
 ## Par from the planner's shot count. The planner only plays straight putts
@@ -146,6 +148,14 @@ static func par_for(shots: int) -> int:
 ##               "yule" = only The Longest Night's four, by its own ramp
 ##               (yule_plan), no heal spots or Mead Horn, and no combat set
 ##               pieces (they bring the dungeon's enemies)
+##   wind        share of holes that get wind lanes (WindField, chapter 2):
+##               cross bands and tail or head lanes on plain straights, each
+##               kept only if the hole still plays within par (WindPlacer)
+##   wind_strength, wind_off_edge   multipliers on the lanes' push and on
+##               the chance a cross lane beside an open edge blows off it
+##   open_min    least share of side rails left off, whatever the
+##               difficulty (open_edges only scales the difficulty's own
+##               share, which is none below difficulty 4)
 ## All numbers are GUESSes to tune with Casey. Profiles in files live in
 ## PROFILE_DIR (a chapter names one, or writes its own inline).
 const PROFILE_DIR := "res://chapters/profiles"
@@ -169,6 +179,10 @@ const DEFAULT_PROFILE := {
 	"snow": 0.0,
 	"lanterns": 0.0,
 	"enemy_set": "",
+	"wind": 0.0,
+	"wind_strength": 1.0,
+	"wind_off_edge": 1.0,
+	"open_min": 0.0,
 }
 ## Co-op (Casey, 2026-12-13: a hole made for one golfer can be far too easy
 ## for two). Each golfer past the first adds this much: to the combat-hole
@@ -331,6 +345,29 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 		par = par_for(shots)
 	if shots < 1 or shots > MAX_PLANNED_SHOTS or par < p.par[0] or par > p.par[1]:
 		return null
+	# Wind lanes (chapter 2): each stays only if the planner, which aims off
+	# for the wind, still plays the hole within the difficulty's par.
+	var winds := 0
+	if float(prof.get("wind", 0.0)) > 0.0:
+		var wrng := RandomNumberGenerator.new()
+		wrng.seed = hash([seed, attempt, "wind"])
+		if wrng.randf() < float(prof.wind):
+			var wplan := WindPlacer.lanes(h, g.wind_spots(), wrng, difficulty, prof)
+			var tries := 0
+			for o: Dictionary in wplan.lanes:
+				if winds >= int(wplan.want) or tries >= WIND_TRIES:
+					break
+				tries += 1
+				h.objects.append(o)
+				var blown := HolePlanner.new(h)
+				var after := blown.tee_shots()
+				if after < 1 or after > MAX_PLANNED_SHOTS or par_for(after) < p.par[0] or par_for(after) > p.par[1]:
+					h.objects.pop_back()
+					continue
+				planner = blown
+				shots = after
+				par = par_for(after)
+				winds += 1
 	h.par = par
 	h.id = "gen-%08x-%d" % [seed & 0xffffffff, attempt]
 	h.hole_name = "Random hole (difficulty %d)" % clampi(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY)
@@ -459,7 +496,7 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 			"pieces": g.placed_pieces.map(func(pp): return pp.name),
 			"enemies": enemy_count, "combat_focus": plan.focus and enemy_count > 0,
 			"profile": prof.get("name", ""), "players": players, "clear": h.clear,
-			"extras": put.map(func(e): return e.kind), "lanterns": lamps, "snow": h.snow.size()})
+			"extras": put.map(func(e): return e.kind), "lanterns": lamps, "snow": h.snow.size(), "wind": winds})
 	return h
 
 
@@ -791,7 +828,7 @@ class _Walk:
 		p.room_weights = _scaled(p.room_weights, prof.rooms)
 		p.cup_room = clampf(p.cup_room * float(prof.cup_room), 0.0, 1.0)
 		p.branch_chance = clampf(p.branch_chance * float(prof.branches), 0.0, 1.0)
-		p.open_share = clampf(p.open_share * float(prof.open_edges), 0.0, 0.9)
+		p.open_share = clampf(maxf(p.open_share * float(prof.open_edges), float(prof.get("open_min", 0.0))), 0.0, 0.9)
 		p.piece_weight *= float(prof.pieces.get("weight", 1.0))
 		p.cup_piece = clampf(p.cup_piece * float(prof.pieces.get("cup_weight", 1.0)), 0.0, 1.0)
 		p.rooms = [p.rooms[0], p.rooms[1] + int(prof.rooms_extra)]
@@ -1800,6 +1837,15 @@ class _Walk:
 			var t = a[i]
 			a[i] = a[j]
 			a[j] = t
+
+	## Plain, level straights a wind lane may lie on (WindPlacer): {cell,
+	## heading, y}. Never the tee's cell.
+	func wind_spots() -> Array[Dictionary]:
+		var out: Array[Dictionary] = []
+		for st in straights:
+			if String(tiles[st.tile].t) == "straight" and st.cell != Vector2i.ZERO and level_of.has(st.cell):
+				out.append({"cell": st.cell, "heading": st.heading, "y": int(level_of[st.cell])})
+		return out
 
 	## Hard holes: leave some side rails off along plain fairway and rooms
 	## (never at the tee, the cup, the cell before it or a junction).
