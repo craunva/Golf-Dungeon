@@ -542,11 +542,13 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				pass   # mouth built with the cups, exit hood below
 			"boss":
 				# The Mound-King on his throne (MoundKing), facing the field.
-				var king := MoundKing.make()
-				king.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
-				king.set_meta("no_merge", true)
-				root.add_child(king)
-				boss = king
+				# The Wind-Eagle (EagleFight) has no boards yet: only his rules.
+				if String((o.get("params", {}) as Dictionary).get("kind", "")) != EagleFight.KIND:
+					var king := MoundKing.make()
+					king.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+					king.set_meta("no_merge", true)
+					root.add_child(king)
+					boss = king
 			"rune_step", "gather_ring":
 				pass   # boss hole markers (BossFight)
 			"prank_pile":

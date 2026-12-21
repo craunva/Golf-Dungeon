@@ -32,6 +32,8 @@ var field: WindField
 var _shown_rev := -1
 var _sheet: MeshInstance3D
 var _gusts: MeshInstance3D
+## Are the gust ribbons made for a wind across the lane (see _apply)?
+var _gusts_across := false
 
 
 static func make(l: Dictionary, wind: WindField, layout: HoleLayout, theme: HoleTheme) -> WindLane:
@@ -65,11 +67,29 @@ func _apply() -> void:
 	# The wind in the lane's own frame: (0, -1) as laid.
 	var flow := Vector2(dir.dot(Vector2(-ax.y, ax.x)), dir.dot(ax) * -1.0)
 	var k := clampf(float(lane.accel) / BallPhysics.WIND_ACCEL, 0.25, 2.5)
+	# A lane stilled (a boss calming the wind) shows nothing.
+	var blowing := float(lane.accel) > 0.01
+	if _sheet:
+		_sheet.visible = blowing
+	if _gusts:
+		_gusts.visible = blowing
 	if _sheet:
 		var sm := _sheet.material_override as ShaderMaterial
 		sm.set_shader_parameter("flow", flow)
 		sm.set_shader_parameter("strength", k)
 	if _gusts:
+		# A wind turned across the lane: ribbons made for the lane's other
+		# measure, so they stay inside it.
+		var across := absf(flow.x) > absf(flow.y)
+		if across != _gusts_across:
+			_gusts_across = across
+			var shaped := lane.duplicate()
+			var half: Vector2 = lane.half
+			shaped.half = Vector2(half.y, half.x) if across else half
+			_gusts.free()
+			_gusts = _make_gusts(shaped)
+			add_child(_gusts)
+			_gusts.visible = blowing
 		_gusts.rotation.y = atan2(-flow.x, -flow.y)
 		(_gusts.material_override as ShaderMaterial).set_shader_parameter("strength", k)
 

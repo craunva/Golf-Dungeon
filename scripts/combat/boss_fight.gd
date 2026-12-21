@@ -232,6 +232,22 @@ func _wipe_news() -> void:
 	news.append("Everyone is down: the Mound-King laughs, and the fight starts over")
 
 
+## A hit has landed (hits_landed, and stage already the next phase's; or
+## `defeated`): what the golfers are told.
+func _hit_news() -> void:
+	if defeated:
+		news.append("The Mound-King falls!")
+		return
+	news.append("A hit! The Mound-King's crown cracks (%d of %d)" % [hits_landed, STAGES])
+	if stage == STAGES:
+		news.append("He rises from the throne")
+
+
+## The boss's name on the fight's status line.
+func boss_title() -> String:
+	return "Mound-King"
+
+
 ## Golfers alive (not down) and still in the match.
 func living() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -278,14 +294,14 @@ func _land_hit() -> void:
 	var step: Vector3 = (plan.get("steps", {}) as Dictionary).get(stage, cup)
 	if stage == STAGES:
 		defeated = true
-		news.append("The Mound-King falls!")
+		_hit_news()
 		if stage_cup(LANE) == Vector3.INF:
 			_finish()
 			return
 		stage = LANE
 	else:
-		news.append("A hit! The Mound-King's crown cracks (%d of %d)" % [hits_landed, STAGES])
 		stage += 1
+		_hit_news()
 	cup = stage_cup(stage)
 	for p in players:
 		if p.holed and not p.gone:
@@ -295,8 +311,6 @@ func _land_hit() -> void:
 			p.safe = false
 	marks.clear()
 	stage_round = 0   # next_round makes it 1
-	if stage == STAGES:
-		news.append("He rises from the throne")
 	version += 1
 
 

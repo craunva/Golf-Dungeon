@@ -44,15 +44,19 @@ func setup(entries: Array, h: HoleData, hearts := CombatRules.DEFAULT_HEARTS, en
 		start := Vector3.INF, walk_in := false) -> void:
 	var boss := h.clear == "boss"
 	var prank := boss and PrankFight.is_prank(h)
+	var eagle := boss and not prank and EagleFight.is_eagle(h)
 	if prank:
 		rules = PrankFight.new()
+	elif eagle:
+		rules = EagleFight.new()
 	else:
 		rules = BossFight.new() if boss else CombatRules.new()
 	var list: Array = CombatRules.enemies_from_hole(h) if enemies == null else enemies
 	rules.setup(entries, h.tee if start == Vector3.INF else start, h.cup, h.par, list, hearts, CombatRules.clear_from_hole(h),
 			CombatRules.items_from_hole(h), CombatRules.spots_from_hole(h))
 	if boss:
-		(rules as BossFight).setup_boss(PrankFight.prank_plan(h) if prank else BossFight.plan_from_hole(h))
+		(rules as BossFight).setup_boss(PrankFight.prank_plan(h) if prank
+				else (EagleFight.eagle_plan(h) if eagle else BossFight.plan_from_hole(h)))
 	_enemy_t = -1.0
 	_settle_t = -1.0
 	_timer_left = -1.0

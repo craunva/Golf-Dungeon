@@ -554,6 +554,9 @@ func _sync_boss(prev: CombatRules = null) -> void:
 	var pf := b as PrankFight
 	if pf:
 		_sync_prank(pf, prev)
+	var ef := b as EagleFight
+	if ef:
+		ef.apply_wind(game.ball.wind)   # the Wind-Eagle turns the lanes each round
 	var current := _boss_cup_index()
 	for i in boss_flags.size():
 		if is_instance_valid(boss_flags[i]):
@@ -2139,8 +2142,8 @@ func boss_line() -> String:
 	for i in BossFight.STAGES:
 		pips += "◇" if i < b.hits_landed else "◆"
 	if b.defeated:
-		return "The Mound-King has fallen  " + pips
-	return "Mound-King  %s  phase %d of %d" % [pips, b.stage, BossFight.STAGES]
+		return ("The Wind-Eagle is free  " if b is EagleFight else "The Mound-King has fallen  ") + pips
+	return "%s  %s  phase %d of %d" % [b.boss_title(), pips, b.stage, BossFight.STAGES]
 
 
 ## Solo, at a glance (main.gd puts it under the hole, par and strokes):
