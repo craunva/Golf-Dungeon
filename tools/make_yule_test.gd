@@ -137,18 +137,22 @@ func _shots(h: HoleData, out: String) -> void:
 	await _wait(0.75)
 	await _shot(out + "present_lad.png")
 	await _next(cp)
-	# 5: up to the door: slammed.
+	# 5: up to the door on the hinge's side: the leaf swats the ball aside.
+	# Three pictures through the swing, then the shut door.
 	await _wait_can_putt()
-	_main.ball.place(DOOR + Vector3(0.1, 0.03, 2.6))
+	_main.ball.place(DOOR + Vector3(-0.2, 0.03, 2.6))
 	await _wait(0.2)
-	_look(DOOR + Vector3(-1.5, 1.0, 2.2), DOOR + Vector3(-0.1, 0.35, 0))
-	_main.take_putt(Vector3.FORWARD, 3.0)
+	_look(DOOR + Vector3(0.9, 1.5, 1.9), DOOR + Vector3(0.1, 0.1, 0.3))
+	_main.take_putt(Vector3.FORWARD, 2.5)
 	var door: Door = cp.doors.values()[0]
 	var t := 0.0
 	while door.state == Door.State.OPEN and t < 4.0:
 		await physics_frame
 		t += 1.0 / 90.0
-	await _wait(Door.SLAM_TIME + 0.05)
+	for i in 3:
+		await _wait(Door.SLAM_TIME / 4.0)
+		await _shot(out + "door_swat_%d.png" % (i + 1))
+	await _wait(Door.SLAM_TIME / 4.0 + 0.05)
 	await _shot(out + "door_slam.png")
 	await _next(cp)
 	print("after the slam the ball is at ", _main.ball.global_position)

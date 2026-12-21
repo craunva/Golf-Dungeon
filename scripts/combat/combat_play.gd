@@ -707,8 +707,7 @@ func _doors_see(r: Dictionary) -> void:
 	if vel.length() > 12.0:
 		return   # set down somewhere else, not rolled there
 	for d in doors.values():
-		if (d as Door).wants_slam(at - Vector3(0, GolfBall.RADIUS, 0), vel):
-			(d as Door).slam(false)
+		(d as Door).see_other(at - Vector3(0, GolfBall.RADIUS, 0), vel)
 
 
 func _on_sample(id: int, t: float, pos: Vector3, _rot: Quaternion, hidden := false) -> void:

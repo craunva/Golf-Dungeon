@@ -22,6 +22,7 @@ func _run() -> void:
 	_test_nutcracker_rules()
 	_test_present_rules()
 	_test_hole_objects()
+	_test_door_sums()
 	var old := [CombatReferee.enemy_phase_time, CombatReferee.settle_time]
 	CombatReferee.enemy_phase_time = 0.9   # long enough for a snowball to land
 	CombatReferee.settle_time = 0.05
@@ -354,6 +355,37 @@ func _test_presents_play() -> void:
 	await _end(game)
 
 
+## The swinging leaf's sums (Door.swept, Door.foresee): the leaf never passes
+## a ball, whichever way it swings (Casey, 2026-12-20: the door hit the ball
+## once and then went through it).
+func _test_door_sums() -> void:
+	var dt := 1.0 / 90.0
+	var spin := PI / 2 / Door.SLAM_TIME
+	var r := 0.4
+	var at := func(deg: float) -> Vector2: return Vector2(sin(deg_to_rad(deg)), cos(deg_to_rad(deg))) * r
+	var hit: Array = Door.swept(at.call(33.0), Vector2.ZERO, deg_to_rad(30.0), deg_to_rad(35.0), spin, Door.KICK_MAX, Door.SWAT_BOUNCE, dt)
+	_check(hit.size() == 3 and hit[2] == 1 and Door.bearing_of(hit[0]) > deg_to_rad(35.0) and absf((hit[0] as Vector2).length() - r) < 0.001,
+			"a ball the shutting leaf reaches is set in front of it, as far from the hinge as it was")
+	_check(hit.size() == 3 and (hit[1] as Vector2).length() >= spin * r, "and leaves at least as fast as the leaf moves there")
+	_check(Door.swept(at.call(70.0), Vector2.ZERO, deg_to_rad(30.0), deg_to_rad(35.0), spin, Door.KICK_MAX, Door.SWAT_BOUNCE, dt).is_empty(),
+			"a ball further round is not touched yet")
+	# A fast ball coming up behind the leaf: a tick ago it was behind, now its centre is past the leaf.
+	var v: Vector2 = (at.call(36.0) - at.call(20.0)) / dt
+	hit = Door.swept(at.call(36.0), v, deg_to_rad(30.0), deg_to_rad(35.0), spin, 99.0, Door.SWAT_BOUNCE, dt)
+	_check(hit.size() == 3 and hit[2] == -1 and Door.bearing_of(hit[0]) < deg_to_rad(35.0), "a fast ball from behind the leaf stays behind it")
+	_check(hit.size() == 3 and (hit[1] as Vector2).length() < v.length(), "and comes off its back slower")
+	# The swing back open pushes the other way.
+	hit = Door.swept(at.call(40.0), Vector2.ZERO, deg_to_rad(45.0), deg_to_rad(41.0), -spin, Door.KICK_MAX, 1.0, dt)
+	_check(hit.size() == 3 and hit[2] == 1 and Door.bearing_of(hit[0]) < deg_to_rad(41.0) and (hit[1] as Vector2).y > 0.0,
+			"the opening leaf pushes a ball in its way back out from the doorway")
+	_check(Door.bearing_of(Vector2(0.005, -0.165)) > PI / 2 and Door.bearing_of(Vector2(-0.005, -0.165)) > PI / 2,
+			"a ball just past the hinge on the far side is ahead of the leaf, on either side of straight")
+	var seen: Dictionary = Door.foresee(Vector2(0, 3.0), Vector2(0, -1.0))
+	_check(seen.caught < 0.0 and not seen.through, "he foresees nothing for a ball out of reach")
+	_check(Door.foresee(Vector2(0, 0.2), Vector2.ZERO).through, "and that the leaf would carry a ball lying at the threshold on through")
+	_check(not Door.foresee(Vector2(0, -0.3), Vector2.ZERO).through, "but not a ball lying on the far side")
+
+
 func _test_door_play() -> void:
 	# The door opens away from the tee: it shuts in the face of a ball coming up the lane.
 	var h := _lane(6)
@@ -366,32 +398,60 @@ func _test_door_play() -> void:
 	_check(lad.global_position.distance_to(Vector3(0.72, 0, -5.42)) < 0.01 and cp.rules.enemy(id).pos.distance_to(lad.global_position) < 0.01,
 			"he stands beside the open door, past the frame (%s)" % lad.global_position)
 	CombatSound.played.clear()
-	# The fastest the ball leaves the door: once the leaf has stopped, for two
-	# ticks running (the cap lands the tick after the leaf's last push).
-	var fastest := [0.0, 0.0]
+	# The fastest the ball goes while the door is at work. And how often the
+	# swinging leaf and the ball change sides (never).
+	var fastest := [0.0]
+	var clips := [0]
+	var was := [false, 0.0]
 	var watch := func() -> void:
-		var v: float = game.ball.linear_velocity.length() if door.state != Door.State.SLAM else 0.0
-		fastest[0] = maxf(fastest[0], minf(v, fastest[1]))
-		fastest[1] = v
+		if door.state != Door.State.OPEN:
+			fastest[0] = maxf(fastest[0], game.ball.linear_velocity.length())
+		var p: Vector3 = door.global_transform.affine_inverse() * game.ball.global_position
+		var a := Vector2(p.x + Door.WIDTH / 2, p.z)
+		var inside: bool = (door.state == Door.State.SLAM or door.state == Door.State.OPENING) and a.length() < Door.WIDTH - 0.03 and a.length() > 0.08
+		var lead: float = Door.bearing_of(a) - (PI / 2 + door.angle())
+		if inside and was[0] and signf(lead) != signf(was[1]) and absf(lead) > 0.02 and absf(was[1]) > 0.02:
+			clips[0] += 1
+		was[0] = inside
+		was[1] = lead
 	physics_frame.connect(watch)
 	await _stroke(game, Vector3.INF, Vector3.FORWARD, BallPhysics.speed_for_distance(7.0))
 	_check(door.slams == 1 and CombatSound.played.has("door"), "a ball rolling up to the doorway sets it off, with a bang (%d)" % door.slams)
 	_check(game.ball.global_position.z > -5.0, "the door shut in its face: the ball did not get through (%.2f)" % game.ball.global_position.z)
-	await _wait(func(): return door.state == Door.State.OPEN, 3.0)
-	_check(door.state == Door.State.OPEN, "it swings open again")
-	# From the far side the open leaf is in the way and sweeps the ball along.
-	await _place(game, Vector3(-0.15, 0.03, -7.0))
+	await _place(game, Vector3(0, 0.03, -1.0))
+	await _wait(func(): return door.state == Door.State.OPEN, 4.0)
+	_check(door.state == Door.State.OPEN, "with the ball well away it swings open again")
+	# A ball lying close to the doorway: he shuts the door on it and holds it.
+	await _place(game, Vector3(0, 0.03, -4.2))
+	await _wait(func(): return door.state == Door.State.SHUT, 3.0)
+	for i in 150:
+		await physics_frame
+	_check(door.slams == 2 and door.state == Door.State.SHUT, "he shuts the door on a ball lying close by and holds it shut (%d slams, state %d)" % [door.slams, door.state])
+	await _stroke(game, Vector3.INF, Vector3.FORWARD, 4.0)
+	_check(game.ball.global_position.z > -5.0, "so a putt from there meets a shut door (%.2f)" % game.ball.global_position.z)
+	await _place(game, Vector3(0, 0.03, -1.0))
+	await _wait(func(): return door.state == Door.State.OPEN, 4.0)
+	# From the far side of the door the open leaf is in the way: it catches
+	# the ball early in its swing and swats it aside, and never passes it.
+	await _place(game, Vector3(0.3, 0.03, -7.0))
+	await _wait(func(): return door.state == Door.State.OPEN, 4.0)
 	fastest[0] = 0.0
+	clips[0] = 0
+	var slams := door.slams
 	await _stroke(game, Vector3.INF, Vector3.BACK, 2.5)
-	_check(door.slams == 2, "a ball coming back from the far side sets it off too (%d)" % door.slams)
+	_check(door.slams == slams + 1, "a ball coming back through the leaf's swing sets it off too (%d)" % door.slams)
 	_check(fastest[0] <= Door.KICK_MAX + 0.05 and fastest[0] > 2.6, "the slam swats the ball away, never faster than the cap (%.2f m/s)" % fastest[0])
+	_check(clips[0] == 0, "the leaf never passes through the ball (%d times)" % clips[0])
 	var b: Vector3 = game.ball.global_position
-	_check(absf(b.x) < 1.0 and b.y > -0.2 and b.z < 0.5 and b.z > -12.5, "and the ball stays on the hole (%s)" % b)
+	_check(b.z < -5.0, "and the swat does not send it on through the doorway (%s)" % b)
+	_check(absf(b.x) < 1.0 and b.y > -0.2 and b.z > -12.5, "and the ball stays on the hole (%s)" % b)
 	# Knock the Lad over: the door hangs open for good.
 	await _stroke(game, Vector3(0.72, 0.03, -3.5), Vector3.FORWARD, 3.0)
 	_check(lad.knocked and not door.manned(), "a ball knocks the Door-Slammer over (%s)" % game.ball.global_position)
-	var slams := door.slams
-	await _stroke(game, Vector3(0, 0.03, -3.5), Vector3.FORWARD, BallPhysics.speed_for_distance(4.0))
+	await _place(game, Vector3(0, 0.03, -3.5))
+	await _wait(func(): return door.state == Door.State.OPEN, 4.0)
+	slams = door.slams
+	await _stroke(game, Vector3.INF, Vector3.FORWARD, BallPhysics.speed_for_distance(4.0))
 	_check(door.slams == slams and game.ball.global_position.z < -6.5, "with him down the door stays open and the ball rolls through (%.2f)" % game.ball.global_position.z)
 	physics_frame.disconnect(watch)
 	await _end(game)
