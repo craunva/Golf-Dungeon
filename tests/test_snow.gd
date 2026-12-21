@@ -97,8 +97,16 @@ func _test_field() -> void:
 	h.add_snow_rect(Rect2(-1, -6, 2, 3))
 	var f := SnowField.from_hole(h)
 	_check(SnowField.from_hole(_lane(3)) == null, "no snow, no field")
-	_check(f.has_snow(Vector2(0, -4.5)) and f.has_snow(Vector2(-0.98, -3.02)) and not f.has_snow(Vector2(0, -2.8)) and not f.has_snow(Vector2(0, -6.2)),
-			"snow lies inside its rectangle and not beyond its fringe")
+	_check(f.has_snow(Vector2(0, -4.5)) and f.has_snow(Vector2(-0.98, -4.5)) and f.has_snow(Vector2(0.5, -3.02)) and f.has_snow(Vector2(-0.9, -3.1))
+			and not f.has_snow(Vector2(0, -2.8)) and not f.has_snow(Vector2(0, -6.2)),
+			"snow lies inside its rectangle (right up to its sides, corners rounded by a few cm) and not beyond its fringe")
+	# A drift saved as stepped rows (a round one painted with the brush) has a smooth edge.
+	var st := _lane(4)
+	st.add_snow_rect(Rect2(0, -5, 1, 0.25))
+	st.add_snow_rect(Rect2(0.25, -4.75, 1, 0.25))
+	var sf := SnowField.from_hole(st)
+	_check(sf.has_snow(Vector2(0.22, -4.72)) and not sf.has_snow(Vector2(0.06, -4.56)) and sf.has_snow(Vector2(0.5, -4.87)),
+			"the notch of a step in the snow's edge is filled in")
 	_check(f.is_fresh(Vector2(0, -4.5)) and is_equal_approx(f.fresh_ahead(Vector2(0, -4.5), Vector2(0, -1)), 1.0)
 			and f.fresh_ahead(Vector2(0, -1.0), Vector2(0, -1)) == 0.0, "fresh snow drags, bare felt does not")
 	var before := f.rev

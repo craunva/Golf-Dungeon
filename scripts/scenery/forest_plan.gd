@@ -17,6 +17,10 @@ extends RefCounted
 ##            to RIDGE (ForestBuilder) and falling back to the level at the
 ##            edge of the entry, so entries meet level. Pines stand on it.
 ##   spots    one or two cells beside hole k for what the villagers left.
+##   village  -1 in the forest; in Holly Haven (ChapterLayout.village_from,
+##            the back nine) how many holes into the village hole k is.
+##   house    {cell, turn}: where the village entry's house stands, on the
+##            foot of the ridge, its front turned (quarter turns) to the green.
 ## Under hole k itself there is no ground (it would show in the cup and in
 ## pits), except its `fill` cells, which the green only half covers.
 ## No later hole may stand on an entry's ground (it would show in the cup and
@@ -33,6 +37,8 @@ const REACH := 10
 const APRON := 2
 ## Ground this near a green or a walk stays level.
 const FLAT := 3
+## How far (cells) a village house stands from anything played or walked on.
+const HOUSE_AT := 5
 
 
 static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
@@ -111,6 +117,35 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 	var sum := Vector3.ZERO
 	for c in cells:
 		sum += ChapterLayout.cell_centre(c, 0)
+	# Holly Haven: a house on the foot of the ridge, HOUSE_AT cells back from
+	# anything played or walked on (its walls reach two or three cells out),
+	# well inside the entry, beside this green rather than the next.
+	var village := k - layout.village_from if layout.village_from >= 0 and k >= layout.village_from else -1
+	var house := {}
+	if village >= 0:
+		var best: Array = []
+		# Beside this green if there is room, else beside the walk or the next.
+		for try in [[HOUSE_AT, true, 4], [HOUSE_AT + 1, true, 4], [HOUSE_AT, false, 4], [HOUSE_AT + 1, false, 4], [HOUSE_AT, false, 3]]:
+			var want: int = try[0]
+			for c: Vector2i in order:
+				if int(dp.get(c, 99)) == want and (int(dk.get(c, 99)) == want or not try[1]) and int(de[c]) >= int(try[2]) \
+						and spots.all(func(s): return maxi(absi(c.x - s.x), absi(c.y - s.y)) >= 5):
+					best.append(c)
+			if not best.is_empty():
+				break
+		if not best.is_empty():
+			var hc: Vector2i = best[rng.randi_range(0, best.size() - 1)]
+			# Front to the nearest cell of the green, in quarter turns.
+			var to := Vector2(1e9, 1e9)
+			for c: Vector2i in cells:
+				if Vector2(c - hc).length() < to.length():
+					to = Vector2(c - hc)
+			var turn := 0   # 0 looks along +z, then quarter turns about y (+x, -z, -x)
+			if absf(to.x) > absf(to.y):
+				turn = 1 if to.x > 0 else 3
+			elif to.y < 0:
+				turn = 2
+			house = {"cell": hc, "turn": turn}
 	# Cells of the green its floor only half covers (cut corners, curves):
 	# snow lies under those too, unless the floor dips below the ground there.
 	var ground_y := ChapterLayout.level_y(layout.forest_level) - MoundPlan.SINK
@@ -132,7 +167,7 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 	return {
 		"kind": "forest", "id": "forest%d" % k, "holes": [k, k + 1] if has_next else [k], "index": k, "seed": seed_value,
 		"ground_y": ChapterLayout.level_y(layout.forest_level) - MoundPlan.SINK,
-		"rows": _rows(owned), "raised": raised, "spots": spots,
+		"rows": _rows(owned), "raised": raised, "spots": spots, "village": village, "house": house,
 		"hole_cells": MoundPlan._sorted(cells), "next_cells": MoundPlan._sorted(next_cells), "fill": fill,
 		"walks": walks, "walk_in": in_cells.duplicate(),
 		"tee": h.tee, "cup": h.cup, "mid": Vector3(sum.x / cells.size(), 0.0, sum.z / cells.size()),
@@ -230,7 +265,8 @@ static func raised_of(e: Dictionary) -> Dictionary:
 	return out
 
 
-## Cells no later walk may cross: the ridge and the villagers' spots.
+## Cells no later walk may cross: the ridge, the villagers' spots and the
+## house (see `blocked`).
 ## Whether any of the entry's ground lies within `reach` cells of `cells`
 ## (a later hole's): its snow is then in plain sight from that green, and
 ## ChapterStage keeps it standing (an early entry reaches REACH cells out,
@@ -258,4 +294,10 @@ static func blocked(e: Dictionary) -> Array[Vector2i]:
 		out.append(c)
 	for c in e.get("spots", []):
 		out.append(c as Vector2i)
+	var house: Dictionary = e.get("house", {})
+	if not house.is_empty():
+		var hc: Vector2i = house.cell
+		for x in range(-3, 4):
+			for z in range(-3, 4):
+				out.append(hc + Vector2i(x, z))
 	return out

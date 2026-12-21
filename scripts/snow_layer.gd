@@ -59,6 +59,21 @@ static func make(snow: SnowField, data: HoleData, layout: HoleLayout, sculpt_lay
 			var cs := Sculpt.corners(c)
 			if not area.intersects(Rect2(cs[0], Vector2(Sculpt.Q, Sculpt.Q))):
 				continue
+			if sc.is_clipped(c):
+				# Cut by a round floor edge: only the part of the square that is floor.
+				for poly: PackedVector2Array in sc.clip_of(c):
+					var tri := Sculpt._triangulate(poly)
+					for i in range(0, tri.size(), 3):
+						var a2 := poly[tri[i]]
+						var b2 := poly[tri[i + 1]]
+						var c2 := poly[tri[i + 2]]
+						if (b2 - a2).cross(c2 - a2) < 0.0:
+							var swap := b2
+							b2 = c2
+							c2 = swap
+						for p2 in [a2, b2, c2]:
+							verts.append(Vector3(p2.x, sc.bilinear(c, p2) + LIFT, p2.y))
+				continue
 			var hs := sc.heights(c)
 			var q := []
 			for k in 4:

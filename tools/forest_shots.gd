@@ -3,7 +3,8 @@ extends SceneTree
 ## plays it: from behind each tee at eye height, from the cup looking back,
 ## and from high above, with draw calls, primitives and each forest entry's
 ## triangles printed.
-##   godot --path . -s res://tools/forest_shots.gd -- --seed=21 --out=<path prefix> [--chapter=bonus_longest_night] [--holes=9]
+##   godot --path . -s res://tools/forest_shots.gd -- --seed=21 --out=<path prefix> [--chapter=bonus_longest_night] [--holes=9] [--from=1]
+## --from=10 --holes=17 pictures holes 10 to 17 only (the first hole is still built first).
 ## Needs a window (not --headless).
 
 var cam: Camera3D
@@ -19,6 +20,7 @@ func _run() -> void:
 	var run_seed := 21
 	var chapter_id := "bonus_longest_night"
 	var count := 9
+	var first := 1
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.trim_prefix("--out=")
@@ -28,6 +30,8 @@ func _run() -> void:
 			chapter_id = a.trim_prefix("--chapter=")
 		elif a.begins_with("--holes="):
 			count = int(a.trim_prefix("--holes="))
+		elif a.begins_with("--from="):
+			first = int(a.trim_prefix("--from="))
 	var def := ChapterDef.load_file("res://chapters/%s.json" % chapter_id)
 	var t0 := Time.get_ticks_msec()
 	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "You"}], null, run_seed, RunState.LENGTH, def)
@@ -46,7 +50,13 @@ func _run() -> void:
 			d.state.index = i
 			await d._go_to(i)
 			report.append("hole %d ready after %d ms" % [i + 1, Time.get_ticks_msec() - t1])
+			# The game switches holes a moment after the run does: wait for it.
+			var t2 := Time.get_ticks_msec()
+			while int(game.get("hole_index")) != i and Time.get_ticks_msec() - t2 < 8000:
+				await process_frame
 			await _wait(0.6)
+		if i < first - 1:
+			continue    # holes are placed in order: go through the earlier ones without pictures
 		cam.make_current()
 		var h: HoleData = layout.hole(i)
 		cam.global_position = h.tee + Vector3(0, 1.7, 0) - h.tee_direction() * 3.0

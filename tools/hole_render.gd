@@ -26,6 +26,11 @@ func _run() -> void:
 		var p := HoleData.cell_center(c.x, c.y, c.z)
 		lo = lo.min(p)
 		hi = hi.max(p)
+	for q in h.sculpt:   # free floor (a hole can be all small floor, no tiles)
+		var sp := Sculpt.centre(Vector2i(q.x, q.z))
+		var s3 := Vector3(sp.x, float((q.h as Array).max()), sp.y)
+		lo = lo.min(s3)
+		hi = hi.max(s3)
 	var target := (lo + hi) / 2
 	var dist := ((hi - lo).length() * 0.9 + 5.0) / float(args.zoom)
 	if args.focus != "":

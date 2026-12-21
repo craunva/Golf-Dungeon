@@ -61,8 +61,19 @@ static func from_hole(h: HoleData, whole := false, area := Rect2()) -> SnowField
 		push_warning("Snow covers too much of this hole; left out")
 		return null
 	f.data.resize(f.size.x * f.size.y * 2)
+	# Which small-floor squares have snow, with a ring of empty ones round them.
+	var c0 := Vector2i((box.position / Sculpt.Q).floor()) - Vector2i.ONE
+	var cn := Vector2i((box.end / Sculpt.Q).ceil()) + Vector2i.ONE - c0
+	var occ := PackedByteArray()
+	occ.resize(cn.x * cn.y)
 	for r in rects:
-		f._lay_rect(r)
+		var a := Vector2i((r.position / Sculpt.Q).round()) - c0
+		var b := Vector2i((r.end / Sculpt.Q).round()) - c0
+		for z in range(a.y, b.y):
+			for x in range(a.x, b.x):
+				occ[z * cn.x + x] = 1
+	for r in rects:
+		f._lay_rect(r, occ, c0, cn.x)
 	f._laid = f.data.duplicate()
 	return f
 
@@ -95,7 +106,12 @@ static func in_rects(rects: Array[Rect2], p: Vector2) -> bool:
 	return false
 
 
-func _lay_rect(r: Rect2) -> void:
+## Lays one rectangle of snow. Its edge is drawn from `occ` (which small-floor
+## squares have snow; `c0` is the first one, `stride` squares a row), blended
+## between square centres, so a straight side stays where it is while a
+## stepped side (a round drift saved as rows of squares) comes out as one
+## smooth line, with corners rounded by a few centimetres.
+func _lay_rect(r: Rect2, occ: PackedByteArray, c0: Vector2i, stride: int) -> void:
 	var reach := EDGE_WOBBLE + TEXEL
 	var x0 := maxi(0, floori((r.position.x - reach - origin.x) / TEXEL))
 	var x1 := mini(size.x - 1, ceili((r.end.x + reach - origin.x) / TEXEL))
@@ -103,17 +119,31 @@ func _lay_rect(r: Rect2) -> void:
 	var z1 := mini(size.y - 1, ceili((r.end.y + reach - origin.y) / TEXEL))
 	for tz in range(z0, z1 + 1):
 		var pz := origin.y + (tz + 0.5) * TEXEL
-		var dz := minf(pz - r.position.y, r.end.y - pz)   # positive inside
+		var gz := pz / Sculpt.Q - 0.5 - c0.y
+		var iz := floori(gz)
+		var fz := gz - iz
 		var row := tz * size.x * 2
+		var o0 := iz * stride
+		var o1 := o0 + stride
 		for tx in range(x0, x1 + 1):
-			var px := origin.x + (tx + 0.5) * TEXEL
-			var d := minf(minf(px - r.position.x, r.end.x - px), dz)
-			var v := 255
-			if d < TEXEL:
-				# Near or past the edge: the drift's wobbly fringe, soft over a texel.
-				var w := d + EDGE_WOBBLE * _wobble(Vector2(px, pz))
-				v = clampi(roundi((0.5 + w / (2.0 * TEXEL)) * 255.0), 0, 255)
 			var i := row + tx * 2
+			if data[i] == 255:
+				continue
+			var px := origin.x + (tx + 0.5) * TEXEL
+			var gx := px / Sculpt.Q - 0.5 - c0.x
+			var ix := floori(gx)
+			var fx := gx - ix
+			var n := occ[o0 + ix] + occ[o0 + ix + 1] + occ[o1 + ix] + occ[o1 + ix + 1]
+			if n == 0:
+				continue
+			var v := 255
+			if n < 4:
+				var s := lerpf(lerpf(occ[o0 + ix], occ[o0 + ix + 1], fx), lerpf(occ[o1 + ix], occ[o1 + ix + 1], fx), fz)
+				var d := (s - 0.5) * Sculpt.Q   # about how far inside the edge (m)
+				if d < TEXEL:
+					# Near or past the edge: the drift's wobbly fringe, soft over a texel.
+					var w := d + EDGE_WOBBLE * _wobble(Vector2(px, pz))
+					v = clampi(roundi((0.5 + w / (2.0 * TEXEL)) * 255.0), 0, 255)
 			if v > data[i]:
 				data[i] = v
 

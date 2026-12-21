@@ -25,6 +25,7 @@ func _run() -> void:
 	_test_easy_forks()
 	var layout := _test_forest_plan()
 	_test_forest_build(layout)
+	_test_village()
 	await _test_stage(layout)
 	_test_chapter()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -326,6 +327,74 @@ func _test_forest_plan() -> ChapterLayout:
 	return lay
 
 
+## Step 5: from ChapterLayout.village_from on (the handcrafted back nine) the
+## forest is the village of Holly Haven: a house on the foot of the ridge.
+func _test_village() -> void:
+	print("The village round the back nine")
+	if holes.has(null):
+		return
+	var lay := ChapterLayout.new()
+	lay.theme = "yule"
+	lay.forest = true
+	lay.forest_last = 8
+	lay.village_from = 4
+	var placed := true
+	for i in 9:
+		placed = placed and lay.place_next(holes[i]) != null
+	_check(placed, "nine holes find a place with the village round the last five")
+	if not placed:
+		return
+	var play := {}
+	for p in lay.placements:
+		for c in p.cells:
+			play[c] = true
+	for con in lay.connectors:
+		for c in con.cells:
+			play[c] = true
+	var forest_ok := true
+	var houses := 0
+	var bad := 0
+	for e in lay.scenery:
+		var k := int(e.index)
+		if k < 4:
+			forest_ok = forest_ok and int(e.village) == -1 and (e.house as Dictionary).is_empty()
+			continue
+		bad += 0 if int(e.village) == k - 4 else 1
+		if (e.house as Dictionary).is_empty():
+			continue
+		houses += 1
+		var hc: Vector2i = e.house.cell
+		var own := {}
+		for c in ForestPlan.cells_of(e):
+			own[c] = true
+		for x in range(-2, 3):
+			for z in range(-2, 3):
+				var c := hc + Vector2i(x, z)
+				bad += 1 if play.has(c) or not own.has(c) else 0
+				bad += 0 if lay.blocked_extra.has(c) else 1
+		# Its front looks at the green: the nearest cell of the hole is on that side.
+		var front: Vector2i = [Vector2i(0, 1), Vector2i(1, 0), Vector2i(0, -1), Vector2i(-1, 0)][int(e.house.turn)]
+		var nearest := Vector2i(999, 999)
+		for c: Vector2i in lay.placements[k].cells:
+			if Vector2(c - hc).length() < Vector2(nearest).length():
+				nearest = c - hc
+		bad += 0 if nearest.x * front.x + nearest.y * front.y > 0 else 1
+	_check(forest_ok, "the forest before the village has no houses")
+	_check(houses >= 3 and bad == 0, "village entries have a house on their own ground, clear of every green and walk, no walk may cross it, its front to the green (%d houses in 5 entries)" % houses)
+	var guest := ChapterLayout.from_dict(JSON.parse_string(JSON.stringify(lay.to_dict())))
+	var same := guest.scenery.size() == lay.scenery.size()
+	var over := 0
+	for i in mini(guest.scenery.size(), lay.scenery.size()):
+		if i < 4:
+			continue
+		var a := MoundBuilder.build(lay.scenery[i])
+		var b := MoundBuilder.build(guest.scenery[i])
+		same = same and int(a.tris) == int(b.tris) and (a.boxes as Array).size() == (b.boxes as Array).size()
+		over += 1 if int(a.tris) > ForestBuilder.TRI_BUDGET + 2500 else 0
+	_check(same, "a co-op guest builds the same village")
+	_check(over == 0, "and a village entry keeps within the forest's triangle budget")
+
+
 func _test_forest_build(lay: ChapterLayout) -> void:
 	print("Building the forest")
 	if lay == null:
@@ -467,4 +536,22 @@ func _test_chapter() -> void:
 	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "You"}], null, 3, RunState.LENGTH, def)
 	_check(d.chapter.forest and d.chapter.mound_groups.is_empty() and d.chapter.forest_last == 17, "a run of it is a forest chapter, no barrows")
 	_check(d._needed(0) == [0, 1, 2] and d._needed(17) == [17], "each hole waits for the two after it (the path and the next clearing)")
+	_check(d.chapter.village_from == def.random_holes, "the handcrafted half stands in the village")
+	# The handcrafted holes: each file loads, passes the loose check a run makes and
+	# leaves a way to walk up to its tee (nothing here pins their design).
+	var named := 0
+	var broken: Array = []
+	for path in def.holes:
+		if String(path) == "":
+			continue
+		named += 1
+		var h := HoleData.load_json(String(path)) if FileAccess.file_exists(String(path)) else null
+		var ways := {}
+		if h:
+			h.refresh()
+			var dir := h.tee_direction()
+			ways = ChapterLayout.tee_ways(ChapterLayout._cell_of(h.tee), Vector2i(roundi(dir.x), roundi(dir.z)), ChapterLayout.footprint(h))
+		if h == null or not HoleValidator.check(h, false).ok or h.theme != "yule" or ways.is_empty():
+			broken.append(String(path).get_file())
+	_check(named >= 8 and broken.is_empty(), "its handcrafted holes load and a run can walk to each tee (%d holes%s)" % [named, "" if broken.is_empty() else ", broken: %s" % [broken]])
 	RunDirector.stop(self)

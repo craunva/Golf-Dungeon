@@ -96,6 +96,10 @@ var reserve := {}
 var forest := false
 var forest_level := 0
 var forest_last := -1
+## The first hole that stands in the village of Holly Haven (the handcrafted
+## back nine, step 5): from there each forest entry has a house and village
+## things (ForestPlan `village`). -1 = forest all the way.
+var village_from := -1
 var forest_owned := {}
 ## The handcrafted holes' course backdrop (Course id, ChapterDef.course): when
 ## the arranged block is placed, a "course" scenery entry puts the course at
@@ -778,6 +782,7 @@ func copy() -> ChapterLayout:
 	c.forest = forest
 	c.forest_level = forest_level
 	c.forest_last = forest_last
+	c.village_from = village_from
 	c.forest_owned = forest_owned.duplicate()
 	return c
 

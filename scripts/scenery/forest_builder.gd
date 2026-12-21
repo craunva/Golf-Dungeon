@@ -22,6 +22,16 @@ const WARM := Color(1.0, 0.72, 0.36)
 ## What the villagers leave beside a green.
 const LEFT := ["snowmen", "woodpile", "campfire", "decorated", "sled"]
 const ANIMALS := ["reindeer_standing", "reindeer_grazing", "fox", "owl"]
+## Holly Haven (plan.village >= 0, the back nine): what stands beside a green
+## there, and the house of each entry in the order the holes come (the
+## gingerbread house is the seventh: hole 16, Down the Chimney). Each
+## [model, width, depth] with its front to the model's -Z.
+const VILLAGE_LEFT := ["well", "stall", "stockings", "snowmen", "decorated", "bench"]
+const HOUSES := [["yule_cottage_a", 7.6, 6.7], ["yule_cottage_b", 8.0, 7.1], ["yule_toy_workshop", 9.5, 5.2],
+		["yule_cottage_b", 8.0, 7.1], ["yule_village_hall", 11.8, 6.0], ["yule_cottage_a", 7.6, 6.7],
+		["yule_cottage_gingerbread", 6.8, 6.1], ["yule_cottage_b", 8.0, 7.1], ["yule_cottage_a", 7.6, 6.7]]
+## Fewer pines round the houses.
+const VILLAGE_PINES := 0.45
 
 var owned := {}
 var amount := {}
@@ -31,6 +41,7 @@ var boards: Array = []
 var lid := {}
 var lid_own := {}
 var _mid := Vector3.ZERO
+var _village := -1
 
 
 func grow() -> void:
@@ -41,6 +52,7 @@ func grow() -> void:
 	amount = ForestPlan.raised_of(plan)
 	_mid = plan.mid
 	_mid.y = ground_y
+	_village = int(plan.get("village", -1))
 	var play := {}
 	for c in plan.hole_cells:
 		play[c as Vector2i] = true
@@ -57,6 +69,7 @@ func grow() -> void:
 	_snow()
 	_paths()
 	tint = Callable()
+	_house()
 	_left_behind()
 	_pines()
 	_animals()
@@ -152,9 +165,41 @@ func _patch(mid: Vector3, u: Vector3, v: Vector3) -> void:
 	face([mid - u - v, mid + u - v, mid + u + v, mid - u + v], Vector3.UP, "snow", 2)
 
 
+## Holly Haven: the entry's house on the foot of the ridge, lit windows to
+## the green, a length of fence each side of it and a warm pool of light on
+## the snow before its door.
+func _house() -> void:
+	var house: Dictionary = plan.get("house", {})
+	if _village < 0 or house.is_empty():
+		return
+	var cell: Vector2i = house.cell
+	var kind: Array = HOUSES[_village % HOUSES.size()]
+	var w := float(kind[1])
+	var d := float(kind[2])
+	var turn := int(house.turn)
+	var front := Basis(Vector3.UP, turn * PI / 2.0)   # its +Z looks at the green
+	var p := Vector3(cell.x * 2.0, 0, cell.y * 2.0)
+	# On the lowest snow under it (the ridge behind drifts up its back wall).
+	var lo := INF
+	for o: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2.ZERO]:
+		var q := p + front * Vector3(o.x * w * 0.5, 0, o.y * d * 0.5)
+		lo = minf(lo, _snow_y(q.x, q.z))
+	p.y = lo - 0.05
+	model(Transform3D(front.rotated(Vector3.UP, PI), p), String(kind[0]))
+	pool(p + front * Vector3(0, 0, d * 0.5 + 1.6), 5.0, Color(WARM, 0.2))
+	var size := Vector3(w, 6.0, d) if turn % 2 == 0 else Vector3(d, 6.0, w)
+	boxes.append(["wall", p + Vector3(0, 3.0, 0), size])
+	for s in [-1.0, 1.0]:
+		var fp: Vector3 = p + front * Vector3(s * (w * 0.5 + 1.75), 0, d * 0.5 - 0.6)
+		fp.y = _snow_y(fp.x, fp.z) - 0.05
+		model(Transform3D(front, fp), "yule_fence")
+		boxes.append(["wall", fp + Vector3(0, 0.5, 0), Vector3(3.3, 1.0, 0.5) if turn % 2 == 0 else Vector3(0.5, 1.0, 3.3)])
+	set_pieces += 1
+
+
 ## One or two things the villagers left on the plan's spots.
 func _left_behind() -> void:
-	var kinds: Array = LEFT.duplicate()
+	var kinds: Array = (VILLAGE_LEFT if _village >= 0 else LEFT).duplicate()
 	for c in plan.spots:
 		var cell: Vector2i = c
 		var kind: String = kinds.pop_at(rng.randi_range(0, kinds.size() - 1))
@@ -171,6 +216,21 @@ func _left_behind() -> void:
 				model(Transform3D(face_green, p), "yule_snowmen")
 			"woodpile":
 				model(Transform3D(Basis(Vector3.UP, rng.randi_range(0, 3) * PI / 2.0), p), "yule_woodpile")
+			"well":
+				model(Transform3D(face_green, p), "yule_well")
+			"stall":
+				# The market stall, its counter to the green, a lit lantern over it.
+				model(Transform3D(face_green.rotated(Vector3.UP, PI), p), "yule_market_stall")
+				halo(p + Vector3(0, 1.9, 0) + face_green * Vector3(0, 0, 0.9), 0.7, Color(WARM, 0.45))
+				pool(p + face_green * Vector3(0, 0, 1.6), 3.6, Color(WARM, 0.22))
+			"stockings":
+				model(Transform3D(face_green.rotated(Vector3.UP, PI), p), "yule_stocking_line")
+			"bench":
+				model(Transform3D(face_green.rotated(Vector3.UP, PI), p), "yule_bench")
+				var lp := p + face_green * Vector3(1.3, 0, 0.1)
+				model(Transform3D(face_green, lp), "yule_lantern_post_lit")
+				halo(lp + Vector3(0, 2.0, 0), 0.6, Color(WARM, 0.4))
+				pool(p + face_green * Vector3(0.6, 0, 0.9), 3.0, Color(WARM, 0.22))
 			"decorated":
 				model(Transform3D(face_green, p), "yule_pine_decorated")
 				pool(p, 3.0, Color(WARM, 0.14))
@@ -201,6 +261,12 @@ func _pines() -> void:
 			break
 		if picked.all(func(q): return maxi(absi(q.x - c.x), absi(q.y - c.y)) >= 3):
 			picked.append(c)
+	var thin := VILLAGE_PINES if _village >= 0 else 1.0
+	var keep_off: Array = []   # no pine through the house
+	if not (plan.get("house", {}) as Dictionary).is_empty():
+		keep_off.append(plan.house.cell)
+	if _village >= 0:
+		picked = picked.filter(func(c): return keep_off.all(func(q): return maxi(absi(q.x - c.x), absi(q.y - c.y)) > 3)).slice(0, 2)
 	var names := ["yule_pine_small", "yule_pine_small", "yule_pine_mid", "yule_pine_mid", "yule_pine_tall"]
 	for i in picked.size():
 		var p := _on_snow(picked[i], 0.5)
@@ -215,7 +281,9 @@ func _pines() -> void:
 		if tris > TRI_BUDGET:
 			break
 		var a := float(amount[c])
-		if picked.has(c) or rng.randf() > 0.1 + 0.3 * a:
+		if picked.has(c) or rng.randf() > (0.1 + 0.3 * a) * thin:
+			continue
+		if keep_off.any(func(q): return maxi(absi(q.x - c.x), absi(q.y - c.y)) <= 3):
 			continue
 		_pine(_on_snow(c, 0.7), rng.randf_range(0.9, 1.3) + a * 0.5)
 

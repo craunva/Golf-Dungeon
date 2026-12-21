@@ -7,5 +7,15 @@
 	"progress": [0.0, 1.0],
 	"generator": "holly_path",
 	"scenery": "forest",
-	"holes": []
+	"holes": [
+		"res://holes/yule/ln_10_first_snow.json",
+		"res://holes/yule/ln_11_lantern_lane.json",
+		"res://holes/yule/ln_12_snowman_row.json",
+		"res://holes/yule/ln_13_toboggan_run.json",
+		"res://holes/yule/ln_14_nutcracker_march.json",
+		"res://holes/yule/ln_15_gift_heap.json",
+		"res://holes/yule/ln_16_down_the_chimney.json",
+		"res://holes/yule/ln_17_over_the_rooftops.json",
+		""
+	]
 }

@@ -124,6 +124,15 @@ func _test_director_thread() -> void:
 		await process_frame
 	_check(d.state.holes[1] != null and d.state.holes[1].hole_name == "Hole 2 of 3",
 			"and makes the next one in the background while the first is played")
+	# The step to the next hole asks again for the hole the background thread is making.
+	d._prefetch(d.chapter.size())
+	t0 = Time.get_ticks_msec()
+	while (d._thread != null or d.chapter.size() < 3) and Time.get_ticks_msec() - t0 < 15000:
+		await process_frame
+	var names := []
+	for k in d.chapter.size():
+		names.append(d.chapter.hole(k).hole_name)
+	_check(names == ["Hole 1 of 3", "Hole 2 of 3", "Hole 3 of 3"], "a hole asked for again while it is being made is placed once, in order (%s)" % [names])
 	RunDirector.stop(self)
 	await process_frame
 	_check(RunDirector.current(self) == null, "stopping the run removes the director")

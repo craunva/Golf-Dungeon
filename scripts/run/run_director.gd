@@ -95,6 +95,8 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 				d.chapter.mound_groups = []
 				d.chapter.forest = true
 				d.chapter.forest_last = d.state.length - 1
+				if chapter_def.random_holes < d.state.length:
+					d.chapter.village_from = chapter_def.random_holes   # the handcrafted half
 		if mound:
 			var g: Array = []
 			for k in MOUND_HOLES:
@@ -283,6 +285,13 @@ func _prefetch(i: int) -> void:
 		return
 	if chapter and chapter.size() != i:
 		return   # holes are placed in order
+	if _thread and _thread_index == i:
+		# Already being made (the background thread keeps making holes ahead, and the
+		# step to the next hole asks for the first one missing: often this very one).
+		# Starting it again first collected the running thread and then made the hole
+		# a second time, so it stood in the run twice and every later hole was one
+		# place out (found 2026-12-21).
+		return
 	_start_thread(i)
 
 
