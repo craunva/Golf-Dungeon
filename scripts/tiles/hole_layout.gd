@@ -14,6 +14,11 @@ var cells2: Dictionary = {}
 var links: Array[Vector2i] = []
 var overlaps: Array[Vector3i] = []
 var hole: HoleData
+## The small floor layers, made once: like the tiles above, a layout is the
+## hole as it was when made. Making them on every floor_at took 8 ms a call
+## on Serpent's Back (2026-12-20: 2 s of each course rebuild in the builder).
+var _sculpts: Array[Sculpt] = []
+var _sculpts_made := false
 
 
 func _init(h: HoleData) -> void:
@@ -59,7 +64,7 @@ func _init(h: HoleData) -> void:
 	# runs of fine squares along the edge), so a narrow lane can leave a tile
 	# without toggling anything.
 	if not h.sculpt.is_empty():
-		var layers := Sculpt.all(h)
+		var layers := sculpt_layers()
 		for s in sockets:
 			var opened := h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d)
 			if (s.type != "open" and not opened) or s.connected or _railed(s):
@@ -85,6 +90,14 @@ func _init(h: HoleData) -> void:
 	for s in sockets:
 		var opened := h.is_edge_open(s.cell.x, s.cell.y, s.cell.z, s.d)
 		s.wall = _railed(s) or (not opened and (s.type == "wall" or not s.connected))
+
+
+## Sculpt.all(hole), made the first time it is asked for.
+func sculpt_layers() -> Array[Sculpt]:
+	if not _sculpts_made:
+		_sculpts = Sculpt.all(hole)
+		_sculpts_made = true
+	return _sculpts
 
 
 func _railed(s: Dictionary) -> bool:
@@ -117,7 +130,7 @@ func floor_at(p: Vector2) -> float:
 	if t >= 0:
 		h = floor_height(hole.tiles[t], p)
 	if not hole.sculpt.is_empty():
-		for sc in Sculpt.all(hole):
+		for sc in sculpt_layers():
 			var s := sc.height_at(p)
 			if not is_nan(s) and (is_nan(h) or s > h):
 				h = s
@@ -162,7 +175,7 @@ func floor_below(p: Vector2, y: float) -> float:
 		if not is_nan(th) and th <= y:
 			h = th
 	if not hole.sculpt.is_empty():
-		for sc in Sculpt.all(hole):
+		for sc in sculpt_layers():
 			var s := sc.height_at(p)
 			if not is_nan(s) and s <= y and (is_nan(h) or s > h):
 				h = s

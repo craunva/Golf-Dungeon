@@ -46,6 +46,8 @@ $contentSuites = @("test_new_tiles", "test_set_pieces", "test_pipes", "test_moun
 if (-not $Content -and $Filter -eq "") { $suites = $suites | Where-Object { $contentSuites -notcontains $_.BaseName } }
 # The other suites ignore the set piece library, so it can grow freely.
 $env:GOLF_TEST_NO_LIBRARY = "1"
+# Timing checks allow for suites running side by side (test_generator).
+$env:GOLF_TEST_JOBS = "$Jobs"
 if (-not $suites) { Write-Host "No test suites match '$Filter'"; exit 1 }
 
 # Suites must use scratch settings files, never the player's own (2026-12-18:
