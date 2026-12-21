@@ -4,7 +4,9 @@ extends SceneTree
 ## The wind he sets each round (across, round the eye, out from the gate,
 ## calm once he is freed), that it holds through the golfers' turn, starts
 ## over after a wipe, is the same on a co-op copy, and turns the real lanes
-## of the test arena in play.
+## of the test arena in play. His attacks that follow the wind (build step
+## 2): the gust's push over the downwind half, the gale's lee behind a stone
+## that swaps sides with the ring, the wingbeat's one-ball mooring rings.
 
 var failures := 0
 
@@ -18,6 +20,9 @@ const S1 := Vector3(-6, 0, -10.6)
 const S2 := Vector3(1, 0, -10.6)
 const S3 := Vector3(1, 0, -18)
 const SAFE := Vector3(0, 0, -3)
+# A standing stone north-east of the eye, and the mooring spots.
+const STONE := Vector3(5, 0, -15)
+const RINGS := [Vector3(6, 0, -15), Vector3(6, 0, -5), Vector3(-6, 0, -5), Vector3(-6, 0, -15)]
 # A pinwheel: each lane lies along one side of the eye. The east lane is the
 # strong one.
 const LANES := [
@@ -36,6 +41,9 @@ func _run() -> void:
 	_test_schedule()
 	_test_holds_and_restarts()
 	_test_copy_and_hard()
+	_test_gust()
+	_test_gale()
+	_test_wingbeat()
 	_test_field()
 	await _test_live()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -48,19 +56,35 @@ func _check(ok: bool, what: String) -> void:
 		failures += 1
 
 
-func _fight(entries: Array, hearts := 3) -> EagleFight:
+## `bare`: no guards (only his own attacks), one standing stone and the
+## mooring spots, starting in phase `stage`.
+func _fight(entries: Array, hearts := 3, bare := false, stage := 1) -> EagleFight:
 	var r := EagleFight.new()
-	var enemies := [
+	var enemies := [] if bare else [
 		{"id": 10, "kind": CombatRules.SHIELD, "pos": Vector3(-5, 0, -9), "r": 0},
 		{"id": 11, "kind": CombatRules.CASTER, "pos": Vector3(6, 0, -11), "r": 0},
 		{"id": 12, "kind": CombatRules.RUNE_STONE, "pos": Vector3(-3, 0, -17), "r": 0}]
 	r.setup(entries, Vector3.ZERO, C1, 0, enemies, hearts, CombatRules.Clear.BOSS)
 	r.setup_boss({"at": GATE, "r": 0, "arena": 20.0, "cups": {1: C1, 2: C2, 3: C3}, "lane_cup": LAST,
-			"steps": {1: S1, 2: S2, 3: S3}, "guards": {10: 1, 11: 2, 12: 3}, "need": {},
-			"blockers": [], "rings": [], "item_stage": {},
+			"steps": {1: S1, 2: S2, 3: S3}, "guards": {} if bare else {10: 1, 11: 2, 12: 3}, "need": {},
+			"blockers": [{"pos": STONE, "radius": 0.4}] if bare else [], "rings": RINGS.duplicate() if bare else [],
+			"item_stage": {},
 			"eagle": {"lanes": LANES.duplicate(true), "eye": EYE}})
+	r.stage = stage
+	r.cup = r.stage_cup(stage)
 	r.start()
 	return r
+
+
+func _boss_mark(r: BossFight) -> Dictionary:
+	for m in r.marks:
+		if int(m.enemy) == BossFight.BOSS_ID:
+			return m
+	return {}
+
+
+func _golds(m: Dictionary) -> Array:
+	return (m.get("cut", []) as Array).filter(func(c): return String(c.get("color", "")) == "gold").map(func(c): return c.center)
 
 
 func _next(r: BossFight) -> void:
@@ -95,7 +119,7 @@ func _turns(r: EagleFight) -> Array:
 
 
 func _test_schedule() -> void:
-	var r := _fight([{"id": 1, "name": "A", "hearts": 9, "max_hearts": 9}])
+	var r := _fight([{"id": 1, "name": "A", "hearts": 20, "max_hearts": 20}])
 	var east := Vector2(1, 0)
 	_check(r.wind_kind() == EagleFight.ACROSS and _dirs(r) == [east, east, east, east] and _accels(r) == [1.0, 1.5, 1.0, 1.0],
 			"phase 1, round 1: every lane blows across the field (to the eagle's left), each at its own strength")
@@ -104,8 +128,7 @@ func _test_schedule() -> void:
 	_check(_dirs(r) == [-east, -east, -east, -east], "round 2: the wind blows back the other way")
 	_next(r)
 	_check(_dirs(r) == [east, east, east, east], "round 3: and back again")
-	_check(r.boss_mark().is_empty() and r.marks.all(func(m): return int(m.get("enemy", 0)) != BossFight.BOSS_ID),
-			"he marks no attack yet (the doc's build step 2)")
+	_check(_boss_mark(r).is_empty(), "no gust is marked on an odd round")
 	_hit(r, 10, C1)
 	_check(r.stage == 2 and r.stage_round == 1 and r.wind_kind() == EagleFight.ROUND, "the first hit: phase 2, the wind blows round")
 	var first := _turns(r)
@@ -195,6 +218,108 @@ func _test_copy_and_hard() -> void:
 	_check(hcopy != null and is_equal_approx(hcopy.storm_start, EagleFight.HARD_STORM), "the copy keeps the storm's start")
 
 
+func _test_gust() -> void:
+	var r := _fight([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}], 3, true)
+	_check(_boss_mark(r).is_empty(), "phase 1, round 1: no attack yet")
+	_next(r)
+	var g := _boss_mark(r)
+	var wind := r.across_dir()
+	_check(not g.is_empty() and g.kind == "wedge" and g.effect == "push" and g.color == "yellow"
+			and Vector2(g.dir.x, g.dir.z).is_equal_approx(wind) and wind == Vector2(-1, 0),
+			"round 2: a yellow gust is marked over the half of the field the wind blows to")
+	var down := Vector3(-4, 0, -6)
+	var up := Vector3(4, 0, -6)
+	r.shot_done(1, r.round, down, false)
+	r.shot_done(2, r.round, up, false)
+	_check(_boss_mark(r) == g, "it stays marked through the golfers' turn")
+	r.enemy_phase()
+	_check(r.player(1).pos.is_equal_approx(down + Vector3(-EagleFight.GUST_PUSH, 0, 0)) and r.player(1).hearts == 3,
+			"a ball resting downwind slides 2 m with the wind, unhurt")
+	_check(r.player(2).pos == up and r.player(2).hearts == 3, "a ball in the upwind half is left alone")
+	r.next_round()
+	_check(_boss_mark(r).is_empty(), "round 3: no gust")
+	_next(r)
+	# By the open rim: the slide would carry the ball over.
+	r.slide_fn = func(from: Vector3, dir: Vector3, _dist: float) -> Dictionary:
+		return {"pos": from + dir * 0.5, "dist": 0.5, "fell": true}
+	var rim := Vector3(-9, 0, -6)
+	r.shot_done(1, r.round, rim, false)
+	r.shot_done(2, r.round, up, false)
+	r.enemy_phase()
+	_check(r.player(1).hearts == 2 and r.player(1).pos == rim and r.player(2).hearts == 3,
+			"round 4: a ball the gust slides over the rim costs one heart and stays where it lay")
+
+
+func _test_gale() -> void:
+	var r := _fight([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}], 3, true, 2)
+	_check(_boss_mark(r).is_empty(), "phase 2, round 1: no gale")
+	_next(r)
+	var g := _boss_mark(r)
+	var d := r.ring_dir(Vector2(STONE.x, STONE.z))
+	var u := Vector3(d.x, 0, d.y)
+	_check(not g.is_empty() and g.kind == "field" and g.effect == "push_damage" and g.color == "purple"
+			and (g.cut as Array).any(func(c): return String(c.kind) == "strip" and (c.a as Vector3) == STONE and ((c.b as Vector3) - STONE).normalized().is_equal_approx(u)),
+			"round 2: a purple gale over the whole field, with a strip of lee downwind of the stone")
+	var lee := STONE + u * 1.5
+	var windward := STONE - u * 1.5
+	var carry := r.ring_dir(Vector2(windward.x, windward.z))
+	r.shot_done(1, r.round, lee, false)
+	r.shot_done(2, r.round, windward, false)
+	r.enemy_phase()
+	_check(r.player(1).hearts == 3 and r.player(1).pos == lee, "a ball in the lee is safe")
+	_check(r.player(2).hearts == 2 and r.player(2).pos.is_equal_approx(windward + Vector3(carry.x, 0, carry.y) * BossFight.GALE_PUSH),
+			"a ball on the windward side loses a heart and is carried round the ring")
+	r.next_round()
+	_next(r)
+	var back := r.ring_dir(Vector2(STONE.x, STONE.z))
+	_check(back.is_equal_approx(-d), "round 4: the ring has reversed")
+	r.shot_done(1, r.round, lee, false)
+	r.shot_done(2, r.round, windward, false)
+	r.enemy_phase()
+	_check(r.player(1).hearts == 2 and r.player(2).hearts == 2 and r.player(2).pos == windward,
+			"and the lee has moved to the stone's other side: the first ball is hit, the second sheltered")
+
+
+func _test_wingbeat() -> void:
+	var r := _fight([{"id": 1, "name": "A"}, {"id": 2, "name": "B"}], 3, true, 3)
+	_next(r)
+	_check(_boss_mark(r).is_empty(), "phase 3, round 2: no wingbeat")
+	_next(r)
+	var w := _boss_mark(r)
+	_check(not w.is_empty() and w.kind == "field" and w.effect == "damage" and w.color == "red" and _golds(w) == [RINGS[0], RINGS[1]],
+			"round 3: a red wingbeat over the whole field, a gold mooring ring for each of the two golfers")
+	r.shot_done(1, r.round, RINGS[0] + Vector3(0.2, 0, 0), false)
+	r.shot_done(2, r.round, RINGS[0] - Vector3(0.2, 0, 0), false)
+	r.enemy_phase()
+	_check(r.player(1).hearts == 2 and r.player(2).hearts == 2, "two balls in one ring are both hit")
+	r.next_round()
+	_next(r)
+	_next(r)
+	w = _boss_mark(r)
+	_check(_golds(w) == [RINGS[1], RINGS[2]], "round 6: the rings have moved one stone on")
+	r.shot_done(1, r.round, RINGS[1], false)
+	r.shot_done(2, r.round, RINGS[2] + Vector3(0, 0, 0.5), false)
+	r.enemy_phase()
+	_check(r.player(1).hearts == 2 and r.player(2).hearts == 2, "one ball to a ring: both are moored")
+	r.next_round()
+	_next(r)
+	_next(r)
+	r.shot_done(1, r.round, RINGS[2], false)
+	r.shot_done(2, r.round, RINGS[0], false)
+	r.enemy_phase()
+	_check(r.player(1).hearts == 2 and r.player(2).hearts == 1, "round 9: a ball at a stone with no ring this time is hit")
+	var late := _fight([{"id": 1, "name": "A"}], 3, true, 3)
+	late.stage_round = 29
+	_next(late)
+	_check(late.stage_round == 30 and _golds(_boss_mark(late)).size() == 2, "round 30: the rings never stop appearing (the storm is the clock)")
+	var solo := _fight([{"id": 1, "name": "A"}], 3, true, 3)
+	_next(solo)
+	_next(solo)
+	_check(_golds(_boss_mark(solo)).size() == 2, "a golfer alone gets two rings to choose from")
+	var copy := CombatRules.from_dict(solo.to_dict()) as EagleFight
+	_check(copy != null and _golds(_boss_mark(copy)) == _golds(_boss_mark(solo)), "the co-op copy carries the marked wingbeat")
+
+
 ## The plan from a hole, and the wind laid on a real WindField.
 func _test_field() -> void:
 	var h := HoleData.new()
@@ -268,8 +393,9 @@ func _test_live() -> void:
 	if b == null or field == null:
 		game.queue_free()
 		return
+	# Do the real lanes blow the wind of the fight as CombatPlay has it now?
 	var same := func() -> bool:
-		var now := b.wind_now()
+		var now := (cp.rules as EagleFight).wind_now()
 		for i in field.lanes.size():
 			if not (field.lanes[i].dir as Vector2).is_equal_approx(now[i].dir) or not is_equal_approx(float(field.lanes[i].accel), float(now[i].accel)):
 				return false
@@ -281,14 +407,23 @@ func _test_live() -> void:
 			"no Mound-King on the field, and the HUD names the Wind-Eagle")
 	var nodes := []
 	_lane_nodes(game, nodes)
-	_check(nodes.size() == field.lanes.size() and nodes.all(func(n): return not n.has_node("Horn")),
-			"each lane is drawn, without a horn (the wind is his)")
+	_check(nodes.size() == field.lanes.size() and nodes.all(func(n): return not n.has_node("Horn") and n.has_node("Vane/Pennant")),
+			"each lane is drawn with a weather vane and no horn (the wind is his)")
+	var streams := func() -> bool:
+		for n in nodes:
+			var pennant := (n as Node3D).get_node("Vane/Pennant") as Node3D
+			var to := pennant.global_transform.basis * Vector3(0, 0, -1)
+			var d: Vector2 = (n as WindLane).lane.dir
+			if Vector2(to.x, to.z).normalized().distance_to(d) > 0.01 or absf(to.y) > 0.01:
+				return false
+		return true
+	_check(streams.call(), "every vane's pennant streams the way its lane blows")
 	b.stage_round = 2
 	cp._sync_boss()
 	await process_frame
 	await process_frame
 	_check(same.call() and (field.lanes[0].dir as Vector2).is_equal_approx(-first), "the next round turns every lane the other way")
-	_check(nodes.all(func(n): return (n as WindLane)._shown_rev == field.rev), "and the lanes' streaks follow")
+	_check(nodes.all(func(n): return (n as WindLane)._shown_rev == field.rev) and streams.call(), "and the lanes' streaks and pennants follow")
 	var inside := true
 	for n in nodes:
 		var lane: Dictionary = (n as WindLane).lane
@@ -297,12 +432,50 @@ func _test_live() -> void:
 		var reach: float = (n as WindLane)._gusts.mesh.custom_aabb.size.x / 2.0
 		inside = inside and is_equal_approx(reach, (lane.half as Vector2).y if across else (lane.half as Vector2).x)
 	_check(inside, "a lane blown across keeps its gusts inside it")
+	# The real fight: a round on (his gust is drawn), then a hit.
+	b.stage_round = 1
+	cp._sync_boss()
+	cp.referee.rules.enemy_phase()
+	cp.referee.rules.next_round()
+	cp.referee._emit()
+	for i in 6:
+		await physics_frame
+	var zone := false
+	for z in cp._marks_root.get_children():
+		zone = zone or int(z.get_meta("cells", 0)) > 0
+	_check((cp.rules as EagleFight).stage_round == 2 and zone and same.call(), "round 2 in play: the wind has turned and his gust is drawn on the floor")
+	for e in (cp.rules as EagleFight).live_guards():
+		cp.referee.rules.knock(e.id)
+		(cp.cutouts[e.id] as Cutout).knock_down()
+	cp.referee._emit()
+	for i in 3:
+		await physics_frame
+	var cup1: Vector3 = (cp.rules as EagleFight).stage_cup(1)
+	game.ball.place(cup1 + Vector3(0, 0, 0.8))
+	for i in 3:
+		await physics_frame
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.8))
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 15000 and (cp.rules as EagleFight).stage == 1:
+		await physics_frame
+	for i in 6:
+		await physics_frame
+	b = cp.rules as EagleFight
+	var turns := []
+	for l in field.lanes:
+		turns.append(signf(((l.c as Vector2) - (b.plan.eagle.eye as Vector2)).cross(l.dir)))
+	_check(b.stage == 2 and b.wind_kind() == EagleFight.ROUND and same.call() and turns.min() == turns.max() and streams.call(),
+			"holing the first cup lands the hit, and the lanes blow round the eye (stage %d)" % b.stage)
 	b.stage = BossFight.LANE
 	b.defeated = true
 	cp._sync_boss()
 	await process_frame
 	await process_frame
-	_check(same.call() and nodes.all(func(n): return not (n as WindLane)._gusts.visible and ((n as WindLane)._sheet == null or not (n as WindLane)._sheet.visible)),
-			"freed: the lanes are still and show nothing")
+	var droop := true
+	for n in nodes:
+		var to := ((n as Node3D).get_node("Vane/Pennant") as Node3D).global_transform.basis * Vector3(0, 0, -1)
+		droop = droop and to.y < -0.9
+	_check(same.call() and nodes.all(func(n): return not (n as WindLane)._gusts.visible and ((n as WindLane)._sheet == null or not (n as WindLane)._sheet.visible)) and droop,
+			"freed: the lanes are still and show nothing, and the pennants hang")
 	game.queue_free()
 	await process_frame

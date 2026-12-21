@@ -1,13 +1,15 @@
 extends SceneTree
 ## Writes holes/eagle_test.json ("Wind-Eagle Test Arena"): a plain 22 x 22 m
-## field to try the Chapter 2 boss fight's rules (EagleFight, step 1 of the
-## Wind-Eagle design doc): four wind lanes in a pinwheel round a calm eye,
-## which he turns every round. No boss art, attacks, great horns, open rim
-## or gate yet: the gateway is a marker at the back, and the last cup (east)
-## is played in the calm after the third hit.
+## field to try the Chapter 2 boss fight's rules (EagleFight, steps 1 and 2
+## of the Wind-Eagle design doc): four wind lanes in a pinwheel round a calm
+## eye, which he turns every round, and his three attacks that follow the
+## wind. No boss art, great horns, open rim or gate yet: the gateway is a
+## marker at the back, and the last cup (east) is played in the calm after
+## the third hit.
 ## With --out=<prefix> (needs a window, not --headless) it plays the hole
-## and saves top-down pictures of the wind in each phase, an arrow drawn on
-## every lane (the arrows are the pictures' own, not the game's).
+## and saves top-down pictures of the wind in each phase and of each attack,
+## an arrow drawn on every lane (the arrows are the pictures' own, not the
+## game's).
 ##   godot --path . -s res://tools/make_eagle_test.gd
 ##   godot --path . -s res://tools/make_eagle_test.gd -- --out=<prefix>
 ## Running it again overwrites hand edits to the hole.
@@ -65,13 +67,18 @@ static func make() -> HoleData:
 	for z in range(-1, -12, -1):
 		for x in range(-5, 6):
 			h.add_tile("plaza", x, 0, z)
-	_put(h, "boss", GATE, 0, {"arena": 24.0, "kind": EagleFight.KIND})
+	# His arena is measured from the eye (the middle of the lanes).
+	_put(h, "boss", GATE, 0, {"arena": 16.0, "kind": EagleFight.KIND})
 	for i in 4:
 		_put(h, "cup", CUPS[i], 0, {"stage": i + 1})
 	for i in 3:
 		_put(h, "rune_step", STEPS[i], 0, {"stage": i + 1})
 	for l in LANES:
-		_put(h, WindField.TYPE, l[0], l[2], {"size": l[1], "horn": false})
+		# A weather vane on the outer side (the pinwheel turns clockwise as
+		# laid, so that is each lane's left), towards its downwind end.
+		var sz: Array = l[1]
+		_put(h, WindField.TYPE, l[0], l[2], {"size": sz, "horn": false,
+				"vane": [-(float(sz[0]) / 2.0 + 0.35), -float(sz[1]) / 4.0]})
 	for g in GUARDS:
 		var e := CombatRules.enemy_object({"kind": g[0], "pos": g[1], "r": posmod(int(g[2]), 360)})
 		e.params["stage"] = g[3]
@@ -82,6 +89,9 @@ static func make() -> HoleData:
 		_put(h, "rock", s, 0, {"radius": 0.32, "cover": 0.4})
 	for r in RINGS:
 		_put(h, "gather_ring", r, 0, {})
+	# Recovery: a Mead Horn for phase 2, a Brazier that lights in phase 3.
+	_put(h, BossFight.MEAD, Vector3(8.6, 0, -20.6), 0, {"stage": 2})
+	_put(h, BossFight.BRAZIER, Vector3(-8.6, 0, -3.4), 0, {"stage": 3})
 	h.refresh()
 	return h
 
@@ -133,13 +143,16 @@ func _shots(h: HoleData, out: String) -> void:
 	cp.set_physics_process(false)
 	var arrows := Node3D.new()
 	main.add_child(arrows)
-	# {name: [stage, round in it]}
-	var views := {"1_across_round1": [1, 1], "1_across_round2": [1, 2], "2_round_round1": [2, 1],
-			"2_round_round3": [2, 3], "3_out_round1": [3, 1], "3_out_round8": [3, 8], "4_calm": [4, 1]}
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	# {name: [stage, round in it]}: the attack of that round is drawn too.
+	var views := {"1_across_round1": [1, 1], "1_across_round2_gust": [1, 2], "2_round_round1": [2, 1],
+			"2_round_round2_gale": [2, 2], "2_round_round4_gale": [2, 4], "3_out_round1": [3, 1],
+			"3_out_round3_wingbeat": [3, 3], "3_out_round6_wingbeat": [3, 6], "3_out_round8": [3, 8], "4_calm": [4, 1]}
 	for key: String in views:
 		b.stage = views[key][0]
 		b.stage_round = views[key][1]
 		b.defeated = b.stage > BossFight.STAGES
+		b.slams = maxi(0, b.stage_round / BossFight.SLAM_EVERY - 1)
 		b.apply_wind(field)
 		print(key, "  ", b.wind_kind(), "  ", b.wind_now())
 		for a in arrows.get_children():
@@ -147,8 +160,15 @@ func _shots(h: HoleData, out: String) -> void:
 		for lane in field.lanes:
 			if float(lane.accel) > 0.01:
 				arrows.add_child(_arrow(lane))
+		var m := b.boss_mark()
+		var zone: Node3D = null
+		if not m.is_empty():
+			zone = CombatPlay.make_area(m, CombatPlay.zone_color(m.color), space)
+			main.add_child(zone)
 		await _wait(0.6)
 		await _shot("%s%s.png" % [out, key])
+		if zone:
+			zone.free()
 	# From the tee, as a golfer sees the storm.
 	b.stage = 3
 	b.stage_round = 1

@@ -28,9 +28,29 @@ extends BossFight
 ## comes from him, and a lane's horn would stand at the wrong end once the
 ## lane turns).
 ##
-## Not here yet (the doc's build steps 2 to 4): his attacks that follow the
-## wind, the great horns of phase 3 and his boards. Until then he marks
-## nothing.
+## His attacks follow the wind, and fire on resting balls in the enemy
+## phase like every attack (marked for the whole of the golfers' turn):
+##   phase 1  GUST      every GUST_EVERY rounds, yellow over the downwind
+##                      half of the field: a ball there slides GUST_PUSH with
+##                      the wind (over an open rim: a heart, and the ball
+##                      stays where it lay)
+##   phase 2  GALE      every GALE_EVERY rounds, purple over the whole field
+##                      but a strip of lee downwind of each standing stone
+##                      (plan.blockers, the `cover` objects): the wind there
+##                      is the ring's, so the lee swaps sides when it turns.
+##                      A ball it catches loses a heart and is carried
+##                      GALE_PUSH round the ring
+##   phase 3  WINGBEAT  every SLAM_EVERY rounds, red over the whole field but
+##                      gold mooring rings (plan.rings, the `gather_ring`
+##                      spots): as many as there are living golfers (two for
+##                      one golfer, so there is a choice), moving one spot on
+##                      each wingbeat. A ring moors ONE ball: two balls
+##                      resting in the same ring are both hit
+## The field of an attack is plan.arena round the eye (not round the gate).
+## The storm is the soft clock, so the rings never stop appearing.
+##
+## Not here yet (the doc's build steps 3 and 4): the great horns of phase 3
+## (plain rune stones for now) and his boards.
 
 const KIND := "eagle"
 const ACROSS := "across"
@@ -45,6 +65,12 @@ const STORM_STEP := 0.15
 const STORM_MAX := 2.0
 ## On Hard the storm starts this many times a lane's own strength.
 const HARD_STORM := 4.0 / 3.0
+## Gust: how often, and how far a ball slides with the wind (m). GUESSes.
+const GUST_EVERY := 2
+const GUST_PUSH := 2.0
+## A mooring ring's radius (m): room for one ball and a fair target in a
+## storm. GUESS.
+const MOOR_RADIUS := 0.8
 
 ## How strong the storm of phase 3 starts (1, or HARD_STORM on Hard).
 var storm_start := 1.0
@@ -115,7 +141,7 @@ func wind_now() -> Array[Dictionary]:
 	var e: Dictionary = plan.get("eagle", {})
 	var eye: Vector2 = e.get("eye", Vector2.ZERO)
 	var kind := wind_kind()
-	var n := maxi(1, stage_round)   # 0 for a moment after a hit: the next phase's first wind
+	var n := _round()
 	var away := gate_out()
 	for l in e.get("lanes", []):
 		var ax: Vector2 = l.ax
@@ -124,12 +150,11 @@ func wind_now() -> Array[Dictionary]:
 		var accel := base
 		match kind:
 			ACROSS:
-				# To the eagle's left as he looks out over the field, then to his right.
-				dir = Vector2(away.y, -away.x) * (1.0 if n % 2 == 1 else -1.0)
+				dir = across_dir()
 			ROUND:
-				var radial := (l.c as Vector2) - eye
-				var turn := 1.0 if ((n - 1) / ROUND_EVERY) % 2 == 0 else -1.0
-				var tangent := (Vector2(-radial.y, radial.x).normalized() if radial.length() > 0.01 else ax) * turn
+				var tangent := ring_dir(l.c)
+				if tangent == Vector2.ZERO:
+					tangent = ax
 				# Along the lane itself when it lies round the eye, so its streaks run true.
 				var along := tangent.dot(ax)
 				dir = ax * signf(along) if absf(along) >= 0.5 else tangent
@@ -140,6 +165,41 @@ func wind_now() -> Array[Dictionary]:
 				accel = 0.0
 		out.append({"dir": dir, "accel": accel})
 	return out
+
+
+## The round of this phase the wind is set for (stage_round is 0 for a
+## moment after a hit: the next phase's first wind).
+func _round() -> int:
+	return maxi(1, stage_round)
+
+
+## Phase 1's wind this round (hole x and z, unit): to the eagle's left as he
+## looks out over the field on odd rounds, to his right on even ones.
+func across_dir() -> Vector2:
+	var away := gate_out()
+	return Vector2(away.y, -away.x) * (1.0 if _round() % 2 == 1 else -1.0)
+
+
+## Phase 2's ring this round: +1 or -1, reversing every ROUND_EVERY rounds.
+func ring_turn() -> float:
+	return 1.0 if ((_round() - 1) / ROUND_EVERY) % 2 == 0 else -1.0
+
+
+## The way the ring blows over `p` this round (hole x and z, unit; zero at
+## the eye's very middle).
+func ring_dir(p: Vector2) -> Vector2:
+	var e: Dictionary = plan.get("eagle", {})
+	var radial := p - (e.get("eye", Vector2.ZERO) as Vector2)
+	if radial.length() < 0.01:
+		return Vector2.ZERO
+	return Vector2(-radial.y, radial.x).normalized() * ring_turn()
+
+
+## The eye, on the floor (the middle of his attacks' field).
+func eye_pos() -> Vector3:
+	var e: Dictionary = plan.get("eagle", {})
+	var eye: Vector2 = e.get("eye", Vector2.ZERO)
+	return Vector3(eye.x, boss_pos().y, eye.y)
 
 
 ## Turn the hole's lanes to the wind of this round (CombatPlay, on the host
@@ -160,9 +220,93 @@ func apply_wind(field: WindField) -> void:
 
 # ---------------------------------------------------------------- attacks
 
-## His attacks follow the wind: the doc's build step 2. Nothing yet.
+## His attack for the round under way, or {} (see the class notes).
 func boss_mark() -> Dictionary:
+	var at := eye_pos()
+	var arena := float(plan.get("arena", ARENA))
+	var n := _round()
+	match wind_kind():
+		ACROSS:
+			if n % GUST_EVERY != 0:
+				return {}
+			var d := across_dir()
+			var dir := Vector3(d.x, 0, d.y)
+			return {"enemy": BOSS_ID, "kind": "wedge", "effect": "push", "color": "yellow", "center": at,
+					"radius": arena, "dir": dir, "half": 90.0, "cut": _tee_cut(), "push_dir": dir,
+					"push_dist": GUST_PUSH, "target": 0, "reach": []}
+		ROUND:
+			if n % GALE_EVERY != 0:
+				return {}
+			return {"enemy": BOSS_ID, "kind": "field", "effect": "push_damage", "color": "purple", "center": at,
+					"radius": arena, "cut": lee_strips() + _tee_cut(), "whirl": true, "target": 0, "reach": []}
+		OUT:
+			if n % SLAM_EVERY != 0:
+				return {}
+			var cut := _tee_cut() + mooring_rings()
+			slams += 1
+			return {"enemy": BOSS_ID, "kind": "field", "effect": "damage", "color": "red", "center": at,
+					"radius": arena, "cut": cut, "moor": true, "target": 0, "reach": []}
 	return {}
+
+
+## The lee of each standing stone in this round's ring: a strip from the
+## stone's middle SHADOW_LEN on downwind, as wide as the stone.
+func lee_strips() -> Array:
+	var out := []
+	for b in plan.get("blockers", []):
+		var pos: Vector3 = b.pos
+		var d := ring_dir(Vector2(pos.x, pos.z))
+		if d == Vector2.ZERO:
+			continue
+		var u := Vector3(d.x, 0, d.y)
+		out.append({"kind": "strip", "a": pos, "b": pos + u * SHADOW_LEN, "width": float(b.radius) * 2,
+				"center": pos + u * SHADOW_LEN / 2})
+	return out
+
+
+## The gold rings of the next wingbeat: one for each living golfer (two for
+## a golfer alone), starting one spot further on each time.
+func mooring_rings() -> Array:
+	var out := []
+	var spots: Array = plan.get("rings", [])
+	if spots.is_empty():
+		return out
+	for k in mini(spots.size(), maxi(2, living().size())):
+		out.append({"kind": "circle", "center": spots[(slams + k) % spots.size()], "radius": MOOR_RADIUS,
+				"reach": [], "color": "gold"})
+	return out
+
+
+## A mooring ring holds one ball: a ring with two or more resting in it
+## shelters none of them.
+func enemy_phase() -> void:
+	if phase == PHASE_PLAYER:
+		for m in marks:
+			if not m.get("moor", false):
+				continue
+			var kept := []
+			for c in m.get("cut", []):
+				var crowd := 0
+				if String(c.get("color", "")) == "gold":
+					for p in players:
+						if is_playing(p) and in_mark(c, p.pos):
+							crowd += 1
+				if crowd <= 1:
+					kept.append(c)
+			m["cut"] = kept
+	super.enemy_phase()
+
+
+## The gust slides a ball with the wind; the gale carries it round the ring.
+func _push(m: Dictionary, pos: Vector3) -> Dictionary:
+	if m.has("push_dist") and m.has("push_dir"):
+		return _slide(pos, m.push_dir, float(m.push_dist))
+	if m.get("whirl", false):
+		var d := ring_dir(Vector2(pos.x, pos.z))
+		if d == Vector2.ZERO:
+			return {"pos": pos, "dist": 0.0, "fell": false}
+		return _slide(pos, Vector3(d.x, 0, d.y), GALE_PUSH)
+	return super._push(m, pos)
 
 
 # ------------------------------------------------------------------- news

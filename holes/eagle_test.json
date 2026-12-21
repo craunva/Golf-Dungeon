@@ -134,7 +134,7 @@
     {"t":"plaza","x":5,"y":0,"z":-11,"r":0}
   ],
   "objects": [
-    {"type":"boss","x":0,"y":0,"z":-11,"r":0,"params":{"arena":24.0,"kind":"eagle","offset":[0.0,-0.5]}},
+    {"type":"boss","x":0,"y":0,"z":-11,"r":0,"params":{"arena":16.0,"kind":"eagle","offset":[0.0,-0.5]}},
     {"type":"cup","x":-4,"y":0,"z":-6,"r":0,"params":{"stage":1,"offset":[-0.5,0.0]}},
     {"type":"cup","x":0,"y":0,"z":-6,"r":0,"params":{"stage":2,"offset":[0.0,0.0]}},
     {"type":"cup","x":0,"y":0,"z":-10,"r":0,"params":{"stage":3,"offset":[0.0,-0.5]}},
@@ -142,10 +142,10 @@
     {"type":"rune_step","x":-4,"y":0,"z":-7,"r":0,"params":{"stage":1,"offset":[0.6,1.0]}},
     {"type":"rune_step","x":1,"y":0,"z":-6,"r":0,"params":{"stage":2,"offset":[-0.8,-0.8]}},
     {"type":"rune_step","x":1,"y":0,"z":-10,"r":0,"params":{"stage":3,"offset":[-0.7,-0.2]}},
-    {"type":"wind","x":1,"y":0,"z":-8,"r":270,"params":{"size":[3.0,9.0],"horn":false,"offset":[0.5,-0.5]}},
-    {"type":"wind","x":2,"y":0,"z":-5,"r":180,"params":{"size":[3.0,9.0],"horn":false,"offset":[0.5,-0.5]}},
-    {"type":"wind","x":-1,"y":0,"z":-4,"r":90,"params":{"size":[3.0,9.0],"horn":false,"offset":[0.5,-0.5]}},
-    {"type":"wind","x":-2,"y":0,"z":-7,"r":0,"params":{"size":[3.0,9.0],"horn":false,"offset":[0.5,-0.5]}},
+    {"type":"wind","x":1,"y":0,"z":-8,"r":270,"params":{"size":[3.0,9.0],"horn":false,"vane":[-1.85,-2.25],"offset":[0.5,-0.5]}},
+    {"type":"wind","x":2,"y":0,"z":-5,"r":180,"params":{"size":[3.0,9.0],"horn":false,"vane":[-1.85,-2.25],"offset":[0.5,-0.5]}},
+    {"type":"wind","x":-1,"y":0,"z":-4,"r":90,"params":{"size":[3.0,9.0],"horn":false,"vane":[-1.85,-2.25],"offset":[0.5,-0.5]}},
+    {"type":"wind","x":-2,"y":0,"z":-7,"r":0,"params":{"size":[3.0,9.0],"horn":false,"vane":[-1.85,-2.25],"offset":[0.5,-0.5]}},
     {"type":"shield_wall","x":-3,"y":0,"z":-5,"r":45,"params":{"offset":[-0.141,-0.707],"stage":1}},
     {"type":"shield_wall","x":-3,"y":0,"z":-7,"r":135,"params":{"offset":[0.141,-0.707],"stage":1}},
     {"type":"shield_wall","x":-3,"y":0,"z":-6,"r":90,"params":{"offset":[0.0,0.4],"stage":1,"min_players":2}},
@@ -162,7 +162,9 @@
     {"type":"gather_ring","x":4,"y":0,"z":-9,"r":0,"params":{"offset":[-0.6,-0.2]}},
     {"type":"gather_ring","x":4,"y":0,"z":-3,"r":0,"params":{"offset":[-0.6,0.2]}},
     {"type":"gather_ring","x":-4,"y":0,"z":-3,"r":0,"params":{"offset":[0.6,0.2]}},
-    {"type":"gather_ring","x":-4,"y":0,"z":-9,"r":0,"params":{"offset":[0.6,-0.2]}}
+    {"type":"gather_ring","x":-4,"y":0,"z":-9,"r":0,"params":{"offset":[0.6,-0.2]}},
+    {"type":"mead_horn","x":4,"y":0,"z":-10,"r":0,"params":{"stage":2,"offset":[0.6,-0.6]}},
+    {"type":"brazier","x":-4,"y":0,"z":-2,"r":0,"params":{"stage":3,"offset":[-0.6,0.6]}}
   ],
   "open_edges": [],
   "rails": [],

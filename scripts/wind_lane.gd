@@ -23,6 +23,11 @@ const GUST_WIDTH := 0.014
 ## the horn is.
 const HORN_BACK := 0.32
 const HORN_HEIGHT := 0.5
+## A weather vane's post (m), how many times a horn's pennant its own is, and
+## how far that hangs down in a calm (degrees).
+const VANE_HEIGHT := 1.7
+const VANE_PENNANT := 2.5
+const VANE_DROOP := 75.0
 const SHEET_COLOR := Color(0.62, 0.86, 0.88)
 const GUST_COLOR := Color(0.9, 0.96, 0.97)
 const PENNANT_COLOR := Color("#B32A2A")
@@ -32,6 +37,8 @@ var field: WindField
 var _shown_rev := -1
 var _sheet: MeshInstance3D
 var _gusts: MeshInstance3D
+## A weather vane's pennant (its pivot at the post's top), or null.
+var _vane: Node3D
 ## Are the gust ribbons made for a wind across the lane (see _apply)?
 var _gusts_across := false
 
@@ -48,7 +55,11 @@ static func make(l: Dictionary, wind: WindField, layout: HoleLayout, theme: Hole
 		node.add_child(node._sheet)
 	node._gusts = _make_gusts(l)
 	node.add_child(node._gusts)
-	if l.get("horn", true):
+	if l.has("vane"):
+		var post := _make_vane(l, layout, theme)
+		node._vane = post.get_node("Pennant")
+		node.add_child(post)
+	elif l.get("horn", true):
 		node.add_child(_make_horn(l, layout, theme))
 	node._apply()
 	return node
@@ -91,6 +102,9 @@ func _apply() -> void:
 			add_child(_gusts)
 			_gusts.visible = blowing
 		_gusts.rotation.y = atan2(-flow.x, -flow.y)
+	if _vane:
+		# The pennant streams downwind, and hangs when the lane is still.
+		_vane.rotation = Vector3(0.0 if blowing else deg_to_rad(-VANE_DROOP), atan2(-flow.x, -flow.y), 0.0)
 		(_gusts.material_override as ShaderMaterial).set_shader_parameter("strength", k)
 
 
@@ -266,6 +280,39 @@ static func _make_horn(l: Dictionary, layout: HoleLayout, theme: HoleTheme) -> N
 		ring.material_override = theme.material("iron")
 		horn.add_child(ring)
 	root.add_child(_pennant(top))
+	return root
+
+
+## A weather vane: a tall post at the lane's `vane` point with a large
+## pennant on a pivot at its top, which _apply turns to the wind. The post is
+## looks only, like the horn's.
+static func _make_vane(l: Dictionary, layout: HoleLayout, theme: HoleTheme) -> Node3D:
+	var at: Vector2 = l.vane
+	var root := Node3D.new()
+	root.name = "Vane"
+	var ground := layout.floor_at(WindField.from_lane(l, at))
+	var foot := -HoleBuilder.BASE_THICKNESS if is_nan(ground) else ground - float(l.y)
+	root.position = Vector3(at.x, 0, at.y)
+	var post := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.025
+	pm.bottom_radius = 0.04
+	pm.height = VANE_HEIGHT - foot
+	pm.radial_segments = 6
+	pm.rings = 1
+	post.mesh = pm
+	post.position = Vector3(0, foot + pm.height / 2.0, 0)
+	post.material_override = theme.material("wood_dark")
+	root.add_child(post)
+	var pivot := Node3D.new()
+	pivot.name = "Pennant"
+	pivot.position = Vector3(0, VANE_HEIGHT, 0)
+	pivot.set_meta("no_merge", true)   # it turns
+	var flag := _pennant(0.0)
+	flag.name = "Cloth"
+	flag.scale = Vector3.ONE * VANE_PENNANT
+	pivot.add_child(flag)
+	root.add_child(pivot)
 	return root
 
 

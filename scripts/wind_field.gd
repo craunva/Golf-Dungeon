@@ -12,6 +12,10 @@ extends RefCounted
 ##   horn_x    how far across the lane (m, + = its local +X) the horn stands
 ##             from the middle of the upwind end: a lane that runs along a
 ##             fairway puts it outside the rail
+##   vane      [across, along] (m, in the lane's own frame: + across = its
+##             local +X, + along = upwind): a weather vane stands there
+##             instead of the horn, its pennant turning with the wind (for a
+##             lane a boss turns, see EagleFight)
 ## Wind is terrain, never an upgrade: inside a lane the ball is pushed with a
 ## steady acceleration, like a slope that is not there; outside it nothing
 ## changes. It pushes a ball in the air above the lane too (HEIGHT). Lanes
@@ -32,7 +36,8 @@ const BELOW := 0.3
 ## half: Vector2 (half width, half length), rot (radians about up), ax:
 ## Vector2 (unit, hole x and z: the lane's own "along", the way it was laid),
 ## dir: Vector2 (unit, the way the wind blows now; = ax unless set_wind
-## turned it), accel (m/s^2), horn: bool, horn_x}.
+## turned it), accel (m/s^2), horn: bool, horn_x, and vane: Vector2 when the
+## lane has a weather vane}.
 var lanes: Array[Dictionary] = []
 ## Counts changes to the lanes (a boss turning the wind): looks refresh on it.
 var rev := 0
@@ -52,10 +57,14 @@ static func lane_of(o: Dictionary, index := -1) -> Dictionary:
 	var rot := deg_to_rad(float(o.get("r", 0)))
 	var fwd := Basis(Vector3.UP, rot) * Vector3(0, 0, -1)
 	var ax := Vector2(fwd.x, fwd.z).normalized()
-	return {"index": index, "c": Vector2(at.x, at.z), "y": at.y, "half": Vector2(w, l) / 2.0, "rot": rot,
+	var lane := {"index": index, "c": Vector2(at.x, at.z), "y": at.y, "half": Vector2(w, l) / 2.0, "rot": rot,
 			"ax": ax, "dir": ax,
 			"accel": clampf(float(params.get("strength", BallPhysics.WIND_ACCEL)), 0.0, MAX_STRENGTH),
 			"horn": bool(params.get("horn", true)), "horn_x": float(params.get("horn_x", 0.0))}
+	var vane: Variant = params.get("vane")
+	if vane is Array and (vane as Array).size() >= 2:
+		lane["vane"] = Vector2(float(vane[0]), float(vane[1]))
+	return lane
 
 
 ## The hole's wind, or null when it has none.
