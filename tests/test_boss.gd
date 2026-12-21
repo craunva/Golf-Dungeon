@@ -313,7 +313,8 @@ func _shown_flags(cp: CombatPlay) -> Array:
 	for i in cp.boss_flags.size():
 		if (cp.boss_flags[i] as Node3D).visible:
 			out.append(i)
-	return out if cp.boss_flags.size() >= 3 else ["no flags"]
+	_check(cp.boss_flags.size() == cp._cups.size(), "a flag for each of the boss hole's cups")
+	return out
 
 
 ## Casey (2026-12-21): a phase 1 shield stands above the slope by the tee,

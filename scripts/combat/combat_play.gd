@@ -59,7 +59,8 @@ var boss_board: MoundKing
 ## Boss holes: the gates that open when he falls (MovingPart, held), and the
 ## beacons lit when the final cup is sunk.
 var boss_gates: Array = []
-## Boss holes: each cup's flag; only the current phase's shows.
+## Boss holes: each cup's flag, in the order of the cups (`_cups`); only
+## the current phase's shows.
 var boss_flags: Array = []
 var beacons: Array = []
 ## Seconds the seal takes to break open.
@@ -540,9 +541,10 @@ func _sync_boss(prev: CombatRules = null) -> void:
 	if b == null:
 		return
 	_sync_king(b, prev)
-	for fl in boss_flags:
-		if is_instance_valid(fl):
-			(fl as Node3D).visible = CombatRules._flat((fl as Node3D).position, b.cup) < 0.3
+	var current := _boss_cup_index()
+	for i in boss_flags.size():
+		if is_instance_valid(boss_flags[i]):
+			(boss_flags[i] as Node3D).visible = i == current
 	var restarted := _boss_restarts >= 0 and b.restarts != _boss_restarts
 	var staged := _boss_stage >= 0 and b.stage != _boss_stage
 	if restarted:

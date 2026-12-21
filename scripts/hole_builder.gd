@@ -208,7 +208,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			# 2026-12-21: the other phases' flags made the fight hard to
 			# read): its flag stays its own node, merged in itself, so
 			# CombatPlay can hide it.
-			var fl := root.get_child(root.get_child_count() - 1) as Node3D
+			var fl := s.get_meta("flag") as Node3D
 			fl.set_meta("no_merge", true)
 			merge_static(fl)
 			flags.append(fl)
@@ -1683,7 +1683,9 @@ static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys:
 	rim.material_override = theme.material("gold")
 	root.add_child(rim)
 
-	root.add_child(build_flag(cup, theme, tee))
+	var flag := build_flag(cup, theme, tee)
+	root.add_child(flag)
+	sensor.set_meta("flag", flag)
 	return sensor
 
 
