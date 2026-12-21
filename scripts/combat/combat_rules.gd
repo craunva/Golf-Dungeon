@@ -881,7 +881,9 @@ func to_dict() -> Dictionary:
 
 
 static func from_dict(d: Dictionary) -> CombatRules:
-	var r: CombatRules = BossFight.new() if d.has("boss") else CombatRules.new()
+	var r: CombatRules = CombatRules.new()
+	if d.has("boss"):
+		r = PrankFight.new() if (d.boss as Dictionary).has("prank") else BossFight.new()
 	r._fill(d)
 	return r
 

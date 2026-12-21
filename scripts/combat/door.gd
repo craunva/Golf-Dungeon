@@ -463,6 +463,18 @@ func _cap() -> void:
 				(b as GolfBall).linear_velocity = v * (_cap_speed / v.length())
 
 
+## Put away (hidden, nothing to hit, no watching) until `on` is false again:
+## the door in a boss present (PrankFight), which stands in its gap only once
+## the present is popped.
+func set_dormant(on: bool) -> void:
+	visible = not on
+	var frame := get_node_or_null("Frame") as StaticBody3D
+	if frame:
+		frame.collision_layer = 0 if on else 1
+	_leaf.collision_layer = 0 if on or state != State.OPEN and state != State.SHUT else 1
+	_area.collision_mask = 0 if on else 2
+
+
 ## No collision and no watching (the workshop's bench model).
 func strip() -> void:
 	set_meta("stripped", true)

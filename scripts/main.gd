@@ -190,6 +190,7 @@ func _add_combat(built: Dictionary) -> void:
 		combat.pickups = built.get("pickups", {})
 		combat.presents = built.get("presents", {})
 		combat.doors = built.get("doors", {})
+		combat.prank = built.get("prank", {})
 		combat.seals = built.get("seals", [])
 		combat.boss_flags = built.get("flags", [])
 		combat.boss_board = built.get("boss")

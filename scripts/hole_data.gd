@@ -42,7 +42,12 @@ extends Resource
 ##               "present" decoys; params.group ties decoys to their Lad when
 ##               a hole has more than one, see Present), and "lantern" (lights
 ##               when a ball rolls past, then heals; params.post: how far to
-##               its right the lamp post stands).
+##               its right the lamp post stands). Its boss hole (clear
+##               "boss" with a "prank_pile" object, see PrankFight and
+##               PrankPile) has "prank_present" objects (params.wave, and
+##               params.holds "pit", "snow" or "empty"; a pit's present stands
+##               over a gap PrankFight.PIT_SIZE square left in the small
+##               floor) and wraps any enemy or lantern that has params.wave.
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
 ## `sculpt_rails`; 4 = adds `clear`; 5 = adds the "sealed" clear mode; 6 = adds
 ## the "boss" clear mode; 7 = adds `snow`. Older files load unchanged.

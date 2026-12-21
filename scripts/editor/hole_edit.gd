@@ -71,6 +71,11 @@ const OBJECTS := {
 	"door_slammer": {},
 	"present_lad": {},
 	"present": {},
+	# The boss of The Longest Night (PrankFight): the heap the Lads sit on, and
+	# a present of a wave holding a pit, a snow burst or nothing. Enemies and
+	# lanterns with params.wave are presents of that wave too.
+	"prank_pile": {},
+	"prank_present": {"wave": 1, "holds": "empty"},
 	# Lights when a ball rolls past; its ring then heals (Pickup).
 	"lantern": {},
 }

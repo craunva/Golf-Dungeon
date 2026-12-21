@@ -182,8 +182,14 @@ func _sync_glimpse() -> void:
 		if _glimpse:
 			_glimpse.visible = false
 		return
+	# On the boss's square the great tree is right there: only the far houses then.
+	var tree := not PrankFight.is_prank(h)
+	if _glimpse and bool(_glimpse.get_meta("tree", true)) != tree:
+		_glimpse.queue_free()
+		_glimpse = null
 	if _glimpse == null:
-		_glimpse = ForestBuilder.village_glimpse()
+		_glimpse = ForestBuilder.village_glimpse(tree)
+		_glimpse.set_meta("tree", tree)
 		add_child(_glimpse)
 	_glimpse.visible = true
 	var p := glimpse_spot(layout, active)

@@ -51,6 +51,8 @@ var pickups := {}
 ## (object index -> Door), from HoleBuilder.
 var presents := {}
 var doors := {}
+## The Longest Night's boss (PrankFight): {pile: PrankPile, lids: {present id: the floor over its pit}}.
+var prank := {}
 ## Sealed holes: the rune seals over the cups (HoleBuilder._build_seal).
 ## While enemies stand the ball's cup list is empty, so it never drops in.
 var seals: Array = []
@@ -121,6 +123,7 @@ var _cue_key := ""
 ## Boss holes (BossFight): the phase and restart count last shown.
 var _boss_stage := -1
 var _boss_restarts := -1
+var _prank_restarts := -1
 
 
 func _ready() -> void:
@@ -218,6 +221,7 @@ func restart() -> void:
 		(pr as Present).restore()
 	if game.ball.snow:
 		game.ball.snow.reset()   # tracks and thrown snow go: the snow as it was laid
+	_prank_restarts = -1   # a prank fight's pieces go back as the new rules say
 	_start_solo()
 
 
@@ -365,6 +369,9 @@ func _on_present_hit(pr: Present, ball: GolfBall) -> void:
 
 ## Present `pr` pops. The Lad's own takes the rest of his group with it.
 func _pop(pr: Present, from := Vector3.INF) -> void:
+	if pr is PrankPresent:
+		_prank_pop(pr, from)
+		return
 	if pr.popped:
 		return
 	pr.pop(pr.has_lad, from)
@@ -384,8 +391,8 @@ func _present_group(id: int) -> int:
 func _light_lanterns(ball: GolfBall) -> void:
 	for id in pickups:
 		var pk: Pickup = pickups[id]
-		if pk.kind != CombatRules.LANTERN or pk.lit:
-			continue
+		if pk.kind != CombatRules.LANTERN or pk.lit or not pk.visible:
+			continue   # lit already, or still in its present (PrankFight)
 		var d := ball.global_position - pk.global_position
 		if absf(d.y - GolfBall.RADIUS) < 0.4 and Vector2(d.x, d.z).length() <= CombatRules.LANTERN_LIGHT_RADIUS:
 			pk.light()
@@ -432,6 +439,8 @@ func should_seal() -> bool:
 		return false
 	if rules == null:
 		return true
+	if rules is PrankFight:
+		return not _prank_cup_open()   # the cup is under its present
 	if not rules.cup_sealed():
 		return false
 	if cutouts.is_empty() and presents.is_empty():
@@ -475,7 +484,8 @@ func _set_sealed(on: bool, animate: bool) -> void:
 		tw.tween_property(seal, "scale", Vector3(1.25, 1.0, 1.25), SEAL_OPEN_TIME * 0.3)
 		tw.tween_property(seal, "scale", Vector3(0.01, 1.0, 0.01), SEAL_OPEN_TIME * 0.7)
 		tw.tween_callback(func(): seal.visible = false)
-		_float_text(seal.global_position + Vector3(0, 0.4, 0), "The seal breaks!", HoleBuilder.SEAL_COLOR)
+		if not rules is PrankFight:
+			_float_text(seal.global_position + Vector3(0, 0.4, 0), "The seal breaks!", HoleBuilder.SEAL_COLOR)
 
 
 ## The Mound-King's boards follow the fight: seated in phases 1-2, standing
@@ -541,10 +551,13 @@ func _sync_boss(prev: CombatRules = null) -> void:
 	if b == null:
 		return
 	_sync_king(b, prev)
+	var pf := b as PrankFight
+	if pf:
+		_sync_prank(pf, prev)
 	var current := _boss_cup_index()
 	for i in boss_flags.size():
 		if is_instance_valid(boss_flags[i]):
-			(boss_flags[i] as Node3D).visible = i == current
+			(boss_flags[i] as Node3D).visible = i == current and (pf == null or _prank_cup_open())
 	var restarted := _boss_restarts >= 0 and b.restarts != _boss_restarts
 	var staged := _boss_stage >= 0 and b.stage != _boss_stage
 	if restarted:
@@ -556,8 +569,8 @@ func _sync_boss(prev: CombatRules = null) -> void:
 		game.strokes = 0
 	for e in b.enemies:
 		var c: Cutout = cutouts.get(e.id)
-		if c:
-			c.set_dormant(not b.is_live(e))
+		if c and pf == null:
+			c.set_dormant(not b.is_live(e))   # a prank fight's are out when their present has popped
 	for it in b.items:
 		var pk: Pickup = pickups.get(int(it.id))
 		if pk:
@@ -574,6 +587,141 @@ func _sync_boss(prev: CombatRules = null) -> void:
 		_set_sealed(should_seal(), staged)
 	_boss_stage = b.stage
 	_boss_restarts = b.restarts
+
+
+# ---------------------------------------------------------------- the pile of prank presents
+
+## The cup's present has popped here.
+func _prank_cup_open() -> bool:
+	for pr in presents.values():
+		var pp := pr as PrankPresent
+		if pp and pp.holds == PrankFight.CUP:
+			return pp.state == PrankPresent.State.POPPED
+	return false
+
+
+## Present `pr` pops here and now, and what it held is on the square. `show`
+## false: it was popped before we got here, so only the result.
+func _prank_pop(pr: PrankPresent, from := Vector3.INF, show := true) -> void:
+	if pr.state == PrankPresent.State.POPPED:
+		return
+	if show and pr.state == PrankPresent.State.LANDED:
+		pr.pop(false, from)
+	else:
+		pr.remove_now()
+	var oi := pr.item_id - PrankFight.PRESENT_BASE
+	var at := pr.global_position
+	match pr.holds:
+		PrankFight.PIT:
+			PrankPresent.set_lid_open((prank.get("lids", {}) as Dictionary).get(pr.item_id), true)
+			if show:
+				_float_text(at + Vector3(0, 0.5, 0), "A pit!", Color(0.85, 0.9, 1.0))
+		PrankFight.SNOW:
+			if show:
+				_snow_lands(at, PrankFight.BURST_RADIUS)
+			elif game.ball.snow:
+				game.ball.snow.cover(Vector2(at.x, at.z), PrankFight.BURST_RADIUS)
+		PrankFight.CUP:
+			_set_sealed(false, show)
+			for fl in boss_flags:
+				if is_instance_valid(fl):
+					(fl as Node3D).visible = true
+			if show:
+				_float_text(at + Vector3(0, 0.6, 0), "The cup!", Color(1.0, 0.85, 0.4))
+				CombatSound.play(game, at, "bell", -3.0)
+		CombatRules.LANTERN:
+			var pk: Pickup = pickups.get(oi)
+			if pk:
+				pk.visible = true
+				pk.light(show)
+		PrankFight.EMPTY:
+			pass
+		_:
+			var door: Door = doors.get(oi)
+			if door:
+				door.set_dormant(false)
+			var c: Cutout = cutouts.get(oi)
+			if c:
+				c.stand_up()
+				c.set_dormant(false)
+				if show:
+					# Out of the box with a spring.
+					c.scale = Vector3(1, 0.05, 1)
+					var tw := c.create_tween()
+					tw.tween_property(c, "scale", Vector3.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var pile: PrankPile = prank.get("pile")
+	if show and is_instance_valid(pile) and pr.holds != PrankFight.CUP:
+		pile.set_mood(PrankPile.PEEK)
+
+
+## What a present held goes back in (the fight starts over).
+func _prank_wrap(pr: PrankPresent) -> void:
+	var oi := pr.item_id - PrankFight.PRESENT_BASE
+	PrankPresent.set_lid_open((prank.get("lids", {}) as Dictionary).get(pr.item_id), false)
+	var pk: Pickup = pickups.get(oi)
+	if pk and pr.holds == CombatRules.LANTERN:
+		pk.restore()
+		pk.visible = false
+	var door: Door = doors.get(oi)
+	if door:
+		door.set_dormant(true)
+	var c: Cutout = cutouts.get(oi)
+	if c and pr.is_enemy():
+		c.stand_up()
+		c.scale = Vector3.ONE
+		c.set_dormant(true)
+
+
+## The square follows the fight: presents wait, are marked, land and pop, and
+## what they held is out once they have. Between restarts a present only ever
+## moves on (our own ball's pop shows before the referee's state has it).
+func _sync_prank(pf: PrankFight, prev: CombatRules) -> void:
+	var fresh := _prank_restarts != pf.restarts   # first state, or the fight started over
+	_prank_restarts = pf.restarts
+	var pile: PrankPile = prank.get("pile")
+	if fresh:
+		if game.ball.snow:
+			game.ball.snow.reset()
+		if is_instance_valid(pile):
+			pile.reset()
+		_set_sealed(true, false)
+		for fl in boss_flags:
+			if is_instance_valid(fl):
+				(fl as Node3D).visible = false
+	var order := {PrankFight.ABSENT: 0, PrankFight.WAIT: 0, PrankFight.MARKED: 1, PrankFight.LANDED: 2, PrankFight.POPPED: 3}
+	for pr in pf.presents:
+		var node := presents.get(int(pr.id)) as PrankPresent
+		if node == null:
+			continue
+		var want: int = order.get(String(pr.state), 0)
+		if fresh:
+			_prank_wrap(node)
+			node.set_state(mini(want, PrankPresent.State.LANDED) as PrankPresent.State)
+			if want == PrankPresent.State.POPPED:
+				_prank_pop(node, Vector3.INF, false)
+		elif want > int(node.state):
+			if want == PrankPresent.State.POPPED:
+				_prank_pop(node, Vector3.INF, prev != null)
+			else:
+				node.set_state(want as PrankPresent.State, prev != null)
+	if not is_instance_valid(pile):
+		return
+	if pf.defeated:
+		if not pile.won:
+			# The pranks are over: what is left on the square pops, empty.
+			for pr in presents.values():
+				var pp := pr as PrankPresent
+				if pp and pp.state == PrankPresent.State.LANDED:
+					pp.pop()
+			pile.celebrate(prev == null)
+			if prev != null:
+				CombatSound.play_flat(game, "lift", -6.0)
+	elif pf.cup_open:
+		pile.set_mood(PrankPile.DISMAY)
+	elif pf.wave_coming() or pf.marks.any(func(m): return int(m.get("enemy", 0)) == BossFight.BOSS_ID):
+		pile.set_mood(PrankPile.THROW)
+	else:
+		pile.set_mood(PrankPile.PEEK)
 
 
 # ---------------------------------------------------------------- frames
@@ -879,6 +1027,8 @@ func apply_state(d: Dictionary) -> void:
 
 func _sync_enemies() -> void:
 	for e in rules.enemies:
+		if e.get("wrapped", false):
+			continue   # still in its present (PrankFight): nothing to show or knock over
 		if e.kind == CombatRules.PRESENT_LAD:
 			# He is a present, not a cutout, until he is found.
 			var pr: Present = presents.get(e.id)
@@ -1955,6 +2105,19 @@ func boss_line() -> String:
 	var b := rules as BossFight
 	if b == null:
 		return ""
+	var pf := b as PrankFight
+	if pf:
+		if pf.defeated:
+			return "The pile is empty: Holly Haven is free"
+		if pf.cup_open:
+			return "The cup is found: hole out!"
+		var left := pf.presents_left()
+		var text := "Presents  wave %d of %d  %d left" % [pf.wave, pf.waves, left]
+		if pf.wave_coming():
+			text = "Wave %d of %d is on its way" % [pf.wave + 1, pf.waves]
+		elif pf.wave == pf.waves:
+			text += "  (the cup is in one)"
+		return text
 	var pips := ""
 	for i in BossFight.STAGES:
 		pips += "◇" if i < b.hits_landed else "◆"
@@ -1976,7 +2139,7 @@ func solo_glance() -> String:
 		lines.append("Enemy phase!")
 	elif rules.phase == CombatRules.PHASE_PLAYER and me.get("safe", false) and not rules.marks.is_empty():
 		lines.append("Safe from enemies this round (you fell)")
-	if rules.cup_sealed() and not rules.is_finished():
+	if rules.cup_sealed() and not rules.is_finished() and not rules is PrankFight:
 		lines.append("Cup sealed: knock over %d more %s" % [rules.alive_enemies(), "enemy" if rules.alive_enemies() == 1 else "enemies"])
 	if rules.is_finished():
 		var run := run_state()

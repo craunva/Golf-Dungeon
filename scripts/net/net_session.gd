@@ -27,7 +27,7 @@ extends Node
 ## match plays in rounds. The connection comes from a NetTransport (ENet on
 ## the network, EOS online).
 
-const PROTOCOL := 11   # 11: The Longest Night's pieces (lanterns that light, presents, thrown snow, the slamming door); 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
+const PROTOCOL := 12   # 12: the Pile of Prank Presents (the boss state carries its waves of presents); 11: The Longest Night's pieces (lanterns that light, presents, thrown snow, the slamming door); 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"

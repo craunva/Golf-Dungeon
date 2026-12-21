@@ -219,7 +219,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var seals: Array[Node3D] = []
 	if (data.clear == "sealed" or data.clear == "boss") and not preview:
 		for cup_pos in cups:
-			seals.append(_build_seal(root, cup_pos, theme, floor_phys))
+			seals.append(_build_seal(root, cup_pos, theme, floor_phys, PrankFight.is_prank(data)))
 	# Hidden pipe mouths: holes cut like the cup's, with no bottom.
 	var pipes: Array[Dictionary] = []
 	var cuts: Array[Vector3] = cups.duplicate()
@@ -382,6 +382,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var pickups := {}   # object index -> Pickup
 	var presents := {}  # object index -> Present
 	var doors := {}     # object index -> Door
+	# The Longest Night's boss (PrankFight): the heap, and the floor over each pit.
+	var is_prank := PrankFight.is_prank(data)
+	var prank := {"pile": null, "lids": {}}
 	var boss: MoundKing = null
 	var held: Array = []      # gates shut until the boss falls (MovingPart.is_held)
 	var beacons: Array = []   # Beacon
@@ -509,6 +512,19 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				boss = king
 			"rune_step", "gather_ring":
 				pass   # boss hole markers (BossFight)
+			"prank_pile":
+				# The heap of presents the Yule Lads sit on, the great tree
+				# behind it and the strings of lights (PrankPile).
+				var pxf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+				var poles: Array = []
+				for q in params.get("strings", []):
+					poles.append(Vector3(float(q[0]), 0.0, float(q[1])))   # in the pile's own frame: they turn with it
+				var pile := PrankPile.make(float(params.get("tree", 0.0)), data.min_floor_y() - MoundPlan.SINK - base_y, poles)
+				pile.transform = pxf
+				root.add_child(pile)
+				prank.pile = pile
+			"prank_present":
+				pass   # the box is made below, as for a wrapped enemy or lantern
 			"beacon":
 				# Lit when the boss hole's final cup is sunk (Beacon).
 				var bc := Beacon.make(theme, bool(params.get("pole", true)), float(params.get("height", 2.75)))
@@ -579,6 +595,42 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				root.add_child(torch)
 			_:
 				push_warning("Unknown object type '%s' skipped" % o.type)
+		# A prank fight's presents: a box over the object, which is put away
+		# until the box pops (CombatPlay). A pit's has a lid for the gap in
+		# the floor under it.
+		var holds := PrankFight.holds_of(o) if is_prank and not preview else ""
+		if holds != "":
+			var box_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+			var pp := PrankPresent.make_prank(PrankFight.PRESENT_BASE + oi, holds, maxi(1, int(params.get("wave", 1))))
+			pp.transform = box_xf
+			root.add_child(pp)
+			presents[pp.item_id] = pp
+			if holds == PrankFight.PIT:
+				var lid := PrankPresent.make_pit_lid(felt_material(theme), floor_phys)
+				lid.transform = box_xf
+				root.add_child(lid)
+				prank.lids[pp.item_id] = lid
+				var shaft := PrankPresent.make_pit_shaft(0.7)
+				shaft.transform = box_xf * shaft.transform   # it hangs below the floor
+				root.add_child(shaft)
+			if enemies.has(oi):
+				(enemies[oi] as Cutout).set_dormant(true)
+			if doors.has(oi):
+				(doors[oi] as Door).set_dormant(true)
+			if pickups.has(oi):
+				(pickups[oi] as Pickup).visible = false
+		elif preview and String(o.type) == PrankFight.PRESENT_TYPE:
+			# The workshop shows the box itself (a wrapped enemy or lantern shows as what it is).
+			var shown := PrankPresent.make_prank(PrankFight.PRESENT_BASE + oi, String(params.get("holds", PrankFight.EMPTY)), 1)
+			shown.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+			shown.set_state(PrankPresent.State.LANDED)
+			root.add_child(shown)
+	if is_prank and not preview and not cups.is_empty():
+		# The cup's own present, in the last wave.
+		var cp := PrankPresent.make_prank(PrankFight.PRESENT_BASE + data.objects.size(), PrankFight.CUP, PrankFight.last_wave(data))
+		cp.position = cups[0]
+		root.add_child(cp)
+		presents[cp.item_id] = cp
 
 	# --- Fresh snow (HoleData.snow) -------------------------------------------
 	# The field is what the ball reads and ploughs; the sheet draws it. Cups
@@ -598,7 +650,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"snow": snow, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
+	return {"snow": snow, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
@@ -854,7 +906,7 @@ const PICKUP_TYPES := ["mead_horn", "brazier", "heal_spot", "lantern"]
 ## Presents (Present): "present_lad" is also an enemy, "present" a decoy.
 const PRESENT_TYPES := ["present", "present_lad"]
 ## Objects that lay fresh snow during play (the snow field covers the whole hole).
-const SNOW_MAKERS := ["snowman"]
+const SNOW_MAKERS := ["snowman", "prank_present"]
 
 
 ## The floors of a hole as one rectangle (hole metres, x and z).
@@ -1862,7 +1914,9 @@ const SEAL_RADIUS := CUP_RADIUS + 0.03
 const SEAL_COLOR := Color(0.62, 0.3, 1.0)
 
 
-static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys: PhysicsMaterial) -> Node3D:
+## `plain`: felt and nothing else (the prank fight's cup, which is not to be
+## seen until its present pops).
+static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys: PhysicsMaterial, plain := false) -> Node3D:
 	var body := StaticBody3D.new()
 	body.name = "CupSeal"
 	body.collision_layer = 1 | FLOOR_LAYER
@@ -1888,8 +1942,10 @@ static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys
 	lm.rings = 1
 	lid.mesh = lm
 	lid.position = Vector3(0, 0.0005, 0)   # a hair over the felt so it never flickers
-	lid.material_override = theme.material("stone_light", 1)
+	lid.material_override = felt_material(theme) if plain else theme.material("stone_light", 1)
 	body.add_child(lid)
+	if plain:
+		return body
 	var glow := StandardMaterial3D.new()
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow.albedo_color = SEAL_COLOR

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Writes the handcrafted holes of the bonus chapter "The Longest Night"
-## (holes 10-17, down through the village of Holly Haven) into
-## res://holes/yule, and checks them. Hole 18 is the boss (step 6).
+## (holes 10-17, down through the village of Holly Haven, and 18, the boss
+## on the village square) into res://holes/yule, and checks them.
 ##   godot --headless --fixed-fps 90 --path . -s res://tools/make_longest_night.gd
 ##   ... -- --only=10,14    only these holes      ... -- --bot   the physics bot plays each
 ## Running it again overwrites hand edits to these holes.
@@ -78,7 +78,7 @@ static func path_of(h: HoleData) -> String:
 
 static func make_all(only: PackedStringArray = []) -> Dictionary:
 	var makers := {10: first_snow, 11: lantern_lane, 12: snowman_row, 13: toboggan_run,
-			14: nutcracker_march, 15: gift_heap, 16: down_the_chimney, 17: over_the_rooftops}
+			14: nutcracker_march, 15: gift_heap, 16: down_the_chimney, 17: over_the_rooftops, 18: village_square}
 	var out := {}
 	for n in makers:
 		if only.is_empty() or str(n) in only:
@@ -706,4 +706,128 @@ static func over_the_rooftops() -> HoleData:
 	_obj(ed, "snowman", green + Vector2(0.9, -1.1), _face(Vector2(-1.0, 0.3)))
 	_obj(ed, "torch", roof_a + Vector2(-1.3, 0.6), 0.0, {}, a_h)
 	_obj(ed, "torch", green + Vector2(1.2, 1.0))
+	return _finish(ed)
+
+
+# --- 18. The Village Square (no par): the Pile of Prank Presents --------------------
+## The boss (PrankFight). A wide round square with the great tree behind its far
+## side and the Lads' heap of presents under it. Presents come down in three
+## waves; a ball that touches one pops it and what it held is on the square: a
+## snowman, a nutcracker, the Door-Slammer and his door, a pit in the floor, a
+## burst of snow, a lit lantern, or nothing. The cup is under one of the last
+## wave's. Every extra golfer adds an enemy present to each wave.
+##
+## The square is one free floor with a rail round most of it; the rim is open
+## beside the two drifts, where the snow brakes a ball before the edge. Three
+## low curved walls stand on it to bank off, the middle one with a gap in front
+## of the cup: the second wave puts the Door-Slammer's door in that gap. The
+## middle lane from the tee to the gap is bare; the drifts are either side.
+static func village_square() -> HoleData:
+	var ed := _new("ln-18-the-village-square", "The Village Square", 0)
+	ed.hole.clear = "boss"
+	var apron := _ribbon(_line([Vector2(0, 0.65), Vector2(0, -1.4), Vector2(0, -3.2)]), 1.0)
+	var body := _blob([Vector2(0, -2.5), Vector2(4.4, -2.8), Vector2(8.0, -4.5), Vector2(9.8, -7.8), Vector2(10.1, -11.6),
+			Vector2(8.0, -15.2), Vector2(3.6, -17.2), Vector2(0, -17.7), Vector2(-3.6, -17.2), Vector2(-7.4, -15.6),
+			Vector2(-9.7, -12.4), Vector2(-10.5, -7.6), Vector2(-9.0, -4.1), Vector2(-4.6, -2.7)])
+	var outline := _fill(ed, _union([apron, body]))
+	var heap := Vector2(0, -15.6)
+	var cup := Vector2(0, -11.4)
+	var drift_a := func(p: Vector2) -> bool: return ((p - Vector2(-5.6, -6.6)) / Vector2(4.3, 3.0)).length() < 1.0
+	var drift_b := func(p: Vector2) -> bool: return ((p - Vector2(6.1, -12.6)) / Vector2(3.7, 3.3)).length() < 1.0
+	_rim(ed, outline, func(p: Vector2) -> int:
+		# Open beside the drifts: the left side by the tee, the right side by the heap.
+		if p.x < -7.6 and p.y < -4.8 and p.y > -9.4:
+			return OPEN
+		if p.x > 6.9 and p.y < -10.6 and p.y > -15.4:
+			return OPEN
+		return WALL)
+	_obj(ed, "tee_spot", Vector2(0, 0))
+	_cup(ed, cup)
+	# The heap faces the tee; the tree stands behind it, off the green, and the strings of
+	# lights run from its top down to poles round the square.
+	# (Poles in the pile's own frame, which is turned half round: x and z from the heap, negated.)
+	var poles: Array = []
+	for q: Vector2 in [Vector2(-11.9, -3.6), Vector2(-12.4, -11.2), Vector2(-7.6, -19.0), Vector2(7.8, -19.0), Vector2(12.2, -10.4), Vector2(11.6, -3.4)]:
+		poles.append([snappedf(heap.x - q.x, 0.01), snappedf(heap.y - q.y, 0.01)])
+	_obj(ed, PrankFight.PILE, heap, 180.0, {"tree": 5.2, "strings": poles})
+
+	# Low walls to bank off. The middle one bows towards the tee in front of the cup, with a
+	# gap the width of a door in it.
+	var bow := Vector2(0, -13.6)
+	var door := Vector2(0, bow.y + 5.0)
+	var jamb := Door.WIDTH / 2 + Door.JAMB + 0.02
+	for side in [-1.0, 1.0]:
+		var arc := PackedVector2Array()
+		for k in 9:
+			var x: float = side * lerpf(jamb, 3.3, k / 8.0)
+			arc.append(Vector2(x, bow.y + sqrt(25.0 - x * x)))
+		ed.add_curve_wall(arc, false, 0.0)
+	ed.add_curve_wall(_line([Vector2(-7.1, -4.9), Vector2(-5.7, -5.8), Vector2(-4.9, -7.3), Vector2(-5.0, -8.9)]), false, 0.0)
+	ed.add_curve_wall(_line([Vector2(4.3, -4.5), Vector2(5.9, -5.1), Vector2(7.0, -6.5), Vector2(7.1, -8.3)]), false, 0.0)
+	_obj(ed, "crate", Vector2(-2.7, -4.3), 20.0)
+	_obj(ed, "crate", Vector2(8.0, -11.3), -15.0)
+	_obj(ed, "crate", Vector2(-7.9, -12.2), 40.0)
+
+	var to_tee := func(p: Vector2) -> float: return _face(-p)
+	var present := func(p: Vector2, wave: int, holds: String, need := 0) -> void:
+		var params := {"wave": wave, "holds": holds}
+		if need > 0:
+			params["min_players"] = need
+		_obj(ed, PrankFight.PRESENT_TYPE, p, 0.0, params)
+		if holds == PrankFight.PIT:
+			# The gap in the floor its box stands over.
+			var c := Vector2i(roundi(p.x / Sculpt.Q), roundi(p.y / Sculpt.Q))
+			var n := roundi(PrankFight.PIT_SIZE / Sculpt.Q / 2.0)
+			var cells: Array[Vector2i] = []
+			for dx in range(-n, n):
+				for dz in range(-n, n):
+					cells.append(c + Vector2i(dx, dz))
+			if not ed.erase_squares(cells, 0):
+				push_error("pit at %s: no floor to open" % p)
+	var enemy := func(type: String, p: Vector2, wave: int, facing: float, need := 0) -> void:
+		var params := {"wave": wave}
+		if need > 0:
+			params["min_players"] = need
+		_obj(ed, type, p, facing, params)
+	var lamp := func(p: Vector2, to: Vector2, wave: int) -> void:
+		_lantern(ed, p, to, 0.55)
+		ed.hole.objects[-1].params["wave"] = wave
+
+	# Wave 1 (already down when the golfers arrive): two snowmen, a pit, a snow burst, a
+	# lantern and an empty one.
+	enemy.call("snowman", Vector2(-3.2, -6.2), 1, to_tee.call(Vector2(-3.2, -6.2)))
+	enemy.call("snowman", Vector2(5.6, -10.8), 1, to_tee.call(Vector2(5.6, -10.8)))
+	present.call(Vector2(1.5, -5.5), 1, PrankFight.PIT)
+	present.call(Vector2(-0.75, -7.0), 1, PrankFight.SNOW)
+	lamp.call(Vector2(-7.6, -11.0), Vector2(-12.0, -11.0), 1)
+	present.call(Vector2(3.2, -3.8), 1, PrankFight.EMPTY)
+	enemy.call("snowman", Vector2(-8.0, -6.6), 1, to_tee.call(Vector2(-8.0, -6.6)), 2)
+	enemy.call("snowman", Vector2(8.4, -6.2), 1, to_tee.call(Vector2(8.4, -6.2)), 3)
+	enemy.call("snowman", Vector2(0.0, -4.6), 1, 0.0, 4)
+	# Wave 2: two nutcrackers, a snowman, the Door-Slammer in the gap, two pits, a lantern
+	# and an empty one.
+	enemy.call("nutcracker", Vector2(-2.5, -10.6), 2, _face(Vector2(0.2, 1.0)))
+	enemy.call("nutcracker", Vector2(4.4, -7.2), 2, _face(Vector2(-1.0, 0.9)))
+	enemy.call("snowman", Vector2(-7.4, -13.6), 2, to_tee.call(Vector2(-7.4, -13.6)))
+	enemy.call("door_slammer", door, 2, 180.0)
+	present.call(Vector2(-5.5, -10.0), 2, PrankFight.PIT)
+	present.call(Vector2(2.75, -10.75), 2, PrankFight.PIT)
+	lamp.call(Vector2(8.0, -9.4), Vector2(12.0, -9.4), 2)
+	present.call(Vector2(-1.5, -4.25), 2, PrankFight.EMPTY)
+	enemy.call("nutcracker", Vector2(6.6, -13.0), 2, _face(Vector2(-0.5, 1.0)), 2)
+	enemy.call("snowman", Vector2(-9.0, -9.6), 2, to_tee.call(Vector2(-9.0, -9.6)), 3)
+	enemy.call("nutcracker", Vector2(-5.6, -13.4), 2, _face(Vector2(0.4, 1.0)), 4)
+	# Wave 3: the cup's own present (made for the cup), a pit either side of it, a
+	# nutcracker behind it and a snowman by the heap.
+	present.call(cup + Vector2(-1.5, -0.5), 3, PrankFight.PIT)
+	present.call(cup + Vector2(1.5, -0.75), 3, PrankFight.PIT)
+	enemy.call("nutcracker", cup + Vector2(0.0, -1.25), 3, _face(Vector2(0.0, 1.0)))
+	enemy.call("snowman", Vector2(4.6, -14.3), 3, to_tee.call(Vector2(4.6, -14.3)))
+	enemy.call("snowman", Vector2(-4.8, -14.8), 3, to_tee.call(Vector2(-4.8, -14.8)), 2)
+	enemy.call("nutcracker", Vector2(3.9, -11.8), 3, _face(Vector2(-0.6, 1.0)), 3)
+	enemy.call("snowman", Vector2(-9.0, -12.2), 3, to_tee.call(Vector2(-9.0, -12.2)), 4)
+
+	_snow(ed, func(p: Vector2) -> bool: return bool(drift_a.call(p)) or bool(drift_b.call(p)))
+	_obj(ed, "torch", Vector2(0.78, 0.5))
+	_obj(ed, "torch", Vector2(-0.78, 0.5))
 	return _finish(ed)

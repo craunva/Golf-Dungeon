@@ -21,6 +21,11 @@ extends RefCounted
 ##            the back nine) how many holes into the village hole k is.
 ##   house    {cell, turn}: where the village entry's house stands, on the
 ##            foot of the ridge, its front turned (quarter turns) to the green.
+##   houses   the boss's square (a PrankFight hole) has several instead:
+##            [{cell, turn, kind}], kind an index into SQUARE_HOUSES. The
+##            great tree behind its pile and the poles of the strings of
+##            lights stand on this entry's ground: it stays level there, and
+##            nothing else is put on them.
 ## Under hole k itself there is no ground (it would show in the cup and in
 ## pits), except its `fill` cells, which the green only half covers.
 ## No later hole may stand on an entry's ground (it would show in the cup and
@@ -39,6 +44,16 @@ const APRON := 2
 const FLAT := 3
 ## How far (cells) a village house stands from anything played or walked on.
 const HOUSE_AT := 5
+## The buildings round the boss's square, [model, width, depth] with the front
+## to the model's -Z, and where each stands as seen from the tee: degrees to
+## the left of the line from the tee to the cup.
+const SQUARE_HOUSES := [["yule_village_hall", 11.8, 6.0], ["yule_toy_workshop", 9.5, 5.2],
+		["yule_cottage_a", 7.6, 6.7], ["yule_cottage_b", 8.0, 7.1]]
+const SQUARE_BEARINGS := [38.0, -38.0, 105.0, -105.0]
+## Houses on the square stand at least this far apart (cells).
+const SQUARE_APART := 8
+## Ground within this of the great tree's trunk is the tree's (m).
+const TREE_KEEP := 4.5
 
 
 static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
@@ -84,6 +99,9 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 	for c: Vector2i in taken:
 		if c.x >= lo.x and c.x <= hi.x and c.y >= lo.y and c.y <= hi.y:
 			play.append(c)
+	var square := PrankFight.is_prank(h)
+	if square:
+		play.append_array(pile_cells(h))
 	var dp := spread(play, lo, hi)
 	var de := _inward(owned)
 	var raised: Array = []
@@ -135,17 +153,29 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 				break
 		if not best.is_empty():
 			var hc: Vector2i = best[rng.randi_range(0, best.size() - 1)]
-			# Front to the nearest cell of the green, in quarter turns.
-			var to := Vector2(1e9, 1e9)
-			for c: Vector2i in cells:
-				if Vector2(c - hc).length() < to.length():
-					to = Vector2(c - hc)
-			var turn := 0   # 0 looks along +z, then quarter turns about y (+x, -z, -x)
-			if absf(to.x) > absf(to.y):
-				turn = 1 if to.x > 0 else 3
-			elif to.y < 0:
-				turn = 2
-			house = {"cell": hc, "turn": turn}
+			house = {"cell": hc, "turn": _turn_to(hc, cells)}
+	# The boss's square: the village hall, the toy workshop and two cottages
+	# round it instead, each where its bearing from the tee says.
+	var houses: Array = []
+	if square and village >= 0:
+		house = {}
+		var ring: Array = []
+		for c: Vector2i in order:
+			if int(dp.get(c, 99)) == HOUSE_AT and int(de[c]) >= 4 and spots.all(func(s): return maxi(absi(c.x - s.x), absi(c.y - s.y)) >= 5):
+				ring.append(c)
+		var midc := Vector2(sum.x, sum.z) / cells.size() / TileCatalog.CELL
+		var ahead := Vector2(h.cup.x - h.tee.x, h.cup.z - h.tee.z).normalized()
+		for i in SQUARE_HOUSES.size():
+			var want := ahead.rotated(-deg_to_rad(float(SQUARE_BEARINGS[i])))
+			var pick := Vector2i.ZERO
+			var score := -INF
+			for c: Vector2i in ring:
+				var s := (Vector2(c) - midc).normalized().dot(want)
+				if s > score and houses.all(func(o): return maxi(absi(c.x - o.cell.x), absi(c.y - o.cell.y)) >= SQUARE_APART):
+					score = s
+					pick = c
+			if score > 0.5:
+				houses.append({"cell": pick, "turn": _turn_to(pick, cells), "kind": i})
 	# Cells of the green its floor only half covers (cut corners, curves):
 	# snow lies under those too, unless the floor dips below the ground there.
 	var ground_y := ChapterLayout.level_y(layout.forest_level) - MoundPlan.SINK
@@ -167,12 +197,48 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 	return {
 		"kind": "forest", "id": "forest%d" % k, "holes": [k, k + 1] if has_next else [k], "index": k, "seed": seed_value,
 		"ground_y": ChapterLayout.level_y(layout.forest_level) - MoundPlan.SINK,
-		"rows": _rows(owned), "raised": raised, "spots": spots, "village": village, "house": house,
+		"rows": _rows(owned), "raised": raised, "spots": spots, "village": village, "house": house, "houses": houses,
 		"hole_cells": MoundPlan._sorted(cells), "next_cells": MoundPlan._sorted(next_cells), "fill": fill,
 		"walks": walks, "walk_in": in_cells.duplicate(),
 		"tee": h.tee, "cup": h.cup, "mid": Vector3(sum.x / cells.size(), 0.0, sum.z / cells.size()),
 		"lo": lo, "hi": hi,
 	}
+
+
+## A house at `hc` turns its front to the nearest cell of the green, in
+## quarter turns: 0 looks along +z, then quarter turns about y (+x, -z, -x).
+static func _turn_to(hc: Vector2i, cells: Array) -> int:
+	var to := Vector2(1e9, 1e9)
+	for c: Vector2i in cells:
+		if Vector2(c - hc).length() < to.length():
+			to = Vector2(c - hc)
+	if absf(to.x) > absf(to.y):
+		return 1 if to.x > 0 else 3
+	return 2 if to.y < 0 else 0
+
+
+## The cells the great tree behind a square's pile stands on, and those of
+## the poles its strings of lights run to (PrankPile, placed hole `h`).
+static func pile_cells(h: HoleData) -> Array:
+	var out := {}
+	for o in h.objects:
+		if String(o.type) != PrankFight.PILE:
+			continue
+		var params: Dictionary = o.get("params", {})
+		var at := HoleBuilder.object_point(o)
+		var turn := Basis(Vector3.UP, deg_to_rad(float(o.r)))
+		var tree := at + turn * Vector3(0, 0, float(params.get("tree", 0.0)))
+		var n := ceili(TREE_KEEP / TileCatalog.CELL)
+		var tc := Vector2i(roundi(tree.x / TileCatalog.CELL), roundi(tree.z / TileCatalog.CELL))
+		for x in range(-n, n + 1):
+			for z in range(-n, n + 1):
+				var c := tc + Vector2i(x, z)
+				if (Vector2(c) * TileCatalog.CELL - Vector2(tree.x, tree.z)).length() <= TREE_KEEP + 1.0:
+					out[c] = true
+		for q in params.get("strings", []):
+			var p := at + turn * Vector3(float(q[0]), 0, float(q[1]))
+			out[Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.z / TileCatalog.CELL))] = true
+	return MoundPlan._sorted(out.keys())
 
 
 ## Steps (8-way) from every cell of the box to the nearest of `from`.
@@ -294,8 +360,10 @@ static func blocked(e: Dictionary) -> Array[Vector2i]:
 		out.append(c)
 	for c in e.get("spots", []):
 		out.append(c as Vector2i)
-	var house: Dictionary = e.get("house", {})
-	if not house.is_empty():
+	var all: Array = (e.get("houses", []) as Array).duplicate()
+	if not (e.get("house", {}) as Dictionary).is_empty():
+		all.append(e.house)
+	for house: Dictionary in all:
 		var hc: Vector2i = house.cell
 		for x in range(-3, 4):
 			for z in range(-3, 4):

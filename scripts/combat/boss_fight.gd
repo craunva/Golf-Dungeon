@@ -220,8 +220,16 @@ func knock(enemy_id: int, by := 0) -> bool:
 	if not super.knock(enemy_id, by):
 		return false
 	if alive_enemies() == 0:
-		news.append("The guards are down: the rune cup's seal breaks")
+		_guards_down_news()
 	return true
+
+
+func _guards_down_news() -> void:
+	news.append("The guards are down: the rune cup's seal breaks")
+
+
+func _wipe_news() -> void:
+	news.append("Everyone is down: the Mound-King laughs, and the fight starts over")
 
 
 ## Golfers alive (not down) and still in the match.
@@ -253,7 +261,7 @@ func _check_finish() -> void:
 		elif not _wipe_pending:
 			# Also on the victory lane: falling there counts as losing (Casey, 2026-12-18).
 			_wipe_pending = true
-			news.append("Everyone is down: the Mound-King laughs, and the fight starts over")
+			_wipe_news()
 		return
 	for p in alive:
 		if is_playing(p):

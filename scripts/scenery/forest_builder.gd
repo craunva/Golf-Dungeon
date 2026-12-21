@@ -169,11 +169,18 @@ func _patch(mid: Vector3, u: Vector3, v: Vector3) -> void:
 ## the green, a length of fence each side of it and a warm pool of light on
 ## the snow before its door.
 func _house() -> void:
-	var house: Dictionary = plan.get("house", {})
-	if _village < 0 or house.is_empty():
+	if _village < 0:
 		return
+	var house: Dictionary = plan.get("house", {})
+	if not house.is_empty():
+		_house_at(house, HOUSES[_village % HOUSES.size()])
+	# The boss's square has the hall, the workshop and two cottages round it.
+	for hs: Dictionary in plan.get("houses", []):
+		_house_at(hs, ForestPlan.SQUARE_HOUSES[int(hs.kind) % ForestPlan.SQUARE_HOUSES.size()])
+
+
+func _house_at(house: Dictionary, kind: Array) -> void:
 	var cell: Vector2i = house.cell
-	var kind: Array = HOUSES[_village % HOUSES.size()]
 	var w := float(kind[1])
 	var d := float(kind[2])
 	var turn := int(house.turn)
@@ -265,6 +272,8 @@ func _pines() -> void:
 	var keep_off: Array = []   # no pine through the house
 	if not (plan.get("house", {}) as Dictionary).is_empty():
 		keep_off.append(plan.house.cell)
+	for hs: Dictionary in plan.get("houses", []):
+		keep_off.append(hs.cell)
 	if _village >= 0:
 		picked = picked.filter(func(c): return keep_off.all(func(q): return maxi(absi(q.x - c.x), absi(q.y - c.y)) > 3)).slice(0, 2)
 	var names := ["yule_pine_small", "yule_pine_small", "yule_pine_mid", "yule_pine_mid", "yule_pine_tall"]
@@ -394,7 +403,8 @@ static func far_snow(p: Dictionary) -> Dictionary:
 ## cottages with glowing windows under snowy roofs and the great tree with its
 ## lights and star. Its own +Z looks at the viewer; ChapterStage puts it far
 ## off to the north and brings it nearer hole by hole. About 700 triangles.
-static func village_glimpse() -> Node3D:
+## `tree` false leaves the great tree out (the boss's square has the real one).
+static func village_glimpse(tree := true) -> Node3D:
 	var m := PaletteMesher.new(2026)
 	m.dim = 0.55
 	var window := Color(1.0, 0.74, 0.34, 0.95)
@@ -415,8 +425,9 @@ static func village_glimpse() -> Node3D:
 			m.glow_quad([c + Vector3(-0.7, -0.75, 0), c + Vector3(0.7, -0.75, 0), c + Vector3(0.7, 0.75, 0), c + Vector3(-0.7, 0.75, 0)], window)
 	# The great tree: four tiers, lights strung round them, a star on top.
 	var base := Vector3(0, 0, -1.0)
-	m.lathe(Transform3D(Basis.IDENTITY, base), [Vector2(0.5, 0.0), Vector2(0.4, 3.0)], "wood_dark", 6, [], false)
-	for k in 4:
+	if tree:
+		m.lathe(Transform3D(Basis.IDENTITY, base), [Vector2(0.5, 0.0), Vector2(0.4, 3.0)], "wood_dark", 6, [], false)
+	for k in 4 if tree else 0:
 		var r := 4.6 - k * 1.0
 		var y := 2.2 + k * 2.8
 		m.lathe(Transform3D(Basis(Vector3.UP, k * 0.6), base + Vector3(0, y, 0)), [Vector2(r, 0.0), Vector2(r * 0.5, 2.1), Vector2(0.0, 4.2)],
@@ -426,7 +437,8 @@ static func village_glimpse() -> Node3D:
 			var col: Color = [Color(1.0, 0.3, 0.25, 0.9), Color(1.0, 0.8, 0.35, 0.9), Color(0.4, 0.75, 1.0, 0.9)][(j + k) % 3]
 			var c := base + Vector3(cos(a) * r * 0.86, y + 0.55, sin(a) * r * 0.86)
 			m.halo(c, 0.9, col, 1)
-	m.halo(base + Vector3(0, 15.4, 0), 3.4, Color(1.0, 0.86, 0.45, 0.95))
+	if tree:
+		m.halo(base + Vector3(0, 15.4, 0), 3.4, Color(1.0, 0.86, 0.45, 0.95))
 	var root := Node3D.new()
 	root.name = "VillageGlimpse"
 	var mi := MeshInstance3D.new()
