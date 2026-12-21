@@ -149,6 +149,16 @@ func _test_generated() -> void:
 	_check(wrong == 0, "only the chapter's own enemies, and no healing but lanterns")
 	_check(lamps >= 5, "lanterns beside the route on most (%d on nine holes)" % lamps)
 	_check(par_out == 0 and invalid == 0, "every hole passes the builder's check, plays, and keeps a par in range")
+	# Every side rail stays on: an open side by a banked bend read as rails
+	# that did not join (Casey), so the hardest holes are checked too.
+	var open := 0
+	for seed in [3, 17, 41]:
+		for i in [6, 7, 8]:
+			var hard := RunState.make_hole(seed, i, HoleGenerator.MAX_DIFFICULTY, 1.0, 9, {"profile": prof, "players": 2})
+			open += hard.open_edges.size() if hard != null else 1
+	for h in holes:
+		open += h.open_edges.size()
+	_check(open == 0, "no side rail is left off, even on the hardest holes (%d open sides)" % open)
 
 
 func _test_placer() -> void:
