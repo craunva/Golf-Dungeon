@@ -127,6 +127,8 @@ func _run() -> void:
 			out_path = a.trim_prefix("--out=")
 		elif a.begins_with("--only="):
 			only = Array(a.trim_prefix("--only=").split(","))
+		elif a == "--grey-box":   # the tiles without their stonework, to compare
+			HoleTheme.grey_box = true
 		elif a == "--quest":
 			# Quest (Android) quality settings on this PC: what project.godot's
 			# `.android` overrides give a Quest build.

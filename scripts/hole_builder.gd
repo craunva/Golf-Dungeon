@@ -91,6 +91,8 @@ static func look_only(root: Node) -> void:
 static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts := {}) -> Dictionary:
 	if theme == null:
 		theme = HoleTheme.get_theme(data.theme)
+	if theme.tile_kit:
+		TileKit.use(theme)
 	var layout: HoleLayout = opts.get("layout", null)
 	if layout == null:
 		layout = HoleLayout.new(data)
@@ -139,6 +141,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			m.surface_set_material(0, felt_material(theme))
 			if m.get_surface_count() > 1:
 				m.surface_set_material(1, theme.base_material())
+	if theme.tile_kit:   # bridge decks have no foundation stones to show between
+		for m in pieces:
+			if m.resource_name == "Deck" and m.get_surface_count() > 1:
+				m.surface_set_material(1, theme.material("stone_light", 1))
 	var piece_nodes: Array[MeshInstance3D] = []
 	for m in pieces:
 		var mi := MeshInstance3D.new()
@@ -175,6 +181,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		var trim := sculpt.trim_mesh(theme.rail_material(2), only, layout)
 		if trim:
 			root.add_child(trim)
+		if theme.tile_kit and sculpt.layer == 0:
+			var stones := TileKit.edge_base(sculpt.open_edges(only, layout), bottom)
+			if stones:
+				root.add_child(stones)
 		var posts_under := sculpt.support_mesh(layout, bottom, theme.material("stone_dark"), only)
 		if posts_under:
 			root.add_child(posts_under)
@@ -425,7 +435,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				var sz: Array = params.get("size", [0.4, 0.12, 0.3] if o.type == "block" else [1.6, 0.08, 0.15])
 				var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))
 				var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y + size.y / 2, xz.y))
-				_add_box(walls, size, xf, theme.material("stone_dark"))
+				_add_box(walls, size, xf, theme.material("stone_dark"), TileKit.block(size, xf.translated_local(Vector3(0, -size.y / 2, 0))) if theme.tile_kit else null)
 				var rune := MeshInstance3D.new()
 				var rm := BoxMesh.new()
 				rm.size = Vector3(size.x * 0.6, 0.004, 0.025)
@@ -492,7 +502,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 					var hs := MovingPart.piston_housing_size(part.params)
 					var ram_z := float((part.params.size as Array)[2])
 					var hxf := mxf.translated_local(Vector3(0, hs.y / 2, ram_z / 2 + hs.z / 2))
-					_add_box(walls, hs, hxf, theme.material("stone_dark", 1))
+					_add_box(walls, hs, hxf, theme.material("stone_dark", 1), TileKit.block(hs, hxf.translated_local(Vector3(0, -hs.y / 2, 0)), true) if theme.tile_kit else null)
 					# A brass band round the mouth so the housing reads apart from the rails.
 					var band := MeshInstance3D.new()
 					var bm := BoxMesh.new()
@@ -505,12 +515,16 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 					# Stone posts at each side of the portcullis.
 					var gw := float(part.params.get("width", 1.6))
 					for sx in [-1.0, 1.0]:
-						_add_box(walls, Vector3(0.1, MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05, 0.12),
-								mxf.translated_local(Vector3(sx * (gw / 2 + 0.05), (MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05) / 2, 0)), theme.material("stone_light"))
+						var ps := Vector3(0.1, MovingPart.GATE_HEIGHT + float(part.params.get("lift", 0.35)) + 0.05, 0.12)
+						var pxf := mxf.translated_local(Vector3(sx * (gw / 2 + 0.05), ps.y / 2, 0))
+						_add_box(walls, ps, pxf, theme.material("stone_light"), TileKit.block(ps, pxf.translated_local(Vector3(0, -ps.y / 2, 0)), true) if theme.tile_kit else null)
 			"cup":
 				pass   # built with the cups above
 			"tee_spot":
-				# A free tee (no tile): the tee tile's gold plate, where it stands.
+				# A free tee (no tile): the tee tile's plate, where it stands.
+				if theme.tile_kit:
+					root.add_child(TileKit.tee(Vector3(xz.x, base_y, xz.y)))
+					continue
 				var tplate := MeshInstance3D.new()
 				tplate.name = "TeePlate"
 				var tpm := CylinderMesh.new()
@@ -1088,7 +1102,8 @@ static func _build_pipe_exit(walls: StaticBody3D, root: Node3D, pp: Dictionary, 
 	var dir: Vector3 = pp.dir
 	var basis := Basis.looking_at(-dir, Vector3.UP)   # local -Z = back, +Z = out
 	var centre: Vector3 = pp.exit - dir * (PIPE_HOOD.z / 2) + Vector3(0, PIPE_HOOD.y / 2, 0)
-	_add_box(walls, PIPE_HOOD, Transform3D(basis, centre), theme.material("stone_light", 2))
+	_add_box(walls, PIPE_HOOD, Transform3D(basis, centre), theme.material("stone_light", 2),
+			TileKit.block(PIPE_HOOD, Transform3D(basis, centre - Vector3(0, PIPE_HOOD.y / 2, 0)), true) if theme.tile_kit else null)
 	var hole := MeshInstance3D.new()
 	hole.name = "PipeExit"
 	var cm := CylinderMesh.new()
@@ -1715,6 +1730,12 @@ static func _add_thin_rail(body: StaticBody3D, a: Vector3, b: Vector3, inward: V
 	shape.points = pts
 	cs.shape = shape
 	body.add_child(cs)
+	if theme.tile_kit:
+		var half_in := inn / 2.0
+		var line := TileKit.Line.new(PackedVector2Array([Vector2(a.x + half_in.x, a.z + half_in.z), Vector2(b.x + half_in.x, b.z + half_in.z)]), PackedFloat32Array([a.y, b.y]))
+		for stones in TileKit.path_rail(line, t, WALL_HEIGHT):
+			body.add_child(stones)
+		return
 	# Visual: the same eight corners as a box.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -2021,13 +2042,17 @@ static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys
 	return body
 
 
-static func _add_box(body: Node3D, size: Vector3, xf: Transform3D, mat: Material) -> void:
+## A solid box. `looks` is drawn in place of the plain box (tile kit).
+static func _add_box(body: Node3D, size: Vector3, xf: Transform3D, mat: Material, looks: MeshInstance3D = null) -> void:
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
 	cs.shape = shape
 	cs.transform = xf
 	body.add_child(cs)
+	if looks:
+		body.add_child(looks)
+		return
 	var mi := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -2147,6 +2172,10 @@ static func _add_kicker(body: StaticBody3D, pos: Vector3, r: int, width: float, 
 	cs.shape = shape
 	cs.transform = xf
 	body.add_child(cs)
+	if theme.tile_kit:
+		body.add_child(TileKit.kicker(pts, xf))
+		_add_kicker_lip(body, xf, width, height, l, theme)
+		return
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var tris := [
@@ -2165,7 +2194,11 @@ static func _add_kicker(body: StaticBody3D, pos: Vector3, r: int, width: float, 
 	kmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = kmat
 	body.add_child(mi)
-	# A gold stripe along the lip so the kicker reads from the tee.
+	_add_kicker_lip(body, xf, width, height, l, theme)
+
+
+## A bright stripe along the lip so the kicker reads from the tee.
+static func _add_kicker_lip(body: StaticBody3D, xf: Transform3D, width: float, height: float, l: float, theme: HoleTheme) -> void:
 	var lip := MeshInstance3D.new()
 	var lm := BoxMesh.new()
 	lm.size = Vector3(width, 0.01, 0.03)
@@ -2291,6 +2324,13 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 	cs.shape = shape
 	cs.position = pos + Vector3.UP * 0.08
 	body.add_child(cs)
+	if theme.tile_kit:
+		var foot := Transform3D(Basis(Vector3.UP, deg_to_rad(r) + float(absi(hash(Vector3i((pos * 100.0).round()))) % 7)), pos)
+		if height > 0.0:
+			body.add_child(TileKit.scaled("tile_menhir", Vector3(radius, height, radius), foot))
+		else:
+			body.add_child(TileKit.scaled("tile_rock_a" if absi(hash(Vector3i((pos * 100.0).round()))) % 2 else "tile_rock_b", Vector3(radius, radius * 1.05, radius), foot))
+		return
 	# Visual: a squashed low-poly sphere with its top vertices nudged, so
 	# every rock looks a little different.
 	# A standing stone (`height`) is a rough block as wide at its foot as in
@@ -2392,6 +2432,9 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 			cs.shape = shape
 			cs.transform = Transform3D(turn, centre)
 			body.add_child(cs)
+			if theme.tile_kit:
+				body.add_child(TileKit.plank(pts, cs.transform))
+				return
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			for f in [[0, 1, 2, 3], [3, 2, 6, 7], [1, 0, 4, 5], [0, 3, 7, 4], [2, 1, 5, 6]]:
@@ -2414,6 +2457,9 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 			cs.shape = shape
 			cs.position = pos + Vector3.UP * h / 2
 			walls.add_child(cs)
+			if theme.tile_kit:
+				walls.add_child(TileKit.scaled("tile_barrel", Vector3.ONE * rad, Transform3D(turn, pos)))
+				return
 			mesh_at.call(walls, cyl.call(rad * 0.92, h, rad * 0.92), Transform3D(Basis.IDENTITY, cs.position), "wood")
 			mesh_at.call(walls, cyl.call(rad, h * 0.5), Transform3D(Basis.IDENTITY, cs.position), "wood", 2)   # the bulge
 			for y in [0.2, 0.8]:
@@ -2429,6 +2475,9 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 			cs.shape = bs
 			cs.transform = xf
 			walls.add_child(cs)
+			if theme.tile_kit:
+				walls.add_child(TileKit.fitted("tile_crate", Vector3(0.3, 0.3, 0.3), size, Transform3D(turn, pos)))
+				return
 			mesh_at.call(walls, box.call(size), xf, "wood")
 			# Darker edge battens and a diagonal brace on the two big faces.
 			for sx in [-1.0, 1.0]:
@@ -2446,6 +2495,9 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 			cs.shape = shape
 			cs.position = pos + Vector3.UP * rad * 1.2
 			walls.add_child(cs)
+			if theme.tile_kit:
+				walls.add_child(TileKit.scaled("tile_urn", Vector3.ONE * rad, Transform3D(turn, pos)))
+				return
 			var belly := SphereMesh.new()
 			belly.radius = rad
 			belly.height = rad * 1.8
@@ -2464,6 +2516,9 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 			cs.shape = bs
 			cs.transform = xf
 			walls.add_child(cs)
+			if theme.tile_kit:
+				walls.add_child(TileKit.fitted("tile_coffin", Vector3(0.6, 0.14, 0.26), size, Transform3D(turn, pos)))
+				return
 			mesh_at.call(walls, box.call(size), xf, "wood_dark")
 			mesh_at.call(walls, box.call(Vector3(size.x * 0.96, 0.02, size.z * 0.9)), xf.translated_local(Vector3(0, size.y / 2 + 0.01, 0)), "wood_dark", 2)
 			# A gold cross on the lid.
@@ -2471,6 +2526,11 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 			mesh_at.call(walls, box.call(Vector3(0.025, 0.006, size.z * 0.5)), xf.translated_local(Vector3(-size.x * 0.08, size.y / 2 + 0.022, 0)), "gold")
 		"candles":
 			# Three church candles of different heights, flames unshaded (no light).
+			if theme.tile_kit:
+				var wax := TileKit.scaled("tile_candles", Vector3.ONE, Transform3D(turn, pos))
+				wax.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				root.add_child(wax)
+				return
 			for c in [[Vector3(0, 0, 0), 0.12], [Vector3(0.06, 0, 0.04), 0.08], [Vector3(-0.05, 0, 0.05), 0.06]]:
 				var at: Vector3 = pos + turn * (c[0] as Vector3)
 				var hh: float = c[1]
@@ -2535,6 +2595,9 @@ static func _add_pillar(body: StaticBody3D, pos: Vector3, radius: float, height:
 	cs.shape = shape
 	cs.position = pos + Vector3.UP * height / 2
 	body.add_child(cs)
+	if theme.tile_kit:
+		body.add_child(TileKit.scaled("tile_pillar", Vector3(radius, height, radius), Transform3D(Basis.IDENTITY, pos)))
+		return
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
 	cm.top_radius = radius

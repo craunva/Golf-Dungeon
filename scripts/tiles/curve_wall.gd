@@ -521,6 +521,10 @@ static func build(body: StaticBody3D, o: Dictionary, layout: HoleLayout, layers:
 	shape.set_faces(faces)
 	cs.shape = shape
 	body.add_child(cs)
+	if theme.tile_kit:
+		for stones in TileKit.path_rail(TileKit.Line.new(s, ys, closed), half * 2.0, h):
+			body.add_child(stones)
+		return
 	var mi := MeshInstance3D.new()
 	mi.name = "CurveWall"
 	mi.mesh = HoleBuilder.kept_mesh(st)

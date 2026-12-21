@@ -1,6 +1,6 @@
 extends SceneTree
 ## Before and after pictures of the tile kit's stonework (TileKit): one small
-## hole from the same angles in the grey-box theme and in "dungeon_tiles", with
+## hole from the same angles in the grey-box (HoleTheme.grey_box) and in stonework, with
 ## draws and triangles, and a check that both build the same collision.
 ##   godot --path . -s res://tools/tile_kit_shots.gd -- --out=<path prefix> [--size=1600x900] [--hole=res://...]
 ## Needs a window (not --headless).
@@ -38,7 +38,8 @@ func _run() -> void:
 	DisplayServer.window_set_size(size)
 	root.msaa_3d = Viewport.MSAA_4X
 	var solid := {}
-	for theme_id in ["dungeon", "dungeon_tiles"]:
+	for theme_id in ["grey_box", "stonework"]:
+		HoleTheme.grey_box = theme_id == "grey_box"
 		var h := HoleData.load_json(path if path != "" else "res://holes/test_hole.json")
 		if path == "":
 			h.tiles.clear()
@@ -47,10 +48,10 @@ func _run() -> void:
 			h.objects.clear()
 			for o in [[0, 0, 0.9, 0.9], [3, 1, 0.9, -0.9]]:
 				h.objects.append({"type": "torch", "x": o[0], "y": o[1], "z": 0 if o[0] == 0 else -3, "r": 0, "params": {"offset": [o[2], o[3]]}})
-		h.theme = theme_id
+		h.theme = "dungeon"
 		var world := Node3D.new()
 		root.add_child(world)
-		var theme := HoleTheme.get_theme(theme_id)
+		var theme := HoleTheme.get_theme("dungeon")
 		theme.build_environment(world, h)
 		var built := HoleBuilder.build(h, world, theme)
 		solid[theme_id] = _collision(built.root)
@@ -76,7 +77,7 @@ func _run() -> void:
 			print("%-14s %-9s %3d draws %6d triangles" % [theme_id, v[0], RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 		world.free()
-	print("collision the same: %s (%d shapes)" % [solid.dungeon == solid.dungeon_tiles, (solid.dungeon as Array).size()])
+	print("collision the same: %s (%d shapes)" % [solid.grey_box == solid.stonework, (solid.stonework as Array).size()])
 	quit(0)
 
 
@@ -85,5 +86,7 @@ static func _collision(n: Node) -> Array:
 	for c: CollisionShape3D in n.find_children("*", "CollisionShape3D", true, false):
 		var s := c.shape
 		var what: Variant = s.get_faces() if s is ConcavePolygonShape3D else s.points if s is ConvexPolygonShape3D else s.size if s is BoxShape3D else [s.get("radius"), s.get("height")]
-		out.append([c.get_parent().name, c.transform, s.get_class(), what])
+		# (Godot numbers the names it makes up itself, so those always differ.)
+		var body := String(c.get_parent().name)
+		out.append(["" if body.begins_with("@") else body, c.transform, s.get_class(), what])
 	return out

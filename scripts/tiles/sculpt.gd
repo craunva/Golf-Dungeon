@@ -1101,9 +1101,33 @@ const TRIM_OUT := 0.012
 const TRIM_BEVEL := 0.012
 const TRIM_DEPTH := 0.045
 func trim_mesh(mat: Material, only_cells := {}, layout: HoleLayout = null) -> MeshInstance3D:
+	var edges := open_edges(only_cells, layout)
+	if edges.is_empty():
+		return null
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var any := false
+	for e in edges:
+		var a: Vector3 = e[0]
+		var b: Vector3 = e[1]
+		var o3: Vector3 = e[2]
+		var a1 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
+		var b1 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
+		var a2 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
+		var b2 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
+		var inside := (a + b) / 2 - o3 * 0.1 + Vector3.DOWN * 0.05
+		HoleBuilder._quad(st, a + Vector3.UP * 0.001, b + Vector3.UP * 0.001, b1, a1, inside)
+		HoleBuilder._quad(st, a1, b1, b2, a2, inside)
+	var mi := MeshInstance3D.new()
+	mi.name = "SculptTrim"
+	mi.mesh = HoleBuilder.kept_mesh(st)
+	mi.material_override = mat
+	return mi
+
+
+## The open sides of small floor as [[a, b, outward], ...]: floor points in
+## hole metres, one entry a square side or a piece of a round edge.
+func open_edges(only_cells := {}, layout: HoleLayout = null) -> Array:
+	var out_list := []
 	var list: Array[Vector2i] = []
 	if only_cells.is_empty():
 		list.assign(index.keys())
@@ -1111,20 +1135,10 @@ func trim_mesh(mat: Material, only_cells := {}, layout: HoleLayout = null) -> Me
 		list = squares_in(only_cells)
 	for c in list:
 		if is_clipped(c):
-			# The round edge gets the stone trim; the square's own sides are
-			# inside the edge or joined to neighbours.
+			# The round edge is open; the square's own sides are inside the
+			# edge or joined to neighbours.
 			for e in clip_edges(c):
-				any = true
-				var o3 := Vector3(e[2].x, 0, e[2].y)
-				var a := Vector3(e[0].x, bilinear(c, e[0]), e[0].y)
-				var b := Vector3(e[1].x, bilinear(c, e[1]), e[1].y)
-				var a1 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
-				var b1 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
-				var a2 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
-				var b2 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
-				var inside := (a + b) / 2 - o3 * 0.1 + Vector3.DOWN * 0.05
-				HoleBuilder._quad(st, a + Vector3.UP * 0.001, b + Vector3.UP * 0.001, b1, a1, inside)
-				HoleBuilder._quad(st, a1, b1, b2, a2, inside)
+				out_list.append([Vector3(e[0].x, bilinear(c, e[0]), e[0].y), Vector3(e[1].x, bilinear(c, e[1]), e[1].y), Vector3(e[2].x, 0, e[2].y)])
 			continue
 		var cs := corners(c)
 		var h := heights(c)
@@ -1143,7 +1157,7 @@ func trim_mesh(mat: Material, only_cells := {}, layout: HoleLayout = null) -> Me
 			else:
 				var n: Vector2i = c + TileCatalog.DIR_VEC[d]
 				if has(n) and _exact(c, n, d):
-					continue   # joined to the next square: no edge to trim
+					continue   # joined to the next square: no edge
 				if layout != null and edge_kind(c, d, layout) in ["square", "tile", "cross"]:
 					continue   # the floor carries on (a tile at the same height): a trim here stood proud as a light hairline
 				var ec: Array = EDGE_CORNERS[d]
@@ -1151,28 +1165,12 @@ func trim_mesh(mat: Material, only_cells := {}, layout: HoleLayout = null) -> Me
 				ib = ec[1]
 				out = Vector2(TileCatalog.DIR_VEC[d])
 				if has(n) and has_edge(n, TileCatalog.OPPOSITE[d]):
-					# A step to a neighbour square: only the higher side gets the trim.
+					# A step to a neighbour square: only the higher side counts.
 					var theirs := edge_heights(n, TileCatalog.OPPOSITE[d])
 					if float(h[ia]) + float(h[ib]) <= float(theirs[0]) + float(theirs[1]):
 						continue
-			any = true
-			var o3 := Vector3(out.x, 0, out.y)
-			var a := Vector3(cs[ia].x, float(h[ia]), cs[ia].y)
-			var b := Vector3(cs[ib].x, float(h[ib]), cs[ib].y)
-			var a1 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
-			var b1 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_BEVEL
-			var a2 := a + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
-			var b2 := b + o3 * TRIM_OUT + Vector3.DOWN * TRIM_DEPTH
-			var inside := (a + b) / 2 - o3 * 0.1 + Vector3.DOWN * 0.05
-			HoleBuilder._quad(st, a + Vector3.UP * 0.001, b + Vector3.UP * 0.001, b1, a1, inside)
-			HoleBuilder._quad(st, a1, b1, b2, a2, inside)
-	if not any:
-		return null
-	var mi := MeshInstance3D.new()
-	mi.name = "SculptTrim"
-	mi.mesh = HoleBuilder.kept_mesh(st)
-	mi.material_override = mat
-	return mi
+			out_list.append([Vector3(cs[ia].x, float(h[ia]), cs[ia].y), Vector3(cs[ib].x, float(h[ib]), cs[ib].y), Vector3(out.x, 0, out.y)])
+	return out_list
 
 
 ## Stone posts under a bridge deck where there is nothing below it (open

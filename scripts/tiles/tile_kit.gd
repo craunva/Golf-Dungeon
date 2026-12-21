@@ -22,8 +22,17 @@ const ARC_LENGTH := 0.25       # stones on an arc: short, so they hug the curve
 const MORTAR_INSET := 0.015     # the dark bed seen between two stones
 
 
+static var _theme_material: Material = null
+
+
+## The material the next pieces are made in: the theme's (HoleBuilder.build
+## and MovingPart.create call it first).
+static func use(theme: HoleTheme) -> void:
+	_theme_material = theme.kit_material()
+
+
 static func material() -> Material:
-	return load(PaletteMesher.MAT_PATH)
+	return _theme_material if _theme_material else load(PaletteMesher.MAT_PATH)
 
 
 ## Collects pieces into one palette surface.
@@ -89,8 +98,9 @@ class Bag:
 			col.append(Color(shade, shade, shade))
 
 	## The pieces as one mesh. Stonework casts no shadow itself: `add_shadow`
-	## boxes do it for a tenth of the triangles in every shadow pass.
-	func node(name: String) -> MeshInstance3D:
+	## boxes do it for a tenth of the triangles in every shadow pass. Small
+	## round things and moving parts cast their own (`shadow` on).
+	func node(name: String, shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF) -> MeshInstance3D:
 		if pos.is_empty():
 			return null
 		var arrays := []
@@ -107,7 +117,7 @@ class Bag:
 		mi.name = name
 		mi.mesh = m
 		mi.material_override = TileKit.material()
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.cast_shadow = shadow
 		return mi
 
 
@@ -319,3 +329,294 @@ static func tee(at: Vector3) -> MeshInstance3D:
 	var bag := Bag.new()
 	bag.add_at("tile_tee", Transform3D(Basis.IDENTITY, at))
 	return bag.node("TeePlate")
+
+
+# --- Free-hand walls and floor edges --------------------------------------------
+
+## A line with a height at every point, read by distance along it.
+class Line:
+	var pts: PackedVector2Array
+	var ys: PackedFloat32Array
+	var at := PackedFloat32Array([0.0])
+	var total := 0.0
+	var _k := 0
+
+	func _init(p: PackedVector2Array, y: PackedFloat32Array, closed := false) -> void:
+		pts = p.duplicate()
+		ys = y.duplicate()
+		if closed:
+			pts.append(pts[0])
+			ys.append(ys[0])
+		for i in range(1, pts.size()):
+			total += pts[i].distance_to(pts[i - 1])
+			at.append(total)
+
+	func _seek(d: float) -> float:
+		while _k > 0 and at[_k] > d:
+			_k -= 1
+		while _k < pts.size() - 2 and at[_k + 1] < d:
+			_k += 1
+		return clampf((d - at[_k]) / maxf(at[_k + 1] - at[_k], 1e-6), 0.0, 1.0)
+
+	func point(d: float) -> Vector3:
+		var f := _seek(d)
+		var p := pts[_k].lerp(pts[_k + 1], f)
+		return Vector3(p.x, lerpf(ys[_k], ys[_k + 1], f), p.y)
+
+	## Across the line, to the left of its run (x along, y up, this is z).
+	func across(d: float) -> Vector3:
+		_seek(d)
+		var i := _k
+		var t := (pts[i + 1] - pts[i]).normalized()
+		# Eased between this span and the next, as the collision outline is.
+		var f := clampf((d - at[i]) / maxf(at[i + 1] - at[i], 1e-6), 0.0, 1.0)
+		if f > 0.5 and i + 2 < pts.size():
+			t = t.lerp((pts[i + 2] - pts[i + 1]).normalized(), f - 0.5)
+		elif f < 0.5 and i > 0:
+			t = t.lerp((pts[i] - pts[i - 1]).normalized(), 0.5 - f)
+		t = t.normalized()
+		return Vector3(-t.y, 0, t.x)
+
+
+## How far the middle of a stone from d0 to d1 may stand off the line.
+const PATH_BULGE := 0.004
+const PATH_LENGTHS := [0.32, 0.26, 0.2, 0.15, 0.11, 0.08]
+
+
+## Rail stones along a drawn wall: [the stones, their shadow]. Shorter stones
+## where it turns tighter, so their faces keep to the collision outline.
+static func path_rail(line: Line, thickness: float, height: float) -> Array[MeshInstance3D]:
+	var bag := Bag.new()
+	var shade := Bag.new()
+	var sz := thickness / HoleBuilder.WALL_THICKNESS
+	var lift := height - HoleBuilder.WALL_HEIGHT
+	var d := 0.0
+	var i := 0
+	while d < line.total - 1e-4:
+		var left := line.total - d
+		var piece := left
+		for want: float in PATH_LENGTHS:
+			if want > left:
+				continue
+			piece = want
+			var a := line.point(d)
+			var b := line.point(d + want)
+			var m := line.point(d + want / 2.0)
+			var off := Geometry2D.get_closest_point_to_segment(Vector2(m.x, m.z), Vector2(a.x, a.z), Vector2(b.x, b.z)).distance_to(Vector2(m.x, m.z))
+			if off < PATH_BULGE:
+				break
+		if left - piece < 0.06:
+			piece = left   # no sliver at the end
+		var from := d
+		var s := _seed(line.point(d), i)
+		bag.add(SHORTS[i % 2], func(p: Vector3) -> Vector3:
+			var u := from + piece * (p.x / SHORT_LENGTH + 0.5)
+			var y := p.y
+			if lift < -0.05:
+				y = p.y * height / HoleBuilder.WALL_HEIGHT if p.y > 0.0 else p.y
+			elif p.y > 0.05:
+				y += lift
+			return line.point(u) + line.across(u) * p.z * sz + Vector3.UP * y, s % 2 == 1)
+		# The bed between the stones, and the shadow, one flat box a stone.
+		var a := line.point(d)
+		var b := line.point(d + piece)
+		var na := line.across(d + 0.001)
+		var nb := line.across(d + piece - 0.001)
+		var hz := maxf(thickness / 2 - MORTAR_INSET, thickness * 0.3)
+		for what in [[bag, hz, height * 0.66], [shade, thickness / 2 - 0.006, height - 0.01]]:
+			var up := Vector3.UP * float(what[2])
+			var dn := Vector3.DOWN * 0.05
+			for side in [-1.0, 1.0]:
+				var w: float = float(what[1]) * side
+				(what[0] as Bag).quad(a + na * w + dn, b + nb * w + dn, b + nb * w + up, a + na * w + up, (na + nb) * side, "stone", 3, 0.5)
+			var hw: float = what[1]
+			(what[0] as Bag).quad(a - na * hw + up, b - nb * hw + up, b + nb * hw + up, a + na * hw + up, Vector3.UP, "stone", 3, 0.5)
+		d += piece
+		i += 1
+	return [bag.node("CurveWall"), shade.node("StoneShadow", GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)]
+
+
+## Foundation stones round small floor: `edges` are its open sides, [a, b,
+## outward] floor points in any order (Sculpt.open_edges).
+static func edge_base(edges: Array, bottom: float) -> MeshInstance3D:
+	var key := func(p: Vector3) -> Vector3i: return Vector3i((p * 200.0).round())
+	var runs := []        # edges turned to run left to right seen from outside
+	var starts := {}
+	for e in edges:
+		var a: Vector3 = e[0]
+		var b: Vector3 = e[1]
+		var out: Vector3 = e[2]
+		runs.append([b, a, out] if (b - a).cross(Vector3.UP).dot(out) < 0.0 else [a, b, out])
+	for i in runs.size():
+		starts[key.call(runs[i][0])] = i
+	var next := {}
+	var has_prev := {}
+	for i in runs.size():
+		var j: int = starts.get(key.call(runs[i][1]), -1)
+		if j >= 0 and j != i and (runs[i][2] as Vector3).dot(runs[j][2]) > 0.8:
+			next[i] = j
+			has_prev[j] = true
+	var done := {}
+	var bag := Bag.new()
+	for pass_i in 2:   # open runs from their first edge, then the closed loops
+		for i in runs.size():
+			if done.has(i) or (pass_i == 0 and has_prev.has(i)):
+				continue
+			var p := PackedVector2Array([Vector2(runs[i][0].x, runs[i][0].z)])
+			var y := PackedFloat32Array([runs[i][0].y])
+			var turn := 0.0
+			var k := i
+			while k >= 0 and not done.has(k):
+				done[k] = true
+				p.append(Vector2(runs[k][1].x, runs[k][1].z))
+				y.append(runs[k][1].y)
+				var n: int = next.get(k, -1)
+				if n >= 0:
+					turn += (runs[k][2] as Vector3).angle_to(runs[n][2])
+				k = n
+			_path_base(bag, Line.new(p, y), bottom, 0.3 if turn > 0.2 else RAIL_LENGTH)
+	return bag.node("BaseStones")
+
+
+static func _path_base(bag: Bag, line: Line, bottom: float, piece: float) -> void:
+	if line.total < 0.02:
+		return
+	var n := maxi(1, roundi(line.total / piece))
+	var top := -INF
+	for y in line.ys:
+		top = maxf(top, y)
+	var courses := maxi(1, roundi((top - bottom) / BASE_HEIGHT))
+	for c in courses:
+		var shift := 0.5 * (c % 2)
+		for i in n + c % 2:
+			var s := _seed(line.point(0.0), c * 100 + i)
+			# A short stone is one block, not two halves.
+			bag.add("tile_base_b" if piece < 0.4 else BASES[(s + c) % BASES.size()], func(p: Vector3) -> Vector3:
+				var d := clampf((i + 0.5 - shift + p.x / RAIL_LENGTH) / n, 0.0, 1.0) * line.total
+				var at := line.point(d)
+				at.y = lerpf(bottom, at.y, (c + p.y / BASE_HEIGHT) / courses)
+				return at + line.across(d) * p.z)
+
+
+# --- Obstacles and props ----------------------------------------------------------
+
+## A box-shaped piece, modelled `made` big, at any size: its ends move apart
+## and edges and trims keep theirs. `xf` is the middle of its foot.
+static func fitted(model: String, made: Vector3, size: Vector3, xf: Transform3D, shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON) -> MeshInstance3D:
+	var bag := Bag.new()
+	fit(bag, model, made, size, xf)
+	return bag.node(model.to_pascal_case(), shadow)
+
+
+static func fit(bag: Bag, model: String, made: Vector3, size: Vector3, xf: Transform3D) -> void:
+	var half := made / 2.0
+	var more := (size - made) / 2.0
+	bag.add(model, func(p: Vector3) -> Vector3:
+		var q := p
+		for k in [0, 2]:
+			var f := clampf(absf(p[k]) / (half[k] * 0.55), 0.0, 1.0)
+			q[k] += signf(p[k]) * more[k] * f
+		q.y += more.y * 2.0 * clampf(p.y / (made.y * 0.55), 0.0, 1.0)
+		return xf * q)
+
+
+const BLOCK := Vector3(0.4, 0.12, 0.3)
+
+static func block(size: Vector3, foot: Transform3D, light := false) -> MeshInstance3D:
+	return fitted("tile_block_light" if light else "tile_block", BLOCK, size, foot)
+
+
+## A piece modelled round a radius of 1, scaled.
+static func scaled(model: String, scale: Vector3, xf: Transform3D) -> MeshInstance3D:
+	var bag := Bag.new()
+	bag.add_at(model, xf * Transform3D(Basis.from_scale(scale), Vector3.ZERO))
+	return bag.node(model.to_pascal_case(), GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+
+
+## The jump ramp: planks up the slope between stone cheeks. `pts` are its
+## collision wedge's corners (HoleBuilder._add_kicker), which it fills.
+static func kicker(pts: PackedVector3Array, xf: Transform3D) -> MeshInstance3D:
+	var bag := Bag.new()
+	var p: Array[Vector3] = []
+	for v in pts:
+		p.append(xf * v)
+	var cheek := 0.035 / maxf(pts[0].distance_to(pts[1]), 0.1)
+	var up := (p[4] - p[0]).cross(p[1] - p[0])
+	up *= signf(up.dot(xf.basis.y))
+	# Across the slope: cheek, planks, cheek.
+	for side in [0.0, 1.0 - cheek]:
+		bag.quad(p[0].lerp(p[1], side), p[0].lerp(p[1], side + cheek), p[4].lerp(p[5], side + cheek), p[4].lerp(p[5], side), up, "stone", 2)
+	var n := maxi(3, roundi(pts[0].distance_to(pts[4]) / 0.09))
+	var l0 := p[0].lerp(p[1], cheek)
+	var r0 := p[0].lerp(p[1], 1.0 - cheek)
+	var l1 := p[4].lerp(p[5], cheek)
+	var r1 := p[4].lerp(p[5], 1.0 - cheek)
+	for i in n:
+		var u := float(i) / n
+		var v := float(i + 1) / n
+		var w := v - 0.004 / pts[0].distance_to(pts[4])
+		bag.quad(l0.lerp(l1, u), r0.lerp(r1, u), r0.lerp(r1, w), l0.lerp(l1, w), up, "wood", 1 + (i * 5 % 3) % 2)
+		bag.quad(l0.lerp(l1, w), r0.lerp(r1, w), r0.lerp(r1, v), l0.lerp(l1, v), up, "dark", 1)
+	bag.quad(p[2], p[3], p[5], p[4], xf.basis * Vector3.FORWARD, "stone", 2)
+	for side in [[0, 2, 4, Vector3.LEFT], [1, 3, 5, Vector3.RIGHT]]:
+		bag.quad(p[side[0]], p[side[1]], p[side[2]], p[side[0]], xf.basis * (side[3] as Vector3), "stone", 3)
+	return bag.node("KickerPlanks", GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+
+
+## A plank: `pts` as its collision hull (top corners, then the wider foot).
+static func plank(pts: PackedVector3Array, xf: Transform3D) -> MeshInstance3D:
+	var bag := Bag.new()
+	var up := xf.basis.y
+	var at := func(u: float, v: float, lift := 0.0) -> Vector3:
+		return xf * (pts[0].lerp(pts[1], u).lerp(pts[3].lerp(pts[2], u), v) + Vector3.UP * lift)
+	# Two boards and the dark seam, each board's end sawn a tone lighter.
+	for b in [[0.0, 0.485, 1], [0.485, 0.515, -1], [0.515, 1.0, 2]]:
+		bag.quad(at.call(0.0, b[0]), at.call(1.0, b[0]), at.call(1.0, b[1]), at.call(0.0, b[1]), up, "dark" if b[2] < 0 else "wood", maxi(b[2], 1))
+	var mid := xf.origin
+	for f in [[3, 2, 6, 7], [1, 0, 4, 5]]:
+		bag.quad(xf * pts[f[0]], xf * pts[f[1]], xf * pts[f[2]], xf * pts[f[3]], xf * pts[f[0]] - mid + xf * pts[f[1]] - mid, "wood_dark", 0)
+	for f in [[0, 3, 7, 4], [2, 1, 5, 6]]:
+		bag.quad(xf * pts[f[0]], xf * pts[f[1]], xf * pts[f[2]], xf * pts[f[3]], xf * pts[f[0]] - mid + xf * pts[f[1]] - mid, "wood", 0)
+	var length := pts[0].distance_to(pts[1])
+	for u in [0.06 / length, 1.0 - 0.06 / length]:
+		for v in [0.24, 0.76]:
+			var c: Vector3 = at.call(u, v, 0.0015)
+			var x := xf.basis.x * 0.009
+			var z := xf.basis.z * 0.009
+			bag.quad(c - x - z, c + x - z, c + x + z, c - x + z, up, "iron", 1)
+	return bag.node("PlankBoards", GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+
+
+## The portcullis: flat iron bars ground to points at the foot, held by
+## hewn beams. Fills the old gate's box (w x h x thick), its foot at y 0.
+static func portcullis(w: float, h: float, thick: float) -> MeshInstance3D:
+	var bag := Bag.new()
+	var box := func(c: Vector3, s: Vector3, key: String, tone: int) -> void:
+		var e := s / 2.0
+		for n: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]:
+			var u := Vector3(n.y, n.z, n.x)
+			var v := n.cross(u)
+			bag.quad(c + (n + u + v) * e, c + (n - u + v) * e, c + (n - u - v) * e, c + (n + u - v) * e, n, key, clampi(tone - int(n.y), 0, 3))
+	var big := maxf(1.0, h / MovingPart.GATE_HEIGHT * 0.6)
+	var n := maxi(3, roundi(w / 0.12))
+	var bar := 0.024 * big
+	for i in n + 1:
+		var x := -w / 2 + bar / 2 + (w - bar) * i / n
+		var foot := 0.045 * big
+		box.call(Vector3(x, (h + foot) / 2, 0), Vector3(bar, h - foot, bar), "iron", 1)
+		var e := bar / 2
+		var c := [Vector3(x - e, foot, -e), Vector3(x + e, foot, -e), Vector3(x + e, foot, e), Vector3(x - e, foot, e)]
+		for k in 4:
+			var a: Vector3 = c[k]
+			var b: Vector3 = c[(k + 1) % 4]
+			bag.quad(a, b, Vector3(x, 0, 0), a, (a + b) / 2 - Vector3(x, foot, 0), "iron", 0)
+	var beams := [h - 0.03, h * 0.45] if h <= MovingPart.GATE_HEIGHT else [h - 0.05, h * 0.68, h * 0.36, 0.12]
+	for y: float in beams:
+		box.call(Vector3(0, y, 0), Vector3(w, 0.042 * maxf(1.0, big * 0.8), thick), "wood_dark", 1)
+		for i in n + 1:   # a stud over every bar
+			var x := -w / 2 + bar / 2 + (w - bar) * i / n
+			for side in [-1.0, 1.0]:
+				var c := Vector3(x, y, side * (thick / 2 + 0.001))
+				var r := 0.008 * big
+				bag.quad(c + Vector3(-r, 0, 0), c + Vector3(0, r, 0), c + Vector3(r, 0, 0), c + Vector3(0, -r, 0), Vector3(0, 0, side), "iron", 0)
+	return bag.node("Bars", GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
