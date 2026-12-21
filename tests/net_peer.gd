@@ -89,6 +89,8 @@ func _run() -> void:
 		if result.finished and game and game.name == "Lobby":
 			result.lobby = true
 			break
+	if Time.get_ticks_msec() - start >= TIMEOUT_MS:
+		_log("timed out after %d s" % (TIMEOUT_MS / 1000))
 	session.leave()
 	_write(out)
 
