@@ -112,6 +112,7 @@ func _ready() -> void:
 	ball.cups = built.cups
 	ball.pipes = built.pipes
 	ball.snow = built.get("snow")
+	ball.wind = built.get("wind")
 	ball.place(start_point())
 	ball.fell_out.connect(_on_ball_fell_out)
 	ball.got_stuck.connect(_on_ball_stuck)
@@ -252,6 +253,7 @@ func move_to_hole(i: int) -> void:
 	ball.cups = built.cups
 	ball.pipes = built.pipes
 	ball.snow = built.get("snow")
+	ball.wind = built.get("wind")
 	ball.place(hole.tee)
 	MovingPart.restart_clock()
 	var env := get_node_or_null("Environment") as WorldEnvironment

@@ -39,6 +39,10 @@ var cups: Array[Vector3] = []
 ## slowed where its front pushes into fresh snow and packs a track as it rolls.
 var snow: SnowField = null
 var _snow_fresh := 0.0
+## Wind lanes on this hole (HoleBuilder.build "wind"), or null: inside a lane
+## the ball is pushed along the wind (BallPhysics.WIND_ACCEL).
+var wind: WindField = null
+var _wind_push := 0.0
 ## Hidden pipes (HoleLayout.pipes, from HoleBuilder.build "pipes"): a ball
 ## that drops into a mouth (the cup's lip rules) is carried out of sight to
 ## the exit and rolls out (BallPhysics.pipe_exit_speed).
@@ -268,6 +272,14 @@ func _physics_process(delta: float) -> void:
 	if (_cup_mode == CupMode.DROP or _cup_mode == CupMode.RATTLE) and _cup in _mouths and global_position.y < pipe_hide_y(_cup):
 		_enter_pipe()
 		return
+	_wind_push = 0.0
+	if wind and _cup_mode == CupMode.NONE:
+		# A wind lane: a steady push, before the felt's drag takes its share
+		# (so a push weaker than the felt's hold cannot start a stopped ball).
+		var push := wind.accel_at(global_position)
+		_wind_push = push.length()
+		if push != Vector3.ZERO:
+			linear_velocity += push * delta
 	var v := linear_velocity
 	var ground := _probe_ground()
 	if _was_grounded:
@@ -356,7 +368,8 @@ func _physics_process(delta: float) -> void:
 				decel *= 1.0 + (BallPhysics.SNOW_DRAG - 1.0) * _snow_fresh
 			# Ease into a stop, only where the ball could really stop. On a ramp
 			# the extra brake would hold the ball halfway up.
-			if n.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)):
+			# Nor in a wind stronger than the felt's hold: the ball will roll on.
+			if n.y > cos(deg_to_rad(BallPhysics.MAX_REST_SLOPE_DEG)) and _wind_push <= BallPhysics.SLOW_DECEL:
 				decel = slow_decel(decel, speed)
 			var new_along := along * (maxf(0.0, speed - decel * delta) / speed)
 			linear_velocity = v - along + new_along

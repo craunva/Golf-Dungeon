@@ -29,6 +29,7 @@ func _ensure_sim() -> void:
 	sim_ball.cups = built.cups
 	sim_ball.pipes = built.pipes
 	sim_ball.snow = built.snow
+	sim_ball.wind = built.wind
 	sim_ball.place(Vector3(0, -50, 0))
 	_sim = {"vp": vp, "world": world}
 

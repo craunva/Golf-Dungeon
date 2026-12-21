@@ -84,6 +84,11 @@ const OBJECTS := {
 	"prank_present": {"wave": 1, "holds": "empty"},
 	# Lights when a ball rolls past; its ring then heals (Pickup).
 	"lantern": {},
+	# A wind lane (chapter 2, WindField): placed at its middle, it blows the
+	# way it is turned (towards -Z at r = 0) over `size` [across, along]
+	# metres and pushes the ball `strength` m/s^2. A carved horn stands at its
+	# upwind end (`horn` false leaves it out; `horn_x` moves it across).
+	"wind": {"size": [1.5, 2.0], "strength": BallPhysics.WIND_ACCEL},
 }
 ## Where a cup object may go (design doc suggestions, not yet confirmed by
 ## Casey; set CUP_RULES false to allow anywhere with floor): flat floor only,
@@ -585,6 +590,8 @@ static func mirror_clip(clip: Dictionary) -> Dictionary:
 			for k in ["a", "b", "to"]:
 				if o.params.has(k) and o.params[k] is Array and (o.params[k] as Array).size() == 2:
 					o.params[k] = [-float(o.params[k][0]), float(o.params[k][1])]
+			if o.params.has("horn_x"):
+				o.params.horn_x = -float(o.params.horn_x)   # a wind lane's horn changes sides
 			if CurveWall.is_curve(o):
 				var mp := []
 				for q in o.params.get("points", []):

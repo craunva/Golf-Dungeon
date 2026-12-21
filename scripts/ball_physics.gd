@@ -210,6 +210,40 @@ static func snow_decel(v: float, fresh: float) -> float:
 	return felt_decel(v) * (1.0 + (SNOW_DRAG - 1.0) * fresh)
 
 
+# --- Wind lanes (chapter 2 "The Ascent", 2026-12-21) ---------------------------
+## Inside a wind lane (a `wind` object, see WindField) the ball is pushed
+## with a steady acceleration along the wind, on the felt and in the air
+## above it, like a slope that is not there. Felt, bounces and the cup are as
+## above, and outside a lane nothing changes. WIND_ACCEL (m/s^2) is a lane's
+## push unless its params.strength says otherwise: about what an 8 degree
+## slope pulls. What it does, from the felt's own numbers (the planner's
+## sums, a lane 1.5 m deep that starts 2 m from the ball):
+##   - across a putt, pace decides: at 5 m/s the ball leaves the lane 7 cm
+##     downwind and turned 6 degrees (it comes to rest 0.5 m off its line,
+##     8 m out); at 4 m/s 16 cm and 13 degrees (0.7 m off, 5.6 m out); a
+##     3 m/s putt is dying as it crosses, is turned 66 degrees and comes to
+##     rest 1.5 m downwind. Twice as deep a lane bends two to three times as
+##     far; half the push about half as far.
+##   - with or against a putt: in the lane the ball rolls on at up to the
+##     speed where the felt's drag equals the push (1.2 m/s at 1.0), so a
+##     tail wind carries a soft putt to the lane's end and a head wind sends
+##     one back that is too soft to get through.
+##   - a moving ball does not stop in a lane: it drifts downwind until it
+##     leaves the lane or lies against a rail, or goes off an open edge.
+##     Only a breeze no stronger than the felt's hold (SLOW_DECEL, 0.9) lets
+##     a ball that has stopped stay stopped. In a stronger wind the felt's
+##     slow-speed brake is left off, as on a ramp (the ball cannot settle
+##     there anyway): with it a ball turning round against a 1.0 wind hung
+##     at zero long enough to be frozen there. One held against a rail by
+##     the wind comes to rest as usual.
+##   - a ball at rest is never moved (it is frozen until hit), so one lying
+##     against the downwind rail stays there for the next putt.
+## GUESS to tune with Casey on holes/wind_lab.json (first tried at 1.2: a
+## firm putt could not be aimed far enough upwind to cross a 2.5 m lane
+## inside a 2 m fairway).
+const WIND_ACCEL := 1.0
+
+
 # --- Ball material (leave the surface to decide, see above) ---------------
 const BALL_FRICTION := 1.0
 const BALL_BOUNCE := 0.0

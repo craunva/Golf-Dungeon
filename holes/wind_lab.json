@@ -1,0 +1,44 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 7,
+  "id": "wind-lab",
+  "name": "Wind Lab",
+  "author": "Casey",
+  "theme": "dungeon",
+  "enclosure": "open_sky",
+  "par": 5,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":2,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":3,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":4,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":4,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":4,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":4,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":5,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":6,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":7,"y":0,"z":-1,"r":0}
+  ],
+  "objects": [
+    {"type":"wind","x":0,"y":0,"z":-1,"r":270,"params":{"size":[1.5,2.0],"offset":[-0.5,-0.00000000596244031925153],"strength":0.5}},
+    {"type":"wind","x":0,"y":0,"z":-3,"r":270,"params":{"size":[1.5,2.0],"offset":[0.5,0.00000000596244031925153],"strength":1.5}},
+    {"type":"wind","x":2,"y":0,"z":-4,"r":270,"params":{"size":[2.0,4.0],"offset":[0.0,0.0],"horn_x":-1.32}},
+    {"type":"wind","x":4,"y":0,"z":-3,"r":0,"params":{"size":[2.0,3.0],"offset":[0.0,1.0],"horn_x":1.32}},
+    {"type":"wind","x":5,"y":0,"z":-1,"r":180,"params":{"size":[1.5,2.0],"offset":[-0.75,-0.0000000655670788773932]}},
+    {"type":"cup","x":7,"y":0,"z":-1,"r":0,"params":{"offset":[0.199999809265137,0.0]}}
+  ],
+  "open_edges": [
+    {"x":5,"y":0,"z":-1,"d":"s"},
+    {"x":6,"y":0,"z":-1,"d":"s"}
+  ],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

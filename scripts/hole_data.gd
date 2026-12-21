@@ -48,6 +48,11 @@ extends Resource
 ##               params.holds "pit", "snow" or "empty"; a pit's present stands
 ##               over a gap PrankFight.PIT_SIZE square left in the small
 ##               floor) and wraps any enemy or lantern that has params.wave.
+##               Chapter 2 (2026-12-21) adds "wind", a wind lane (see
+##               WindField): the object is the lane's middle, its r the way
+##               the wind blows, params.size [across, along] metres,
+##               params.strength the push in m/s^2, params.horn / horn_x the
+##               carved horn at its upwind end. No format change.
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
 ## `sculpt_rails`; 4 = adds `clear`; 5 = adds the "sealed" clear mode; 6 = adds
 ## the "boss" clear mode; 7 = adds `snow`. Older files load unchanged.

@@ -587,7 +587,7 @@ func _gen_step(d: int) -> void:
 ## to the catalog later shows up at the end unless it is listed in HIDDEN_TILES.
 const PALETTE_ORDER := ["plaza", "fine", "deck", "tee", "room_cup", "corner", "curve", "ramp", "ledge"]
 const HIDDEN_TILES := ["straight", "t_junction", "cross", "dead_end", "cup"]
-const PALETTE_LABELS := {"plaza": "Floor", "fine": "Small floor", "deck": "Bridge", "room_cup": "Cup", "tee_spot": "Tee", "corner": "Corner bank", "room_mound": "Floor with mound"}
+const PALETTE_LABELS := {"plaza": "Floor", "fine": "Small floor", "deck": "Bridge", "room_cup": "Cup", "tee_spot": "Tee", "corner": "Corner bank", "room_mound": "Floor with mound", "wind": "Wind lane"}
 
 
 static func palette_tiles() -> Array:
@@ -608,14 +608,15 @@ const TILE_GROUPS := {
 }
 const OBJECT_GROUPS := {
 	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "cup", "tee_spot", "pipe", "plank", "barrel", "crate", "urn", "coffin"],
-	"Moving": ["gate", "sliding_wall", "piston"],
+	"Moving": ["gate", "sliding_wall", "piston", "wind"],
 	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "snowman", "nutcracker", "door_slammer", "present_lad", "present"],
 	"Items": ["heal_spot", "mead_horn", "brazier", "lantern"],
 	"Decor": ["torch", "candles", "skull", "bones", "skeleton", "crypt_niche", "bridge"],
 }
 const ICON_BUTTON := Vector2(98, 80)
 ## Settings buttons shown per part kind (others: all).
-const PART_BUTTONS := {"pipe": ["Slower", "Faster", "Narrower", "Wider"], "patroller": ["Shorter", "Longer"]}
+const PART_BUTTONS := {"pipe": ["Slower", "Faster", "Narrower", "Wider"], "patroller": ["Shorter", "Longer"],
+		"wind": ["Slower", "Faster", "Shorter", "Longer", "Narrower", "Wider"]}
 
 
 ## Which category a tile or object is listed under.

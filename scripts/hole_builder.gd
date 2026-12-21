@@ -408,6 +408,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var is_prank := PrankFight.is_prank(data)
 	var prank := {"pile": null, "lids": {}}
 	var boss: MoundKing = null
+	var wind := WindField.from_hole(data)   # the hole's wind lanes (`wind` objects), or null
 	var held: Array = []      # gates shut until the boss falls (MovingPart.is_held)
 	var beacons: Array = []   # Beacon
 	for oi in data.objects.size():
@@ -600,6 +601,11 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 					groove.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					groove.set_meta("no_merge", true)   # tests look it up by name
 					root.add_child(groove)
+			WindField.TYPE:
+				# A wind lane: looks only here, the push is in GolfBall (WindField).
+				for lane in wind.lanes:
+					if int(lane.index) == oi:
+						root.add_child(WindLane.make(lane, wind, layout, theme))
 			"mead_horn", "brazier", "heal_spot":
 				# Recovery items and heal spots: no collision, the ball rolls through.
 				var pk := Pickup.make(oi, o.type)
@@ -672,7 +678,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"snow": snow, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
+	return {"snow": snow, "wind": wind, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
