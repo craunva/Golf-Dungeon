@@ -5,18 +5,24 @@ extends Node3D
 ## (Casey, 2026-12-20: nothing hovering over the flag). VRPlayer moves it with
 ## the off hand every frame and calls `follow`.
 
-## Where the face sits from the grip pose, for the LEFT hand (x mirrored for
-## the right): behind the fist toward the wrist, out on the back of the hand
-## (OpenXR grip +X is out the back of the left hand, into the right palm). GUESS.
-const OFFSET := Vector3(0.035, 0.0, 0.095)
+## Where the card sits from the grip pose: a little above the hand and back
+## toward the wrist (the same side the workshop's wrist palette uses). GUESS.
+##
+## Casey could not make the first version show on the Quest (2026-12-21): it
+## needed the face of a watch on one side of the wrist turned to the eyes,
+## and the side was a guess from the OpenXR axes. Now the card turns to face
+## you on its own and shows whenever the raised off hand is looked at.
+const OFFSET := Vector3(0.0, 0.07, 0.06)
 const WIDTH_M := 0.17
 const SIZE := Vector2(380, 230)
-## Shown while the face turns toward the eyes at least this much (cosine of
-## the angle between its normal and the way to the eyes), the face is within
-## LOOK_CONE_DEG of where the headset looks and closer than MAX_DISTANCE.
-const FACING_MIN := 0.55
-const LOOK_CONE_DEG := 38.0
-const MAX_DISTANCE := 0.75
+## Shown while the card is within LOOK_CONE_DEG of where the headset looks,
+## closer than MAX_DISTANCE and the hand no more than MAX_BELOW_EYES under
+## the eyes (so a hand hanging by the hip while putting never shows it),
+## after SHOW_DELAY seconds of that.
+const LOOK_CONE_DEG := 30.0
+const MAX_DISTANCE := 0.65
+const MAX_BELOW_EYES := 0.6
+const SHOW_DELAY := 0.12
 ## Fade in and out (1/s).
 const FADE_RATE := 9.0
 
@@ -45,37 +51,41 @@ func _init() -> void:
 	_apply(0.0)
 
 
-## The face's place on `hand` (its global transform); `left_hand` mirrors it.
-static func wrist_transform(hand: Transform3D, left_hand: bool) -> Transform3D:
-	var side := 1.0 if left_hand else -1.0
-	# Face out the back of the hand, its top toward the thumb, text running
-	# toward the fingers on the left wrist (toward the elbow on the right),
-	# so it reads like a watch with the forearm across the body.
-	var normal := Vector3(side, 0, 0)
-	var up := Vector3.UP
-	var right := up.cross(normal)
-	var local := Transform3D(Basis(right, up, normal), Vector3(OFFSET.x * side, OFFSET.y, OFFSET.z))
-	return hand * local
+var _looked := 0.0
 
 
-## True when a face at `face` is turned to eyes at `eyes` and in view.
-static func is_looked_at(face: Transform3D, eyes: Transform3D) -> bool:
-	var to_eyes := eyes.origin - face.origin
-	var dist := to_eyes.length()
+## The card's place for `hand` (its global transform) and the eyes: OFFSET
+## from the hand, turned to face the eyes and upright.
+static func wrist_transform(hand: Transform3D, eyes: Transform3D) -> Transform3D:
+	var at := hand.origin + hand.basis * OFFSET
+	var to_eyes := eyes.origin - at
+	if to_eyes.length() < 0.01:
+		return Transform3D(Basis(), at)
+	var up := eyes.basis.y if absf(to_eyes.normalized().dot(eyes.basis.y)) < 0.95 else Vector3.UP
+	# looking_at points -Z at the target: point it away from the eyes so +Z,
+	# the readable side, faces them.
+	return Transform3D(Basis.looking_at(-to_eyes, up), at)
+
+
+## True when a card at `at` is in view, near and the hand is raised.
+static func is_looked_at(at: Vector3, eyes: Transform3D) -> bool:
+	var to_card := at - eyes.origin
+	var dist := to_card.length()
 	if dist > MAX_DISTANCE or dist < 0.05:
 		return false
-	var normal := face.basis.z.normalized()
-	if normal.dot(to_eyes / dist) < FACING_MIN:
+	if eyes.origin.y - at.y > MAX_BELOW_EYES:
 		return false
 	var look := -eyes.basis.z.normalized()
-	return look.dot(-to_eyes / dist) > cos(deg_to_rad(LOOK_CONE_DEG))
+	return look.dot(to_card / dist) > cos(deg_to_rad(LOOK_CONE_DEG))
 
 
-## Each frame: put the face on the hand and fade it toward shown or hidden.
+## Each frame: put the card by the hand and fade it toward shown or hidden.
 ## `hidden` forces it away (the menu is open).
-func follow(hand: Transform3D, left_hand: bool, eyes: Transform3D, delta: float, hidden := false) -> void:
-	global_transform = wrist_transform(hand, left_hand)
-	var want := 0.0 if hidden or not is_looked_at(global_transform, eyes) else 1.0
+func follow(hand: Transform3D, eyes: Transform3D, delta: float, hidden := false) -> void:
+	global_transform = wrist_transform(hand, eyes)
+	var seen := not hidden and is_looked_at(global_position, eyes)
+	_looked = _looked + delta if seen else 0.0
+	var want := 1.0 if seen and (_looked >= SHOW_DELAY or shown > 0.0) else 0.0
 	_apply(move_toward(shown, want, delta * FADE_RATE))
 
 

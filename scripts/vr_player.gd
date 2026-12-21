@@ -595,7 +595,7 @@ func _process(delta: float) -> void:
 	_level_head()
 	_update_vignette(delta)
 	var off_hand := left if putter_hand == right else right
-	wrist.follow(off_hand.global_transform, off_hand == left, camera.global_transform, delta, menu_open)
+	wrist.follow(off_hand.global_transform, camera.global_transform, delta, menu_open)
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast.visible = _toast_time > 0.0

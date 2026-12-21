@@ -110,7 +110,7 @@ func _run() -> void:
 		vr.left.transform = Transform3D(Basis(Vector3.UP, -PI / 2.0).rotated(Vector3.RIGHT, -0.5), vr.camera.position + Vector3(-0.1, -0.3, -0.3))
 		main.hud_card.visible = false   # the desktop card (no headset here)
 		await process_frame
-		vr.camera.look_at(WristCard.wrist_transform(vr.left.global_transform, true).origin, Vector3.UP)
+		vr.camera.look_at(vr.left.global_position, Vector3.UP)
 		for i in 20:
 			await process_frame
 		cam = vr.camera

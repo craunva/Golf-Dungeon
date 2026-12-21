@@ -95,20 +95,22 @@ func _test_clear_lines() -> void:
 
 
 func _test_wrist_maths() -> void:
-	var hand := Transform3D(Basis(), Vector3(0, 1.0, -0.3))
-	var face := WristCard.wrist_transform(hand, true)
-	_check(face.basis.z.is_equal_approx(Vector3.RIGHT) and face.basis.y.is_equal_approx(Vector3.UP), "left wrist: the face looks out the back of the hand, top to the thumb")
-	_check(WristCard.wrist_transform(hand, false).basis.z.is_equal_approx(Vector3.LEFT), "right wrist: mirrored")
-	# Eyes 0.4 m out along the face's normal, looking at it.
-	var eyes_at := face.origin + face.basis.z * 0.4
-	var eyes := Transform3D(Basis(), eyes_at).looking_at(face.origin, Vector3.UP)
-	_check(WristCard.is_looked_at(face, eyes), "looking at the wrist: it shows")
-	var away := Transform3D(Basis(), eyes_at).looking_at(eyes_at + face.basis.z + Vector3(0, 0.2, 0), Vector3.UP)
-	_check(not WristCard.is_looked_at(face, away), "looking elsewhere: hidden")
-	var behind := Transform3D(Basis(), face.origin - face.basis.z * 0.4).looking_at(face.origin, Vector3.UP)
-	_check(not WristCard.is_looked_at(face, behind), "the face turned away from the eyes: hidden")
-	var far := Transform3D(Basis(), face.origin + face.basis.z * 1.5).looking_at(face.origin, Vector3.UP)
-	_check(not WristCard.is_looked_at(face, far), "too far off: hidden")
+	# Eyes at 1.6 m looking ahead; the off hand raised in front of them, in
+	# any orientation (Casey couldn't find the side the first version needed).
+	var eyes := Transform3D(Basis(), Vector3(0, 1.6, 0))
+	for basis in [Basis(), Basis(Vector3.UP, 1.4), Basis(Vector3.FORWARD, 2.5), Basis(Vector3.RIGHT, -1.2)]:
+		var hand := Transform3D(basis, Vector3(0.05, 1.45, -0.35))
+		var card := WristCard.wrist_transform(hand, eyes.looking_at(hand.origin, Vector3.UP))
+		var to_eyes := (eyes.origin - card.origin).normalized()
+		_check(card.basis.z.dot(to_eyes) > 0.999 and card.basis.y.dot(Vector3.UP) > 0.7,
+				"the card faces the eyes, upright, however the hand is turned (%s)" % basis.get_euler())
+		_check(WristCard.is_looked_at(card.origin, eyes.looking_at(card.origin, Vector3.UP)), "looking at the raised hand shows it")
+	var raised := Vector3(0.05, 1.5, -0.4)
+	_check(not WristCard.is_looked_at(raised, eyes.looking_at(Vector3(2, 1.6, -0.4), Vector3.UP)), "looking elsewhere: hidden")
+	var hip := Vector3(-0.2, 0.85, -0.25)
+	_check(not WristCard.is_looked_at(hip, eyes.looking_at(hip, Vector3.UP)), "the hand down by the hip (putting): hidden even when looked at")
+	var far := Vector3(0, 1.5, -1.2)
+	_check(not WristCard.is_looked_at(far, eyes.looking_at(far, Vector3.UP)), "too far off: hidden")
 
 
 func _test_vr() -> void:
@@ -124,17 +126,18 @@ func _test_vr() -> void:
 	for i in 10:
 		await process_frame
 	_check(not w.visible and w.panel.viewport.render_target_update_mode == SubViewport.UPDATE_DISABLED, "not looked at: hidden and not drawn")
-	# Put the off (left) hand up in front of the eyes, back of the hand toward them.
+	# Put the off (left) hand up in front of the eyes and look at it.
 	var eyes: Transform3D = vr.camera.global_transform
 	var hand := Transform3D(Basis(Vector3.UP, -PI / 2.0), eyes.origin + Vector3(0, -0.15, -0.35))
-	var face := WristCard.wrist_transform(hand, true)
-	var look := Transform3D(Basis(), eyes.origin).looking_at(face.origin, Vector3.UP)
+	var look := Transform3D(Basis(), eyes.origin).looking_at(hand.origin, Vector3.UP)
+	w.follow(hand, look, 1.0 / 60.0)
+	_check(not w.visible, "not the first frame: a glance past the hand doesn't flash it")
 	for i in 30:
-		w.follow(hand, true, look, 1.0 / 60.0)
-	_check(WristCard.is_looked_at(face, look) and w.visible and w.shown == 1.0 and w.panel.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS,
+		w.follow(hand, look, 1.0 / 60.0)
+	_check(WristCard.is_looked_at(w.global_position, look) and w.visible and w.shown == 1.0 and w.panel.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS,
 			"looking at the wrist fades the card in")
 	for i in 30:
-		w.follow(hand, true, look, 1.0 / 60.0, true)
+		w.follow(hand, look, 1.0 / 60.0, true)
 	_check(not w.visible, "the menu open hides it")
 	_check(w.panel.body.collision_layer == 0, "the pointer passes through it")
 	var run := RunState.new()
