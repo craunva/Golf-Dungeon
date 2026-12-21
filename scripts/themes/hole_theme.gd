@@ -186,8 +186,11 @@ static func _yule() -> HoleTheme:
 
 ## "Wreck Reef" (chapter 2 "The Ascent", 2026-12-21): wrecked longships
 ## snagged on floating rocks, at night under the cloud the fleet sails above.
-## Felt stays green; the slabs' sides are the reef's grey rock, rails are
-## weathered ship's oak and corner posts tarred timber (`rail`, `post`
+## Felt stays green. With the tile kit (the default) rails and stones are
+## the dungeon's Blender stonework recoloured to the reef's grey rock
+## (`kit_stone`, see kit_material; oak was tried and read as wooden blocks:
+## real ship's-timber pieces belong to the reef scenery step). In grey-box
+## the rails are weathered oak and the posts tarred timber (`rail`, `post`
 ## roles). `env_night` with `env_cloud` hangs a still, overcast night sky: a
 ## cloud ceiling with one warm rift, a sea of cloud below, no stars, no
 ## aurora, no snowfall (as the concept picture, chapter2/1-wreck-reef.jpg).
@@ -200,6 +203,7 @@ static func _reef() -> HoleTheme:
 		"stone_light": Color("#7C7F8C"),
 		"stone_dark": Color("#3A3D4A"),
 		"rail": Color("#7A6046"),
+		"kit_stone": Color("#7C7F8C"),
 		"post": Color("#3B2E28"),
 		"torch": Color("#FFB45E"),
 		"shadow": Color("#070A14"),
@@ -241,7 +245,7 @@ func rail_material(shade := 0) -> Material:
 ## (each keeps its four tones).
 func kit_material() -> Material:
 	var base: StandardMaterial3D = load(PaletteMesher.MAT_PATH)
-	if id != "deep":
+	if id != "deep" and not palette.has("kit_stone"):
 		return base
 	if not _mats.has("kit"):
 		var img := base.albedo_texture.get_image()
@@ -256,6 +260,8 @@ func kit_material() -> Material:
 			for t in 4:
 				var was := img.get_pixel(x + wide / 2, t * tones + tones / 2)
 				var c: Color = palette[pair[1]]
+				if pair[0] == "stone" and palette.has("kit_stone"):
+					c = palette.kit_stone   # the kit's rails and stones in the theme's own colour
 				img.fill_rect(Rect2i(x, t * tones, wide, tones), Color(minf(1.0, c.r * was.r / maxf(mid.r, 0.01)), minf(1.0, c.g * was.g / maxf(mid.g, 0.01)), minf(1.0, c.b * was.b / maxf(mid.b, 0.01))))
 		var m: StandardMaterial3D = base.duplicate()
 		m.albedo_texture = ImageTexture.create_from_image(img)
