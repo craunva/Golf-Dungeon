@@ -131,14 +131,14 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		baked = {}   # changed since (an edit), or not released yet
 	var pieces: Array[Mesh] = []
 	if baked.is_empty():
-		pieces = _floor_meshes(data, bottom, sculpt_layers, felt_material(theme), theme.material("stone_light", 1), only, layout)
+		pieces = _floor_meshes(data, bottom, sculpt_layers, felt_material(theme), theme.base_material(), only, layout)
 	else:
 		# Made without materials: felt on top, stone on the sides and below.
 		pieces.assign(baked.meshes)
 		for m in pieces:
 			m.surface_set_material(0, felt_material(theme))
 			if m.get_surface_count() > 1:
-				m.surface_set_material(1, theme.material("stone_light", 1))
+				m.surface_set_material(1, theme.base_material())
 	var piece_nodes: Array[MeshInstance3D] = []
 	for m in pieces:
 		var mi := MeshInstance3D.new()
@@ -261,9 +261,18 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var posts := {}
 	var t := WALL_THICKNESS
 	var banks := bank_cuts(data, layout)
+	var railed := {}   # [cell, side] -> tile, for posts shared between two tiles (tile kit)
+	if theme.tile_kit:
+		for s in layout.sockets:
+			var rt: Dictionary = data.tiles[s.tile]
+			if s.wall and not TileCatalog.curve_side(TileCatalog.get_def(rt.t), TileCatalog.rotate_dir(s.d, -int(rt.r))):
+				railed[[Vector2i(s.cell.x, s.cell.z), s.d]] = s.tile
 	for s in layout.sockets:
 		if not inc.call(Vector2i(s.cell.x, s.cell.z)):
 			continue
+		if theme.tile_kit and not s.wall and data.sculpt.is_empty() \
+				and not layout.cells2.has(Vector2i(s.cell.x, s.cell.z) + TileCatalog.DIR_VEC[s.d]):
+			_add_edge_base(root, data.tiles[s.tile], s, bottom)   # an open drop
 		if not s.wall:
 			# Partly joined to small floor squares: rail only where they are missing.
 			for seg in HoleLayout.side_rails(s):
@@ -310,7 +319,17 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				b = b.lerp(a, fb / (fb - fa))
 				ends = [ends[0]]
 		_add_wall(walls, tile, a, b, theme)
+		if theme.tile_kit and not beyond:
+			root.add_child(TileKit.base(_floor_point(tile, a + n * (t / 2)), _floor_point(tile, b + n * (t / 2)), Vector3(n.x, 0, n.y), bottom))
 		for p in ends:
+			if theme.tile_kit:
+				# Two tiles' rails in one line share a post on the join (the
+				# grey-box puts one on either side of it).
+				var out_dir: Vector2 = (p - (a + b) / 2).normalized()
+				var next: Variant = railed.get([Vector2i(s.cell.x, s.cell.z) + Vector2i(out_dir.round()), s.d])
+				var join: Vector2 = p + out_dir * (t / 2)
+				if next != null and absf(HoleLayout.floor_height(data.tiles[next], join) - HoleLayout.floor_height(tile, join)) < 0.02:
+					p = join
 			var key := Vector2i(roundi(p.x * 100), roundi(p.y * 100))
 			if not posts.has(key):
 				posts[key] = true
@@ -348,7 +367,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	for tile in data.tiles:
 		var curve: String = TileCatalog.get_def(tile.t).get("curve", "")
 		if not curve.is_empty() and inc.call(Vector2i(tile.x, tile.z)):
-			_add_curved_rail(walls, tile, curve, theme)
+			_add_curved_rail(walls, tile, curve, theme, bottom)
 
 	# --- Spike pits (visual: spikes down in the hole, a red warning rim) -----
 	for tile in data.tiles:
@@ -360,6 +379,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	# --- Tee -------------------------------------------------------------
 	for tile in data.tiles:
 		if TileCatalog.get_def(tile.t).get("feature", "") == "tee" and inc.call(Vector2i(tile.x, tile.z)):
+			if theme.tile_kit:
+				root.add_child(TileKit.tee(HoleData.cell_center(tile.x, tile.y, tile.z)))
+				continue
 			var plate := MeshInstance3D.new()
 			plate.name = "TeePlate"
 			var pm := CylinderMesh.new()
@@ -1602,6 +1624,23 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 		st.add_vertex(p)
 
 
+## The floor point of a tile at (x, z) in hole metres.
+static func _floor_point(tile: Dictionary, p: Vector2) -> Vector3:
+	return Vector3(p.x, HoleLayout.floor_height(tile, p), p.y)
+
+
+## Foundation stones (TileKit) under a tile side with no rail and nothing beyond.
+static func _add_edge_base(root: Node3D, tile: Dictionary, s: Dictionary, bottom: float) -> void:
+	var n := Vector2(TileCatalog.DIR_VEC[s.d])
+	var half := TileCatalog.CELL / 2
+	var mid := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL + n * half
+	var tan := Vector2(-n.y, n.x) * half
+	var a := _floor_point(tile, mid + tan)
+	var b := _floor_point(tile, mid - tan)
+	if not is_nan(a.y) and not is_nan(b.y):
+		root.add_child(TileKit.base(a, b, Vector3(n.x, 0, n.y), bottom))
+
+
 ## A rail from a to b (world XZ on its centre line), sitting on the tile's floor.
 static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vector2, theme: HoleTheme, shade := 0, thickness := WALL_THICKNESS, y_off := 0.0) -> void:
 	var p0 := Vector3(a.x, HoleLayout.floor_height(tile, a) + y_off, a.y)
@@ -1638,6 +1677,10 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 	cs.shape = shape
 	cs.transform = Transform3D(basis, mid)
 	body.add_child(cs)
+	if theme.tile_kit:
+		body.add_child(TileKit.rail(Transform3D(basis, (p0 + p1) / 2), length, thickness, lift))
+		body.add_child(TileKit.shadow_box(Vector3(length, h, thickness), cs.transform))
+		return
 	# Visual: two or three chunky stone blocks per rail, with small gaps and a
 	# little height wobble so it looks hand-laid.
 	var blocks := maxi(1, roundi(length / 0.7))
@@ -1689,6 +1732,10 @@ static func _add_thin_rail(body: StaticBody3D, a: Vector3, b: Vector3, inward: V
 
 ## Square stone post where rails end or meet. Visual only: the rails carry the collision.
 static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleTheme) -> void:
+	if theme.tile_kit:
+		parent.add_child(TileKit.post(Vector3(p.x, floor_y, p.y)))
+		parent.add_child(TileKit.shadow_box(Vector3(0.23, 0.24, 0.23), Transform3D(Basis.IDENTITY, Vector3(p.x, floor_y + 0.09, p.y))))
+		return
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	var s := WALL_THICKNESS + 0.03
@@ -1998,7 +2045,7 @@ static func _add_box(body: Node3D, size: Vector3, xf: Transform3D, mat: Material
 ## snag on).
 const CURVE_SEGMENTS := 32
 
-static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: String, theme: HoleTheme) -> void:
+static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: String, theme: HoleTheme, bottom := INF) -> void:
 	var sx := -1.0 if corner.contains("w") else 1.0
 	var sz := -1.0 if corner.contains("n") else 1.0
 	var arc := TileCatalog.curve_arc(TileCatalog.get_def(tile.t))
@@ -2049,6 +2096,23 @@ static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: Strin
 	shape.set_faces(faces)
 	cs.shape = shape
 	body.add_child(cs)
+	if theme.tile_kit:
+		# The same arc in the hole's own frame (the tile's turn taken in).
+		var wc := origin + TileCatalog.rotate_point(centre, tile.r)
+		var from := Vector2(outer[0].x, outer[0].z) - wc
+		var w0 := from.angle()
+		var w1 := w0 + from.angle_to(Vector2(outer[segments].x, outer[segments].z) - wc)
+		body.add_child(TileKit.arc_rail(wc, (r_in + r_out) / 2, w0, w1, floor_y))
+		for i in 8:
+			var am := w0 + (w1 - w0) * (i + 0.5) / 8.0
+			var chord := absf(w1 - w0) / 8.0 * r_out
+			var ad := Vector2(cos(am), sin(am))
+			var ap := wc + ad * (r_in + r_out) / 2
+			body.add_child(TileKit.shadow_box(Vector3(chord, WALL_HEIGHT + sink, WALL_THICKNESS - 0.03),
+					Transform3D(Basis(Vector3(-ad.y, 0, ad.x), Vector3.UP, Vector3(-ad.x, 0, -ad.y)), Vector3(ap.x, (y0 + y1) / 2, ap.y))))
+		if bottom != INF:
+			body.add_child(TileKit.arc_base(wc, r_out, w0, w1, floor_y, bottom))
+		return
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = kept_mesh(st)
@@ -2176,6 +2240,9 @@ static func _add_pit_dressing(root: Node3D, tile: Dictionary, rect: Rect2, theme
 	var c := HoleData.cell_center(tile.x, tile.y, tile.z)
 	var turn := deg_to_rad(tile.r)
 	var at := func(local: Vector3) -> Vector3: return c + local.rotated(Vector3.UP, turn)
+	if theme.tile_kit:
+		root.add_child(TileKit.pit(rect, at))
+		return
 	var mid := rect.get_center()
 	var hx := rect.size.x / 2
 	var hz := rect.size.y / 2

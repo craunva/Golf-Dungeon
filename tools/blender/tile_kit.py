@@ -1,0 +1,183 @@
+"""The tile kit's stonework (palette low-poly), modelled in Blender: the
+pieces scripts/tiles/tile_kit.gd lays along rails, corners, arcs and floor
+edges in place of the grey-box boxes. Looks only: HoleBuilder keeps the grey-box
+collision shapes, so every face a ball can touch lies on the old box's face.
+
+  C:\\games\\Blender\\blender.exe -b -P tools/blender/tile_kit.py -- [--only=name,name] [--noexport]
+
+Writes into assets/blender/ (Godot coordinates, metres):
+  tile_rail_a .. _d   a run of rail 0.65 m long (x), 0.2 thick (z), from 5 cm
+        under the felt (y -0.05) to about 0.15. Their sides are exactly at
+        z = +-0.1 up to CONTACT, well above a ball's middle; only the shoulder leans in.
+  tile_short_a / _b   the same for 0.25 m: arcs and short rails.
+  tile_post_a / _b    the standing stone where rails meet (0.23 square).
+  tile_base_a .. _c   a foundation block 0.65 long, 0.3 high (y 0 to 0.3), its
+        back at z = 0 and its face about 2 cm out (+z).
+  tile_stake_a / _b   a sharpened stake for the spike pits, 0.26 m.
+  tile_tee            the tee stone: a gold ring round a dressed disc, 4 mm.
+
+Barrow rules (Casey, 2026-12-14): subtle, stone, earth, wood and moss tones.
+"""
+import math
+import os
+import sys
+
+import bpy
+
+sys.path.append(os.path.dirname(__file__))
+import palette  # noqa: E402
+import hall  # noqa: E402
+from hall import Piece  # noqa: E402
+
+rng = hall.rng
+args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+
+T = 0.1          # half a rail's thickness
+SINK = -0.05
+TOP = 0.15
+CONTACT = 0.105  # sides are upright to here (a ball's middle is at 0.021)
+
+
+def outline(x0, x1, z0, z1, c):
+    """A rectangle with its corners knocked off by c[0..3], 8 points."""
+    return [(x1 - c[0], z1), (x1, z1 - c[0]), (x1, z0 + c[1]), (x1 - c[1], z0),
+            (x0 + c[2], z0), (x0, z0 + c[2]), (x0, z1 - c[3]), (x0 + c[3], z1)]
+
+
+def hewn(p, x0, x1, y0, y1, z0, z1, tone, contact, key="stone", lean=0.016, chip=0.02, tilt=0.008, mossy=False):
+    """A dressed stone: upright to `contact`, then a rough shoulder leaning in
+    to an uneven top a tone lighter. No underside (always buried). `mossy`:
+    moss lies over the top and spills down part of the shoulder."""
+    c = [chip * rng.uniform(0.6, 1.35) for _ in range(4)]
+    low = outline(x0, x1, z0, z1, c)
+    inn = [lean * rng.uniform(0.6, 1.5) for _ in range(4)]
+    high = outline(x0 + inn[0], x1 - inn[1], z0 + inn[2], z1 - inn[3], [k * 1.2 for k in c])
+    ta, tb = rng.uniform(-tilt, tilt), rng.uniform(-tilt, tilt)
+    mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
+    hx, hz = (x1 - x0) / 2, (z1 - z0) / 2
+    rings = [
+        [(x, y0, z) for x, z in low],
+        [(x, contact + rng.uniform(-0.012, 0.004), z) for x, z in low],
+        [(x, y1 + ta * (x - mx) / hx + tb * (z - mz) / hz, z) for x, z in high],
+    ]
+    faces = p.loft(rings, [(key, tone), (key, max(0, tone - 1))], caps=False)
+    if mossy:
+        first = rng.randrange(8)
+        for k in range(5):
+            faces[8 + (first + k) % 8].material_index = p.mi("moss", 2)
+    p.face(rings[-1], "moss" if mossy else key, 1 if mossy else max(0, tone - 1), (0, 1, 0))
+
+
+def rail(name, cuts, tones, tops, mossy=()):
+    """cuts: where the run's stones part, in x from -0.325 to 0.325; mossy:
+    which of the stones carry moss."""
+    p = Piece(name)
+    for i in range(len(cuts) - 1):
+        hewn(p, cuts[i] + 0.005, cuts[i + 1] - 0.005, SINK, TOP + tops[i], -T, T, tones[i], CONTACT, mossy=i in mossy)
+    return p.finish()
+
+
+def post(name, cut):
+    """A squat standing stone, its cap dressed to a low hip; `cut` bands it
+    with one dark chiselled line."""
+    p = Piece(name)
+    s = 0.115
+    c = [0.026 * rng.uniform(0.7, 1.3) for _ in range(4)]
+
+    def ring(y, k, wob=0.0):
+        return [(x * k + rng.uniform(-wob, wob), y + rng.uniform(-wob, wob), z * k + rng.uniform(-wob, wob))
+                for x, z in outline(-s, s, -s, s, c)]
+    rings = [ring(-0.03, 1.0), ring(0.145, 0.98)]
+    mats = [("stone", 1)]
+    if cut:
+        rings += [ring(0.149, 0.92), ring(0.159, 0.92), ring(0.163, 0.98)]
+        mats += [("dark", 1), ("dark", 1), ("dark", 1)]
+    rings += [ring(0.192, 0.97, 0.003), ring(0.225, 0.62, 0.004)]
+    mats += [("stone", 1), ("stone", 0)]
+    p.loft(rings, mats, caps=False)
+    p.face(rings[-1], "stone", 0, (0, 1, 0))
+    return p.finish()
+
+
+def base(name, cuts, tones):
+    """Foundation blocks: big, rougher than the rail, pillowed faces."""
+    p = Piece(name)
+    for i in range(len(cuts) - 1):
+        x0, x1 = cuts[i] + 0.006, cuts[i + 1] - 0.006
+        y0, y1 = 0.006, 0.294
+        out = rng.uniform(0.016, 0.026)
+        c = 0.022
+        back = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        front = [(x0 + c * rng.uniform(0.7, 1.6), y0 + c * rng.uniform(0.7, 1.6)), (x1 - c * rng.uniform(0.7, 1.6), y0 + c * rng.uniform(0.7, 1.6)),
+                 (x1 - c * rng.uniform(0.7, 1.6), y1 - c * rng.uniform(0.7, 1.6)), (x0 + c * rng.uniform(0.7, 1.6), y1 - c * rng.uniform(0.7, 1.6))]
+        rb = [(x, y, 0.0) for x, y in back]
+        rf = [(x, y, out + rng.uniform(-0.004, 0.004)) for x, y in front]
+        for k in range(4):
+            j = (k + 1) % 4
+            t = tones[i] + (1 if k == 0 else -1 if k == 2 else 0)
+            d = [(0, -1, 0.5), (1, 0, 0.5), (0, 1, 0.5), (-1, 0, 0.5)][k]
+            p.face([rb[k], rb[j], rf[j], rf[k]], "stone", min(3, max(0, t)), d)
+        p.face(rf[:3], "stone", tones[i], (0, 0, 1))
+        p.face([rf[0], rf[2], rf[3]], "stone", tones[i], (0, 0, 1))
+    return p.finish()
+
+
+def stake(name, lean):
+    """A stake hacked to a point: bark below, pale cut wood above."""
+    p = Piece(name)
+    n = 6
+    rot = rng.uniform(0, 1)
+
+    def ring(y, r):
+        return [(math.cos(rot + math.tau * i / n) * r + lean[0] * y, y, math.sin(rot + math.tau * i / n) * r + lean[1] * y) for i in range(n)]
+    body, neck, tip = ring(0.0, 0.034), ring(0.15, 0.031), ring(0.26, 0.004)
+    p.loft([body, neck, tip], [("wood_dark", 1), ("wood", 0)], caps=False)
+    p.face(tip, "wood", 0, (0, 1, 0))
+    return p.finish()
+
+
+def tee():
+    """The tee stone, 4 mm proud like the old gold plate (radius 0.13)."""
+    p = Piece("tile_tee")
+    n = 16
+
+    def ring(r, y):
+        return [(math.cos(math.tau * i / n) * r, y, math.sin(math.tau * i / n) * r) for i in range(n)]
+    rings = [ring(0.13, -0.004), ring(0.128, 0.0025), ring(0.108, 0.0025), ring(0.104, 0.001), ring(0.097, 0.001), ring(0.094, 0.0025)]
+    p.loft(rings, [("gold", 1), ("gold", 0), ("dark", 1), ("dark", 1), ("stone", 0)], caps=False)
+    p.face(rings[-1], "stone", 0, (0, 1, 0))
+    return p.finish()
+
+
+MAKE = {
+    "tile_rail_a": lambda: rail("tile_rail_a", [-0.325, 0.07, 0.325], [1, 2], [0.004, 0.014]),
+    "tile_rail_b": lambda: rail("tile_rail_b", [-0.325, -0.12, 0.325], [2, 1], [0.016, 0.0], [0]),
+    "tile_rail_c": lambda: rail("tile_rail_c", [-0.325, 0.325], [1], [0.01]),
+    "tile_rail_d": lambda: rail("tile_rail_d", [-0.325, -0.09, 0.14, 0.325], [1, 1, 2], [0.002, 0.018, 0.008]),
+    "tile_short_a": lambda: rail("tile_short_a", [-0.125, 0.125], [1], [0.012]),
+    "tile_short_b": lambda: rail("tile_short_b", [-0.125, 0.125], [2], [0.002]),
+    "tile_post_a": lambda: post("tile_post_a", True),
+    "tile_post_b": lambda: post("tile_post_b", False),
+    "tile_base_a": lambda: base("tile_base_a", [-0.325, 0.05, 0.325], [2, 1]),
+    "tile_base_b": lambda: base("tile_base_b", [-0.325, 0.325], [2]),
+    "tile_base_c": lambda: base("tile_base_c", [-0.325, -0.08, 0.325], [1, 2]),
+    "tile_stake_a": lambda: stake("tile_stake_a", (0.1, 0.05)),
+    "tile_stake_b": lambda: stake("tile_stake_b", (-0.08, 0.1)),
+    "tile_tee": tee,
+}
+
+
+def main():
+    only = next((a.split("=")[1].split(",") for a in args if a.startswith("--only=")), list(MAKE))
+    for i, (name, make) in enumerate(MAKE.items()):
+        rng.seed(100 + i)   # each piece its own seed: remaking one never changes another
+        if name not in only:
+            continue
+        obj = make()
+        if "--noexport" not in args:
+            ground = not name.startswith("tile_base")
+            palette.export(obj, os.path.join(palette.ROOT, "assets", "blender", name + ".glb"),
+                           ground=ground, strength=0.5, reach=0.3)
+
+
+main()

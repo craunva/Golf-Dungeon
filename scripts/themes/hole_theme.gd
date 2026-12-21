@@ -12,6 +12,9 @@ var _mats := {}
 ## material gets a tiling painted texture (world triplanar), role -> path.
 var textures := {}
 var texture_scale := 0.6
+## Rails, posts, floor edges, pits and tee in Blender stonework (TileKit)
+## instead of grey-box boxes. Looks only. On trial in "dungeon_tiles" (2026-12-21).
+var tile_kit := false
 
 ## Project setting for the key light's shadow splits. 4 on PC; project.godot
 ## overrides it to 2 for Android (Quest) with `.android`, because 4 splits
@@ -27,6 +30,11 @@ static func get_theme(theme_id: String) -> HoleTheme:
 			return _painted_style()
 		"dungeon_diorama":
 			return _diorama_style()
+		"dungeon_tiles":
+			var t := _dungeon()
+			t.id = theme_id
+			t.tile_kit = true
+			return t
 		"deep":
 			return _deep()
 		"yule":
@@ -183,6 +191,12 @@ func rail_material(shade := 0) -> Material:
 	if not _mats.has("rail"):
 		_mats["rail"] = _snow_topped(palette.timber, false)
 	return _mats["rail"]
+
+
+## The sides and underside of the floor slabs: with the tile kit they only
+## show between the foundation stones, as dark mortar.
+func base_material() -> Material:
+	return material("stone_dark", 1) if tile_kit else material("stone_light", 1)
 
 
 ## Corner posts: as the rails, or candy canes (red and white stripes, snow on top).
