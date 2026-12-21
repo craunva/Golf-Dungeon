@@ -1,0 +1,590 @@
+class_name FleetCourse
+extends PaletteMesher
+## The fleet above the cloud (chapter 2 "The Ascent", step 5, 2026-12-21):
+## what `Course.build` makes for a course in the "fleet" style. There is no
+## land. Every terrace marker is something that stays still in the sky:
+##   dressing "ship"      a great longship, its deck at the terrace's height,
+##                        bow the way play runs (the marker's forward);
+##            "ship_aft"  the same with its bow behind the tee, so a fleet in
+##                        formation can be played both ways;
+##            "pier"      a stone pier of the sky-harbour;
+##            "field"     the round Eagle's Field, with the harbour gate, the
+##                        bridge up and Golfhalla far beyond it.
+## A deck is planked (or flagged) all over, under placed greens too (a run
+## builds two holes at a time, so the other decks must be whole), open only
+## round a cup; all of it is walk floor. Gangplanks join
+## each hole's deck to the next hole's (by hole number), and the bulwark is
+## left open where one lands. Far ships of the fleet and cloud tops stand
+## round about. Nothing moves (Casey's plan: nothing moves under the player).
+##
+## Ships lie along the grid (their marker's heading is snapped to quarter
+## turns) so deck planks and greens line up. Plain data like `Course.build`:
+## any thread.
+
+## A deck lies this far under the felt of a green placed on it (m).
+const SINK := 0.03
+## Hull past the terrace's ends (m).
+const BOW := 7.0
+const STERN := 5.0
+## Deck between the terrace's long sides and the bulwark (m).
+const SIDE := 2.0
+const BULWARK := 0.55
+const PLANK_WIDTH := 1.8
+## How far inboard of the bulwark a gangplank lands (m).
+const PLANK_INSET := 1.3
+const MAST := 15.0
+const RING_IN := [1.0, 0.9, 0.66, 0.36]
+const RING_DEEP := [0.0, 0.3, 0.66, 0.9]
+const SHIELDS := [["paint_red", "paint_cream"], ["paint_blue", "paint_cream"], ["paint_cream", "paint_red"],
+		["paint_black", "paint_cream"], ["paint_cream", "paint_blue"]]
+
+var plan: Dictionary
+var opts: Dictionary
+var floor_faces := PackedVector3Array()
+var walls: Array = []
+var labels: Array = []
+var _pad := {}           # cell -> the lowest floor of the green on it
+var _cuts: Array = []    # cup and pipe mouths (Vector3) the deck stays open round
+var _decks: Array = []   # [{kind, s, y, outline, inner, xf, hx, half, bow, ...}] in hole order
+var _planks: Array = []  # [[from: Vector3, to: Vector3]]
+
+
+static func build(p: Dictionary, o: Dictionary) -> Dictionary:
+	var b := FleetCourse.new(int(p.get("seed", 7)))
+	b.plan = p
+	b.opts = o
+	b.run()
+	var out := b.commit()
+	out.floor_faces = b.floor_faces
+	out.walls = b.walls
+	out.labels = b.labels
+	out.water = []
+	out.planks = b._planks
+	# Course.ground_at's grid: a deck's height where one is, else far below.
+	var a: Rect2 = p.area
+	var nx := int(a.size.x / 2.0) + 1
+	var nz := int(a.size.y / 2.0) + 1
+	var low := INF
+	for d in b._decks:
+		low = minf(low, float(d.y))
+	low = (low if is_finite(low) else 0.0) - 40.0
+	var heights := PackedFloat32Array()
+	heights.resize(nx * nz)
+	for iz in nz:
+		for ix in nx:
+			var q := Vector2(a.position.x + ix * 2.0, a.position.y + iz * 2.0)
+			var y := low
+			for d in b._decks:
+				if Geometry2D.is_point_in_polygon(q, d.outline):
+					y = maxf(y, float(d.y))
+			heights[iz * nx + ix] = y
+	out.heights = heights
+	out.grid = {"x0": a.position.x, "z0": a.position.y, "nx": nx, "nz": nz}
+	return out
+
+
+func run() -> void:
+	for pad in opts.get("pads", []):
+		for c: Vector2i in pad.cells:
+			_pad[c] = minf(float(_pad.get(c, INF)), float(pad.get("low", {}).get(c, pad.y)))
+		_cuts.append_array(pad.get("cuts", []))
+	var terraces: Array = (plan.shapes as Array).filter(func(s): return s.kind == "terrace")
+	terraces.sort_custom(func(a, b): return int(a.hole) < int(b.hole))
+	for s in terraces:
+		_decks.append(_deck_of(s))
+	for i in _decks.size() - 1:
+		if int(_decks[i].s.hole) > 0 and int(_decks[i + 1].s.hole) == int(_decks[i].s.hole) + 1 and not _touch(_decks[i], _decks[i + 1]):
+			_planks.append(_plank_between(_decks[i], _decks[i + 1]))
+	var number := 0
+	for d in _decks:
+		match String(d.kind):
+			"ship":
+				_ship(d, number)
+			"pier":
+				_surface(d, "flag")
+				_rock_under(d, 9.0)
+			"field":
+				_surface(d, "flag")
+				_rock_under(d, 16.0)
+				_harbour(d)
+		number += 1
+		if opts.get("spots", false) and int(d.s.hole) > 0:
+			var lab := "Hole %d" % int(d.s.hole)
+			if String(d.s.note) != "":
+				lab += ": " + String(d.s.note)
+			labels.append([lab, (d.xf as Transform3D) * Vector3(-(d.half as Vector2).x, 1.2, (d.half as Vector2).y)])
+	for pl in _planks:
+		_gangplank(pl[0], pl[1])
+	_far_fleet()
+	_cloud_tops()
+
+
+# ------------------------------------------------------------------ decks
+
+## Where a terrace's deck lies: its outline (course x, z), the same drawn in
+## by PLANK_INSET (where gangplanks land), and the frames to build in.
+func _deck_of(s: Dictionary) -> Dictionary:
+	var dressing := String(s.dressing)
+	var kind := "pier" if dressing.contains("pier") else ("field" if dressing.contains("field") else "ship")
+	var p: Vector3 = s.pos
+	var half: Vector2 = (s.size as Vector2) / 2.0
+	var yaw := float(s.yaw)
+	if kind != "field":
+		yaw = roundf(yaw / (PI / 2.0)) * PI / 2.0
+		p = Vector3(roundf(p.x / 2.0) * 2.0, p.y, roundf(p.z / 2.0) * 2.0)
+	var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, p.y - SINK, p.z))
+	var d := {"kind": kind, "s": s, "y": p.y - SINK, "xf": xf, "half": half}
+	match kind:
+		"ship":
+			var bow := -1.0 if dressing.contains("ship_aft") else 1.0
+			# Hull space: x across, y up, +z towards the bow.
+			var hx := xf * Transform3D(Basis(Vector3.UP, PI if bow > 0.0 else 0.0), Vector3.ZERO)
+			d.bow = bow
+			d.hx = hx
+			d.beam = half.x + SIDE
+			d.outline = _hull_outline(hx, half.y, half.x + SIDE, 0.0)
+			d.inner = _hull_outline(hx, half.y, half.x + SIDE, PLANK_INSET)
+		"pier":
+			d.outline = _rect_outline(xf, half + Vector2(1.5, 2.0))
+			d.inner = _rect_outline(xf, half + Vector2(1.5, 2.0) - Vector2(PLANK_INSET, PLANK_INSET))
+		"field":
+			var r := maxf(half.x, half.y) + 3.0
+			d.radius = r
+			d.outline = _ring_outline(p, r, 24)
+			d.inner = _ring_outline(p, r - PLANK_INSET, 24)
+	return d
+
+
+## Half the hull's beam at `w` along it (0 amidships, + to the bow).
+static func beam_at(w: float, half_long: float, beam: float) -> float:
+	var flat := half_long - 2.0
+	if absf(w) <= flat:
+		return beam
+	var end := half_long + (BOW if w > 0.0 else STERN)
+	var t := clampf((absf(w) - flat) / (end - flat), 0.0, 1.0)
+	return maxf(beam * pow(1.0 - pow(t, 2.2), 0.6), 0.12)
+
+
+func _hull_outline(hx: Transform3D, half_long: float, beam: float, inset: float) -> PackedVector2Array:
+	var from := -(half_long + STERN) + inset
+	var to := half_long + BOW - inset * 2.0
+	var n := int(ceil((to - from) / 1.0))
+	var side: Array = []
+	for i in n + 1:
+		var w := lerpf(from, to, float(i) / n)
+		side.append(Vector2(maxf(beam_at(w, half_long, beam) - inset, 0.06), w))
+	var out := PackedVector2Array()
+	for q: Vector2 in side:
+		var v := hx * Vector3(q.x, 0, q.y)
+		out.append(Vector2(v.x, v.z))
+	for i in range(side.size() - 1, -1, -1):
+		var v := hx * Vector3(-(side[i] as Vector2).x, 0, (side[i] as Vector2).y)
+		out.append(Vector2(v.x, v.z))
+	return out
+
+
+func _rect_outline(xf: Transform3D, half: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for q: Vector2 in [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(half.x, half.y), Vector2(-half.x, half.y)]:
+		var v := xf * Vector3(q.x, 0, q.y)
+		out.append(Vector2(v.x, v.z))
+	return out
+
+
+func _ring_outline(p: Vector3, r: float, n: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in n:
+		var a := TAU * i / n
+		out.append(Vector2(p.x + cos(a) * r, p.z + sin(a) * r))
+	return out
+
+
+## Do two decks meet (the pier runs into the field)? Then no plank is needed.
+func _touch(a: Dictionary, b: Dictionary) -> bool:
+	return not Geometry2D.intersect_polygons(a.outline, b.outline).is_empty()
+
+
+## The deck's top: planks 1 m wide along the ship (flags on stone), cut to
+## the outline, left out under greens; walk floor everywhere.
+func _surface(d: Dictionary, key: String) -> void:
+	var outline: PackedVector2Array = d.outline
+	if Geometry2D.is_polygon_clockwise(outline):
+		outline.reverse()
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for q in outline:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var y := float(d.y)
+	var along_x := absf(((d.xf as Transform3D).basis.z).x) > 0.5   # the deck's long axis runs along x
+	for cx in range(floori((lo.x + 1.0) / 2.0), floori((hi.x + 1.0) / 2.0) + 1):
+		for cz in range(floori((lo.y + 1.0) / 2.0), floori((hi.y + 1.0) / 2.0) + 1):
+			var c := Vector2i(cx, cz)
+			var x0 := cx * 2.0 - 1.0
+			var z0 := cz * 2.0 - 1.0
+			var cell := PackedVector2Array([Vector2(x0, z0), Vector2(x0, z0 + 2.0), Vector2(x0 + 2.0, z0 + 2.0), Vector2(x0 + 2.0, z0)])
+			if Geometry2D.is_polygon_clockwise(cell):
+				cell.reverse()
+			var inside := Geometry2D.intersect_polygons(cell, outline)
+			if inside.is_empty():
+				continue
+			var green := _pad.has(c)
+			var fy := float(_pad[c]) - SINK if green else y
+			for poly: PackedVector2Array in inside:
+				for i in range(1, poly.size() - 1):
+					floor_faces.append_array(PackedVector3Array([Vector3(poly[0].x, fy, poly[0].y), Vector3(poly[i + 1].x, fy, poly[i + 1].y),
+							Vector3(poly[i].x, fy, poly[i].y)]))
+			# The deck runs on under a green (only two holes of a run are built
+			# at a time: the other ships must not show holes in their decks),
+			# left open round a cup that sinks into it.
+			for k in 2:
+				var r := Rect2(x0, z0 + k, 2.0, 1.0) if along_x else Rect2(x0 + k, z0, 1.0, 2.0)
+				var strips: Array = []
+				var quad := [Vector3(r.position.x, y, r.position.y), Vector3(r.end.x, y, r.position.y), Vector3(r.end.x, y, r.end.y), Vector3(r.position.x, y, r.end.y)]
+				for q: Array in (cut_quad(quad, _cuts) if green else [quad]):
+					var strip := PackedVector2Array([Vector2(q[0].x, q[0].z), Vector2(q[3].x, q[3].z), Vector2(q[2].x, q[2].z), Vector2(q[1].x, q[1].z)])
+					if Geometry2D.is_polygon_clockwise(strip):
+						strip.reverse()
+					strips.append(strip)
+				var row := (cz * 2 + k) if along_x else (cx * 2 + k)
+				# Planks run the length of the ship, a darker one now and then; so do the
+				# harbour's flags (a checkerboard of the two tones shouted).
+				var tone: int = [1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1][posmod(row, 11)] if key == "wood" else (2 if posmod(cx * 7 + cz * 13 + k * 5, 6) == 0 else 1)
+				for strip: PackedVector2Array in strips:
+					for poly: PackedVector2Array in Geometry2D.intersect_polygons(strip, outline):
+						for i in range(1, poly.size() - 1):
+							face([Vector3(poly[0].x, y, poly[0].y), Vector3(poly[i].x, y, poly[i].y), Vector3(poly[i + 1].x, y, poly[i + 1].y)],
+									Vector3.UP, key, tone)
+
+
+# ------------------------------------------------------------------ ships
+
+func _ship(d: Dictionary, number: int) -> void:
+	_surface(d, "wood")
+	var hx: Transform3D = d.hx
+	var half_long := (d.half as Vector2).y
+	var beam := float(d.beam)
+	var deep := clampf(beam / 5.0, 0.9, 1.5)
+	var from := -(half_long + STERN)
+	var to := half_long + BOW
+	var n := int(ceil((to - from) / 2.0))
+	var rings: Array = []
+	var gaps: Array = []
+	for pl in _planks:
+		for e: Vector3 in [pl[0], pl[1]]:
+			gaps.append(Vector2(e.x, e.z))
+	for i in n + 1:
+		var w := lerpf(from, to, float(i) / n)
+		var b := beam_at(w, half_long, beam)
+		var end := to if w > 0.0 else -from
+		var sheer := (1.3 if w > 0.0 else 0.9) * pow(absf(w) / end, 3.0)
+		var top := BULWARK + sheer
+		# No bulwark where a gangplank comes aboard.
+		for sx: float in [1.0, -1.0]:
+			var g := hx * Vector3(sx * b, 0, w)
+			for q: Vector2 in gaps:
+				if q.distance_to(Vector2(g.x, g.z)) < PLANK_WIDTH / 2.0 + PLANK_INSET + 0.5:
+					top = -0.02
+		var keel := deep * (0.3 + 0.7 * pow(b / beam, 0.7))
+		rings.append({"w": w, "b": b, "top": top,
+				"pts": [Vector3(b, top, w), Vector3(b * 0.96, -0.9 * keel, w), Vector3(b * 0.7, -2.1 * keel, w), Vector3(0, -2.9 * keel, w)]})
+	for i in n:
+		var r0: Dictionary = rings[i]
+		var r1: Dictionary = rings[i + 1]
+		for sx: float in [1.0, -1.0]:
+			var m := Vector3(sx, 1, 1)
+			for k in 3:
+				var quad := [hx * ((r0.pts[k] as Vector3) * m), hx * ((r1.pts[k] as Vector3) * m), hx * ((r1.pts[k + 1] as Vector3) * m), hx * ((r0.pts[k + 1] as Vector3) * m)]
+				var nn := ((quad[2] as Vector3) - (quad[0] as Vector3)).cross((quad[1] as Vector3) - (quad[0] as Vector3)).normalized()
+				var away := hx.basis * Vector3(sx, -0.4 - k * 0.3, 0)
+				if nn.dot(away) < 0.0:
+					nn = -nn
+				face(quad, nn, "wood" if k == 0 else "wood_dark", [2, 1, 2][k] + (i % 2 if k == 0 else 0))
+			# The bulwark's inner face and its cap.
+			var t0 := float(r0.top)
+			var t1 := float(r1.top)
+			if t0 > 0.0 or t1 > 0.0:
+				var in0 := Vector3(sx * maxf(float(r0.b) - 0.16, 0.0), 0, float(r0.w))
+				var in1 := Vector3(sx * maxf(float(r1.b) - 0.16, 0.0), 0, float(r1.w))
+				var up0 := Vector3(0, maxf(t0, 0.0), 0)
+				var up1 := Vector3(0, maxf(t1, 0.0), 0)
+				face([hx * in0, hx * in1, hx * (in1 + up1), hx * (in0 + up0)], (hx.basis * Vector3(-sx, 0, 0)).normalized(), "wood", 2)
+				face([hx * (in0 + up0), hx * (in1 + up1), hx * ((r1.pts[0] as Vector3) * m), hx * ((r0.pts[0] as Vector3) * m)], Vector3.UP, "wood", 1)
+			# Shields on the body's gunwale, every other station.
+			if i % 2 == 0 and absf(float(r0.w) + 1.0) < half_long - 2.0 and t0 > 0.3 and t1 > 0.3:
+				var ks: Array = SHIELDS[(i / 2 + number) % SHIELDS.size()]
+				lathe(hx * Transform3D(Basis(Vector3.BACK, -sx * PI / 2.0), Vector3(sx * (float(r0.b) + 0.05), t0 - 0.42, float(r0.w) + 1.0)),
+						[Vector2(0.0, 0.0), Vector2(0.52, 0.0), Vector2(0.52, 0.05), Vector2(0.0, 0.1)], ks[0], 8, ["", ks[1], ""])
+	# Stem and stern posts: up in a curve to a curled head.
+	for e: float in [1.0, -1.0]:
+		var foot: Vector3 = (rings[n] if e > 0.0 else rings[0]).pts[3]
+		var h := 7.5 if e > 0.0 else 5.0
+		var pts := [foot, foot + Vector3(0, h * 0.42, e * 1.5), foot + Vector3(0, h * 0.78, e * 2.1), foot + Vector3(0, h, e * 1.5), foot + Vector3(0, h * 1.04, e * 0.5)]
+		for i in pts.size() - 1:
+			_timber(hx, pts[i], pts[i + 1], 0.55 - i * 0.08, "wood_dark", 2)
+	_mast(d, number)
+
+
+## The mast stands amidships, or on the nearest clear spot of the
+## centreline when a green lies there, with its yard, a furled sail and a
+## pennant. A wall for walkers, nothing for the ball (no green reaches it).
+func _mast(d: Dictionary, number: int) -> void:
+	var hx: Transform3D = d.hx
+	var half_long := (d.half as Vector2).y
+	var at := NAN
+	for step in int(half_long) + 1:
+		for sgn: float in [1.0, -1.0]:
+			var w := sgn * step * 2.0
+			if absf(w) > half_long + 2.5 or not is_nan(at):
+				continue
+			var p := hx * Vector3(0, 0, w)
+			var clear := true
+			for o: Vector2 in [Vector2.ZERO, Vector2(0.5, 0.5), Vector2(-0.5, 0.5), Vector2(0.5, -0.5), Vector2(-0.5, -0.5)]:
+				if _pad.has(Vector2i(roundi((p.x + o.x) / 2.0), roundi((p.z + o.y) / 2.0))):
+					clear = false
+			if clear:
+				at = w
+	if is_nan(at):
+		return
+	var foot := Vector3(0, 0, at)
+	_timber(hx, foot, foot + Vector3(0, MAST, 0), 0.5, "wood", 2)
+	walls.append([hx * (foot + Vector3(0, 1.5, 0)), Vector3(0.6, 3.0, 0.6), 0.0])
+	var beam := float(d.beam)
+	var yard := foot + Vector3(0, MAST - 3.0, 0)
+	_timber(hx, yard + Vector3(-beam - 1.0, 0, 0), yard + Vector3(beam + 1.0, 0, 0), 0.26, "wood", 1)
+	_timber(hx, yard + Vector3(-beam - 0.4, -0.42, 0), yard + Vector3(beam + 0.4, -0.42, 0), 0.62, "paint_cream", 1)
+	for x: float in [-0.6, -0.2, 0.2, 0.6]:
+		_timber(hx, yard + Vector3(x * beam - 0.2, -0.42, 0), yard + Vector3(x * beam + 0.2, -0.42, 0), 0.68, "wood_dark", 2)
+	for sx: float in [1.0, -1.0]:
+		_timber(hx, foot + Vector3(0, MAST - 0.6, 0), Vector3(sx * beam, BULWARK, at - 3.0), 0.06, "wood_dark", 3)
+		_timber(hx, foot + Vector3(0, MAST - 0.6, 0), Vector3(sx * beam, BULWARK, at + 3.0), 0.06, "wood_dark", 3)
+	# A pennant at the masthead, streaming aft.
+	var top := foot + Vector3(0, MAST - 0.2, 0)
+	var flag := [hx * top, hx * (top + Vector3(0, -0.9, 0)), hx * (top + Vector3(0.3, -0.45, -3.2))]
+	var fn := (hx.basis * Vector3.RIGHT).normalized()
+	var key: String = SHIELDS[number % SHIELDS.size()][0]
+	face(flag, fn, key, 1)
+	face(flag, -fn, key, 2)
+
+
+## A square timber from a to b in `xf`'s space, `thick` on a side.
+func _timber(xf: Transform3D, a: Vector3, b: Vector3, thick: float, key: String, tone: int) -> void:
+	var d := b - a
+	var long := d.length()
+	if long < 0.01:
+		return
+	var y := d / long
+	var x := y.cross(Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.BACK).normalized()
+	var z := x.cross(y)
+	box(xf * Transform3D(Basis(x, y, z), (a + b) / 2.0), Vector3(thick, long, thick), key, tone)
+
+
+# ------------------------------------------------------------- gangplanks
+
+## From the deck of one hole to the deck of the next: the two nearest points
+## of their inner outlines, each at its own deck's height.
+func _plank_between(a: Dictionary, b: Dictionary) -> Array:
+	var xa: Transform3D = a.xf
+	var xb: Transform3D = b.xf
+	var leave := xa * Vector3(0, 0, -(a.half as Vector2).y)   # the far end of hole a
+	var arrive := xb * Vector3(0, 0, (b.half as Vector2).y)   # behind hole b's tee
+	var pa := _nearest(a.inner, Vector2(arrive.x, arrive.z))
+	var pb := _nearest(b.inner, Vector2(leave.x, leave.z))
+	for i in 3:
+		pa = _nearest(a.inner, pb)
+		pb = _nearest(b.inner, pa)
+	return [Vector3(pa.x, float(a.y), pa.y), Vector3(pb.x, float(b.y), pb.y)]
+
+
+static func _nearest(poly: PackedVector2Array, to: Vector2) -> Vector2:
+	var best := poly[0]
+	var best_d := INF
+	for i in poly.size():
+		var q := Geometry2D.get_closest_point_to_segment(to, poly[i], poly[(i + 1) % poly.size()])
+		var dd := q.distance_squared_to(to)
+		if dd < best_d:
+			best_d = dd
+			best = q
+	return best
+
+
+func _gangplank(a: Vector3, b: Vector3) -> void:
+	var d := b - a
+	var flat := Vector3(d.x, 0, d.z)
+	if flat.length() < 0.5:
+		return
+	var f := flat.normalized()
+	var side := Vector3(-f.z, 0, f.x) * PLANK_WIDTH / 2.0
+	# It runs 0.8 m onto each deck, so there is no step at either end.
+	var p0 := a - f * 0.8
+	var p1 := b + f * 0.8
+	var up := Vector3(0, 0.05, 0)
+	var n := (p1 - p0).cross(side).normalized()
+	if n.y < 0.0:
+		n = -n
+	var quad := [p0 - side + up, p0 + side + up, p1 + side + up, p1 - side + up]
+	face(quad, n, "wood", 1)
+	face([quad[0] - up * 3.0, quad[1] - up * 3.0, quad[2] - up * 3.0, quad[3] - up * 3.0], -n, "wood_dark", 2)
+	floor_faces.append_array(PackedVector3Array([quad[0], quad[2], quad[1], quad[0], quad[3], quad[2]]))
+	var long := (p1 - p0).length()
+	var along := (p1 - p0) / long
+	# Cleats to climb by, stringers at the sides, posts and a rope each side.
+	for i in range(1, int(long)):
+		_timber(Transform3D.IDENTITY, p0 + along * i - side * 0.9 + up * 1.6, p0 + along * i + side * 0.9 + up * 1.6, 0.07, "wood_dark", 2)
+	for sx: float in [1.0, -1.0]:
+		_timber(Transform3D.IDENTITY, p0 + side * sx, p1 + side * sx, 0.16, "wood_dark", 1)
+		var posts := maxi(2, int(long / 3.0) + 1)
+		var last := Vector3.INF
+		for i in posts:
+			var q := p0.lerp(p1, float(i) / (posts - 1)) + side * sx
+			_timber(Transform3D.IDENTITY, q, q + Vector3(0, 1.0, 0), 0.1, "wood_dark", 2)
+			if last != Vector3.INF:
+				_timber(Transform3D.IDENTITY, last + Vector3(0, 0.95, 0), q + Vector3(0, 0.95, 0), 0.045, "bone", 2)
+			last = q
+
+
+# ----------------------------------------------------------------- harbour
+
+## Rock hanging under a stone deck: a short wall, then flanks drawing in to
+## points far below.
+func _rock_under(d: Dictionary, depth: float) -> void:
+	var outline: PackedVector2Array = d.outline
+	var y := float(d.y)
+	var mid := Vector2.ZERO
+	for q in outline:
+		mid += q
+	mid /= outline.size()
+	var n := outline.size()
+	var ring := func(i: int, j: int) -> Vector3:
+		var q: Vector2 = outline[i % n]
+		if j == 0:
+			return Vector3(q.x, y, q.y)
+		if j == 1:
+			return Vector3(q.x, y - 1.4, q.y)
+		var k := j - 1
+		var wob := noise.get_noise_3d(q.x * 0.6, k * 4.0, q.y * 0.6)
+		var r := mid + (q - mid) * float(RING_IN[k]) * (1.0 + wob * 0.16)
+		return Vector3(r.x, y - 1.4 - depth * float(RING_DEEP[k]) * (1.0 + noise.get_noise_3d(q.x * 0.6 + 30.0, k * 4.0, q.y * 0.6) * 0.3), r.y)
+	var tip := Vector3(mid.x, y - 1.4 - depth * 1.15, mid.y)
+	for i in n:
+		for j in RING_IN.size():
+			var quad := [ring.call(i, j), ring.call(i + 1, j), ring.call(i + 1, j + 1), ring.call(i, j + 1)]
+			var nn := ((quad[2] as Vector3) - (quad[0] as Vector3)).cross((quad[1] as Vector3) - (quad[0] as Vector3)).normalized()
+			var out := Vector3(quad[0].x - mid.x, -1.0 - j, quad[0].z - mid.y)
+			if nn.dot(out) < 0.0:
+				nn = -nn
+			face(quad, nn, "flag" if j == 0 else "stone", 2 if j == 0 else 1 + (i + j) % 3, 0.12)
+		var last := RING_IN.size()
+		var tri := [ring.call(i, last), ring.call(i + 1, last), tip]
+		var tn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
+		if tn.dot(Vector3(tri[0].x - mid.x, -3.0, tri[0].z - mid.y)) < 0.0:
+			tn = -tn
+		face(tri, tn, "stone", 3, 0.12)
+
+
+## Behind the Eagle's Field: the harbour gate, the pale bridge climbing
+## away from it, and Golfhalla's wall and hall far up ahead.
+func _harbour(d: Dictionary) -> void:
+	var s: Dictionary = d.s
+	var yaw := float(s.yaw)
+	var c: Vector3 = s.pos
+	var r := float(d.radius)
+	var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(c.x, float(d.y), c.z))   # -Z is on towards Golfhalla
+	# The gate: two towers and a lintel where the Eagle perches.
+	for sx: float in [1.0, -1.0]:
+		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, 6.0, -(r + 2.0))), Vector3(4.5, 15.0, 4.5), "stone", 1)
+		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, 14.0, -(r + 2.0))), Vector3(5.4, 1.2, 5.4), "stone", 2)
+		walls.append([xf * Vector3(sx * 7.0, 2.0, -(r + 2.0)), Vector3(4.5, 4.0, 4.5), yaw])
+	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 12.2, -(r + 2.0))), Vector3(12.0, 2.2, 3.4), "stone", 2)
+	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 13.6, -(r + 2.0))), Vector3(5.0, 0.7, 4.2), "stone", 0)
+	# The apron under the gate, then the bridge in spans.
+	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, -0.6, -(r + 2.5))), Vector3(19.0, 1.2, 9.0), "flag", 1)
+	var from := Vector3(0, 0, -(r + 6.0))
+	var spans := 9
+	var last := from
+	for i in range(1, spans + 1):
+		var t := float(i) / spans
+		var q := from + Vector3(sin(t * 1.3) * 60.0, 80.0 * t + sin(t * PI) * 10.0, -300.0 * t)
+		var mid := (last + q) / 2.0
+		var dir := (q - last).normalized()
+		var bx := Vector3.UP.cross(dir).normalized()
+		box(xf * Transform3D(Basis(bx, dir.cross(bx), dir), mid), Vector3(7.0, 0.9, (q - last).length() + 0.3), "flag", 0)
+		if i % 2 == 0 and i < spans:
+			box(xf * Transform3D(Basis.IDENTITY, q + Vector3(0, -14.0, 0)), Vector3(3.4, 28.0, 3.4), "stone", 2)
+		last = q
+	# Golfhalla: the wall, its gate and towers, the hall's long roof of shields.
+	var g := last + Vector3(0, 0, -30.0)
+	box(xf * Transform3D(Basis.IDENTITY, g + Vector3(0, 2.0, 0)), Vector3(300.0, 56.0, 14.0), "stone", 3)
+	box(xf * Transform3D(Basis.IDENTITY, g + Vector3(0, -8.0, 7.5)), Vector3(16.0, 30.0, 2.0), "dark", 2)
+	for sx: float in [1.0, -1.0]:
+		box(xf * Transform3D(Basis.IDENTITY, g + Vector3(sx * 18.0, 12.0, 2.0)), Vector3(14.0, 76.0, 16.0), "stone", 1)
+		box(xf * Transform3D(Basis.IDENTITY, g + Vector3(sx * 150.0, 8.0, 0.0)), Vector3(20.0, 68.0, 20.0), "stone", 1)
+	var hall := g + Vector3(0, 30.0, -70.0)
+	box(xf * Transform3D(Basis.IDENTITY, hall), Vector3(190.0, 44.0, 70.0), "wood_dark", 1)
+	for sx: float in [1.0, -1.0]:
+		box(xf * Transform3D(Basis(Vector3.BACK, -sx * 0.5), hall + Vector3(sx * 50.0, 46.0, 0)), Vector3(118.0, 5.0, 78.0), "gold", 3)
+
+
+# ------------------------------------------------------------- round about
+
+## The rest of the fleet, far off: behind and below, ahead and above.
+func _far_fleet() -> void:
+	if _decks.is_empty():
+		return
+	var a: Rect2 = plan.area
+	var lo := INF
+	var hi := -INF
+	for d in _decks:
+		lo = minf(lo, float(d.y))
+		hi = maxf(hi, float(d.y))
+	var made := 0
+	var tries := 0
+	while made < 14 and tries < 200:
+		tries += 1
+		var t := rng.randf()
+		var z := lerpf(a.end.y + 140.0, a.position.y - 60.0, t)
+		var x := a.get_center().x + rng.randf_range(50.0, 190.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var y := lerpf(lo - 16.0, hi + 14.0, t) + rng.randf_range(-6.0, 6.0)
+		var clear := true
+		for d in _decks:
+			var p: Vector3 = d.s.pos
+			if Vector2(p.x - x, p.z - z).length() < 46.0:
+				clear = false
+		if not clear:
+			continue
+		_far_ship(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.25, 0.25)), Vector3(x, y, z)), rng.randf_range(2.2, 3.2), made)
+		made += 1
+
+
+## A longship of a few boxes, its sail set (nobody stands on these). Bow to -Z.
+func _far_ship(xf: Transform3D, s: float, number: int) -> void:
+	var k := xf * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3.ZERO)
+	box(k * Transform3D(Basis.IDENTITY, Vector3(0, 0.0, 0)), Vector3(2.6, 1.1, 9.0), "wood_dark", 1)
+	box(k * Transform3D(Basis.IDENTITY, Vector3(0, -0.5, 0)), Vector3(1.5, 0.7, 11.0), "wood_dark", 2)
+	box(k * Transform3D(Basis.IDENTITY, Vector3(0, 0.1, -5.4)), Vector3(1.5, 0.9, 2.2), "wood_dark", 1)
+	box(k * Transform3D(Basis.IDENTITY, Vector3(0, 0.1, 5.2)), Vector3(1.5, 0.9, 1.8), "wood_dark", 1)
+	box(k * Transform3D(Basis(Vector3.RIGHT, -0.45), Vector3(0, 1.5, -6.6)), Vector3(0.34, 2.8, 0.34), "wood_dark", 2)
+	box(k * Transform3D(Basis(Vector3.RIGHT, 0.45), Vector3(0, 1.2, 6.2)), Vector3(0.3, 2.0, 0.3), "wood_dark", 2)
+	box(k * Transform3D(Basis.IDENTITY, Vector3(0, 3.4, -0.4)), Vector3(0.2, 6.0, 0.2), "wood", 1)
+	var ks: Array = SHIELDS[number % SHIELDS.size()]
+	box(k * Transform3D(Basis.IDENTITY, Vector3(0, 4.3, -0.55)), Vector3(4.4, 3.2, 0.08), ks[1], 0)
+	for x: float in [-1.4, 0.0, 1.4]:
+		box(k * Transform3D(Basis.IDENTITY, Vector3(x, 4.3, -0.6)), Vector3(0.55, 3.2, 0.06), ks[0], 1)
+
+
+## Heaps of cloud standing up out of the sea of cloud below the fleet.
+func _cloud_tops() -> void:
+	if _decks.is_empty():
+		return
+	var a: Rect2 = plan.area
+	var lo := INF
+	for d in _decks:
+		lo = minf(lo, float(d.y))
+	for i in 26:
+		var r := rng.randf_range(10.0, 22.0)
+		var x := rng.randf_range(a.position.x - 120.0, a.end.x + 120.0)
+		var z := rng.randf_range(a.position.y - 60.0, a.end.y + 120.0)
+		var y := lo - rng.randf_range(12.0, 30.0) - r * 0.6
+		for part in 5:
+			var o := Vector3(rng.randf_range(-r, r) * 0.8, rng.randf_range(0.0, 0.3) * r, rng.randf_range(-r, r) * 0.8) if part > 0 else Vector3.ZERO
+			blob(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(x, y, z) + o), r * (1.0 if part == 0 else rng.randf_range(0.45, 0.75)), "snow", 0.62, 8)

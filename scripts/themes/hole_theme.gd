@@ -41,6 +41,8 @@ static func get_theme(theme_id: String) -> HoleTheme:
 			return _yule()
 		"reef":
 			return _reef()
+		"fleet":
+			return _fleet()
 	# Unknown ids fall back to the dungeon so maps still load.
 	if theme_id != "dungeon":
 		push_warning("Unknown theme '%s', using dungeon" % theme_id)
@@ -229,6 +231,56 @@ static func _reef() -> HoleTheme:
 	return t
 
 
+## "The Fleet" (chapter 2's handcrafted half, 2026-12-21): the living fleet
+## above the cloud at dawn. Felt a fresher green in the low gold light; no
+## tile kit: rails are plain scrubbed oak beams on dark posts (stonework read
+## wrong on a deck; real ship's-timber rails wait for Blender pieces) and the
+## raised decks' sides are timber too. `env_dawn` hangs the dawn sky whatever
+## the hole's enclosure (`DAWN_SKY`: the sun low in the east over a lit sea
+## of cloud, the dark banked up in the north over Golfhalla), a warm key
+## light from the sun's side and a far haze. Enemies keep the reef's looks.
+## First pass.
+static func _fleet() -> HoleTheme:
+	var t := _dungeon()
+	t.id = "fleet"
+	t.tile_kit = false   # plain timber rails: a ship's deck, not stonework
+	t.enemy_looks = {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller"}
+	t.palette.merge({
+		"felt": Color("#5FA050"),
+		"stone_light": Color("#8A6A46"),
+		"stone_dark": Color("#5E4630"),
+		"rail": Color("#B08A58"),
+		"post": Color("#5A4030"),
+		"torch": Color("#FFC878"),
+		"shadow": Color("#2A2438"),
+		"gold": Color("#E8BC46"),
+		"accent": Color("#7FD8D0"),
+		"wood": Color("#9A7448"),
+		"wood_dark": Color("#5A4030"),
+		"iron": Color("#4A4E5A"),
+		"env_dawn": true,
+		"env_sky_top": Color("#3F6FB4"),
+		"env_sky_horizon": Color("#F2C79A"),
+		"env_fog": Color("#E6C4AA"),
+		"env_ambient": Color("#C2CCE6"),
+		"env_key": Color("#FFDDB0"),
+		"env_sun": Color("#FFB868"),          # the glow round the sun
+		"env_cloud_lit": Color("#F4E2D0"),    # the sea of cloud below, where the sun catches it
+		"env_cloud_shade": Color("#8E9CC4"),  # and in its hollows
+		"env_dark": Color("#3A3350"),         # the dark over Golfhalla, to the north
+	}, true)
+	return t
+
+
+## Where the dawn sun stands (the fleet theme): low in the east, a little
+## south. The key light comes from the same side but higher (DAWN_KEY), or
+## every rail would throw a shadow right across the felt.
+const DAWN_SUN := Vector3(1.0, 0.17, 0.42)
+const DAWN_KEY := Vector3(1.0, 0.62, 0.42)
+const DAWN_AMBIENT := 0.9
+const DAWN_KEY_ENERGY := 1.15
+
+
 ## Rails (straight, curved, thin, corner posts): the wall stone, a theme's
 ## own "rail" colour, or for a theme with a "timber" role dark wood with snow
 ## on every face that looks up.
@@ -332,6 +384,10 @@ void fragment() {
 ## MoundBuilder.mood keys): "inside" a sunken mound or "outdoor" on the
 ## sea floor. {} for the dungeon, which keeps the mound moods as they are.
 func mood(kind: String) -> Dictionary:
+	if palette.has("env_dawn"):
+		# The same out on every deck, and the numbers build_environment sets.
+		return {"ambient_color": palette.env_ambient, "ambient_energy": DAWN_AMBIENT, "background_color": palette.env_sky_horizon,
+				"fog_color": palette.env_fog, "fog_density": 1.0, "moon_energy": DAWN_KEY_ENERGY, "light": palette.torch}
 	if palette.has("env_night"):
 		# The longest night: the same all through the forest (it has no
 		# mounds), and the same numbers build_environment sets.
@@ -416,6 +472,35 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 			var fall := Snowfall.new()
 			fall.name = "Snowfall"
 			parent.add_child(fall)
+	elif palette.has("env_dawn"):
+		# Dawn above the cloud, whatever the enclosure. Still, like the night skies.
+		var sky := Sky.new()
+		var sm := ShaderMaterial.new()
+		sm.shader = DAWN_SKY
+		sm.set_shader_parameter("top", palette.env_sky_top)
+		sm.set_shader_parameter("horizon", palette.env_sky_horizon)
+		sm.set_shader_parameter("sun_glow", palette.env_sun)
+		sm.set_shader_parameter("cloud_lit", palette.env_cloud_lit)
+		sm.set_shader_parameter("cloud_shade", palette.env_cloud_shade)
+		sm.set_shader_parameter("dark", palette.env_dark)
+		sm.set_shader_parameter("sun_dir", DAWN_SUN.normalized())
+		sky.sky_material = sm
+		sky.radiance_size = Sky.RADIANCE_SIZE_32
+		e.background_mode = Environment.BG_SKY
+		e.sky = sky
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		e.ambient_light_color = palette.env_ambient
+		e.ambient_light_energy = DAWN_AMBIENT
+		e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		# Far ships, the bridge and Golfhalla melt into the morning haze.
+		e.fog_enabled = true
+		e.fog_mode = Environment.FOG_MODE_DEPTH
+		e.fog_light_color = palette.env_fog
+		e.fog_density = 1.0
+		e.fog_depth_begin = 90.0
+		e.fog_depth_end = 700.0
+		e.fog_depth_curve = 0.9
+		e.fog_sky_affect = 0.0
 	elif hole.enclosure == "open_sky":
 		# Dusk courtyard: purple to amber sky, same palette.
 		var sky := Sky.new()
@@ -486,6 +571,9 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 	moon.light_energy = 0.7 if hole.enclosure == "indoor" else 0.9
 	if palette.has("env_night"):
 		moon.light_energy = NIGHT_MOON
+	if palette.has("env_dawn"):
+		moon.basis = Basis.looking_at(-DAWN_KEY.normalized(), Vector3.UP)
+		moon.light_energy = DAWN_KEY_ENERGY
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 25.0
 	apply_shadow_quality(moon)
@@ -493,6 +581,64 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 
 
 static var NIGHT_SKY: Shader = _night_sky_shader()
+static var DAWN_SKY: Shader = _dawn_sky_shader()
+
+## The fleet's dawn (chapter 2): seen from above the cloud. Below the
+## horizon a sea of cloud in lit heaps and blue hollows; above it peach up
+## to blue, a glow and the sun's disc low in `sun_dir`, thin high streaks,
+## and in the north (-Z, where the course runs to) a low dark bank: the
+## evil over Golfhalla. Still (no TIME), so it is drawn once.
+static func _dawn_sky_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """shader_type sky;
+uniform vec3 top : source_color = vec3(0.25, 0.44, 0.7);
+uniform vec3 horizon : source_color = vec3(0.95, 0.78, 0.6);
+uniform vec3 sun_glow : source_color = vec3(1.0, 0.72, 0.4);
+uniform vec3 cloud_lit : source_color = vec3(0.96, 0.89, 0.82);
+uniform vec3 cloud_shade : source_color = vec3(0.56, 0.61, 0.77);
+uniform vec3 dark : source_color = vec3(0.23, 0.2, 0.31);
+uniform vec3 sun_dir = vec3(0.91, 0.15, 0.38);
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+	return noise(p) * 0.5 + noise(p * 2.1 + 3.7) * 0.3 + noise(p * 4.3 + 9.1) * 0.2;
+}
+void sky() {
+	vec3 d = normalize(EYEDIR);
+	vec2 flat_d = normalize(d.xz + vec2(0.00001));
+	float sunward = max(dot(flat_d, normalize(sun_dir.xz)), 0.0);
+	vec3 c;
+	if (d.y < 0.0) {
+		// The sea of cloud: heaps that catch the sun, hollows in shade.
+		vec2 uv = d.xz / (0.22 - d.y);
+		float heaps = fbm(uv * 1.7 + vec2(2.0, 8.0));
+		vec3 sea = mix(cloud_shade, cloud_lit, smoothstep(0.32, 0.72, heaps));
+		sea = mix(sea, sun_glow, pow(sunward, 5.0) * 0.3 * (1.0 - smoothstep(0.0, 0.5, -d.y)));
+		sea = mix(sea, cloud_shade * 0.9, smoothstep(0.35, 1.0, -d.y) * 0.5);
+		c = mix(horizon, sea, smoothstep(0.0, 0.07, -d.y));
+	} else {
+		c = mix(horizon, top, pow(clamp(d.y, 0.0, 1.0), 0.42));
+		c = mix(c, sun_glow, pow(sunward, 4.0) * (1.0 - smoothstep(0.0, 0.5, d.y)) * 0.7);
+		vec2 uv = d.xz / (d.y + 0.22);
+		float streak = fbm(uv * vec2(0.5, 2.0) + vec2(5.0, 1.0));
+		c = mix(c, mix(horizon, vec3(1.0), 0.4), smoothstep(0.55, 0.85, streak) * 0.4 * smoothstep(0.03, 0.3, d.y));
+		// The dark over Golfhalla, low in the north.
+		float north = max(-flat_d.y, 0.0);
+		float bank = pow(north, 2.5) * (1.0 - smoothstep(0.04, 0.42, d.y));
+		float rag = fbm(uv * 0.8 + vec2(9.0, 3.0));
+		c = mix(c, dark, clamp(bank * smoothstep(0.2, 0.62, rag + bank * 0.5), 0.0, 1.0) * 0.85);
+		float s = dot(d, normalize(sun_dir));
+		c = mix(c, vec3(1.0, 0.94, 0.8), smoothstep(0.9988, 0.9995, s));
+	}
+	COLOR = c;
+}
+"""
+	return sh
 
 static func _night_sky_shader() -> Shader:
 	var sh := Shader.new()

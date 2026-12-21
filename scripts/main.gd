@@ -82,7 +82,7 @@ var run_panel: Control
 func _ready() -> void:
 	_find_chapter()
 	hole = _load_hole()
-	theme = HoleTheme.get_theme(chapter.theme if chapter else hole.theme)
+	theme = HoleTheme.get_theme(chapter.theme_of(hole_index) if chapter else hole.theme)
 	theme.build_environment(self, hole)
 	MovingPart.restart_clock()   # moving parts start their cycles with the hole
 	var built: Dictionary
@@ -242,6 +242,11 @@ func move_to_hole(i: int) -> void:
 	hole = chapter.hole(i)
 	if replay:
 		replay.clear()   # the last putt was on the hole behind
+	# A chapter in two places (chapter 2: up from the reef onto the fleet):
+	# the other place's sky and light, and the party is set down on the tee.
+	var cut := chapter.theme_of(i) != theme.id
+	if cut:
+		_change_theme(chapter.theme_of(i))
 	var built := stage.show_hole(i)
 	_hook_cup(built, i)
 	strokes = 0
@@ -267,9 +272,26 @@ func move_to_hole(i: int) -> void:
 		combat = CombatPlay.new()
 		combat.session = session
 		_add_combat(built)
-	if player and player.has_method("walk_to_hole"):
+	if cut and player and player.has_method("move_to_ball"):
+		player.move_to_ball()   # VR: there is no way to walk it
+	elif cut and player and player.has_method("end_walk"):
+		player.end_walk()       # desktop: back to the ball's view
+	elif player and player.has_method("walk_to_hole"):
 		player.walk_to_hole(chapter.walk_points(i))
 	_refresh_hud()
+
+
+## The sky, fog and key light of another theme, mid-run.
+func _change_theme(id: String) -> void:
+	for n in ["Environment", "Moonlight", "Snowfall"]:
+		var old := get_node_or_null(n)
+		if old:
+			remove_child(old)
+			old.queue_free()
+	theme = HoleTheme.get_theme(id)
+	theme.build_environment(self, hole)
+	if stage:
+		stage.theme = theme
 
 
 ## Generated scenery (a mound or the surface) round a chapter hole: the ball

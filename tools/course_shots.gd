@@ -33,6 +33,8 @@ func _run() -> void:
 	world = Node3D.new()
 	root.add_child(world)
 	var holes := def.load_holes()
+	# The handcrafted half's own look, when the chapter gives it one (Chapter 2).
+	var theme := HoleTheme.get_theme(def.course_theme if def.course_theme != "" else def.theme)
 	var placed: Array = []
 	for k in holes.size():
 		var e: Dictionary = def.arrangement.entries[k] if def.arrangement else {"offset": Vector3i.ZERO, "rot": 0}
@@ -40,10 +42,10 @@ func _run() -> void:
 		placed.append(w)
 		var holder := Node3D.new()
 		world.add_child(holder)
-		HoleBuilder.build(w, holder, HoleTheme.get_theme(def.theme))
+		HoleBuilder.build(w, holder, theme)
 	var ref := HoleData.new()
 	ref.enclosure = "open_sky"
-	HoleTheme.get_theme(def.theme).build_environment(world, ref)
+	theme.build_environment(world, ref)
 	course = Course.instance(def.course)
 	course.pads = Course.pads_from(placed)
 	course.show_spots = spots

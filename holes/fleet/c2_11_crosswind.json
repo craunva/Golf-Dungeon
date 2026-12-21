@@ -1,0 +1,52 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 7,
+  "id": "c2-11-crosswind",
+  "name": "Crosswind",
+  "author": "Claude for Casey (first draft)",
+  "theme": "fleet",
+  "enclosure": "open_sky",
+  "par": 3,
+  "clear": "hole_out",
+  "catalog_version": 1,
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-4,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-3,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-5,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-10,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-9,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-8,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-7,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-6,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-9,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-8,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-7,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-6,"r":0},
+    {"t":"room_cup","x":1,"y":0,"z":-10,"r":0}
+  ],
+  "objects": [
+    {"type":"wind","x":-1,"y":0,"z":-3,"r":90,"params":{"size":[3.0,4.0],"offset":[-1.0,0.999999940395355]}},
+    {"type":"wind","x":1,"y":0,"z":-8,"r":270,"params":{"size":[3.0,4.0],"offset":[1.0,1.0]}},
+    {"type":"pillar","x":-1,"y":0,"z":-4,"r":0,"params":{"radius":0.14,"offset":[1.0,-0.2],"height":0.5}},
+    {"type":"pillar","x":1,"y":0,"z":-6,"r":0,"params":{"radius":0.14,"offset":[-1.0,0.2],"height":0.5}},
+    {"type":"barrel","x":-1,"y":0,"z":-1,"r":0,"params":{"radius":0.15,"offset":[-0.4,0.4]}}
+  ],
+  "open_edges": [
+    {"x":-1,"y":0,"z":-2,"d":"w"},
+    {"x":-1,"y":0,"z":-3,"d":"w"},
+    {"x":1,"y":0,"z":-7,"d":"e"},
+    {"x":1,"y":0,"z":-8,"d":"e"}
+  ],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

@@ -41,17 +41,21 @@ var _outside := -1.0
 ## anything older. Returns hole i's build result.
 func show_hole(i: int) -> Dictionary:
 	active = i
+	# A chapter in two places (ChapterLayout.block_theme): only the side
+	# being played is shown, and no walkway joins the two.
 	for k in built.keys():
-		if k < i - 1 or k > i + 1:
+		if k < i - 1 or k > i + 1 or not layout.same_side(k, i):
 			_free_hole(k)
 	for k in walks.keys():
-		if k < i or k > i + 1:
+		if k < i or k > i + 1 or not layout.same_side(k, i):
 			_free_walk(k)
 	for k in [i, i + 1]:
+		if not layout.same_side(k, i):
+			continue
 		if not built.has(k) and layout.hole(k) != null:
 			_build_hole(k)
 		if not walks.has(k) and needs_walkway(k) and (k > i or built.has(k - 1)):
-			var w := build_walkway(layout.connector_to(k), theme)
+			var w := build_walkway(layout.connector_to(k), theme_for(k))
 			w.name = "Walk%d" % k
 			add_child(w)
 			walks[k] = w
@@ -70,7 +74,7 @@ func show_hole(i: int) -> Dictionary:
 ## and hid the scenery). Plain connected runs still get one, since the gap
 ## between their holes is empty.
 func needs_walkway(k: int) -> bool:
-	if layout.connector_to(k).is_empty():
+	if layout.connector_to(k).is_empty() or not layout.same_side(k - 1, k):
 		return false
 	return not (_in_scenery(k - 1) and _in_scenery(k))
 
@@ -185,10 +189,15 @@ func _sync_reef_far() -> void:
 	var h := layout.hole(active)
 	if not layout.reef or h == null:
 		return
+	if layout.theme_of(active) != layout.theme:
+		if _reef_far:
+			_reef_far.visible = false   # up on the fleet: the reef is under the cloud
+		return
 	if _reef_far == null:
 		var first := layout.hole(0)
 		_reef_far = ReefFar.make(hash([layout.sources.get(0, ""), "far"]), first.min_floor_y() if first else h.min_floor_y())
 		add_child(_reef_far)
+	_reef_far.visible = true
 	_reef_far.show_round(h.tee)
 
 
@@ -229,11 +238,24 @@ static func glimpse_spot(lay: ChapterLayout, i: int) -> Vector3:
 	return p
 
 
+## The theme hole `k` is built in: the stage's own, or the arranged holes'
+## when the chapter gives them another (ChapterLayout.block_theme).
+var _themes := {}
+
+func theme_for(k: int) -> HoleTheme:
+	var id := layout.theme_of(k)
+	if theme and theme.id == id:
+		return theme
+	if not _themes.has(id):
+		_themes[id] = HoleTheme.get_theme(id)
+	return _themes[id]
+
+
 func _build_hole(k: int) -> void:
 	var holder := Node3D.new()
 	holder.name = "Hole%d" % k
 	add_child(holder)
-	built[k] = HoleBuilder.build(layout.hole(k), holder, theme)
+	built[k] = HoleBuilder.build(layout.hole(k), holder, theme_for(k))
 	built[k]["holder"] = holder
 
 
@@ -274,7 +296,7 @@ func _sync_scenery(from: int) -> void:
 	var want := {}
 	for e in layout.scenery:
 		for k in e.holes:
-			if int(k) >= from and int(k) <= active + 1:
+			if int(k) >= from and int(k) <= active + 1 and layout.same_side(int(k), active):
 				want[e.id] = e
 				break
 	# A forest: ground laid for an earlier hole often reaches to beside this
@@ -389,9 +411,10 @@ func _apply_mood() -> void:
 			break
 	var a := MoundBuilder.mood(theme_id)
 	var o := MoundBuilder.mood("outdoor")
-	if theme:
-		a.merge(theme.mood("inside"), true)   # under the sea (bonus chapter)
-		o.merge(theme.mood("outdoor"), true)
+	var lit := theme_for(active) if layout else theme
+	if lit:
+		a.merge(lit.mood("inside"), true)   # under the sea (bonus chapter)
+		o.merge(lit.mood("outdoor"), true)
 	a.ambient_energy = float(a.ambient_energy) * dark
 	var t := clampf(_outside, 0.0, 1.0)
 	var parent := get_parent()

@@ -77,7 +77,7 @@ func _run() -> void:
 		await _shot(out + "high%d.png" % (i + 1), "high over hole %d" % (i + 1))
 	for e in layout.scenery:
 		var b: Dictionary = layout.scenery_built.get(e.id, {})
-		if not b.is_empty():
+		if not b.is_empty() and e.has("shoulder"):   # (not the handcrafted half's course)
 			report.append("%s: %d triangles, %d shoulder cells, wreck %s" % [e.id, int(b.tris), (e.shoulder as Array).size(), "yes" if not (e.wreck as Dictionary).is_empty() else "no"])
 	for r in report:
 		print(r)

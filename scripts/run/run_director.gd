@@ -87,6 +87,7 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 			if not plan.is_empty():
 				d.chapter.set_arranged(chapter_def.random_holes, plan)
 				d.chapter.course = chapter_def.course
+				d.chapter.block_theme = chapter_def.course_theme
 			# The random half in barrows (Casey, 2026-12-13): mound, outdoor
 			# hole, mound, outdoor hole, the chieftain's barrow.
 			d.chapter.mound_groups = MoundPlan.chain_groups(chapter_def.random_holes)

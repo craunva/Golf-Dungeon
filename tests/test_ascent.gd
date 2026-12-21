@@ -10,7 +10,13 @@ extends SceneTree
 ## with no shoulder where a ball can roll off, wrecks clear of greens and
 ## walks, gangways still laid, far rocks never level with the holes; the
 ## reef's enemy looks (ghost oarsmen, raven, barrel-roller): other pictures
-## on the same kinds, sizes and rules.
+## on the same kinds, sizes and rules. The handcrafted half so far: the
+## fleet course style (FleetCourse: ships, a pier and the Eagle's Field as
+## decks to walk, whole under a green but open round its cup, a mast clear
+## of the green, a gangplank to the next hole's deck unless the decks
+## touch), the dawn "fleet" theme, and a chapter in two places (the reef
+## below, the fleet above): only the side being played is shown, no walkway
+## joins them, and the game swaps night for dawn at the first fleet hole.
 
 var failures := 0
 
@@ -27,6 +33,9 @@ func _run() -> void:
 	_test_chapter()
 	_test_reef()
 	_test_looks()
+	_test_fleet()
+	_test_two_sides()
+	await _test_fleet_run()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -388,3 +397,160 @@ func _test_looks() -> void:
 	_check(plain.look == CombatRules.SHIELD, "the same hole in the barrow's theme has the plain shield wall")
 	_check(Cutout.make(0, CombatRules.SLIME, "raven").look == CombatRules.SLIME, "a look is only worn by its own kind")
 	holder.free()
+
+
+## The walk floor's height under (x, z), -INF where there is none.
+func _floor_under(faces: PackedVector3Array, x: float, z: float) -> float:
+	var best := -INF
+	var p := Vector2(x, z)
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		if not Geometry2D.point_is_inside_triangle(p, Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)):
+			continue
+		var n := (b - a).cross(c - a)
+		if absf(n.y) > 1e-6:
+			best = maxf(best, a.y - (n.x * (x - a.x) + n.z * (z - a.z)) / n.y)
+	return best
+
+
+func _test_fleet() -> void:
+	print("The fleet course")
+	var shape := func(hole: int, pos: Vector3, size: Vector2, dressing: String) -> Dictionary:
+		return {"kind": "terrace", "pos": pos, "yaw": 0.0, "size": size, "hole": hole, "note": "", "dressing": dressing, "name": "T%d" % hole}
+	var plan := {"style": "fleet", "seed": 3, "area": Rect2(-30, -100, 90, 130), "shapes": [
+			shape.call(10, Vector3(0, 0, 0), Vector2(8, 22), "ship"),
+			shape.call(11, Vector3(20, 2, -10), Vector2(8, 22), "ship_aft"),
+			shape.call(12, Vector3(20, 4, -50), Vector2(8, 16), "pier"),
+			shape.call(13, Vector3(20, 4, -68), Vector2(12, 12), "field")]}
+	var made: Dictionary = _lane_hole(3)
+	var arr := ChapterArrangement.fit_to_course([made.h], plan, null, 10)
+	var e: Dictionary = arr.entries[0]
+	var hole := ChapterLayout.placed(made.h, e.offset, int(e.rot))
+	var bare := Course.build(plan, {})
+	var built := Course.build(plan, {"pads": Course.pads_from([hole])})
+	var faces: PackedVector3Array = built.floor_faces
+	_check(bare.has("planks") and int(bare.tris) > 2000 and int(bare.tris) < 30000,
+			"a course in the fleet style is built by FleetCourse (%d triangles for two ships, a pier and the field)" % int(bare.tris))
+	var deck := 0.0 - FleetCourse.SINK
+	_check(absf(hole.tee.x) < 1.01 and absf(hole.tee.y) < 0.001 and hole.cup.z < hole.tee.z,
+			"a hole fitted to a ship lies along its deck at the deck's height, played towards the bow")
+	_check(absf(_floor_under(faces, hole.tee.x, hole.tee.z) - deck) < 0.01 and absf(_floor_under(faces, 4.0, 0.0) - deck) < 0.01
+			and _floor_under(faces, 9.0, 0.0) == -INF and absf(_floor_under(faces, 20.0, -50.0) - (4.0 - FleetCourse.SINK)) < 0.01
+			and absf(_floor_under(faces, 26.0, -68.0) - (4.0 - FleetCourse.SINK)) < 0.01,
+			"the walk floor: under the green and beside it on the ship, on the pier and the field, and none past the ship's side")
+	_check(int(built.tris) > int(bare.tris) and int(built.tris) - int(bare.tris) < 60,
+			"the deck is planked on under a green (other decks show no holes) and only split open round the cup (%d more triangles)" % (int(built.tris) - int(bare.tris)))
+	var pad := {}
+	for c in ChapterLayout.footprint(hole):
+		pad[c] = true
+	var masts: Array = (built.walls as Array).filter(func(w): return (w[1] as Vector3).is_equal_approx(Vector3(0.6, 3.0, 0.6)))
+	var bare_masts: Array = (bare.walls as Array).filter(func(w): return (w[1] as Vector3).is_equal_approx(Vector3(0.6, 3.0, 0.6)))
+	var on_green := masts.any(func(w): return pad.has(Vector2i(roundi((w[0] as Vector3).x / 2.0), roundi((w[0] as Vector3).z / 2.0))))
+	_check(masts.size() == 2 and bare_masts.size() == 2 and not on_green
+			and bare_masts.any(func(w): return Vector2((w[0] as Vector3).x, (w[0] as Vector3).z).length() < 0.1)
+			and masts.all(func(w): return absf((w[0] as Vector3).x) < 0.1 or absf((w[0] as Vector3).x - 20.0) < 0.1),
+			"each ship has a mast you cannot walk through: amidships on a bare deck, moved along the centreline clear of a green")
+	var planks: Array = built.planks
+	var ok_planks := planks.size() == 2
+	for pl in planks:
+		var a: Vector3 = pl[0]
+		var b: Vector3 = pl[1]
+		var along := a.lerp(b, 0.4)   # (not the middle: that lies on the seam between its two triangles)
+		var side := Vector3(b.z - a.z, 0, a.x - b.x).normalized() * 0.3
+		var f := _floor_under(faces, along.x + side.x, along.z + side.z)
+		ok_planks = ok_planks and b.y > a.y and absf(f - along.y) < 0.15
+	_check(ok_planks, "a gangplank climbs from each hole's deck to the next one's, a floor to walk, and none where the pier meets the field")
+	var grid: Dictionary = built.grid
+	var at := func(x: float, z: float) -> float:
+		return (built.heights as PackedFloat32Array)[int((z - float(grid.z0)) / 2.0) * int(grid.nx) + int((x - float(grid.x0)) / 2.0)]
+	_check(absf(float(at.call(0.0, 0.0)) - deck) < 0.01 and float(at.call(-20.0, 20.0)) < -30.0,
+			"the ground heights are a deck's where one lies and far below in the open sky")
+	var t := HoleTheme.get_theme("fleet")
+	_check(t.id == "fleet" and t.palette.has("env_dawn") and not t.tile_kit and t.enemy_looks == HoleTheme.get_theme("reef").enemy_looks,
+			"the fleet theme: dawn, plain timber rails, the reef's enemy looks")
+	var holder := Node3D.new()
+	root.add_child(holder)
+	t.build_environment(holder, HoleData.test_hole())
+	var env := holder.get_node("Environment") as WorldEnvironment
+	var sky_mat := env.environment.sky.sky_material as ShaderMaterial if env.environment.sky else null
+	_check(sky_mat != null and sky_mat.shader == HoleTheme.DAWN_SKY and holder.get_node_or_null("Moonlight") != null,
+			"it hangs the dawn sky and a key light whatever the hole's enclosure")
+	holder.free()
+
+
+func _test_two_sides() -> void:
+	print("A chapter in two places")
+	var def := ChapterDef.load_file("res://chapters/chapter_2.json")
+	_check(def.course != "" and def.course_theme == "fleet" and def.holes.size() == 9 and def.subset(3).course_theme == "fleet",
+			"chapter 2 gives its handcrafted half a course and its own theme (kept by a test play of part of it)")
+	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "You"}], null, 7, RunState.LENGTH, def)
+	var lay: ChapterLayout = d.chapter
+	_check(lay.block_theme == "fleet" and lay.block_from == 9 and lay.theme_of(8) == "reef" and lay.theme_of(9) == "fleet"
+			and not lay.same_side(8, 9) and lay.same_side(0, 8) and lay.same_side(9, 17),
+			"its run: holes 1 to 9 in the reef theme, 10 to 18 in the fleet's, two sides")
+	var back := ChapterLayout.new()
+	back.merge_dict(lay.to_dict())
+	var twin := lay.copy()
+	_check(back.block_theme == "fleet" and back.block_from == 9 and twin.block_theme == "fleet" and twin.block_from == 9,
+			"a co-op guest's copy of the layout knows the two sides too")
+	RunDirector.stop(self)
+	var one := ChapterLayout.new()
+	one.theme = "dungeon"
+	one.set_arranged(9, def.arranged_plan())
+	_check(one.theme_of(12) == "dungeon" and one.same_side(8, 9), "a chapter with no course theme is one place, as before")
+
+
+## Waits for main.tscn showing hole `index` with its rules running.
+func _wait_game(index: int, seconds := 20.0) -> Node:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < seconds * 1000:
+		await physics_frame
+		var g := current_scene
+		if g and is_instance_valid(g) and g.get("combat") != null and g.combat.rules != null and int(g.get("hole_index")) == index \
+				and g.combat.rules.phase == CombatRules.PHASE_PLAYER:
+			for i in 5:
+				await physics_frame
+			return g
+	return null
+
+
+func _test_fleet_run() -> void:
+	print("From the reef up to the fleet in a run")
+	var def := ChapterDef.load_file("res://chapters/chapter_2.json")
+	def.random_holes = 1   # one reef hole, then the fleet: the cut without making nine holes
+	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "You"}], null, 21, 3, def)
+	d.start()
+	var game: Node = await _wait_game(0)
+	_check(game != null, "the run loads its reef hole")
+	if game == null:
+		RunDirector.stop(self)
+		return
+	var stage: ChapterStage = game.stage
+	_check(game.theme.id == "reef" and stage.built.has(0) and not stage.built.has(1) and not stage.scenery_nodes.has("course")
+			and not stage.needs_walkway(1),
+			"on the reef only the reef is built: not the fleet's first hole, its course, or a walkway up to it")
+	d.state.index = 1
+	await d._go_to(1)
+	game = await _wait_game(1)
+	_check(game != null, "the run moves on to the first fleet hole")
+	if game == null:
+		RunDirector.stop(self)
+		return
+	stage = game.stage
+	var envs := game.get_children().filter(func(n): return n is WorldEnvironment)
+	var sky: Sky = (envs[0] as WorldEnvironment).environment.sky if envs.size() == 1 else null
+	_check(game.theme.id == "fleet" and stage.theme.id == "fleet" and sky != null
+			and (sky.sky_material as ShaderMaterial).shader == HoleTheme.DAWN_SKY,
+			"there the game swaps the night for the fleet's dawn: one environment, the dawn sky")
+	_check(stage.built.has(1) and stage.built.has(2) and not stage.built.has(0) and stage.walks.is_empty()
+			and stage.scenery_nodes.has("course") and stage.scenery_nodes.size() == 1,
+			"and only the fleet is built: this hole and the next on the course, no reef hole, rock or walkway")
+	var far := stage.get_children().filter(func(n): return n is ReefFar)
+	_check(far.all(func(n): return not n.visible), "the reef's far rocks are not shown above the cloud")
+	_check(game.ball.out_of_bounds_y > game.hole.min_floor_y() - 0.5 and game.ball.global_position.distance_to(game.hole.tee) < 0.5,
+			"the ball waits on the fleet hole's tee, and is out as soon as it sinks into the deck")
+	RunDirector.stop(self)
+	await process_frame
+

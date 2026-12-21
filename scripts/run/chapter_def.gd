@@ -21,6 +21,10 @@ extends RefCounted
 ##    "course": "barrow_valley",   optional: the land the handcrafted holes are
 ##        played in (Course, res://scenery/courses/<id>.tscn, 2026-12-14); its
 ##        space is the arrangement's space
+##    "course_theme": "fleet",   optional (2026-12-21, chapter 2): the theme
+##        of the handcrafted holes and their sky when it is not the random
+##        half's. The run then cuts from one place to the other at the first
+##        handcrafted hole (ChapterLayout.block_theme) instead of walking
 ##    "bonus": true}   optional (2026-12-20): a bonus chapter, open from the
 ##        start, listed after the campaign's chapters, named "Bonus: <title>";
 ##        it is not on the campaign's road (Continue and the hall's
@@ -57,6 +61,8 @@ var arrangement: ChapterArrangement = null
 var course := ""
 ## A bonus chapter (open from the start, after the campaign, not on its road).
 var bonus := false
+## The handcrafted holes' theme when it differs from `theme`, "" = the same.
+var course_theme := ""
 ## What stands round the random holes: "" = the barrow chain (MoundPlan),
 ## "forest" = every hole out of doors in a snowy forest (ForestPlan; The
 ## Longest Night, 2026-12-20), "reef" = every hole on its own floating rock
@@ -90,6 +96,7 @@ static func from_dict(d: Dictionary, file := "") -> ChapterDef:
 	var cid := String(d.get("course", ""))
 	c.course = cid if Course.exists(cid) else ""
 	c.bonus = bool(d.get("bonus", false))
+	c.course_theme = String(d.get("course_theme", ""))
 	c.scenery = String(d.get("scenery", ""))
 	c.preview = bool(d.get("preview", false))
 	for p in d.get("holes", []):
@@ -255,6 +262,7 @@ func subset(from: int) -> ChapterDef:
 	c.generator = generator.duplicate(true)
 	c.random_holes = 0
 	c.course = course   # played in the chapter's scenery (2026-12-18)
+	c.course_theme = course_theme
 	c.bonus = bonus
 	for k in range(from, holes.size()):
 		c.holes.append(holes[k])

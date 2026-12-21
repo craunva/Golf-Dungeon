@@ -7,5 +7,28 @@
 	"generator": "wreck_reef",
 	"scenery": "reef",
 	"preview": true,
-	"holes": []
+	"course": "sky_fleet",
+	"course_theme": "fleet",
+	"holes": [
+		"res://holes/fleet/c2_10_cast_off.json",
+		"res://holes/fleet/c2_11_crosswind.json",
+		"res://holes/fleet/c2_12_cargo_deck.json",
+		"res://holes/fleet/c2_13_fair_and_foul.json",
+		"res://holes/fleet/c2_14_two_lanes.json",
+		"res://holes/fleet/c2_15_oar_bank.json",
+		"res://holes/fleet/c2_16_flagship.json",
+		"res://holes/fleet/c2_17_long_pier.json",
+		"res://holes/fleet/c2_18_eagles_field.json"
+	],
+	"arrangement": [
+		{"offset": [-5, 0, 40], "rot": 0},
+		{"offset": [5, 4, 30], "rot": 0},
+		{"offset": [-6, 8, 17], "rot": 0},
+		{"offset": [4, 12, 7], "rot": 0},
+		{"offset": [12, 13, -4], "rot": 2},
+		{"offset": [21, 16, 8], "rot": 0},
+		{"offset": [19, 20, -12], "rot": 0},
+		{"offset": [15, 24, -33], "rot": 0},
+		{"offset": [15, 24, -49], "rot": 0}
+	]
 }

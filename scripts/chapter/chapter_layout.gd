@@ -108,6 +108,14 @@ var reef := false
 ## the arranged block is placed, a "course" scenery entry puts the course at
 ## the block's origin (its space is the arrangement's space).
 var course := ""
+## The arranged holes' theme when it is not `theme` ("" = the same), and the
+## play index they start at (ChapterDef.course_theme; chapter 2: the reef at
+## night, then the fleet at dawn above the cloud). The two halves are two
+## places: nothing of one is shown while the other is played, no walkway
+## joins them, and the party is set down on the first arranged tee
+## (`theme_of`, `same_side`; ChapterStage and main go by them).
+var block_theme := ""
+var block_from := -1
 ## Built scenery per entry id (MoundBuilder.build results), kept while the
 ## run lasts so a mound is built once. Not in to_dict or copy.
 var scenery_built := {}
@@ -484,8 +492,19 @@ func set_arranged(first: int, plan: Array) -> void:
 	arranged.clear()
 	for k in plan.size():
 		arranged[first + k] = plan[k]
+	block_from = first if not plan.is_empty() else -1
 	block_set = false
 	block = Vector3i.ZERO
+
+
+## The theme hole `i` is built and lit in.
+func theme_of(i: int) -> String:
+	return block_theme if block_theme != "" and block_from >= 0 and i >= block_from else theme
+
+
+## Are holes `a` and `b` in the same place (see block_theme)?
+func same_side(a: int, b: int) -> bool:
+	return theme_of(a) == theme_of(b)
 
 
 func _result(h: HoleData, o: Vector3i, local_cells: Array[Vector2i], t_cell: Vector2i, t_back: Vector2i, con: Dictionary) -> Dictionary:
@@ -550,7 +569,7 @@ func _plan_scenery(i: int) -> void:
 	if forest:
 		_plan_forest(i)
 		return
-	if reef:
+	if reef and not arranged.has(i):
 		# Its rock and wreck. No later hole or walk goes where the wreck hangs.
 		var e := ReefPlan.plan(self, i, hash([sources.get(i, ""), i, "reef"]))
 		scenery.append(e)
@@ -796,6 +815,8 @@ func copy() -> ChapterLayout:
 	c.village_from = village_from
 	c.forest_owned = forest_owned.duplicate()
 	c.reef = reef
+	c.block_theme = block_theme
+	c.block_from = block_from
 	return c
 
 
@@ -815,7 +836,7 @@ func to_dict() -> Dictionary:
 			cd.ys = c.ys
 		cs.append(cd)
 	return {"theme": theme, "placements": ps, "connectors": cs, "scenery": MoundPlan.to_plain(scenery),
-			"forest": forest, "forest_level": forest_level, "reef": reef}
+			"forest": forest, "forest_level": forest_level, "reef": reef, "block_theme": block_theme, "block_from": block_from}
 
 
 ## Rebuild from to_dict(), keeping holes this copy already had.
@@ -824,6 +845,8 @@ func merge_dict(d: Dictionary) -> void:
 	forest = bool(d.get("forest", false))
 	forest_level = int(d.get("forest_level", 0))
 	reef = bool(d.get("reef", false))
+	block_theme = String(d.get("block_theme", ""))
+	block_from = int(d.get("block_from", -1))
 	placements.clear()
 	for p in d.get("placements", []):
 		var o: Array = p.offset

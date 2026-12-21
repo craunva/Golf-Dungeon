@@ -48,7 +48,7 @@ extends Node3D
 ## bonus chapter, 2026-12-20: the sea floor under Aegir's hall: sand and sea
 ## grass washed blue-green, kelp instead of trees, sea stacks rising into the
 ## murk instead of far land and mountains, no stream, no sky river of fog).
-@export_enum("valley", "seabed") var style := "valley"
+@export_enum("valley", "seabed", "fleet") var style := "valley"
 ## Designing aids (spots, terrace labels, the stand-in barrow).
 @export var show_spots := true
 @export var show_arrival := true
@@ -271,6 +271,8 @@ static func pads_from(holes: Array) -> Array:
 ## {main, glow, tris, floor_faces: PackedVector3Array, walls: [[pos, size, yaw]],
 ##  labels: [[text, pos]], ground: Callable-free height samples for tests}
 static func build(plan: Dictionary, opts := {}) -> Dictionary:
+	if String(plan.get("style", "valley")) == "fleet":
+		return FleetCourse.build(plan, opts)   # no land: ships, a pier and the harbour in the sky (chapter 2)
 	var b := _Builder.new(int(plan.get("seed", 7)))
 	b.setup(plan, opts)
 	b.run()

@@ -1,0 +1,91 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/scenery/course.gd" id="1_xpwjn"]
+[ext_resource type="Script" path="res://scripts/scenery/course_shape.gd" id="2_jstxu"]
+
+[node name="SkyFleet" type="Node3D" unique_id=986301704]
+script = ExtResource("1_xpwjn")
+area = Rect2(-40, -156, 110, 256)
+seed_value = 52
+style = "fleet"
+
+[node name="Shapes" type="Node3D" parent="." unique_id=1371133741]
+
+[node name="Arrival" type="Marker3D" parent="Shapes" unique_id=411552305]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, 84)
+script = ExtResource("2_jstxu")
+kind = 5
+size = Vector2(6, 4)
+note = "Aboard at the stern, up out of the cloud"
+
+[node name="Terrace10" type="Marker3D" parent="Shapes" unique_id=1243675574]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, 70)
+script = ExtResource("2_jstxu")
+size = Vector2(8, 22)
+hole = 10
+note = "the first deck: one gust"
+dressing = "ship"
+
+[node name="Terrace11" type="Marker3D" parent="Shapes" unique_id=271615199]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 2, 50)
+script = ExtResource("2_jstxu")
+size = Vector2(8, 24)
+hole = 11
+note = "round the mast"
+dressing = "ship"
+
+[node name="Terrace12" type="Marker3D" parent="Shapes" unique_id=94520142]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 4, 26)
+script = ExtResource("2_jstxu")
+size = Vector2(12, 18)
+hole = 12
+note = "the broad knarr: a room of a deck"
+dressing = "ship"
+
+[node name="Terrace13" type="Marker3D" parent="Shapes" unique_id=407356816]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 4)
+script = ExtResource("2_jstxu")
+size = Vector2(8, 24)
+hole = 13
+note = "a long run to the bow, wind across"
+dressing = "ship"
+
+[node name="Terrace14" type="Marker3D" parent="Shapes" unique_id=1070185559]
+transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, 24, 6.5, 2)
+script = ExtResource("2_jstxu")
+size = Vector2(8, 22)
+hole = 14
+note = "lashed alongside: back down to the stern"
+dressing = "ship_aft"
+
+[node name="Terrace15" type="Marker3D" parent="Shapes" unique_id=363755163]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 42, 8, 6)
+script = ExtResource("2_jstxu")
+size = Vector2(8, 22)
+hole = 15
+note = "head wind up the deck"
+dressing = "ship"
+
+[node name="Terrace16" type="Marker3D" parent="Shapes" unique_id=315983434]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 38, 10, -36)
+script = ExtResource("2_jstxu")
+size = Vector2(10, 26)
+hole = 16
+note = "the flagship"
+dressing = "ship"
+
+[node name="Terrace17" type="Marker3D" parent="Shapes" unique_id=169987989]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 12, -78)
+script = ExtResource("2_jstxu")
+size = Vector2(8, 26)
+hole = 17
+note = "up the middle pier through two crosswinds"
+dressing = "pier"
+
+[node name="Terrace18" type="Marker3D" parent="Shapes" unique_id=1921244342]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 30, 12, -106)
+script = ExtResource("2_jstxu")
+size = Vector2(24, 24)
+hole = 18
+note = "the Eagle's Field"
+dressing = "field"
