@@ -5,7 +5,7 @@
 	"difficulty": [2, 4],
 	"progress": [0.2, 0.45],
 	"generator": "wreck_reef",
-	"scenery": "open",
+	"scenery": "reef",
 	"preview": true,
 	"holes": []
 }

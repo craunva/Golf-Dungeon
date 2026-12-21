@@ -5,7 +5,10 @@ extends SceneTree
 ## straights and the holes still plan within par; WindPlacer's rules (which
 ## way a cross lane blows beside an open edge, where a tail lane's horn
 ## stands); the planner refuses a wind putt that also crosses a jump; the
-## night "reef" theme; the chapter file and its run with no barrows.
+## night "reef" theme; the chapter file and its run with no barrows; the
+## reef scenery (ReefPlan, ReefBuilder, ReefFar): a floating rock a hole
+## with no shoulder where a ball can roll off, wrecks clear of greens and
+## walks, gangways still laid, far rocks never level with the holes.
 
 var failures := 0
 
@@ -20,6 +23,7 @@ func _run() -> void:
 	_test_planner_jump()
 	_test_theme()
 	_test_chapter()
+	_test_reef()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -208,8 +212,8 @@ func _test_theme() -> void:
 
 func _test_chapter() -> void:
 	var def := ChapterDef.load_file("res://chapters/chapter_2.json")
-	_check(def != null and def.id == "chapter_2" and def.theme == "reef" and def.scenery == "open" and def.preview
-			and String(def.generator.name) == "wreck_reef" and not def.bonus, "chapter 2 loads: reef theme, wreck reef holes, open scenery, a preview")
+	_check(def != null and def.id == "chapter_2" and def.theme == "reef" and def.scenery == "reef" and def.preview
+			and String(def.generator.name) == "wreck_reef" and not def.bonus, "chapter 2 loads: reef theme, wreck reef holes, reef scenery, a preview")
 	if def == null:
 		return
 	var old_progress := ChapterDef.progress_path
@@ -224,6 +228,111 @@ func _test_chapter() -> void:
 	def.preview = true
 	ChapterDef.progress_path = old_progress
 	var d := RunDirector.begin(self, "normal", [{"id": 1, "name": "You"}], null, 7, RunState.LENGTH, def)
-	_check(d.chapter != null and d.chapter.mound_groups.is_empty() and not d.chapter.forest, "its run has no barrows and no forest")
+	_check(d.chapter != null and d.chapter.mound_groups.is_empty() and not d.chapter.forest and d.chapter.reef,
+			"its run has no barrows and no forest: it is laid out as the reef")
 	_check(d.state.length == 18 and String(d.state.gen_profile.name) == "wreck_reef", "18 holes, made by the wreck reef profile")
 	RunDirector.stop(self)
+
+
+func _test_reef() -> void:
+	print("The reef round the holes")
+	var lay := ChapterLayout.new()
+	lay.theme = "reef"
+	lay.reef = true
+	var count := 5
+	for i in count:
+		var h := HoleGenerator.generate(2 + i % 3, 9100 + i, HoleGenerator.DEFAULT_ATTEMPTS, 0.3, null, false, {"profile": "wreck_reef"})
+		if h == null or lay.place_next(h) == null:
+			_check(false, "reef hole %d is made and placed" % (i + 1))
+			return
+	_check(lay.scenery.size() == count and lay.scenery.all(func(e): return e.kind == "reef" and e.holes == [int(e.index)]),
+			"one floating rock a hole, planned as the hole is placed")
+	var greens := {}
+	var walks := {}
+	for pl in lay.placements:
+		for c in pl.cells:
+			greens[c] = true
+	for con in lay.connectors:
+		for c in con.cells:
+			walks[c] = true
+	var drop_wrong := 0
+	var drops := 0
+	var on_green := 0
+	var wreck_wrong := 0
+	var wrecks := 0
+	var kept := 0
+	var sunk := true
+	for e in lay.scenery:
+		var h: HoleData = lay.hole(int(e.index))
+		var rock := {}
+		for c in (e.shoulder as Array) + (e.shoulder2 as Array):
+			rock[c] = true
+			on_green += 1 if greens.has(c) else 0
+		for edge in h.open_edges:
+			var out: Vector2i = Vector2i(int(edge.x), int(edge.z)) + TileCatalog.DIR_VEC[String(edge.d)]
+			drops += 1
+			drop_wrong += 1 if rock.has(out) else 0
+		sunk = sunk and float(e.top) < h.min_floor_y() and float(e.top) > h.min_floor_y() - 0.2
+		if not (e.wreck as Dictionary).is_empty():
+			wrecks += 1
+			for c in e.wreck_cells:
+				wreck_wrong += 1 if greens.has(c) or walks.has(c) else 0
+				kept += 1 if lay.near_extra.has(c) and lay.blocked_extra.has(c) else 0
+	_check(drops > 0 and drop_wrong == 0, "no rock lies straight out of an open edge: a ball that rolls off drops clear (%d edges)" % drops)
+	_check(on_green == 0 and sunk, "the shoulders keep off every green and sit just under their own hole's lowest felt")
+	_check(wrecks > 0 and wreck_wrong == 0 and kept > 0, "wrecks (%d of %d rocks) lie clear of every green and walk, their cells kept for them" % [wrecks, count])
+	var plain: Variant = MoundPlan.to_plain(lay.scenery[0])
+	var back: Dictionary = MoundPlan.from_plain(JSON.parse_string(JSON.stringify(plain)))
+	var b0 := MoundBuilder.build(lay.scenery[0])
+	var b1 := MoundBuilder.build(back)
+	var node := MoundBuilder.make_node(b0)
+	get_root().add_child(node)
+	var shapes := node.find_children("*", "CollisionShape3D", true, false).size()
+	var meshes := node.find_children("*", "MeshInstance3D", true, false)
+	var faces := (meshes[0] as MeshInstance3D).mesh.get_faces().size() if meshes.size() == 1 else 0
+	_check(faces > 900 and shapes == 0, "a rock builds as one mesh (%d triangles) with nothing for a ball or a player to hit" % (faces / 3))
+	_check(MoundBuilder.make_mesh(b1).get_faces().size() == faces, "a co-op guest builds the same rock from the plan it is sent")
+	node.free()
+	var copy := ChapterLayout.new()
+	copy.merge_dict(lay.to_dict())
+	_check(copy.reef, "the reef flag travels with the layout")
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var st := ChapterStage.new()
+	st.layout = lay
+	st.theme = HoleTheme.get_theme("reef")
+	root.add_child(st)
+	st.show_hole(0)
+	_check(st.scenery_nodes.has("reef0") and st.needs_walkway(1), "on hole 1 its rock stands, and a gangway is still laid to hole 2")
+	var far := st.get_node_or_null("ReefFar") as ReefFar
+	_check(far != null and far.count() > 10 and far.get_child_count() == ReefFar.VARIANTS.size(),
+			"far rocks hang all round (%d of them, %d draws)" % [far.count() if far else 0, far.get_child_count() if far else 0])
+	# Never level with the holes: over a wide patch of sky, every far rock
+	# is clear above the tallest hole or clear below the deepest hole rock.
+	var lo := far.level_y
+	var drift := 0.0
+	for i in count:
+		drift = maxf(drift, absf(lay.hole(i).min_floor_y() - lo))
+	_check(is_equal_approx(lay.hole(0).min_floor_y(), lo) and drift < ReefFar.DRIFT,
+			"the far rocks hang by the first hole's level, and the later holes stay near it (%.1f m off at most)" % drift)
+	var level_wrong := 0
+	var seen := 0
+	var same := true
+	for sx in range(-6, 7):
+		for sz in range(-6, 7):
+			var list := ReefFar.rocks_in(far.run_seed, Vector2i(sx, sz), far.level_y)
+			var again := ReefFar.rocks_in(far.run_seed, Vector2i(sx, sz), far.level_y)
+			same = same and list.size() == again.size()
+			for n in list.size():
+				seen += 1
+				var xf: Transform3D = list[n].xf
+				var reach: Array = ReefFar.span(int(list[n].variant))
+				var scale := xf.basis.get_scale().y
+				var top := xf.origin.y + float(reach[0]) * scale
+				var tip := xf.origin.y - float(reach[1]) * scale
+				same = same and n < again.size() and (again[n].xf as Transform3D).is_equal_approx(xf)
+				if not (tip > lo + ReefFar.DRIFT + 8.0 or top < lo - ReefFar.DRIFT - float(ReefBuilder.DEPTH[1]) - 4.0):
+					level_wrong += 1
+	_check(seen > 100 and level_wrong == 0, "none of %d far rocks is level with the holes or their rocks" % seen)
+	_check(same, "and they stand where they stood: the same sky for the same run")
+	root.free()

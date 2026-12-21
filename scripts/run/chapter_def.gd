@@ -59,8 +59,9 @@ var course := ""
 var bonus := false
 ## What stands round the random holes: "" = the barrow chain (MoundPlan),
 ## "forest" = every hole out of doors in a snowy forest (ForestPlan; The
-## Longest Night, 2026-12-20), "open" = nothing yet: holes under the theme's
-## sky with walkways between them (chapter 2 until its reef is built).
+## Longest Night, 2026-12-20), "reef" = every hole on its own floating rock
+## with wrecks (ReefPlan; chapter 2, 2026-12-21), "open" = nothing: holes
+## under the theme's sky with walkways between them.
 var scenery := ""
 ## Playable before the chapter before it is cleared (a chapter being built).
 var preview := false

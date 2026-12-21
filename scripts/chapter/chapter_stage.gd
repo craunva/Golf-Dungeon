@@ -77,6 +77,8 @@ func needs_walkway(k: int) -> bool:
 
 func _in_scenery(k: int) -> bool:
 	for e in layout.scenery:
+		if String(e.kind) == "reef":
+			continue   # floating rocks: the walkway is the gangway between them
 		if (e.holes as Array).any(func(h): return int(h) == k):
 			return true
 	return false
@@ -176,7 +178,22 @@ const GLIMPSE_NEAR := 48.0
 var _glimpse: Node3D
 
 
+## Wreck Reef (chapter 2): the far rocks all round, drawn about the hole being played.
+var _reef_far: ReefFar
+
+func _sync_reef_far() -> void:
+	var h := layout.hole(active)
+	if not layout.reef or h == null:
+		return
+	if _reef_far == null:
+		var first := layout.hole(0)
+		_reef_far = ReefFar.make(hash([layout.sources.get(0, ""), "far"]), first.min_floor_y() if first else h.min_floor_y())
+		add_child(_reef_far)
+	_reef_far.show_round(h.tee)
+
+
 func _sync_glimpse() -> void:
+	_sync_reef_far()
 	var h := layout.hole(active)
 	if not layout.forest or active < GLIMPSE_FROM or h == null:
 		if _glimpse:

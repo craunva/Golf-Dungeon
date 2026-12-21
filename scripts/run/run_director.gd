@@ -98,8 +98,12 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 				if chapter_def.random_holes < d.state.length:
 					d.chapter.village_from = chapter_def.random_holes   # the handcrafted half
 			elif chapter_def.scenery == "open":
-				# Chapter 2 before its reef is built: holes under the open sky.
+				# Holes under the open sky with nothing round them.
 				d.chapter.mound_groups = []
+			elif chapter_def.scenery == "reef":
+				# Chapter 2: every hole on its own floating rock (ReefPlan).
+				d.chapter.mound_groups = []
+				d.chapter.reef = true
 		if mound:
 			var g: Array = []
 			for k in MOUND_HOLES:

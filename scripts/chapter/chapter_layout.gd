@@ -101,6 +101,9 @@ var forest_last := -1
 ## things (ForestPlan `village`). -1 = forest all the way.
 var village_from := -1
 var forest_owned := {}
+## Wreck Reef (chapter 2, ChapterDef.scenery "reef"): every hole on its own
+## floating rock, a ReefPlan entry each, planned as the hole is placed.
+var reef := false
 ## The handcrafted holes' course backdrop (Course id, ChapterDef.course): when
 ## the arranged block is placed, a "course" scenery entry puts the course at
 ## the block's origin (its space is the arrangement's space).
@@ -547,6 +550,14 @@ func _plan_scenery(i: int) -> void:
 	if forest:
 		_plan_forest(i)
 		return
+	if reef:
+		# Its rock and wreck. No later hole or walk goes where the wreck hangs.
+		var e := ReefPlan.plan(self, i, hash([sources.get(i, ""), i, "reef"]))
+		scenery.append(e)
+		for c in e.wreck_cells:
+			near_extra[c] = true
+			blocked_extra[c] = true
+		return
 	for gi in mound_groups.size():
 		var g: Array = mound_groups[gi]
 		if g.is_empty() or int(g[-1]) != i:
@@ -784,6 +795,7 @@ func copy() -> ChapterLayout:
 	c.forest_last = forest_last
 	c.village_from = village_from
 	c.forest_owned = forest_owned.duplicate()
+	c.reef = reef
 	return c
 
 
@@ -803,7 +815,7 @@ func to_dict() -> Dictionary:
 			cd.ys = c.ys
 		cs.append(cd)
 	return {"theme": theme, "placements": ps, "connectors": cs, "scenery": MoundPlan.to_plain(scenery),
-			"forest": forest, "forest_level": forest_level}
+			"forest": forest, "forest_level": forest_level, "reef": reef}
 
 
 ## Rebuild from to_dict(), keeping holes this copy already had.
@@ -811,6 +823,7 @@ func merge_dict(d: Dictionary) -> void:
 	theme = String(d.get("theme", "dungeon"))
 	forest = bool(d.get("forest", false))
 	forest_level = int(d.get("forest_level", 0))
+	reef = bool(d.get("reef", false))
 	placements.clear()
 	for p in d.get("placements", []):
 		var o: Array = p.offset

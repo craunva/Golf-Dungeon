@@ -81,6 +81,8 @@ static func build(p: Dictionary) -> Dictionary:
 		# A chapter's course backdrop is a scene (Course), made by ChapterStage.
 		return {"kind": "course", "id": p.id, "holes": p.holes, "entry": p}
 	var b: MoundBuilder = ForestBuilder.new(int(p.seed)) if p.kind == "forest" else MoundBuilder.new(int(p.seed))
+	if p.kind == "reef":
+		b = ReefBuilder.new(int(p.seed))   # chapter 2's floating rocks and wrecks
 	b.plan = p
 	if p.get("sea", false):
 		b.wash = SEA_WASH
@@ -88,6 +90,8 @@ static func build(p: Dictionary) -> Dictionary:
 		b._mound()
 	elif p.kind == "forest":
 		(b as ForestBuilder).grow()   # The Longest Night's snowy forest
+	elif p.kind == "reef":
+		(b as ReefBuilder).grow()
 	else:
 		b._surface()
 	var out := b.commit()
