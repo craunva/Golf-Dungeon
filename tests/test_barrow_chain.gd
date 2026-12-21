@@ -9,7 +9,9 @@ extends SceneTree
 ## toward the end, and everything builds under the triangle cap.
 
 var failures := 0
-const SEEDS := [11, 4242]
+## Seed 2: hole 6 couldn't be placed before 2026-12-21 (mound 2's door
+## opened into the wall's third cell in a bay of the room).
+const SEEDS := [11, 4242, 2]
 
 
 func _initialize() -> void:

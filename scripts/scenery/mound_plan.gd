@@ -176,7 +176,11 @@ static func _plan_entry(layout: ChapterLayout, group: Array, room: Dictionary, s
 			var ok := true
 			for s in range(1, SHELL + 2):
 				var q: Vector2i = c + d * s
-				if room.has(q) or blocked.has(q):
+				# The cell past the passage must be outside the shell too: in
+				# a bay of the room the shell runs 3 cells thick, and a door
+				# opening into its third cell led nowhere (the run stopped at
+				# the hole after the barrow, 1 run seed in 12; 2026-12-21).
+				if room.has(q) or blocked.has(q) or (s > SHELL and shell.has(q)):
 					ok = false
 					break
 				if s <= SHELL:
@@ -472,7 +476,11 @@ static func _pick_door(layout: ChapterLayout, room: Dictionary, shell: Dictionar
 			var ok := true
 			for s in range(1, SHELL + 2):
 				var q: Vector2i = c + d * s
-				if room.has(q) or blocked.has(q):
+				# The cell past the passage must be outside the shell too: in
+				# a bay of the room the shell runs 3 cells thick, and a door
+				# opening into its third cell led nowhere (the run stopped at
+				# the hole after the barrow, 1 run seed in 12; 2026-12-21).
+				if room.has(q) or blocked.has(q) or (s > SHELL and shell.has(q)):
 					ok = false
 					break
 				if s <= SHELL:

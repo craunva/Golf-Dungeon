@@ -44,6 +44,8 @@ var chapter: ChapterLayout
 var return_scene := ""
 var _thread: Thread
 var _thread_index := -1
+## A hole whose background make gave nothing (no hole, or no place for it).
+var _failed := -1
 ## Generated scenery (ChapterLayout.scenery) is built on its own thread, one
 ## plan at a time, as soon as its holes are placed.
 var _scenery_thread: Thread
@@ -336,6 +338,8 @@ func _wait_thread() -> void:
 		var h := _take_thread()
 		if state and i >= 0 and i < state.holes.size() and state.holes[i] == null:
 			state.holes[i] = h
+			if h == null:
+				_failed = i   # never made again in the background (it would loop)
 
 
 func _process(delta: float) -> void:
@@ -343,10 +347,12 @@ func _process(delta: float) -> void:
 		_wait_thread()   # the prefetched hole is ready: keep it
 		# A barrow needs its whole group before the next walk: keep going
 		# in the background rather than at the walk (a 3 s wait, 2026-12-13).
-		if chapter and state and not busy:
-			var k := chapter.size()
-			if (_needed(state.index + 1) as Array).has(k):
-				_prefetch(k)
+		# Not only the holes the next walk needs: a chapter's later random
+		# holes take 1 to 4 s each and the walk to the finale's barrow needs
+		# four of them, more than a quick hole gives (2026-12-21), so the
+		# thread keeps making holes in order until the chapter has them all.
+		if chapter and state and not busy and chapter.size() != _failed:
+			_prefetch(chapter.size())
 	if chapter and not chapter.scenery.is_empty():
 		_pump_scenery()
 	if next_in >= 0.0:

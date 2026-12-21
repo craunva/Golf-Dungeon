@@ -838,9 +838,17 @@ func _props() -> void:
 	var spots := _wall_spots()
 	var list: Array = SETS.get(theme, SETS.warrior)
 	var used := {}
+	# Set pieces keep the same room for the floor and dome as clutter: a
+	# roots mound's six pieces (mushroom rings and fallen stones, ~15k) took
+	# the test mound to 59.75k of its 60k cap with clutter already stopped
+	# (2026-12-21). A piece that would not fit is left out, smaller ones
+	# after it may still go in.
+	var piece_room := tri_cap(rank) - CLUTTER_RESERVE
 	for piece in list:
 		if set_pieces >= MAX_SET_PIECES:
 			break
+		if tris + piece_tris(piece[0]) > piece_room:
+			continue
 		var half: Vector2 = piece[1]
 		for s in spots:
 			var c: Vector2i = s[0]
@@ -876,9 +884,53 @@ func _props() -> void:
 			var p := Vector3(c.x * 2.0, float(fh[c]), c.y * 2.0) + out * rng.randf_range(0.35, 0.6) + along * rng.randf_range(-0.75, 0.75)
 			if not _free_spot(p, 0.35):
 				continue
-			_clutter(kinds[rng.randi() % kinds.size()], p, out)
+			# Each item must fit too: a roots mound's bone piles are 2.5k
+			# apiece, so a last pair placed just under the line ran the test
+			# mound to 59.75k (2026-12-21).
+			var kind: String = kinds[rng.randi() % kinds.size()]
+			if tris + clutter_tris(kind) > TRI_CAP - CLUTTER_RESERVE:
+				continue
+			_clutter(kind, p, out)
 			pieces.append([p, 0.35])
 			clutter += 1
+
+
+static var _cost := {}
+static var _cost_lock := Mutex.new()
+
+
+## Triangles (main and glow) one set piece of `kind` adds, measured once on
+## a scratch builder. Mounds are built on worker threads, hence the lock.
+static func piece_tris(kind: String) -> int:
+	return _measured("piece:" + kind)
+
+
+## The most triangles one clutter item of `kind` adds (its size and parts
+## are random: the most of a few seeds).
+static func clutter_tris(kind: String) -> int:
+	return _measured("clutter:" + kind)
+
+
+static func _measured(key: String) -> int:
+	_cost_lock.lock()
+	var cost: int = _cost.get(key, -1)
+	_cost_lock.unlock()
+	if cost >= 0:
+		return cost
+	var clutter_kind := key.begins_with("clutter:")
+	var kind := key.get_slice(":", 1)
+	cost = 0
+	for sd in (4 if clutter_kind else 1):
+		var s := MoundBuilder.new(sd + 1)
+		if clutter_kind:
+			s._clutter(kind, Vector3.ZERO, Vector3.BACK)
+		else:
+			s._set_piece(kind, Vector3.ZERO, Vector3.RIGHT, Vector3.BACK)
+		cost = maxi(cost, s.tris + s.glow_tris)
+	_cost_lock.lock()
+	_cost[key] = cost
+	_cost_lock.unlock()
+	return cost
 
 
 func _set_piece(kind: String, p: Vector3, along: Vector3, out: Vector3) -> void:

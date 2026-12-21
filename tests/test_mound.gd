@@ -76,6 +76,10 @@ func _test_plan(layout: ChapterLayout) -> void:
 		elif shell.has(c):
 			no_wall = false
 	_check(through and no_wall, "the walk to hole 4 leaves through the door and crosses no wall")
+	var dc: Array = m.door.get("cells", [])
+	var past: Vector2i = dc[-1] + (dc[-1] - dc[0]).sign() if dc.size() > 1 else Vector2i.ZERO
+	_check(dc.size() == MoundPlan.SHELL and not shell.has(past) and not room.has(past),
+			"the door passage goes right through the wall (the cell past it is outside)")
 	var dome := _cellset(m.get("dome", []))
 	var dome_clear := not dome.is_empty()
 	for k in layout.size():

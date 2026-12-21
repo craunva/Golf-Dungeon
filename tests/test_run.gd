@@ -216,6 +216,20 @@ func _test_chapter() -> void:
 	_check(d.state.over and ChapterDef.is_unlocked(two, 1) and ChapterDef.is_cleared("t"),
 			"clearing the chapter is saved and unlocks the next")
 	RunDirector.stop(self)
+	await process_frame
+	# While hole 1 is played the director keeps making the chapter's later
+	# random holes in the background, not only the next walk's (2026-12-21:
+	# the walk to the finale's barrow waited on four holes of 1 to 4 s).
+	var c4 := ChapterDef.from_dict({"id": "t4", "title": "Test Ahead", "random_holes": 4, "difficulty": [1, 1], "holes": []})
+	d = RunDirector.begin(self, "normal", [{"id": 1, "name": "A"}], null, 5, 4, c4)
+	d.advance = func(_h): pass
+	await d.start()
+	var t0 := Time.get_ticks_msec()
+	while d.state.holes[3] == null and Time.get_ticks_msec() - t0 < 20000:
+		await process_frame
+	_check(d.state.index == 0 and d.state.holes[3] != null and d.chapter.size() == 4,
+			"during hole 1 the chapter's other random holes are all made in the background")
+	RunDirector.stop(self)
 	DirAccess.remove_absolute(ChapterDef.progress_path)
 	ChapterDef.progress_path = old_path
 	await process_frame
