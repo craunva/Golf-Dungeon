@@ -597,7 +597,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker":
 				# Cardboard cutout enemies: fixed where they stand, facing the
 				# way they were turned (the picture faces local +Z).
-				var c := Cutout.make(oi, o.type)
+				var c := Cutout.make(oi, o.type, String(theme.enemy_looks.get(o.type, "")))
 				c.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
 				root.add_child(c)
 				enemies[oi] = c

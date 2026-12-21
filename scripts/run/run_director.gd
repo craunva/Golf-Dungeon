@@ -326,9 +326,11 @@ func _start_thread(i: int) -> void:
 			h = placed.hole
 		HoleBuilder.bake_floor(h)   # its floor too, off the main thread (load hitch)
 		var kinds := []
+		var looks: Dictionary = HoleTheme.get_theme(h.theme).enemy_looks
 		for o in h.objects:
-			if HoleBuilder.ENEMY_TYPES.has(o.type) and not kinds.has(o.type):
-				kinds.append(o.type)
+			var wears := String(looks.get(o.type, o.type))   # the picture it will wear in this theme
+			if HoleBuilder.ENEMY_TYPES.has(o.type) and not kinds.has(wears):
+				kinds.append(wears)
 		Cutout.prepare(kinds)   # and its enemies' pictures
 		return placed if placed != null else h)
 

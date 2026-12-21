@@ -1869,27 +1869,44 @@ func _snow_lands(at: Vector3, radius: float) -> void:
 
 
 ## The troll bowler's boulder rolls down its lane and crumbles at the end.
+## Where the theme dresses him as the barrel-roller (chapter 2's reef) it is
+## a barrel on its side: the same size, speed and lane.
 func _roll_boulder(a: Vector3, b: Vector3) -> void:
 	var rock := MeshInstance3D.new()
-	rock.name = "Boulder"
-	var sm := SphereMesh.new()
-	sm.radius = 0.16
-	sm.height = 0.3
-	rock.mesh = sm
+	var theme := game.get("theme") as HoleTheme
+	var barrel := theme != null and String(theme.enemy_looks.get(CombatRules.BOWLER, "")) == "barrel_roller"
+	rock.name = "Barrel" if barrel else "Boulder"
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.5, 0.48, 0.46)
 	mat.roughness = 1.0
+	if barrel:
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.13
+		cm.bottom_radius = 0.13
+		cm.height = 0.3
+		cm.radial_segments = 10
+		cm.rings = 1
+		rock.mesh = cm
+		mat.albedo_color = Color(0.58, 0.4, 0.22)
+	else:
+		var sm := SphereMesh.new()
+		sm.radius = 0.16
+		sm.height = 0.3
+		rock.mesh = sm
+		mat.albedo_color = Color(0.5, 0.48, 0.46)
 	rock.material_override = mat
 	game.add_child(rock)
 	var lift := Vector3(0, 0.15, 0)
 	rock.global_position = a + lift
 	var dist := CombatRules._flat(a, b)
 	var axis := Vector3.UP.cross((b - a).normalized()).normalized()
+	# A barrel lies with its length across the lane.
+	var lie := Basis(Quaternion(Vector3.UP, axis)) if barrel and axis != Vector3.ZERO else Basis()
+	rock.global_basis = lie
 	var t := clampf(dist / 8.0, 0.25, 0.75)
 	var tw := rock.create_tween()
 	tw.tween_property(rock, "global_position", b + lift, t)
 	if axis != Vector3.ZERO:
-		tw.parallel().tween_method(func(ang: float): rock.global_basis = Basis(axis, ang), 0.0, dist / 0.16, t)
+		tw.parallel().tween_method(func(ang: float): rock.global_basis = Basis(axis, ang) * lie, 0.0, dist / 0.16, t)
 	tw.tween_property(rock, "scale", Vector3.ONE * 0.01, 0.2)
 	tw.tween_callback(rock.queue_free)
 

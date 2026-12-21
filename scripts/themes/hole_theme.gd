@@ -15,6 +15,9 @@ var texture_scale := 0.6
 ## Rails, posts, floor edges, pits and tee in Blender stonework (TileKit)
 ## instead of grey-box boxes. Looks only. Casey approved the look 2026-12-21.
 var tile_kit := false
+## Enemy kind -> the look its cutouts wear in this theme (Cutout.LOOK_BASE);
+## kinds not listed wear their own picture.
+var enemy_looks := {}
 ## For tools and tests: every theme in the old grey-box boxes, to compare.
 static var grey_box := false
 
@@ -198,6 +201,7 @@ static func _yule() -> HoleTheme:
 static func _reef() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "reef"
+	t.enemy_looks = {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller"}
 	t.palette.merge({
 		"felt": Color("#4F8C4A"),
 		"stone_light": Color("#7C7F8C"),

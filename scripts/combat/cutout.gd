@@ -41,6 +41,14 @@ const WIDTHS := {CombatRules.SHIELD: 0.95, CombatRules.BOWLER: 0.6}
 const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, CombatRules.SHIELD: 80, CombatRules.BOWLER: 160,
 		CombatRules.RUNE_STONE: 160, CombatRules.SNOWMAN: 160, CombatRules.NUTCRACKER: 176, CombatRules.DOOR_SLAMMER: 176}
 ## How long after the touch the collision goes, so the ball still bounces off.
+## Looks: another picture for a kind, for a chapter whose enemies are the
+## same enemies in other clothes (chapter 2's reef, 2026-12-21: the shield
+## wall as ghost oarsmen at a ship's side, the caster as a raven on a broken
+## yard, the troll bowler as a drowned deckhand with a barrel). A look keeps
+## its kind's rules, picture size and foot, and stands within a few cm of
+## its height (the planner goes by the kind); its board is cut to its own
+## picture. A theme names its looks in `HoleTheme.enemy_looks`.
+const LOOK_BASE := {"oarsmen": CombatRules.SHIELD, "raven": CombatRules.CASTER, "barrel_roller": CombatRules.BOWLER}
 const SOLID_AFTER_HIT := 0.08
 const TIP_TIME := 0.35
 const CRUMBLE_TIME := 0.35
@@ -50,6 +58,8 @@ static var _textures := {}   # kind -> [front, back]
 ## The enemy's id in the rules: its index in the hole's objects.
 var enemy_id := 0
 var kind := CombatRules.SLIME
+## The picture it wears: its kind, or one of LOOK_BASE's looks for that kind.
+var look := CombatRules.SLIME
 var knocked := false
 
 var _pivot: Node3D
@@ -57,10 +67,17 @@ var _tipper: Node3D    # rotates about the stand's foot when knocked
 var _tween: Tween
 
 
-static func make(id: int, enemy_kind: String) -> Cutout:
+## The kind a picture key stands for: itself, or a look's kind.
+static func base_of(key: String) -> String:
+	return String(LOOK_BASE.get(key, key))
+
+
+## `enemy_look`: a look of that kind (LOOK_BASE), else it wears its kind's picture.
+static func make(id: int, enemy_kind: String, enemy_look := "") -> Cutout:
 	var c := Cutout.new()
 	c.enemy_id = id
 	c.kind = enemy_kind
+	c.look = enemy_look if String(LOOK_BASE.get(enemy_look, "")) == enemy_kind else enemy_kind
 	c.name = "Enemy_%d_%s" % [id, enemy_kind]
 	# Set here, not in _ready, so a caller can strip collision (the workshop
 	# model) before it enters the tree.
@@ -69,19 +86,20 @@ static func make(id: int, enemy_kind: String) -> Cutout:
 	c.physics_material_override = BallPhysics.wall_material()
 	var cs := CollisionShape3D.new()
 	cs.name = "Board"
-	cs.shape = board_shape(enemy_kind)
+	cs.shape = board_shape(c.look)
 	c.add_child(cs)
 	return c
 
 
 static func body_width(enemy_kind: String) -> float:
-	return float(BODY_WIDTH.get(enemy_kind, 0.44))
+	return float(BODY_WIDTH.get(base_of(enemy_kind), 0.44))
 
 
 ## Picture size in metres (width, height) for a kind.
 static func picture_size(enemy_kind: String) -> Vector2:
-	var wide := float(WIDTHS.get(enemy_kind, WIDTH))
-	return Vector2(wide, wide * float(GRID_HEIGHT.get(enemy_kind, 128)) / 128.0)
+	var base := base_of(enemy_kind)
+	var wide := float(WIDTHS.get(base, WIDTH))
+	return Vector2(wide, wide * float(GRID_HEIGHT.get(base, 128)) / 128.0)
 
 
 ## How tall the cutout stands (m): the top of its painted silhouette.
@@ -174,7 +192,7 @@ func _ready() -> void:
 	area.collision_mask = 2 if collision_layer != 0 else 0   # the ball (not on a stripped model)
 	area.monitorable = false
 	var acs := CollisionShape3D.new()
-	acs.shape = board_shape(kind, TOUCH_GROW)
+	acs.shape = board_shape(look, TOUCH_GROW)
 	area.add_child(acs)
 	area.body_entered.connect(_on_body)
 	add_child(area)
@@ -217,9 +235,9 @@ static func _wood_material() -> StandardMaterial3D:
 
 
 func _build_visual() -> void:
-	var tex: Array = textures(kind)
+	var tex: Array = textures(look)
 	var front: ImageTexture = tex[0]
-	var size := picture_size(kind)
+	var size := picture_size(look)
 	var lift := LIFT
 	for side in 2:
 		var q := MeshInstance3D.new()
@@ -227,7 +245,7 @@ func _build_visual() -> void:
 		var mesh := QuadMesh.new()
 		mesh.size = size
 		q.mesh = mesh
-		q.material_override = _picture_material(kind, side, tex[side])
+		q.material_override = _picture_material(look, side, tex[side])
 		q.position = Vector3(0, lift + size.y / 2, -0.004 if side == 1 else 0.004)
 		if side == 1:
 			q.rotation.y = PI
@@ -437,7 +455,7 @@ static func prepare(kinds: Array) -> void:
 static func paint_images(enemy_kind: String) -> Array:
 	var shapes := _shapes(enemy_kind)
 	var w := 128 * PAINT_SCALE
-	var h := int(GRID_HEIGHT.get(enemy_kind, 128)) * PAINT_SCALE
+	var h := int(GRID_HEIGHT.get(base_of(enemy_kind), 128)) * PAINT_SCALE
 	var front := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	front.fill(Color(0, 0, 0, 0))
 	# The cut-out margin, the dark outline, then the paint.
@@ -681,6 +699,116 @@ static func _shapes(enemy_kind: String) -> Array:
 			{"t": "ellipse", "c": Vector2(36, 104), "r": Vector2(26, 28), "col": Color(0.55, 0.36, 0.2), "body": true},
 			{"t": "ellipse", "c": Vector2(36, 104), "r": Vector2(19, 21), "col": Color(0.62, 0.62, 0.66)},
 			{"t": "ellipse", "c": Vector2(36, 104), "r": Vector2(6, 6), "col": Color(0.9, 0.72, 0.3)},
+		]
+	if enemy_kind == "oarsmen":
+		# Ghost oarsmen (the reef's shield wall): a length of a longship's
+		# side with three sea-faded shields hung on it, three pale drowned
+		# rowers in iron caps looking over the gunwale, their oars shipped.
+		var wood := Color(0.36, 0.24, 0.15)
+		var ghost := Color(0.76, 0.92, 0.9)
+		var iron := Color(0.5, 0.53, 0.6)
+		var oar := Color(0.72, 0.6, 0.42)
+		var faded := [Color(0.24, 0.5, 0.52), Color(0.84, 0.8, 0.68), Color(0.62, 0.3, 0.2)]
+		var out := []
+		for i in 3:
+			var x := 24.0 + i * 40.0
+			out.append({"t": "trap", "y0": 24.0, "y1": 44.0, "cx": x, "w0": 11.0, "w1": 17.0, "col": ghost.darkened(0.16), "body": true})
+			out.append({"t": "ellipse", "c": Vector2(x, 20), "r": Vector2(12, 14), "col": ghost, "body": true})
+			out.append({"t": "ellipse", "c": Vector2(x, 10), "r": Vector2(13, 8), "col": iron, "body": true})
+			out.append({"t": "rect", "a": Vector2(x - 13, 10), "b": Vector2(x + 13, 14), "col": iron.darkened(0.25)})
+			out.append({"t": "rect", "a": Vector2(x - 2, 12), "b": Vector2(x + 2, 22), "col": iron.darkened(0.25)})
+			out.append({"t": "ellipse", "c": Vector2(x - 6, 21), "r": Vector2(3, 4), "col": dark})
+			out.append({"t": "ellipse", "c": Vector2(x + 6, 21), "r": Vector2(3, 4), "col": dark})
+			out.append({"t": "ellipse", "c": Vector2(x, 30), "r": Vector2(3, 2), "col": dark})
+		out.append({"t": "rect", "a": Vector2(4, 44), "b": Vector2(124, 80), "col": wood, "body": true})
+		out.append({"t": "rect", "a": Vector2(2, 40), "b": Vector2(126, 47), "col": wood.lightened(0.16), "body": true})
+		out.append({"t": "rect", "a": Vector2(4, 62), "b": Vector2(124, 64), "col": wood.darkened(0.3)})
+		for i in 3:
+			var x := 24.0 + i * 40.0
+			var col: Color = faded[i]
+			out.append({"t": "ellipse", "c": Vector2(x - 3, 60), "r": Vector2(16, 18), "col": col, "body": true})
+			out.append({"t": "ellipse", "c": Vector2(x - 3, 60), "r": Vector2(11, 13), "col": col.lightened(0.12)})
+			out.append({"t": "ellipse", "c": Vector2(x - 3, 60), "r": Vector2(4.5, 4.5), "col": iron.lightened(0.2)})
+			out.append({"t": "line", "a": Vector2(x + 14, 36), "b": Vector2(x + 18, 70), "w": 3.5, "col": oar, "body": true})
+			out.append({"t": "line", "a": Vector2(x + 17.5, 64), "b": Vector2(x + 18.5, 76), "w": 8.0, "col": oar.lightened(0.08), "body": true})
+		return out
+	if enemy_kind == "raven":
+		# A raven (the reef's caster) on a broken yard lashed to a post, a
+		# rag of sail hanging from it, one wing lifted as it calls.
+		var black := Color(0.13, 0.14, 0.21)
+		var sheen := Color(0.25, 0.29, 0.42)
+		var wood := Color(0.4, 0.27, 0.16)
+		var gold := Color(0.95, 0.8, 0.35)
+		var beak := Color(0.32, 0.32, 0.37)
+		return [
+			{"t": "rect", "a": Vector2(56, 112), "b": Vector2(66, 172), "col": wood, "body": true},
+			{"t": "rect", "a": Vector2(36, 164), "b": Vector2(86, 172), "col": wood.darkened(0.2), "body": true},
+			{"t": "rect", "a": Vector2(84, 116), "b": Vector2(96, 142), "col": Color(0.6, 0.17, 0.15), "body": true},
+			{"t": "rect", "a": Vector2(84, 134), "b": Vector2(90, 148), "col": Color(0.6, 0.17, 0.15), "body": true},
+			{"t": "rect", "a": Vector2(26, 108), "b": Vector2(100, 117), "col": wood.lightened(0.12), "body": true},
+			{"t": "line", "a": Vector2(54, 110), "b": Vector2(68, 120), "w": 2.5, "col": Color(0.8, 0.74, 0.58)},
+			{"t": "line", "a": Vector2(68, 110), "b": Vector2(54, 120), "w": 2.5, "col": Color(0.8, 0.74, 0.58)},
+			{"t": "line", "a": Vector2(50, 98), "b": Vector2(38, 132), "w": 12.0, "col": black.darkened(0.2), "body": true},
+			{"t": "line", "a": Vector2(46, 72), "b": Vector2(26, 46), "w": 24.0, "col": black, "body": true},
+			{"t": "line", "a": Vector2(22, 44), "b": Vector2(5, 32), "w": 7.0, "col": black, "body": true},
+			{"t": "line", "a": Vector2(22, 40), "b": Vector2(9, 18), "w": 7.0, "col": black, "body": true},
+			{"t": "line", "a": Vector2(26, 38), "b": Vector2(21, 10), "w": 7.0, "col": black, "body": true},
+			{"t": "line", "a": Vector2(32, 38), "b": Vector2(34, 12), "w": 7.0, "col": black, "body": true},
+			{"t": "line", "a": Vector2(40, 42), "b": Vector2(46, 20), "w": 7.0, "col": black, "body": true},
+			{"t": "line", "a": Vector2(44, 68), "b": Vector2(27, 46), "w": 9.0, "col": sheen},
+			{"t": "line", "a": Vector2(24, 40), "b": Vector2(12, 22), "w": 2.0, "col": sheen},
+			{"t": "line", "a": Vector2(28, 38), "b": Vector2(23, 15), "w": 2.0, "col": sheen},
+			{"t": "line", "a": Vector2(33, 38), "b": Vector2(35, 17), "w": 2.0, "col": sheen},
+			{"t": "ellipse", "c": Vector2(60, 76), "r": Vector2(25, 33), "col": black, "body": true},
+			{"t": "ellipse", "c": Vector2(73, 38), "r": Vector2(17, 16), "col": black, "body": true},
+			{"t": "line", "a": Vector2(86, 38), "b": Vector2(106, 45), "w": 8.0, "col": beak, "body": true},
+			{"t": "line", "a": Vector2(104, 45), "b": Vector2(110, 50), "w": 4.0, "col": beak, "body": true},
+			{"t": "line", "a": Vector2(88, 41), "b": Vector2(104, 46), "w": 1.5, "col": dark},
+			{"t": "ellipse", "c": Vector2(68, 80), "r": Vector2(13, 24), "col": sheen},
+			{"t": "ellipse", "c": Vector2(72, 84), "r": Vector2(11, 22), "col": black},
+			{"t": "ellipse", "c": Vector2(66, 30), "r": Vector2(7, 4), "col": sheen},
+			{"t": "ellipse", "c": Vector2(78, 34), "r": Vector2(4.5, 4.5), "col": gold},
+			{"t": "ellipse", "c": Vector2(79, 34), "r": Vector2(2, 2), "col": dark},
+			{"t": "line", "a": Vector2(54, 104), "b": Vector2(54, 110), "w": 3.0, "col": gold.darkened(0.3)},
+			{"t": "line", "a": Vector2(66, 104), "b": Vector2(66, 110), "w": 3.0, "col": gold.darkened(0.3)},
+		]
+	if enemy_kind == "barrel_roller":
+		# A drowned deckhand (the reef's troll bowler): sea-grey skin, a
+		# kelp beard and a leather cap, a barrel held across his chest.
+		var skin := Color(0.5, 0.64, 0.6)
+		var tunic := Color(0.27, 0.36, 0.5)
+		var cask := Color(0.58, 0.4, 0.22)
+		var hoop := Color(0.3, 0.31, 0.36)
+		var kelp := Color(0.22, 0.4, 0.3)
+		return [
+			{"t": "rect", "a": Vector2(34, 120), "b": Vector2(54, 160), "col": Color(0.24, 0.25, 0.32), "body": true},
+			{"t": "rect", "a": Vector2(74, 120), "b": Vector2(94, 160), "col": Color(0.24, 0.25, 0.32), "body": true},
+			{"t": "rect", "a": Vector2(30, 152), "b": Vector2(56, 160), "col": Color(0.3, 0.2, 0.14), "body": true},
+			{"t": "rect", "a": Vector2(72, 152), "b": Vector2(98, 160), "col": Color(0.3, 0.2, 0.14), "body": true},
+			{"t": "ellipse", "c": Vector2(64, 92), "r": Vector2(44, 40), "col": tunic, "body": true},
+			{"t": "rect", "a": Vector2(32, 114), "b": Vector2(96, 126), "col": Color(0.4, 0.28, 0.18), "body": true},
+			{"t": "ellipse", "c": Vector2(64, 42), "r": Vector2(25, 25), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 24), "r": Vector2(22, 13), "col": Color(0.5, 0.26, 0.18), "body": true},
+			{"t": "rect", "a": Vector2(42, 25), "b": Vector2(86, 30), "col": Color(0.36, 0.18, 0.12)},
+			{"t": "ellipse", "c": Vector2(54, 40), "r": Vector2(5.5, 4.5), "col": Color(1, 0.9, 0.4)},
+			{"t": "ellipse", "c": Vector2(74, 40), "r": Vector2(5.5, 4.5), "col": Color(1, 0.9, 0.4)},
+			{"t": "ellipse", "c": Vector2(54, 40), "r": Vector2(1.8, 1.8), "col": dark},
+			{"t": "ellipse", "c": Vector2(74, 40), "r": Vector2(1.8, 1.8), "col": dark},
+			{"t": "ellipse", "c": Vector2(64, 48), "r": Vector2(5, 4), "col": skin.darkened(0.15)},
+			{"t": "ellipse", "c": Vector2(64, 58), "r": Vector2(17, 9), "col": kelp},
+			{"t": "rect", "a": Vector2(57, 55), "b": Vector2(71, 58), "col": dark},
+			{"t": "ellipse", "c": Vector2(64, 100), "r": Vector2(37, 24), "col": cask, "body": true},
+			{"t": "line", "a": Vector2(30, 94), "b": Vector2(98, 94), "w": 1.5, "col": cask.darkened(0.25)},
+			{"t": "line", "a": Vector2(30, 106), "b": Vector2(98, 106), "w": 1.5, "col": cask.darkened(0.25)},
+			{"t": "line", "a": Vector2(42, 82), "b": Vector2(42, 118), "w": 4.5, "col": hoop},
+			{"t": "line", "a": Vector2(86, 82), "b": Vector2(86, 118), "w": 4.5, "col": hoop},
+			{"t": "ellipse", "c": Vector2(56, 90), "r": Vector2(9, 4), "col": cask.lightened(0.18)},
+			{"t": "line", "a": Vector2(52, 60), "b": Vector2(49, 76), "w": 6.0, "col": kelp},
+			{"t": "line", "a": Vector2(60, 62), "b": Vector2(60, 82), "w": 6.0, "col": kelp.lightened(0.12)},
+			{"t": "line", "a": Vector2(68, 62), "b": Vector2(70, 78), "w": 6.0, "col": kelp},
+			{"t": "line", "a": Vector2(76, 60), "b": Vector2(80, 72), "w": 5.0, "col": kelp.lightened(0.12)},
+			{"t": "ellipse", "c": Vector2(27, 100), "r": Vector2(10, 9), "col": skin.lightened(0.05), "body": true},
+			{"t": "ellipse", "c": Vector2(101, 100), "r": Vector2(10, 9), "col": skin.lightened(0.05), "body": true},
 		]
 	if enemy_kind == CombatRules.SHIELD:
 		# Three round shields locked together on a plank, helmets peeking over.

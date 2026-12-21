@@ -8,7 +8,9 @@ extends SceneTree
 ## night "reef" theme; the chapter file and its run with no barrows; the
 ## reef scenery (ReefPlan, ReefBuilder, ReefFar): a floating rock a hole
 ## with no shoulder where a ball can roll off, wrecks clear of greens and
-## walks, gangways still laid, far rocks never level with the holes.
+## walks, gangways still laid, far rocks never level with the holes; the
+## reef's enemy looks (ghost oarsmen, raven, barrel-roller): other pictures
+## on the same kinds, sizes and rules.
 
 var failures := 0
 
@@ -24,6 +26,7 @@ func _run() -> void:
 	_test_theme()
 	_test_chapter()
 	_test_reef()
+	_test_looks()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -336,3 +339,52 @@ func _test_reef() -> void:
 	_check(seen > 100 and level_wrong == 0, "none of %d far rocks is level with the holes or their rocks" % seen)
 	_check(same, "and they stand where they stood: the same sky for the same run")
 	root.free()
+
+
+func _test_looks() -> void:
+	print("The reef's enemies")
+	var reef := HoleTheme.get_theme("reef")
+	_check(reef.enemy_looks == {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller"}
+			and HoleTheme.get_theme("dungeon").enemy_looks.is_empty(),
+			"on the reef the shield wall, caster and troll bowler wear other pictures; the barrow's wear their own")
+	for kind: String in reef.enemy_looks:
+		var look := String(reef.enemy_looks[kind])
+		var own: Image = Cutout.paint_images(kind)[0]
+		var img: Image = Cutout.paint_images(look)[0]
+		var differ := 0
+		var foot := 0
+		for y in range(0, img.get_height(), 4):
+			for x in range(0, img.get_width(), 4):
+				differ += 1 if not img.get_pixel(x, y).is_equal_approx(own.get_pixel(x, y)) else 0
+		for x in img.get_width():
+			foot += 1 if img.get_pixel(x, img.get_height() - 4).a > 0.9 else 0
+		_check(Cutout.base_of(look) == kind and img.get_size() == own.get_size() and differ > 400
+				and img.get_pixel(0, 0).a < 0.1 and foot > img.get_width() / 8,
+				"%s: its own picture on the %s's board size, painted down to its foot" % [look, kind])
+		_check(Cutout.picture_size(look) == Cutout.picture_size(kind) and Cutout.body_width(look) == Cutout.body_width(kind)
+				and absf(Cutout.height_of(look) - Cutout.height_of(kind)) < 0.05,
+				"%s stands %.2f m, within 5 cm of the %s the planner goes by (%.2f m)" % [look, Cutout.height_of(look), kind, Cutout.height_of(kind)])
+	var made: Dictionary = _lane_hole(3)
+	var h: HoleData = made.h
+	h.objects.append({"type": CombatRules.SHIELD, "x": 0, "y": 0, "z": -2, "r": 0, "params": {}})
+	h.objects.append({"type": CombatRules.SLIME, "x": 0, "y": 0, "z": -3, "r": 0, "params": {}})
+	var holder := Node3D.new()
+	root.add_child(holder)
+	h.theme = "reef"
+	var built := HoleBuilder.build(h, holder)
+	var wall: Cutout = built.enemies[0]
+	var slime: Cutout = built.enemies[1]
+	var top := 0.0
+	for p in (wall.get_node("Board") as CollisionShape3D).shape.points:
+		top = maxf(top, p.y)
+	_check(wall.kind == CombatRules.SHIELD and wall.look == "oarsmen" and is_equal_approx(top, Cutout.height_of("oarsmen")),
+			"a shield wall built on a reef hole is still a shield wall, in the oarsmen's picture and outline")
+	_check(slime.look == CombatRules.SLIME, "a kind the reef has no look for wears its own")
+	holder.free()
+	holder = Node3D.new()
+	root.add_child(holder)
+	h.theme = "dungeon"
+	var plain: Cutout = HoleBuilder.build(h, holder).enemies[0]
+	_check(plain.look == CombatRules.SHIELD, "the same hole in the barrow's theme has the plain shield wall")
+	_check(Cutout.make(0, CombatRules.SLIME, "raven").look == CombatRules.SLIME, "a look is only worn by its own kind")
+	holder.free()
