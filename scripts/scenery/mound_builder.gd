@@ -94,6 +94,8 @@ static func build(p: Dictionary) -> Dictionary:
 	if p.kind == "forest":
 		out.boards = (b as ForestBuilder).boards
 		out.lid = (b as ForestBuilder).lid
+		out.lid_own = (b as ForestBuilder).lid_own
+		out.own_hole = int(p.index)
 		out.next_hole = int(p.index) + 1
 	out.boxes = b.boxes
 	out.kind = p.kind
@@ -151,12 +153,14 @@ static func make_node(built: Dictionary) -> Node3D:
 		var board := YuleAnimals.board(String(bd.kind))
 		board.transform = bd.xf
 		root.add_child(board)
-	if not (built.get("lid", {}) as Dictionary).is_empty():
+	for pair in [["lid", "Lid", "next_hole"], ["lid_own", "LidOwn", "own_hole"]]:
+		if (built.get(pair[0], {}) as Dictionary).is_empty():
+			continue
 		var lid := MeshInstance3D.new()
-		lid.name = "Lid"
-		lid.mesh = PaletteMesher.make_mesh(built.lid)
+		lid.name = pair[1]
+		lid.mesh = PaletteMesher.make_mesh(built[pair[0]])
 		lid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		lid.set_meta("hole", int(built.next_hole))
+		lid.set_meta("hole", int(built[pair[2]]))
 		root.add_child(lid)
 	if built.kind == "mound":
 		# Two real lights: over the hole being played and over the next one.

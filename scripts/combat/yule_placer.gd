@@ -150,7 +150,7 @@ static func _open_points(h: HoleData, planner: HolePlanner, taken: Array, keep :
 				var p := Vector2(c) * TileCatalog.CELL + Vector2(i, j) * 0.5
 				if p.distance_to(cup) < 1.8 or p.distance_to(tee) < 2.2 or planner.clearance(p) < 0.28:
 					continue
-				if planner.is_ramp_at(p) or absf(planner.floor_y(p) - int(t.y) * TileCatalog.STEP) > 0.01:
+				if planner.is_ramp_at(p) or not CombatRules.level_floor(planner, p, int(t.y) * TileCatalog.STEP):
 					continue
 				var ok := true
 				for q: Vector2 in taken:

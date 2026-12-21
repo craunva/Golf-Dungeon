@@ -25,6 +25,7 @@ func _run() -> void:
 	_test_items()
 	_test_hole_objects()
 	_test_generator()
+	_test_level_spots()
 	_test_pictures()
 	await _test_board_height()
 	await _test_live()
@@ -310,6 +311,47 @@ func _test_live() -> void:
 	await process_frame
 	CombatReferee.enemy_phase_time = old[0]
 	CombatReferee.settle_time = old[1]
+
+
+## Enemies stand on level floor only: one saved over a dip or a bowl hovered
+## at the tile's height and the ball rolled under it (Casey, 2026-12-20).
+func _test_level_spots() -> void:
+	print("Enemies keep off dips, bowls and mounds")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for shape in ["room_dip", "room_mound", "bowl"]:
+		var h := HoleData.new()
+		h.add_tile("tee", 0, 0, 0)
+		for z in range(-1, -4, -1):
+			for x in range(-1, 2):
+				h.add_tile(shape if Vector2i(x, z) == Vector2i(0, -2) else ("room_cup" if Vector2i(x, z) == Vector2i(1, -3) else "plaza"), x, 0, z)
+		h.refresh()
+		var planner := HolePlanner.new(h)
+		var lay := HoleLayout.new(h)
+		var mid := Vector2(0, -2) * TileCatalog.CELL
+		var s := CombatRules._spot_in_cell(planner, Vector3(mid.x, planner.floor_y(mid), mid.y), rng)
+		var flat := s != Vector3.INF and absf(lay.floor_at(Vector2(s.x, s.z)) - s.y) < 0.012 and is_zero_approx(s.y) and Vector2(s.x, s.z).distance_to(mid) > 0.7
+		if shape == "bowl":
+			_check(s == Vector3.INF or flat, "nothing stands in a bowl")
+		else:
+			_check(flat, "in a room with a %s in the middle it stands in a corner, on level floor" % ("dip" if shape == "room_dip" else "mound"))
+		var on_floor := true
+		var n := 0
+		for seed in 12:
+			for e in CombatRules.place_enemies(h, seed, [CombatRules.SLIME, CombatRules.SLIME, CombatRules.SLIME], planner):
+				n += 1
+				on_floor = on_floor and CombatRules.level_floor(planner, Vector2(e.pos.x, e.pos.z), CombatRules.enemy_object(e).y * TileCatalog.STEP)
+		_check(n > 0 and on_floor, "every enemy placed on that hole stands on the floor it is saved at (%d placed)" % n)
+	var lane := HoleData.new()
+	lane.add_tile("tee", 0, 0, 0)
+	lane.add_tile("straight", 0, 0, -1)
+	lane.add_tile("dip", 0, 0, -2)
+	lane.add_tile("straight", 0, 0, -3)
+	lane.add_tile("cup", 0, 0, -4)
+	lane.refresh()
+	var lp := HolePlanner.new(lane)
+	var dip := Vector2(0, -2) * TileCatalog.CELL
+	_check(CombatRules._spot_in_cell(lp, Vector3(dip.x, lp.floor_y(dip), dip.y), rng) == Vector3.INF, "and none beside a dip in a lane, where there is no level floor")
 
 
 ## A lane crossing a cell edge of an open room runs its full length: a floor

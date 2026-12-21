@@ -281,6 +281,26 @@ func _test_forest_plan() -> ChapterLayout:
 	for c in ridge:
 		kept = kept and lay.blocked_extra.has(c)
 	_check(kept, "later holes keep off the ground and later walks off the ridge")
+	# Snow lies under the corner a curved or diagonal tile leaves bare (Casey,
+	# 2026-12-20: "curved corner pieces seem to leave a gap in the floor of the scenery").
+	for kind in ["curve", "diagonal"]:
+		var bent := HoleData.new()
+		bent.add_tile("tee", 0, 0, 0)
+		bent.add_tile("straight", 0, 0, -1)
+		bent.add_tile(kind, 0, 0, -2)
+		bent.add_tile("cup", 1, 0, -2, 90)
+		bent.refresh()
+		var two := ChapterLayout.new()
+		two.theme = "yule"
+		two.forest = true
+		two.forest_last = 1
+		var placed := two.place_next(bent) != null and two.place_next(holes[0]) != null
+		var want_fill: Array = []
+		if placed:
+			for t in two.hole(0).tiles:
+				if String(t.t) == kind:
+					want_fill.append(Vector2i(t.x, t.z))
+		_check(placed and two.scenery[0].fill == want_fill and want_fill.size() == 1, "snow is laid under the bare corner of a %s tile, and under no whole tile" % kind)
 	# Co-op: the guest gets the plan as plain values and must see the same forest.
 	var json := JSON.stringify(lay.to_dict())
 	var guest := ChapterLayout.from_dict(JSON.parse_string(json))
@@ -374,6 +394,9 @@ func _test_stage(lay: ChapterLayout) -> void:
 	st.drop_behind()
 	await process_frame
 	_check(casts.call(1) > 0 and casts.call(2) == 0 and not st.built.has(0), "on hole 2 its shadows come back")
+	var own0 := st.scenery_nodes["forest0"].get_node_or_null("LidOwn") as Node3D
+	var own1 := st.scenery_nodes["forest1"].get_node_or_null("LidOwn") as Node3D
+	_check(own0 != null and own0.visible and own1 != null and not own1.visible, "and snow lies where hole 1 stood, not a pit in its shape")
 	_check(st.scenery_nodes.has("forest0") and st.scenery_nodes.has("forest2"), "the ground the path came over stays")
 	st.show_hole(6)
 	st.drop_behind()
@@ -404,6 +427,19 @@ func _test_stage(lay: ChapterLayout) -> void:
 			kept += 1 if beside and not by_hole else 0
 			gone += 0 if beside or by_hole else 1
 		await process_frame
+	var far_wrong := 0
+	var far_seen := 0
+	for e in lay.scenery:
+		if int(e.index) >= 8:
+			continue
+		var full: bool = st.scenery_nodes.has(e.id)
+		var far_node := st.far_nodes.get(e.id) as MeshInstance3D
+		var far_shown: bool = far_node != null and far_node.visible
+		far_seen += 1 if far_shown else 0
+		far_wrong += 0 if far_shown == (not full and ForestPlan.near(e, lay.placements[8].cells, ChapterStage.FOREST_FAR)) else 1
+		if far_shown and far_node.mesh.get_faces().size() / 3 > 2 * (ForestPlan.cells_of(e).size() + (e.hole_cells as Array).size()):
+			far_wrong += 1
+	_check(far_wrong == 0 and far_seen > 0, "where a forest was taken away flat snow stays, so no pit shows behind the golfers (%d on hole 9)" % far_seen)
 	_check(wrong == 0 and gone > 0, "earlier holes' snow stands while it is within %d cells of the green being played (%d times in this run), and is dropped when far (%d times)" % [ChapterStage.FOREST_KEEP, kept, gone])
 	root.free()
 	await process_frame

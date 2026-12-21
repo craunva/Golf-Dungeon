@@ -120,6 +120,13 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 		var open := false
 		for o: Vector2 in [Vector2(-0.9, -0.9), Vector2(0.9, -0.9), Vector2(0.9, 0.9), Vector2(-0.9, 0.9)]:
 			open = open or is_nan(lay.floor_at(Vector2(c) * TileCatalog.CELL + o))
+		# A curved or diagonal tile's floor ends at its bank, which floor_at
+		# does not know (Casey, 2026-12-20: curved corners "leave a gap in the
+		# floor of the scenery").
+		var ti := lay.tile_at_point(Vector2(c) * TileCatalog.CELL)
+		if ti >= 0:
+			var def := TileCatalog.get_def(String(h.tiles[ti].t))
+			open = open or String(def.get("curve", "")) != "" or def.has("cut")
 		if open and MoundPlan.lowest_in_cell(lay, c) >= ground_y:
 			fill.append(c)
 	return {

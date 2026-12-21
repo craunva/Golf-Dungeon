@@ -1149,8 +1149,13 @@ static func enemy_object(e: Dictionary) -> Dictionary:
 ## lane it stands half a metre towards one rail, so the other side stays an
 ## open line past it; in an open room it may stand in the middle. Never on or
 ## next to a ramp (a ball bouncing off it would roll all the way back down).
+## Only on level floor at the tile's own height: an enemy is saved at a whole
+## height step, so over a dip or a bowl it hovered and the ball rolled under
+## it (Casey, 2026-12-20: snowmen "hovering above little dips"). A room with
+## a dip or a mound in the middle has it stand in a corner instead.
 static func _spot_in_cell(planner: HolePlanner, c: Vector3, rng: RandomNumberGenerator) -> Vector3:
 	var c2 := Vector2(c.x, c.z)
+	var level := roundf(c.y / TileCatalog.STEP) * TileCatalog.STEP
 	var dirs := [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]
 	for d in dirs:
 		if planner.is_ramp_at(c2) or planner.is_ramp_at(c2 + d * TileCatalog.CELL):
@@ -1161,11 +1166,27 @@ static func _spot_in_cell(planner: HolePlanner, c: Vector3, rng: RandomNumberGen
 		var beyond: Vector2 = c2 + d * 0.9
 		if planner.clearance(beyond) > 0.25:
 			continue   # no rail that way: this is along the lane
-		if planner.clearance(p) < 0.32 or absf(planner.floor_y(p) - c.y) > 0.01:
+		if planner.clearance(p) < 0.32 or not level_floor(planner, p, level):
 			continue
-		sides.append(Vector3(p.x, c.y, p.y))
+		sides.append(Vector3(p.x, level, p.y))
 	if not sides.is_empty():
 		return sides[rng.randi_range(0, sides.size() - 1)]
-	if planner.clearance(c2) >= 0.6:
-		return c   # open floor all round
+	if planner.clearance(c2) >= 0.6:   # open floor all round
+		if level_floor(planner, c2, level):
+			return Vector3(c.x, level, c.z)
+		var corners: Array[Vector3] = []
+		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			var p: Vector2 = c2 + d * 0.7
+			if planner.clearance(p) >= 0.32 and level_floor(planner, p, level):
+				corners.append(Vector3(p.x, level, p.y))
+		if not corners.is_empty():
+			return corners[rng.randi_range(0, corners.size() - 1)]
 	return Vector3.INF
+
+
+## Is the floor at `p` and a foot's width round it level at height `level`?
+static func level_floor(planner: HolePlanner, p: Vector2, level: float) -> bool:
+	for o in [Vector2.ZERO, Vector2(0.18, 0), Vector2(-0.18, 0), Vector2(0, 0.18), Vector2(0, -0.18)]:
+		if not (absf(planner.floor_y(p + o) - level) <= 0.012):   # NAN (no floor) fails too
+			return false
+	return true

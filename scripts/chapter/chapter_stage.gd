@@ -126,19 +126,45 @@ const FOREST_KEEP := 8
 var _near_cache := {}
 
 
-func _forest_near(e: Dictionary, i: int) -> bool:
-	var key := "%s:%d" % [e.id, i]
+func _forest_near(e: Dictionary, i: int, reach := FOREST_KEEP) -> bool:
+	var key := "%s:%d:%d" % [e.id, i, reach]
 	if not _near_cache.has(key):
 		var cells: Array = layout.placements[i].get("cells", []) if i < layout.placements.size() else []
-		_near_cache[key] = ForestPlan.near(e, cells, FOREST_KEEP)
+		_near_cache[key] = ForestPlan.near(e, cells, reach)
 	return _near_cache[key]
+
+
+## Further back than FOREST_KEEP an earlier hole's forest goes, but flat snow
+## stays in its place (ForestBuilder.far_snow, one small mesh an entry) out
+## to FOREST_FAR cells, so no dark pit shows behind the golfers.
+const FOREST_FAR := 24
+var far_nodes := {}   # entry id -> MeshInstance3D
+
+
+func _sync_far(want: Dictionary) -> void:
+	if not layout.forest:
+		return
+	for e in layout.scenery:
+		if String(e.kind) != "forest":
+			continue
+		var show: bool = not want.has(e.id) and int(e.index) < active and _forest_near(e, active, FOREST_FAR)
+		if show and not far_nodes.has(e.id):
+			var mi := MeshInstance3D.new()
+			mi.name = "Far_%s" % e.id
+			mi.mesh = PaletteMesher.make_mesh(ForestBuilder.far_snow(e))
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+			far_nodes[e.id] = mi
+		if far_nodes.has(e.id):
+			(far_nodes[e.id] as Node3D).visible = show
 
 
 func _sync_lids() -> void:
 	for id in scenery_nodes:
-		var lid := (scenery_nodes[id] as Node).get_node_or_null("Lid") as Node3D
-		if lid:
-			lid.visible = not built.has(int(lid.get_meta("hole", -1)))
+		for lid_name in ["Lid", "LidOwn"]:
+			var lid := (scenery_nodes[id] as Node).get_node_or_null(lid_name) as Node3D
+			if lid:
+				lid.visible = not built.has(int(lid.get_meta("hole", -1)))
 
 
 ## Holly Haven far off through the trees, from the sixth hole of a forest
@@ -234,6 +260,7 @@ func _sync_scenery(from: int) -> void:
 		for e in layout.scenery:
 			if not want.has(e.id) and String(e.kind) == "forest" and int(e.index) < active and _forest_near(e, active):
 				want[e.id] = e
+	_sync_far(want)
 	for id in scenery_nodes.keys():
 		if not want.has(id):
 			if is_instance_valid(scenery_nodes[id]):

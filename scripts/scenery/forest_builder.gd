@@ -29,6 +29,7 @@ var amount := {}
 var boards: Array = []
 ## Mesh arrays of the snow over the next hole's cells ({} when there is none).
 var lid := {}
+var lid_own := {}
 var _mid := Vector3.ZERO
 
 
@@ -140,7 +141,8 @@ func _paths() -> void:
 				var p := Vector3(c.x * 2.0, top, c.y * 2.0) + perp * 0.85
 				# The lamp hangs on the path's side of the post.
 				model(Transform3D(Basis(Vector3.UP, atan2(-perp.x, -perp.z)), p), "yule_lantern_post_lit")
-				halo(p + Vector3(0, 2.0, 0) - perp * 0.3, 0.9, Color(WARM, 0.5))
+				# Small: the path runs right past it, and a big glow filled the view.
+				halo(p + Vector3(0, 2.0, 0) - perp * 0.3, 0.6, Color(WARM, 0.4))
 				pool(Vector3(c.x * 2.0, top, c.y * 2.0) + perp * 0.3, 3.2, Color(WARM, 0.22))
 				boxes.append(["wall", p + Vector3(0, 1.0, 0), Vector3(0.3, 2.0, 0.3)])
 
@@ -265,18 +267,58 @@ func _animals() -> void:
 		boards.append({"kind": kind, "xf": Transform3D(Basis(Vector3.UP, atan2(to_green.x, to_green.z) + rng.randf_range(-0.5, 0.5)), p)})
 
 
-## Snow over the next hole's cells, shown until that hole is built.
+## Snow over the next hole's cells, shown until that hole is built, and over
+## this hole's own, shown once it has been played and taken away (looking
+## back from the next tee there was a dark pit the shape of the last hole).
 func _lid() -> void:
-	if (plan.next_cells as Array).is_empty():
-		return
+	lid = _snow_over(plan.next_cells, [])
+	lid_own = _snow_over(plan.hole_cells, plan.get("fill", []))
+
+
+func _snow_over(cells: Array, but: Array) -> Dictionary:
 	var m := PaletteMesher.new(int(plan.seed))
 	m.noise = noise
 	m.tint = _snow_tint
-	for c in plan.next_cells:
+	var n := 0
+	for c in cells:
 		var q: Vector2i = c
+		if but.has(q):
+			continue
 		var a := Vector3(q.x * 2.0, ground_y, q.y * 2.0)
 		m.face([a + Vector3(-1, 0, -1), a + Vector3(1, 0, -1), a + Vector3(1, 0, 1), a + Vector3(-1, 0, 1)], Vector3.UP, "snow", 1)
-	lid = m.commit()
+		n += 1
+	return m.commit() if n > 0 else {}
+
+
+## The entry from far off: flat snow over its ground and its own hole's spot,
+## one quad a run of cells, no ridge, pines or props (about 100 triangles).
+## ChapterStage lays it once the entry itself is taken away, so the ground
+## behind the golfers never shows as a dark pit. A centimetre under the real
+## snow, so a lid lying over the same spot wins.
+static func far_snow(p: Dictionary) -> Dictionary:
+	var b := ForestBuilder.new(int(p.seed))
+	b.tint = b._snow_tint
+	var y := float(p.ground_y) - 0.01
+	var cells := {}
+	for c in ForestPlan.cells_of(p):
+		cells[c] = true
+	for c in p.hole_cells:
+		cells[c as Vector2i] = true
+	var keys: Array = cells.keys()
+	keys.sort_custom(func(a: Vector2i, c: Vector2i): return a.y < c.y or (a.y == c.y and a.x < c.x))
+	var i := 0
+	while i < keys.size():
+		var from: Vector2i = keys[i]
+		var to := from
+		while i + 1 < keys.size() and (keys[i + 1] as Vector2i) == to + Vector2i(1, 0) and to.x - from.x < 5:
+			i += 1
+			to = keys[i]
+		var x0 := from.x * 2.0 - 1.0
+		var x1 := to.x * 2.0 + 1.0
+		var z := from.y * 2.0
+		b.face([Vector3(x0, y, z - 1), Vector3(x1, y, z - 1), Vector3(x1, y, z + 1), Vector3(x0, y, z + 1)], Vector3.UP, "snow", 1)
+		i += 1
+	return b.commit()
 
 
 ## Holly Haven seen from the forest path (holes 6 to 9: "the village's lit
