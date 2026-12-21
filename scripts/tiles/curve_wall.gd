@@ -524,7 +524,7 @@ static func build(body: StaticBody3D, o: Dictionary, layout: HoleLayout, layers:
 	var mi := MeshInstance3D.new()
 	mi.name = "CurveWall"
 	mi.mesh = HoleBuilder.kept_mesh(st)
-	mi.material_override = theme.material("stone_light", 1)
+	mi.material_override = theme.rail_material(1)
 	body.add_child(mi)
 
 

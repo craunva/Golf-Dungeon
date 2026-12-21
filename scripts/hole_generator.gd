@@ -135,6 +135,17 @@ static func par_for(shots: int) -> int:
 ##               of combat holes whose cup is sealed until every enemy is
 ##               down, the rest clear on knocking them all over), kinds
 ##               ({kind: multiplier on its chance})
+##   theme       the look the holes are saved with ("" = dungeon, indoors;
+##               "yule" = The Longest Night, under the open sky)
+##   snow        share of holes that get fresh snow (HoleData.snow), laid as
+##               landing pads past jumps, over a fork's safe lane, round the
+##               cup and in bands across straights (see _Walk._lay_snow)
+##   lanterns    chance of a lantern beside the route, and of a second
+##               (YulePlacer.lanterns)
+##   enemy_set   "" = the campaign's enemies by progress (combat_plan);
+##               "yule" = only The Longest Night's four, by its own ramp
+##               (yule_plan), no heal spots or Mead Horn, and no combat set
+##               pieces (they bring the dungeon's enemies)
 ## All numbers are GUESSes to tune with Casey. Profiles in files live in
 ## PROFILE_DIR (a chapter names one, or writes its own inline).
 const PROFILE_DIR := "res://chapters/profiles"
@@ -154,6 +165,10 @@ const DEFAULT_PROFILE := {
 	"bobsled_bank": 0.6,
 	"pieces": {"weight": 1.0, "cup_weight": 1.0, "only": [], "never": [], "weights": {}},
 	"combat": {"focus": 1.0, "enemies": 1.0, "sealed": 0.5, "kinds": {}},
+	"theme": "",
+	"snow": 0.0,
+	"lanterns": 0.0,
+	"enemy_set": "",
 }
 ## Co-op (Casey, 2026-12-13: a hole made for one golfer can be far too easy
 ## for two). Each golfer past the first adds this much: to the combat-hole
@@ -283,7 +298,11 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	# attempt they would hardly ever win.
 	var roll := _unit_mix(seed + 0x2545F491)   # hash() of nearby seeds was badly spread
 	# Give up on the fork after FORK_TRIES attempts rather than return no hole.
-	g.need_fork = roll < g.p.fork_share * float(prof.moves.get("fork", 1.0)) and not force and attempt < FORK_TRIES
+	# Not at difficulty 1: a fork never fits its par of 2 or 3 (0 of 30 seeds,
+	# 2026-12-20), so every seed that rolled one burned all FORK_TRIES
+	# attempts first, 5 to 10 s for one hole in about one seed in six.
+	g.need_fork = roll < g.p.fork_share * float(prof.moves.get("fork", 1.0)) and not force and attempt < FORK_TRIES \
+			and difficulty > MIN_DIFFICULTY
 	if not g.run():
 		return null
 	if g.need_fork and g.forks == 0:
@@ -298,6 +317,18 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	var shots := planner.tee_shots()
 	var p: Dictionary = g.p
 	var par := par_for(shots)
+	# Fresh snow slows the ball, and on a short hole that alone can push par
+	# past the difficulty's range (difficulty 1: 40 attempts a hole instead
+	# of 20). Thin the snow before giving the hole up: half the patches,
+	# then only the smallest. A snow hole always keeps one.
+	while shots >= 1 and (shots > MAX_PLANNED_SHOTS or par > p.par[1]) and h.snow.size() > 1:
+		var by_size: Array = h.snow.duplicate()
+		by_size.sort_custom(func(x, y): return int(x.w) * int(x.d) < int(y.w) * int(y.d))
+		h.snow.assign(by_size.slice(0, by_size.size() / 2))
+		h.refresh()
+		planner = HolePlanner.new(h)
+		shots = planner.tee_shots()
+		par = par_for(shots)
 	if shots < 1 or shots > MAX_PLANNED_SHOTS or par < p.par[0] or par > p.par[1]:
 		return null
 	h.par = par
@@ -306,13 +337,43 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	h.author = "Generator"
 	var crng := RandomNumberGenerator.new()
 	crng.seed = hash([seed, attempt, "combat"])
-	var plan := combat_plan(progress, crng, prof.combat, players)
+	var yule := String(prof.get("enemy_set", "")) == "yule"
+	var plan := yule_plan(progress, crng, prof.combat, players) if yule else combat_plan(progress, crng, prof.combat, players)
+	# The Door-Slammer and the Lad in the presents are placed by their own
+	# rules, after the cutouts (YulePlacer).
+	var special: Array = plan.kinds.filter(func(k): return k in [CombatRules.DOOR_SLAMMER, CombatRules.PRESENT_LAD])
+	plan.kinds = plan.kinds.filter(func(k): return not (k in special))
 	# Enemies a combat set piece brought count towards the hole's share.
 	var brought := h.objects.filter(func(o): return o.type in HoleBuilder.ENEMY_TYPES).size()
 	if brought > 0:
 		plan.kinds = plan.kinds.slice(0, maxi(0, plan.kinds.size() - brought))
 	var placed: Array[Dictionary] = []
 	var with := shots
+	var lads := 0
+	var doors := 0
+	var stood: Array = []   # hole metres (x, z) of what stands on the hole so far
+	if special.has(CombatRules.DOOR_SLAMMER):
+		# The door first: it needs a plain lane, the cutouts stand anywhere.
+		special.erase(CombatRules.DOOR_SLAMMER)
+		var mark := h.objects.size()
+		var drng := RandomNumberGenerator.new()
+		drng.seed = crng.randi()
+		var objs: Array[Dictionary] = YulePlacer.door(h, drng)
+		for o in objs:
+			h.add_object(o.type, o.x, o.y, o.z, o.r, o.params)
+		if not objs.is_empty():
+			var behind := HolePlanner.new(h)
+			var after := behind.tee_shots()
+			if after < 1 or after > MAX_PLANNED_SHOTS or par_for(after) > p.par[1]:
+				h.objects.resize(mark)
+			else:
+				planner = behind
+				shots = after
+				with = after
+				lads += 1
+				doors += 1
+				for o in objs:
+					stood.append(YulePlacer.at(o))
 	# The cutouts are boards the planner goes round: par again with them. A
 	# spot that blocks the line can push par past the difficulty's range (a
 	# par 4 difficulty 1 hole, about 1 seed in 30), so try other spots and
@@ -331,7 +392,33 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 		placed.clear()
 	if not placed.is_empty():
 		shots = with
+	# The Longest Night's two Lads: each stays only if the hole still plays
+	# within par with him on it.
+	for e in placed:
+		stood.append(Vector2(e.pos.x, e.pos.z))
+	for kind in special:
+		var mark := h.objects.size()
+		var srng := RandomNumberGenerator.new()
+		srng.seed = crng.randi()
+		var objs: Array[Dictionary] = YulePlacer.presents(h, srng, planner, stood)   # walls and floor only: any planner of this hole
+		if objs.is_empty():
+			continue
+		for o in objs:
+			h.add_object(o.type, o.x, o.y, o.z, o.r, o.params)
+		var after := HolePlanner.new(h).tee_shots()
+		if after < 1 or after > MAX_PLANNED_SHOTS or par_for(after) > p.par[1]:
+			h.objects.resize(mark)
+			continue
+		shots = after
+		lads += 1
+		for o in objs:
+			stood.append(YulePlacer.at(o))
+	var enemy_count := placed.size() + lads
+	if enemy_count > 0:
 		h.par = par_for(shots)
+		# The planner putts through the open doorway; a golfer has to knock
+		# the Lad over first (or eat the slam), which is about a stroke.
+		h.par = mini(5, h.par + doors)
 		if plan.focus:
 			# A combat hole (Casey, 2026-12-13): either the cup is sealed
 			# until every enemy is down (then hole out), or knocking every
@@ -339,13 +426,13 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 			# sealed hole's par gets a stroke for every two of them.
 			if crng.randf() < float(prof.combat.get("sealed", 0.5)):
 				h.clear = "sealed"
-				h.par = mini(5, h.par + placed.size() / 2)
+				h.par = mini(5, h.par + enemy_count / 2)
 			else:
 				h.clear = "either"
 	# Healing: a green heal spot on some holes with enemies, a rare Mead Horn
 	# off the ideal line (never the Brazier: handcrafted holes only, Casey).
 	var extras: Array[String] = []
-	if plan.heal and not placed.is_empty():
+	if plan.heal and enemy_count > 0:
 		extras.append("heal_spot")
 	if plan.mead:
 		extras.append(CombatRules.MEAD)
@@ -355,13 +442,24 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 		if e.kind == "heal_spot":
 			o.params["charges"] = float(CombatRules.HEAL_CHARGES)   # JSON reads numbers back as floats
 		h.objects.append(o)
+	# Lanterns (The Longest Night's only healing): beside the route, lit by
+	# a ball rolling past. Not an obstacle, so par is untouched.
+	var lamps := 0
+	var lamp_chance := float(prof.get("lanterns", 0.0))
+	if lamp_chance > 0.0:
+		var want := (1 if crng.randf() < lamp_chance else 0) + (1 if crng.randf() < lamp_chance * 0.5 else 0)
+		var lrng := RandomNumberGenerator.new()
+		lrng.seed = crng.randi()
+		for o in YulePlacer.lanterns(h, lrng, planner, want, stood):
+			h.add_object(o.type, o.x, o.y, o.z, o.r, o.params)
+			lamps += 1
 	h.set_meta("generator", {"seed": seed, "attempt": attempt, "difficulty": difficulty,
 			"planned_shots": shots, "ramps": g.ramps, "rooms": g.rooms, "features": g.features,
 			"branches": g.branches, "length": g.length, "progress": progress,
 			"pieces": g.placed_pieces.map(func(pp): return pp.name),
-			"enemies": placed.size(), "combat_focus": plan.focus and not placed.is_empty(),
+			"enemies": enemy_count, "combat_focus": plan.focus and enemy_count > 0,
 			"profile": prof.get("name", ""), "players": players, "clear": h.clear,
-			"extras": put.map(func(e): return e.kind)})
+			"extras": put.map(func(e): return e.kind), "lanterns": lamps, "snow": h.snow.size()})
 	return h
 
 
@@ -568,6 +666,41 @@ static func combat_plan(progress: float, rng: RandomNumberGenerator, prof := {},
 	return {"kinds": kinds, "focus": focus, "heal": heal, "mead": mead}
 
 
+## The Longest Night's enemies for a random hole (Casey's design doc, "How
+## the pressure ramps"), by how far through the nine the hole is (`progress`
+## 0 to 1): the first three holes have a snowman or two at most; the middle
+## three add nutcrackers, a Lad in the presents and the first combat holes;
+## the last three mix up to four with a Door-Slammer. Only these four kinds,
+## and no healing but lanterns. The same result shape as combat_plan. GUESSes.
+static func yule_plan(progress: float, rng: RandomNumberGenerator, prof := {}, players := 1) -> Dictionary:
+	var t := clampf(progress, 0.0, 1.0)
+	var extra := maxi(0, players - 1)
+	var kinds: Array[String] = []
+	var focus := false
+	var focus_mult := float(prof.get("focus", 1.0)) * (1.0 + COOP_FOCUS * extra)
+	if t < 0.3:
+		if rng.randf() < 0.4 + t * 2.0:
+			kinds.append(CombatRules.SNOWMAN)
+			if rng.randf() < 0.25 + t:
+				kinds.append(CombatRules.SNOWMAN)
+	else:
+		var late := t >= 0.7
+		focus = rng.randf() < minf(0.9, (0.65 if late else 0.45) * focus_mult)
+		var n := rng.randi_range(2, 4 if late else 3) if focus else rng.randi_range(1, 3 if late else 2)
+		if focus:
+			n = mini(MAX_ENEMIES, n + roundi(COOP_FOCUS_ENEMIES * extra))
+		elif extra > 0 and rng.randf() < COOP_SECOND * extra:
+			n += 1
+		if late and rng.randf() < 0.7:
+			kinds.append(CombatRules.DOOR_SLAMMER)
+		if rng.randf() < (0.35 if late else 0.45) and kinds.size() < n:
+			kinds.append(CombatRules.PRESENT_LAD)
+		var nut := 0.45 if late else 0.35
+		while kinds.size() < n:
+			kinds.append(CombatRules.NUTCRACKER if rng.randf() < nut else CombatRules.SNOWMAN)
+	return {"kinds": kinds, "focus": focus, "heal": false, "mead": false}
+
+
 ## One enemy kind for a hole at campaign `progress`: each later kind has a
 ## chance that grows from the point it joins; the slime is the default.
 static func _enemy_kind(progress: float, rng: RandomNumberGenerator, focus: bool, mult := {}) -> String:
@@ -617,6 +750,9 @@ class _Walk:
 	## the ones laid: {rest (the clip without its tiles), at, dy, name}.
 	var pool: Array = []
 	var placed_pieces: Array[Dictionary] = []
+	## Where a snow profile lays snow (see _lay_snow): {k: "landing" |
+	## "landing_wall" | "lane" | "cup_room" | "cup_end", cell or cells, h}.
+	var snow_hints: Array[Dictionary] = []
 
 	var force := false   # the workshop's Try: a piece in every hole
 	## The chapter's generator profile (HoleGenerator.profile_from) and the
@@ -639,7 +775,7 @@ class _Walk:
 			# combat pieces only once enemies are about.
 			pool = HoleGenerator.piece_pool().filter(func(pc):
 				var dr: Vector2i = pc.get("difficulty", Vector2i(1, 5))
-				return difficulty >= dr.x and difficulty <= dr.y 						and pc.get("theme", "dungeon") in ["neutral", HoleGenerator.theme] 						and (not pc.get("combat", false) or progress >= HoleGenerator.COMBAT_PIECE_FROM))
+				return difficulty >= dr.x and difficulty <= dr.y 						and pc.get("theme", "dungeon") in ["neutral", HoleGenerator.theme] 						and (not pc.get("combat", false) or (progress >= HoleGenerator.COMBAT_PIECE_FROM and String(prof.get("enemy_set", "")) == "")))
 		var pc_prof: Dictionary = prof.pieces
 		if not (pc_prof.only as Array).is_empty():
 			pool = pool.filter(func(pc): return pc.name in pc_prof.only)
@@ -814,6 +950,7 @@ class _Walk:
 		if not _free([cell], from):
 			return false
 		_add("cup", cell, level, HoleGenerator.r_for(heading), [cell])
+		snow_hints.append({"k": "cup_end", "cell": cell, "h": heading})
 		no_decor[cell] = true
 		no_decor[from] = true
 		reserved[Vector2i.ZERO] = true
@@ -1039,6 +1176,7 @@ class _Walk:
 		if rng.randf() < float(prof.cup_v):
 			_lay_room(g, level, {Vector2i(1, 1): "room_cup"})
 			var cup: Vector2i = g.cells[Vector2i(1, 1)]
+			snow_hints.append({"k": "cup_room", "cell": cup, "h": h})
 			var apex := -fvf * rng.randf_range(0.45, 0.55)
 			var arm := rng.randf_range(1.1, 1.4)
 			for sgn in [-1.0, 1.0]:
@@ -1048,6 +1186,7 @@ class _Walk:
 			features.append("cup_v")
 		else:
 			_lay_room(g, level, {Vector2i(1, 1): "pit", Vector2i(1, 2): "room_cup"})
+			snow_hints.append({"k": "cup_room", "cell": g.cells[Vector2i(1, 2)], "h": h})
 			features.append("cup_pit")
 		for c in g.cells.values():
 			reserved[c] = true
@@ -1114,6 +1253,8 @@ class _Walk:
 			var cells: Array = lanes[col]
 			var kind := _lane_kind(true, maxi(lane_len, 2)) if col == "m" else _lane_kind(col == risky, lane_len)
 			_lay_lane(cells.slice(1, cells.size() - 1), h, level, kind)
+			if col != "m" and col != risky:
+				snow_hints.append({"k": "lane", "cells": cells.slice(1, cells.size() - 1), "h": h})   # the safe lane is the slow one
 			features.append("lane_" + kind)
 		for c in all:
 			level_of[c] = level
@@ -1163,6 +1304,7 @@ class _Walk:
 						id = "gap"
 						objects.append({"type": "kicker", "x": c.x, "y": level, "z": c.y, "r": HoleGenerator.r_for(h),
 								"params": {"offset": [0.0, 0.45], "size": [1.6, 0.12, 0.4]}})
+						snow_hints.append({"k": "landing", "cell": c + TileCatalog.DIR_VEC[h], "h": h})
 				"hill":
 					id = ["hill_e", "hill_w"][rng.randi() % 2]
 				"bump":
@@ -1410,6 +1552,7 @@ class _Walk:
 		objects.append({"type": "kicker", "x": cells[0].x, "y": level, "z": cells[0].y, "r": HoleGenerator.r_for(h),
 				"params": {"offset": [0.0, 0.45], "size": [1.6, 0.12, 0.4]}})
 		_add("straight", cells[1], level, _axis_r(h), [cells[1]])
+		snow_hints.append({"k": "landing", "cell": cells[1], "h": h})
 		for c in cells:
 			level_of[c] = level
 			no_decor[c] = true
@@ -1430,6 +1573,7 @@ class _Walk:
 				"params": {"offset": [0.0, 0.45], "size": [1.6, 0.12, 0.4]}})
 		objects.append({"type": "low_wall", "x": cell.x, "y": level, "z": cell.y, "r": r,
 				"params": {"offset": [0.0, -0.05], "size": [1.6 - 2 * HoleGenerator.WALL_JUMP_GAP, 0.06, 0.12]}})
+		snow_hints.append({"k": "landing_wall", "cell": cell, "h": h})
 		level_of[cell] = level
 		no_decor[cell] = true
 		reserved[cell] = true
@@ -1443,6 +1587,7 @@ class _Walk:
 		if cells.is_empty():
 			return {}
 		_add("ledge", cell, level - 1, HoleGenerator.r_for(h), cells)
+		snow_hints.append({"k": "landing", "cell": cell + TileCatalog.DIR_VEC[h], "h": h})
 		level_of[cell] = level - 1
 		no_decor[cell] = true
 		reserved[cell] = true
@@ -1702,6 +1847,9 @@ class _Walk:
 		var h := HoleData.new()
 		h.theme = "dungeon"
 		h.enclosure = "indoor"
+		if String(prof.get("theme", "")) != "":
+			h.theme = String(prof.theme)
+			h.enclosure = "open_sky"   # a chapter's own look is out of doors so far (yule)
 		for t in tiles:
 			h.add_tile(t.t, t.x, t.y, t.z, t.r)
 		for o in objects:
@@ -1713,5 +1861,124 @@ class _Walk:
 			var ed := HoleEdit.new(h)
 			for pp in placed_pieces:
 				ed._put_clip(pp.rest, pp.at, pp.dy)
+		if float(prof.get("snow", 0.0)) > 0.0 and rng.randf() < float(prof.snow):
+			_lay_snow(h)
 		h.refresh()
 		return h
+
+	## Square, flat tiles fresh snow may lie on (it is drawn over the whole
+	## floor cell, so never on curved or cut-corner tiles).
+	const SNOW_TILES := ["straight", "plaza", "room_cup", "cup", "t_junction"]
+
+	## Fresh snow, the four ways the design doc lists: a pad on the landing
+	## side of every jump, the safe lane of a fork (the safe way is the slow
+	## one), a dusting round the cup, and a band or two across plain
+	## straights, some with a bare lane left along one rail. Never one long
+	## unbroken stretch: a putt at the planner's top speed only gets about
+	## 2.7 m through fresh snow. Every hole gets some.
+	func _lay_snow(h: HoleData) -> void:
+		var safe := {}
+		for t in tiles:
+			if String(t.t) in SNOW_TILES:
+				safe[Vector2i(t.x, t.z)] = true
+		var near := {}   # cells that already have snow or sit beside some
+		var mark := func(c: Vector2i) -> void:
+			for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				near[c + d] = true
+		for hint in snow_hints:
+			match String(hint.k):
+				"landing":
+					if _snow_lane(h, safe, hint.cell, hint.h, -1.0, 0.6, -1.0, 1.0):
+						mark.call(hint.cell)
+				"landing_wall":
+					var c: Vector2i = hint.cell
+					var f := Vector2(TileCatalog.DIR_VEC[hint.h])
+					var s := Vector2(-f.y, f.x)
+					var a: Vector2 = Vector2(c) * TileCatalog.CELL + f * 0.15 - s
+					var b: Vector2 = Vector2(c) * TileCatalog.CELL + f * 1.8 + s
+					if _snow_world(h, safe, Rect2(a.min(b), (b - a).abs())) > 0:
+						mark.call(c)
+						mark.call(c + TileCatalog.DIR_VEC[hint.h])
+				"lane":
+					var cells: Array = hint.cells
+					if cells.is_empty():
+						continue
+					var f := Vector2(TileCatalog.DIR_VEC[hint.h])
+					var s := Vector2(-f.y, f.x)
+					var mid: Vector2 = (Vector2(cells[0]) + Vector2(cells[-1])) / 2.0 * TileCatalog.CELL
+					var half := minf(cells.size() * TileCatalog.CELL / 2.0, 1.5)
+					var a: Vector2 = mid - f * half - s
+					var b: Vector2 = mid + f * half + s
+					if _snow_world(h, safe, Rect2(a.min(b), (b - a).abs())) > 0:
+						for c in cells:
+							mark.call(c)
+				"cup_room":
+					if rng.randf() < 0.6:
+						var mid: Vector2 = Vector2(hint.cell) * TileCatalog.CELL
+						if _snow_world(h, safe, Rect2(mid - Vector2.ONE * 1.6, Vector2.ONE * 3.2)) > 0:
+							mark.call(hint.cell)
+				"cup_end":
+					if rng.randf() < 0.5 and _snow_lane(h, safe, hint.cell, hint.h, -1.0, 0.5, -1.0, 1.0):
+						mark.call(hint.cell)
+		# Bands across plain straights, away from the snow already down.
+		var plain: Array = straights.filter(func(st): return String(tiles[st.tile].t) == "straight" and st.cell != Vector2i.ZERO)
+		_shuffle(plain)
+		var bands := 1 + (1 if rng.randf() < 0.45 else 0)
+		if h.snow.size() >= 3:
+			bands -= 1
+		for st in plain:
+			if bands <= 0:
+				break
+			if near.has(st.cell):
+				continue
+			var done := false
+			if rng.randf() < 0.4:
+				# The whole cell, with a bare lane 0.6 m wide along one rail.
+				var side := 1.0 if rng.randf() < 0.5 else -1.0
+				done = _snow_lane(h, safe, st.cell, st.heading, -1.0, 1.0, -1.0 * side, 0.2 * side)
+			else:
+				var deep := rng.randf_range(1.0, 1.4)
+				var at := rng.randf_range(-1.0, 1.0 - deep)
+				done = _snow_lane(h, safe, st.cell, st.heading, at, at + deep, -1.0, 1.0)
+			if done:
+				mark.call(st.cell)
+				bands -= 1
+		if h.snow.is_empty():
+			# Nothing fitted (a hole of rooms and curves): a band on any straight.
+			for st in straights:
+				if st.cell != Vector2i.ZERO and _snow_lane(h, safe, st.cell, st.heading, -0.6, 0.6, -1.0, 1.0):
+					break
+		if h.snow.is_empty():
+			var any: Array = safe.keys()
+			any.sort()
+			for c: Vector2i in any:
+				if c != Vector2i.ZERO and _snow_world(h, safe, Rect2(Vector2(c) * TileCatalog.CELL - Vector2.ONE * 0.7, Vector2.ONE * 1.4)) > 0:
+					break
+
+	## Snow on cell `c` of a lane heading `hd`: from `a0` to `a1` along it and
+	## `s0` to `s1` across (metres from the cell's middle). False when the
+	## cell's tile cannot take snow.
+	func _snow_lane(h: HoleData, safe: Dictionary, c: Vector2i, hd: String, a0: float, a1: float, s0: float, s1: float) -> bool:
+		if not safe.has(c):
+			return false
+		var f := Vector2(TileCatalog.DIR_VEC[hd])
+		var s := Vector2(-f.y, f.x)
+		var a: Vector2 = Vector2(c) * TileCatalog.CELL + f * a0 + s * s0
+		var b: Vector2 = Vector2(c) * TileCatalog.CELL + f * a1 + s * s1
+		return _snow_world(h, safe, Rect2(a.min(b), (b - a).abs())) > 0
+
+	## Snow over `rect` (hole metres), cut to the cells that can take it.
+	## Returns how many patches were laid.
+	func _snow_world(h: HoleData, safe: Dictionary, rect: Rect2) -> int:
+		var n := 0
+		var half := TileCatalog.CELL / 2.0
+		for cx in range(floori((rect.position.x + half) / TileCatalog.CELL), floori((rect.end.x + half) / TileCatalog.CELL) + 1):
+			for cz in range(floori((rect.position.y + half) / TileCatalog.CELL), floori((rect.end.y + half) / TileCatalog.CELL) + 1):
+				var c := Vector2i(cx, cz)
+				if not safe.has(c):
+					continue
+				var part := rect.intersection(Rect2(Vector2(c) * TileCatalog.CELL - Vector2.ONE * half, Vector2.ONE * TileCatalog.CELL))
+				if part.size.x >= 0.2 and part.size.y >= 0.2:
+					h.add_snow_rect(part)
+					n += 1
+		return n

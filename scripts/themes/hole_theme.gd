@@ -29,6 +29,8 @@ static func get_theme(theme_id: String) -> HoleTheme:
 			return _diorama_style()
 		"deep":
 			return _deep()
+		"yule":
+			return _yule()
 	# Unknown ids fall back to the dungeon so maps still load.
 	if theme_id != "dungeon":
 		push_warning("Unknown theme '%s', using dungeon" % theme_id)
@@ -134,10 +136,111 @@ static func _deep() -> HoleTheme:
 	return t
 
 
+## "The Longest Night" (bonus chapter, 2026-12-20): the Christmas village of
+## Holly Haven on the longest night. Felt stays green (the Christmas colour
+## that makes snow read); the base is snow-dusted cobble; rails are dark
+## timber with snow lying along the top and the corner posts are candy canes
+## (`rail_material`, `post_material`: one shader each, no extra geometry).
+## `env_night` makes build_environment hang a night sky with stars and a green
+## aurora whatever the hole's enclosure, with slow snowfall round the camera.
+static func _yule() -> HoleTheme:
+	var t := _dungeon()
+	t.id = "yule"
+	t.palette.merge({
+		"felt": Color("#4C8A46"),
+		"stone_light": Color("#AEB6C2"),
+		"stone_dark": Color("#434A5A"),
+		"torch": Color("#FFC56E"),
+		"shadow": Color("#0A1024"),
+		"gold": Color("#EFC04A"),
+		"danger": Color("#C4322E"),
+		"accent": Color("#7FE3C8"),
+		"wood": Color("#8A5D38"),
+		"wood_dark": Color("#4E3524"),
+		"iron": Color("#3C4150"),
+		"timber": Color("#5A3E2A"),
+		"snow": Color("#EEF2F8"),
+		"candy": Color("#C4322E"),
+		"env_night": true,
+		"env_sky_top": Color("#070B1F"),
+		"env_sky_horizon": Color("#1B2A4E"),
+		"env_fog": Color("#18244A"),
+		"env_ambient": Color("#8FA2D8"),
+		"env_key": Color("#C4D4FF"),
+		"env_aurora": Color("#4FE0A0"),
+		"env_aurora_high": Color("#7A6CE0"),
+	}, true)
+	return t
+
+
+## Rails (straight, curved, thin, corner posts): the wall stone, or for a
+## theme with a "timber" role dark wood with snow on every face that looks up.
+func rail_material(shade := 0) -> Material:
+	if not palette.has("timber"):
+		return material("stone_light", shade)
+	# One material whatever the shade: every rail of a hole merges into one
+	# mesh (three shades were three draws, and three more in every shadow pass).
+	if not _mats.has("rail"):
+		_mats["rail"] = _snow_topped(palette.timber, false)
+	return _mats["rail"]
+
+
+## Corner posts: as the rails, or candy canes (red and white stripes, snow on top).
+func post_material() -> Material:
+	if not palette.has("candy"):
+		return material("stone_light", 2)
+	if not _mats.has("post"):
+		_mats["post"] = _snow_topped(palette.candy, true)
+	return _mats["post"]
+
+
+func _snow_topped(c: Color, stripes: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SNOW_TOP
+	m.set_shader_parameter("base", c)
+	m.set_shader_parameter("snow", palette.get("snow", Color.WHITE))
+	m.set_shader_parameter("stripes", 1.0 if stripes else 0.0)
+	return m
+
+
+static var SNOW_TOP: Shader = _snow_top_shader()
+
+static func _snow_top_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 base : source_color = vec3(0.35, 0.24, 0.16);
+uniform vec3 snow : source_color = vec3(0.93, 0.95, 0.97);
+uniform float stripes = 0.0;
+varying vec3 wn;
+varying vec3 wp;
+void vertex() {
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float up = smoothstep(0.55, 0.75, wn.y);
+	vec3 c = base;
+	if (stripes > 0.5) {
+		float t = fract((wp.y + (wp.x + wp.z) * 0.7) / 0.085);
+		c = mix(base, vec3(0.95, 0.94, 0.92), step(0.5, t));
+	}
+	ALBEDO = mix(c, snow, up);
+	ROUGHNESS = mix(0.8, 0.95, up);
+}
+"""
+	return sh
+
+
 ## Overrides for the chapter scenery's moods (ChapterStage._apply_mood,
 ## MoundBuilder.mood keys): "inside" a sunken mound or "outdoor" on the
 ## sea floor. {} for the dungeon, which keeps the mound moods as they are.
 func mood(kind: String) -> Dictionary:
+	if palette.has("env_night"):
+		# The longest night: the same all through the forest (it has no
+		# mounds), and the same numbers build_environment sets.
+		return {"ambient_color": palette.env_ambient, "ambient_energy": NIGHT_AMBIENT, "background_color": palette.env_sky_horizon,
+				"fog_color": palette.env_fog, "fog_density": NIGHT_FOG, "moon_energy": NIGHT_MOON, "light": palette.torch}
 	if id != "deep":
 		return {}
 	if kind == "outdoor":
@@ -178,13 +281,45 @@ func material(role: String, shade := 0) -> StandardMaterial3D:
 	return m
 
 
+## The winter night (theme "yule"): ambient and moon bright enough that snow
+## and felt read, thin fog so the trees fade into the dark. GUESSes.
+const NIGHT_AMBIENT := 0.95
+const NIGHT_MOON := 1.0
+const NIGHT_FOG := 0.011
+
+
 func build_environment(parent: Node, hole: HoleData) -> void:
 	var env := WorldEnvironment.new()
 	env.name = "Environment"
 	var e := Environment.new()
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var shadow: Color = palette.shadow
-	if hole.enclosure == "open_sky":
+	if palette.has("env_night"):
+		# A night sky whatever the enclosure: every hole of the chapter is
+		# out of doors. The sky is still (no TIME), so it is drawn once.
+		var sky := Sky.new()
+		var sm := ShaderMaterial.new()
+		sm.shader = NIGHT_SKY
+		sm.set_shader_parameter("top", palette.env_sky_top)
+		sm.set_shader_parameter("horizon", palette.env_sky_horizon)
+		sm.set_shader_parameter("aurora_low", palette.env_aurora)
+		sm.set_shader_parameter("aurora_high", palette.env_aurora_high)
+		sky.sky_material = sm
+		sky.radiance_size = Sky.RADIANCE_SIZE_32
+		e.background_mode = Environment.BG_SKY
+		e.sky = sky
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		e.ambient_light_color = palette.env_ambient
+		e.ambient_light_energy = NIGHT_AMBIENT
+		e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		e.fog_enabled = true
+		e.fog_light_color = palette.env_fog
+		e.fog_density = NIGHT_FOG
+		e.fog_sky_affect = 0.0
+		var fall := Snowfall.new()
+		fall.name = "Snowfall"
+		parent.add_child(fall)
+	elif hole.enclosure == "open_sky":
 		# Dusk courtyard: purple to amber sky, same palette.
 		var sky := Sky.new()
 		var sm := ProceduralSkyMaterial.new()
@@ -252,10 +387,57 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 	moon.rotation_degrees = Vector3(-62, 35, 0)
 	moon.light_color = palette.get("env_key", Color("#B9B6E8"))
 	moon.light_energy = 0.7 if hole.enclosure == "indoor" else 0.9
+	if palette.has("env_night"):
+		moon.light_energy = NIGHT_MOON
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 25.0
 	apply_shadow_quality(moon)
 	parent.add_child(moon)
+
+
+static var NIGHT_SKY: Shader = _night_sky_shader()
+
+static func _night_sky_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """shader_type sky;
+uniform vec3 top : source_color = vec3(0.03, 0.04, 0.12);
+uniform vec3 horizon : source_color = vec3(0.1, 0.16, 0.3);
+uniform vec3 aurora_low : source_color = vec3(0.3, 0.9, 0.6);
+uniform vec3 aurora_high : source_color = vec3(0.5, 0.4, 0.9);
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void sky() {
+	vec3 d = normalize(EYEDIR);
+	vec3 c = mix(horizon, top, pow(clamp(d.y, 0.0, 1.0), 0.45));
+	if (d.y < 0.0) {
+		c = horizon * (1.0 + d.y * 0.5);
+	} else {
+		// Stars: one in some squares of a grid laid on the dome.
+		vec2 uv = d.xz / (d.y + 0.4) * 46.0;
+		vec2 g = floor(uv);
+		float s = hash(g);
+		vec2 f = fract(uv) - 0.5 - (vec2(hash(g + 3.1), hash(g + 7.7)) - 0.5) * 0.6;
+		float star = step(0.93, s) * smoothstep(0.16 * (0.5 + hash(g + 1.3)), 0.0, length(f));
+		c += vec3(0.9, 0.93, 1.0) * star * smoothstep(0.02, 0.25, d.y);
+		// The aurora: a curtain across the northern half (-Z), a sharp
+		// lower hem fading upward, in rays.
+		float az = atan(d.x, -d.z);
+		float hem = 0.2 + 0.07 * sin(az * 2.3 + 1.0) + 0.06 * noise(vec2(az * 3.0, 4.0));
+		float band = d.y - hem;
+		float curtain = smoothstep(0.0, 0.025, band) * smoothstep(0.42, 0.03, band);
+		float rays = 0.45 + 0.55 * noise(vec2(az * 26.0, 1.7));
+		float north = smoothstep(2.6, 1.3, abs(az));
+		c += mix(aurora_low, aurora_high, clamp(band * 3.2, 0.0, 1.0)) * curtain * rays * north * 0.4;
+	}
+	COLOR = c;
+}
+"""
+	return sh
 
 
 ## Shadow splits for this platform (see SHADOW_SPLITS_SETTING). Every scene's
@@ -275,6 +457,8 @@ static func apply_shadow_quality(light: DirectionalLight3D) -> void:
 
 ## Wall torch: iron bracket, flame and a warm light. Decor only, no collision.
 func make_torch(with_light: bool) -> Node3D:
+	if palette.has("timber"):
+		return _make_lamp(with_light)
 	var root := Node3D.new()
 	root.name = "Torch"
 	var post := MeshInstance3D.new()
@@ -312,6 +496,38 @@ func make_torch(with_light: bool) -> Node3D:
 		light.light_energy = 2.2
 		light.omni_range = 5.0
 		light.omni_attenuation = 1.4
+		light.position = Vector3(0, 0.95, 0)
+		root.add_child(light)
+	return root
+
+
+## The winter village's corner lamp, where the dungeon has a wall torch: a
+## short timber post with a glowing box lantern under a little snow cap.
+## Decor only, no collision; the same light budget as the torch.
+func _make_lamp(with_light: bool) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Torch"
+	# Post, plates and roof are the rails' own timber (its snow lies on the
+	# roof by itself), so a lamp adds no draw of its own but the glass.
+	for part in [[Vector3(0.09, 0.62, 0.09), 0.31, rail_material()],
+			[Vector3(0.2, 0.03, 0.2), 0.635, rail_material()],
+			[Vector3(0.13, 0.16, 0.13), 0.73, material("torch")],
+			[Vector3(0.24, 0.05, 0.24), 0.835, rail_material()]]:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = part[0]
+		mi.mesh = bm
+		mi.position = Vector3(0, part[1], 0)
+		mi.material_override = part[2]
+		if part[2] == material("torch"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # it is the light
+		root.add_child(mi)
+	if with_light:
+		var light := OmniLight3D.new()
+		light.light_color = palette.torch
+		light.light_energy = 2.4
+		light.omni_range = 5.5
+		light.omni_attenuation = 1.3
 		light.position = Vector3(0, 0.95, 0)
 		root.add_child(light)
 	return root

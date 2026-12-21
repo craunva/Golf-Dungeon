@@ -87,6 +87,16 @@ var ground_levels := {}
 ## group keeps off (all that's placed, grown so the mound never covers it).
 var dig_levels := {}
 var reserve := {}
+## A forest chapter (The Longest Night, ChapterDef.scenery "forest"): every
+## hole out of doors on one forest floor, a ForestPlan entry round each
+## instead of mounds. `forest_level` is that floor's height step (the first
+## hole's lowest floor), `forest_last` the run's last hole (its ground is
+## planned at once, no hole follows it), `forest_owned` the cells that have
+## forest ground already.
+var forest := false
+var forest_level := 0
+var forest_last := -1
+var forest_owned := {}
 ## The handcrafted holes' course backdrop (Course id, ChapterDef.course): when
 ## the arranged block is placed, a "course" scenery entry puts the course at
 ## the block's origin (its space is the arrangement's space).
@@ -253,7 +263,9 @@ func plan_next(h: HoleData) -> Variant:
 		return _result(h, Vector3i.ZERO, local_cells, t_cell, t_back, {})
 	var prev: Dictionary = placements[-1]
 	var dy: int = int(prev.cup_level) - _level_of(h.tee)
-	if ground_levels.has(placements.size()):
+	if forest:
+		dy = forest_level - _level_of(Vector3(0, h.min_floor_y(), 0))   # every green's lowest floor on the forest floor
+	elif ground_levels.has(placements.size()):
 		dy = int(ground_levels[placements.size()]) - _level_of(Vector3(0, h.min_floor_y(), 0))
 	elif dig_levels.has(placements.size()):
 		dy = int(dig_levels[placements.size()]) - _level_of(Vector3(0, h.min_floor_y(), 0))
@@ -492,6 +504,8 @@ func add(result: Dictionary) -> void:
 		connectors.append(result.connector)
 	holes[i] = result.hole
 	sources[i] = result.source
+	if forest and i == 0:
+		forest_level = _level_of(Vector3(0, (result.hole as HoleData).min_floor_y(), 0))
 	_plan_scenery(i)
 	if result.has("block") and course != "":
 		_plan_course()
@@ -526,6 +540,9 @@ func _plan_course() -> void:
 ## After hole `i` is kept: a mound round its group when it ends one, the
 ## surface when it is the hole after a mound.
 func _plan_scenery(i: int) -> void:
+	if forest:
+		_plan_forest(i)
+		return
 	for gi in mound_groups.size():
 		var g: Array = mound_groups[gi]
 		if g.is_empty() or int(g[-1]) != i:
@@ -569,6 +586,24 @@ func _plan_scenery(i: int) -> void:
 		if e.kind == "mound":
 			used.append_array(e.room + e.shell + e.get("dome", []))
 	reserve = MoundPlan._grow(used, MoundPlan.reserve_gap(gi))
+
+
+## A forest chapter (The Longest Night): the ground round hole i - 1 is
+## planned now that hole i says where the path goes, and the run's last
+## hole's at once. No later hole may stand on that ground and no later walk
+## may cross its ridge (see ForestPlan).
+func _plan_forest(i: int) -> void:
+	var todo: Array = [i - 1] if i >= 1 else []
+	if i == forest_last:
+		todo.append(i)
+	for k in todo:
+		var e := ForestPlan.plan(self, k, hash([sources.get(k, ""), k, "forest"]))
+		scenery.append(e)
+		for c in ForestPlan.cells_of(e):
+			forest_owned[c] = true
+			near_extra[c] = true
+		for c in ForestPlan.blocked(e):
+			blocked_extra[c] = true
 
 
 func _mound_ending(i: int) -> Dictionary:
@@ -740,6 +775,10 @@ func copy() -> ChapterLayout:
 	c.dig_levels = dig_levels.duplicate()
 	c.reserve = reserve.duplicate()
 	c.scenery = scenery.duplicate(true)
+	c.forest = forest
+	c.forest_level = forest_level
+	c.forest_last = forest_last
+	c.forest_owned = forest_owned.duplicate()
 	return c
 
 
@@ -758,12 +797,15 @@ func to_dict() -> Dictionary:
 		if c.has("ys"):
 			cd.ys = c.ys
 		cs.append(cd)
-	return {"theme": theme, "placements": ps, "connectors": cs, "scenery": MoundPlan.to_plain(scenery)}
+	return {"theme": theme, "placements": ps, "connectors": cs, "scenery": MoundPlan.to_plain(scenery),
+			"forest": forest, "forest_level": forest_level}
 
 
 ## Rebuild from to_dict(), keeping holes this copy already had.
 func merge_dict(d: Dictionary) -> void:
 	theme = String(d.get("theme", "dungeon"))
+	forest = bool(d.get("forest", false))
+	forest_level = int(d.get("forest_level", 0))
 	placements.clear()
 	for p in d.get("placements", []):
 		var o: Array = p.offset

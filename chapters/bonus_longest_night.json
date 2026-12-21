@@ -1,0 +1,11 @@
+{
+	"id": "bonus_longest_night",
+	"title": "The Longest Night",
+	"bonus": true,
+	"theme": "yule",
+	"difficulty": [1, 4],
+	"progress": [0.0, 1.0],
+	"generator": "holly_path",
+	"scenery": "forest",
+	"holes": []
+}

@@ -116,9 +116,12 @@ func _build() -> void:
 	var look: Array = LOOKS[posmod(item_id, LOOKS.size())]
 	var paper := _mat(look[0])
 	var ribbon := _mat(look[1])
-	_box(_model, Vector3(SIZE - 0.02, HEIGHT, SIZE - 0.02), Vector3(0, HEIGHT / 2, 0), paper)
-	_box(_model, Vector3(0.05, HEIGHT + 0.002, SIZE - 0.016), Vector3(0, HEIGHT / 2, 0), ribbon)
-	_box(_model, Vector3(SIZE - 0.016, HEIGHT + 0.002, 0.05), Vector3(0, HEIGHT / 2, 0), ribbon)
+	var body := Node3D.new()
+	body.name = "Box"
+	_model.add_child(body)
+	_box(body, Vector3(SIZE - 0.02, HEIGHT, SIZE - 0.02), Vector3(0, HEIGHT / 2, 0), paper)
+	_box(body, Vector3(0.05, HEIGHT + 0.002, SIZE - 0.016), Vector3(0, HEIGHT / 2, 0), ribbon)
+	_box(body, Vector3(SIZE - 0.016, HEIGHT + 0.002, 0.05), Vector3(0, HEIGHT / 2, 0), ribbon)
 	# The lid hinges on its back edge (local -Z), so the Lad's can sit ajar.
 	_lid = Node3D.new()
 	_lid.name = "Lid"
@@ -133,6 +136,10 @@ func _build() -> void:
 		var loop := _box(_lid, Vector3(0.085, 0.045, 0.05), mid + Vector3(sx * 0.05, LID / 2 + 0.02, 0), ribbon)
 		loop.rotation.z = sx * -0.5
 	_box(_lid, Vector3(0.04, 0.04, 0.055), mid + Vector3(0, LID / 2 + 0.014, 0), ribbon)
+	# Nine boxes a present, up to four presents a hole: one mesh a colour
+	# for the box and one for the lid (which still lifts off on its own).
+	HoleBuilder.merge_static(body)
+	HoleBuilder.merge_static(_lid)
 	if has_lad:
 		# The tell: the lid a little open at the front, his cap's tip caught in it.
 		_lid.rotation.x = deg_to_rad(-9.0)

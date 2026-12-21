@@ -56,6 +56,9 @@ func show_hole(i: int) -> Dictionary:
 			add_child(w)
 			walks[k] = w
 	_sync_scenery(i - 1)
+	_sync_lids()
+	_sync_shadows()
+	_sync_glimpse()
 	_set_lights()
 	return built.get(i, {})
 
@@ -88,6 +91,79 @@ func drop_behind() -> void:
 		if k <= active:
 			_free_walk(k)
 	_sync_scenery(active)
+	_sync_lids()
+	_sync_shadows()
+
+
+## A forest chapter shows three greens at once under the open sky, and every
+## shadow caster is drawn again in each shadow pass: only the green being
+## played casts shadows (measured 2026-12-20: up to 180 draws a view with
+## all three casting). The others' shadows are too far off to miss.
+func _sync_shadows() -> void:
+	if not layout.forest:
+		return
+	for k in built:
+		var holder := built[k].holder as Node
+		if not is_instance_valid(holder):
+			continue
+		var on: bool = k == active
+		if bool(holder.get_meta("shadows", true)) == on:
+			continue
+		holder.set_meta("shadows", on)
+		for g in holder.find_children("*", "GeometryInstance3D", true, false):
+			var gi := g as GeometryInstance3D
+			if not gi.has_meta("cast0"):
+				gi.set_meta("cast0", gi.cast_shadow)
+			gi.cast_shadow = (int(gi.get_meta("cast0")) if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF) as GeometryInstance3D.ShadowCastingSetting
+
+
+## A forest entry lays snow over the spot of the hole after its own; it
+## shows only while that hole is not built (its green has cups and pits the
+## ground would show in).
+func _sync_lids() -> void:
+	for id in scenery_nodes:
+		var lid := (scenery_nodes[id] as Node).get_node_or_null("Lid") as Node3D
+		if lid:
+			lid.visible = not built.has(int(lid.get_meta("hole", -1)))
+
+
+## Holly Haven far off through the trees, from the sixth hole of a forest
+## chapter on (ForestBuilder.village_glimpse): to the north, under the
+## aurora, nearer at every hole, pushed further off if a hole stands there.
+const GLIMPSE_FROM := 5
+const GLIMPSE_FAR := 84.0
+const GLIMPSE_NEAR := 48.0
+var _glimpse: Node3D
+
+
+func _sync_glimpse() -> void:
+	var h := layout.hole(active)
+	if not layout.forest or active < GLIMPSE_FROM or h == null:
+		if _glimpse:
+			_glimpse.visible = false
+		return
+	if _glimpse == null:
+		_glimpse = ForestBuilder.village_glimpse()
+		add_child(_glimpse)
+	_glimpse.visible = true
+	var p := glimpse_spot(layout, active)
+	_glimpse.position = p
+
+
+static func glimpse_spot(lay: ChapterLayout, i: int) -> Vector3:
+	var h := lay.hole(i)
+	var dist := lerpf(GLIMPSE_FAR, GLIMPSE_NEAR, clampf((i - GLIMPSE_FROM) / 3.0, 0.0, 1.0))
+	var p := Vector3(h.tee.x, ChapterLayout.level_y(lay.forest_level) - 0.6, h.tee.z - dist)
+	for tries in 8:
+		var hit := false
+		for pl in lay.placements:
+			for c in pl.get("cells", []):
+				if absf(c.x * TileCatalog.CELL - p.x) < 34.0 and absf(c.y * TileCatalog.CELL - p.z) < 14.0:
+					hit = true
+		if not hit:
+			break
+		p.z -= 10.0
+	return p
 
 
 func _build_hole(k: int) -> void:
@@ -218,7 +294,7 @@ func _camera_outside() -> bool:
 	var any_surface := false
 	for id in scenery_nodes:
 		var b: Dictionary = layout.scenery_built.get(id, {})
-		if b.get("kind", "") == "surface" or b.get("kind", "") == "course":
+		if b.get("kind", "") in ["surface", "course", "forest"]:
 			any_surface = true
 		elif (b.get("room", {}) as Dictionary).has(c) and p.y < float(b.ceil_y) + 0.5:
 			return false

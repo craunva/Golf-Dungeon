@@ -172,7 +172,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		if shape:
 			root.add_child(shape)
 		# Visual dressing: stone trim on open edges, posts under bridges.
-		var trim := sculpt.trim_mesh(theme.material("stone_light", 2), only, layout)
+		var trim := sculpt.trim_mesh(theme.rail_material(2), only, layout)
 		if trim:
 			root.add_child(trim)
 		var posts_under := sculpt.support_mesh(layout, bottom, theme.material("stone_dark"), only)
@@ -1590,7 +1590,7 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 		mi.mesh = bm
 		var along := -length / 2 + seg * (i + 0.5)
 		mi.transform = Transform3D(basis, mid + x * along + y * wobble / 2)
-		mi.material_override = theme.material("stone_light", (seed_v % 3) if shade == 0 else shade)
+		mi.material_override = theme.rail_material((seed_v % 3) if shade == 0 else shade)
 		body.add_child(mi)
 
 
@@ -1621,7 +1621,7 @@ static func _add_thin_rail(body: StaticBody3D, a: Vector3, b: Vector3, inward: V
 		_quad(st, pts[f[0]], pts[f[1]], pts[f[2]], pts[f[3]], centre)
 	var mi := MeshInstance3D.new()
 	mi.mesh = kept_mesh(st)
-	mi.material_override = theme.material("stone_light", 2)
+	mi.material_override = theme.rail_material(2)
 	body.add_child(mi)
 
 
@@ -1633,7 +1633,7 @@ static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleThe
 	bm.size = Vector3(s, WALL_HEIGHT + 0.09, s)
 	mi.mesh = bm
 	mi.position = Vector3(p.x, floor_y + (WALL_HEIGHT + 0.09) / 2 - 0.03, p.y)
-	mi.material_override = theme.material("stone_light", 2)
+	mi.material_override = theme.post_material()
 	parent.add_child(mi)
 
 
@@ -1985,9 +1985,11 @@ static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: Strin
 	var mi := MeshInstance3D.new()
 	mi.mesh = kept_mesh(st)
 	# Triangle winding flips with the tile's rotation, so draw both sides.
-	var mat: BaseMaterial3D = theme.material("stone_light", 1).duplicate()
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mat
+	var rail := theme.rail_material(1)
+	if rail is BaseMaterial3D:
+		rail = rail.duplicate()
+		(rail as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = rail   # (a themed rail shader draws both sides itself)
 	body.add_child(mi)
 
 

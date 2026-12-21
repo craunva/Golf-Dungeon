@@ -25,6 +25,8 @@ extends RefCounted
 ##        start, listed after the campaign's chapters, named "Bonus: <title>";
 ##        it is not on the campaign's road (Continue and the hall's
 ##        restoration skip it)
+##    "scenery": "forest"   optional (2026-12-20): what stands round the
+##        random holes instead of chapter 1's barrow chain (see `scenery`)
 ## A hole path that is empty or does not load becomes a generated placeholder
 ## (see RunState.make_polished), so a chapter is playable before all 9 exist.
 ## Handcrafted holes keep the par saved in their file (Casey sets it by hand).
@@ -52,6 +54,10 @@ var arrangement: ChapterArrangement = null
 var course := ""
 ## A bonus chapter (open from the start, after the campaign, not on its road).
 var bonus := false
+## What stands round the random holes: "" = the barrow chain (MoundPlan),
+## "forest" = every hole out of doors in a snowy forest (ForestPlan; The
+## Longest Night, 2026-12-20).
+var scenery := ""
 ## The random holes' generator profile, ready to use (HoleGenerator.profile_from).
 var generator: Dictionary = HoleGenerator.profile_from(null)
 ## A practice run (`practice`): the chapter's own number of its first hole
@@ -77,6 +83,7 @@ static func from_dict(d: Dictionary, file := "") -> ChapterDef:
 	var cid := String(d.get("course", ""))
 	c.course = cid if Course.exists(cid) else ""
 	c.bonus = bool(d.get("bonus", false))
+	c.scenery = String(d.get("scenery", ""))
 	for p in d.get("holes", []):
 		if c.holes.size() < POLISHED_HOLES:
 			c.holes.append(String(p) if p is String else "")

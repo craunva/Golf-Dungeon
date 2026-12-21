@@ -88,6 +88,11 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 			# The random half in barrows (Casey, 2026-12-13): mound, outdoor
 			# hole, mound, outdoor hole, the chieftain's barrow.
 			d.chapter.mound_groups = MoundPlan.chain_groups(chapter_def.random_holes)
+			if chapter_def.scenery == "forest":
+				# The Longest Night: no barrows, one snowy forest round every hole.
+				d.chapter.mound_groups = []
+				d.chapter.forest = true
+				d.chapter.forest_last = d.state.length - 1
 		if mound:
 			var g: Array = []
 			for k in MOUND_HOLES:
@@ -209,6 +214,10 @@ func _needed(i: int) -> Array:
 	if not chapter:
 		return [i]
 	var last := i + 1
+	if chapter.forest:
+		# The ground round a hole waits for the hole after it (where the
+		# path goes), and the next hole's ground is in view from this one.
+		last = mini(i + 2, state.length - 1)
 	for g in chapter.mound_groups:
 		# An outdoor hole's ground waits for the barrow dug in beside it.
 		if g.has(i) or g.has(i + 1) or int(g[0]) == i + 2:

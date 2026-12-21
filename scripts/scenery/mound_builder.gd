@@ -80,15 +80,21 @@ static func build(p: Dictionary) -> Dictionary:
 	if p.kind == "course":
 		# A chapter's course backdrop is a scene (Course), made by ChapterStage.
 		return {"kind": "course", "id": p.id, "holes": p.holes, "entry": p}
-	var b := MoundBuilder.new(int(p.seed))
+	var b: MoundBuilder = ForestBuilder.new(int(p.seed)) if p.kind == "forest" else MoundBuilder.new(int(p.seed))
 	b.plan = p
 	if p.get("sea", false):
 		b.wash = SEA_WASH
 	if p.kind == "mound":
 		b._mound()
+	elif p.kind == "forest":
+		(b as ForestBuilder).grow()   # The Longest Night's snowy forest
 	else:
 		b._surface()
 	var out := b.commit()
+	if p.kind == "forest":
+		out.boards = (b as ForestBuilder).boards
+		out.lid = (b as ForestBuilder).lid
+		out.next_hole = int(p.index) + 1
 	out.boxes = b.boxes
 	out.kind = p.kind
 	out.id = p.id
@@ -139,6 +145,19 @@ static func make_node(built: Dictionary) -> Node3D:
 		(floors if bx[0] == "floor" else walls).add_child(shape)
 	root.add_child(floors)
 	root.add_child(walls)
+	# A forest entry: its cardboard animals, and snow over the next hole's
+	# spot until that hole is built (ChapterStage._sync_lids).
+	for bd in built.get("boards", []):
+		var board := YuleAnimals.board(String(bd.kind))
+		board.transform = bd.xf
+		root.add_child(board)
+	if not (built.get("lid", {}) as Dictionary).is_empty():
+		var lid := MeshInstance3D.new()
+		lid.name = "Lid"
+		lid.mesh = PaletteMesher.make_mesh(built.lid)
+		lid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lid.set_meta("hole", int(built.next_hole))
+		root.add_child(lid)
 	if built.kind == "mound":
 		# Two real lights: over the hole being played and over the next one.
 		for name in ["MoundLight", "NextLight"]:

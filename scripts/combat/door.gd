@@ -558,6 +558,10 @@ func _build(_theme: HoleTheme) -> void:
 	_thin.shape = ts
 	_thin.position = mid
 	_leaf.add_child(_thin)
+	# One mesh a material (the door was 14 draws, each again for every
+	# shadow split; now 7).
+	HoleBuilder.merge_static(frame)
+	HoleBuilder.merge_static(_leaf)
 
 	_area = Area3D.new()
 	_area.name = "Watch"

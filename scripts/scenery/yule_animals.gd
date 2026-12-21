@@ -1,3 +1,4 @@
+class_name YuleAnimals
 extends RefCounted
 ## The forest animals of the Christmas bonus chapter "The Longest Night", as
 ## painted cardboard cutouts (Casey, 2026-12-20: "these can be cardboard
@@ -6,8 +7,8 @@ extends RefCounted
 ## same way as the enemy cutouts (Cutout: shapes on a 128-wide grid, a
 ## cardboard margin, a dark outline, flat paint).
 ##
-## Not placed in the game yet: step 3 only draws them for Casey's contact
-## sheet (tools/make_yule_animals.gd).
+## ForestBuilder stands one or two on the foot of the ridge round a green
+## (`board`); tools/make_yule_animals.gd draws the contact sheet.
 
 ## kind -> [grid height, width in metres].
 const KINDS := {
@@ -32,6 +33,35 @@ const OWL_DARK := Color(0.37, 0.29, 0.23)
 const YELLOW := Color(0.98, 0.82, 0.25)
 const ORANGE := Color(0.92, 0.55, 0.16)
 const SNOW := Color(0.93, 0.95, 0.98)
+
+
+static var _materials := {}
+
+
+## An animal as a board standing on its own origin, the picture on both
+## sides. Main thread (it makes a texture, kept for the next board).
+static func board(kind: String) -> MeshInstance3D:
+	if not _materials.has(kind):
+		var img := paint(kind)
+		img.generate_mipmaps()
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = ImageTexture.create_from_image(img)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		mat.alpha_scissor_threshold = 0.5
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.roughness = 1.0
+		_materials[kind] = mat
+	var w := float(KINDS[kind][1])
+	var h := w * float(KINDS[kind][0]) / 128.0
+	var quad := QuadMesh.new()
+	quad.size = Vector2(w, h)
+	quad.center_offset = Vector3(0, h / 2.0, 0)
+	quad.material = _materials[kind]
+	var mi := MeshInstance3D.new()
+	mi.name = "Animal_" + kind
+	mi.mesh = quad
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## The front picture of an animal (RGBA, clear where the board is cut away).
