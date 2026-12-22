@@ -393,6 +393,15 @@ func _push(m: Dictionary, pos: Vector3) -> Dictionary:
 	return super._push(m, pos)
 
 
+## The sound of one of his attacks as it fires (CombatSound cue).
+static func attack_cue(m: Dictionary) -> String:
+	if m.has("push_dist"):
+		return "gust"
+	if m.get("moor", false):
+		return "wingbeat"
+	return "gale"
+
+
 # ------------------------------------------------------------------- news
 
 func boss_title() -> String:

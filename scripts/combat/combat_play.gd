@@ -550,8 +550,28 @@ func _sync_eagle(b: EagleFight, prev: CombatRules) -> void:
 			pose = WindEagle.RAISED
 		elif b.phase == CombatRules.PHASE_ENEMY and (marked.call(prev) or eagle_board.pose == WindEagle.FORWARD):
 			pose = WindEagle.FORWARD
+	var at := eagle_board.global_position + Vector3(0, 3.0, 0)
 	if pose == WindEagle.FORWARD and eagle_board.pose != WindEagle.FORWARD and prev != null:
-		CombatSound.play(game, eagle_board.global_position + Vector3(0, 3.0, 0), "gale", -1.0)
+		var cue := "gale"
+		for m in prev.marks:
+			if int(m.get("enemy", 0)) == BossFight.BOSS_ID:
+				cue = EagleFight.attack_cue(m)
+		CombatSound.play(game, at, cue, -1.0)
+	var was := prev as EagleFight
+	var hit := not b.defeated and WindEagle.FEATHERS - b.hits_landed < eagle_board.feathers
+	if hit:
+		CombatSound.play(game, at, "screech", -2.0)   # he reels
+	elif was != null and not b.defeated and not was.defeated:
+		# The wind turns: a soft swish from the eye. A great horn falls
+		# silent: its note sinks away over its lane.
+		var eye := b.eye_pos()
+		if not b.shown_wind().is_equal_approx(was.shown_wind()):
+			CombatSound.play(game, Vector3(eye.x, at.y - 2.0, eye.z), "veer", -9.0)
+		var lanes: Array = (b.plan.get("eagle", {}) as Dictionary).get("lanes", [])
+		for i in b.stilled:
+			if not was.stilled.has(i) and int(i) < lanes.size():
+				var c: Vector2 = lanes[int(i)].c
+				CombatSound.play(game, Vector3(c.x, at.y - 2.0, c.y), "horn", -3.0)
 	if b.defeated and not eagle_board.freed:
 		CombatSound.play_flat(game, "lift", -6.0)   # the dark lifts off him
 	if not b.defeated and eagle_board.freed:

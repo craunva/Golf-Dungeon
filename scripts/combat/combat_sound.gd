@@ -25,11 +25,18 @@ extends RefCounted
 ##   clack:    two dry wooden clicks: a ball bounces off a nutcracker's front
 ##   door:     a heavy wooden bang: the Door-Slammer's door
 ##   pop:      a quick paper pop and a rising blip: a present bursts open
+## The Wind-Eagle (chapter 2's boss, 2026-12-22), code-made for now (his
+## gale and the dark lifting off him reuse the Mound-King's `gale` and `lift`):
+##   gust:     his gust fires: a quick rush of air
+##   wingbeat: his wingbeat fires: two heavy beats of air
+##   screech:  a hit lands and he reels: a falling cry, kept low
+##   veer:     the wind turns: a soft swish, quieter than the rest
+##   horn:     a great horn falls silent: a low note sinking away
 ## Each is made once and shared.
 
 const MIX_RATE := 44100
 const NAMES := ["mark", "hit", "knock", "heal", "turn", "hurry", "sweep", "gale", "slam", "crumble", "lift", "grind", "catch",
-		"bell", "snowball", "clack", "door", "pop"]
+		"bell", "snowball", "clack", "door", "pop", "gust", "wingbeat", "screech", "veer", "horn"]
 const RECORDED := ["sweep", "gale", "slam", "crumble", "lift", "grind", "catch"]
 const RECORDED_PATH := "res://audio/sfx/boss_%s.wav"
 
@@ -85,6 +92,16 @@ static func stream(which: String) -> AudioStream:
 				_streams[which] = _make(0.46, [[82.0, 58.0, 1.0, 0.16, 0.002], [196.0, 150.0, 0.4, 0.06, 0.002]], 0.8, 1400.0, 0.03, [0.0])
 			"pop":
 				_streams[which] = _make(0.28, [[300.0, 540.0, 0.6, 0.07, 0.003, 0.03]], 0.55, 1300.0, 0.012, [0.0])
+			"gust":
+				_streams[which] = _make(0.48, [[200.0, 120.0, 0.2, 0.2, 0.08]], 0.9, 900.0, 0.14, [0.0, 0.06])
+			"wingbeat":
+				_streams[which] = _make(0.49, [[72.0, 48.0, 0.9, 0.1, 0.008], [68.0, 44.0, 1.0, 0.12, 0.008, 0.22]], 0.7, 650.0, 0.07, [0.0, 0.22])
+			"screech":
+				_streams[which] = _make(0.46, [[900.0, 620.0, 0.5, 0.16, 0.015], [760.0, 540.0, 0.4, 0.14, 0.015, 0.2]], 0.1, 900.0, 0.08, [0.0, 0.2])
+			"veer":
+				_streams[which] = _make(0.4, [[170.0, 230.0, 0.12, 0.2, 0.12]], 0.6, 800.0, 0.16, [0.0])
+			"horn":
+				_streams[which] = _make(0.49, [[147.0, 117.0, 0.7, 0.2, 0.05], [294.0, 234.0, 0.3, 0.16, 0.05], [441.0, 351.0, 0.1, 0.12, 0.05]], 0.08, 500.0, 0.2, [0.0])
 			"catch":
 				_streams[which] = _make(1.0, [[90.0, 140.0, 0.5, 0.3, 0.05], [220.0, 330.0, 0.25, 0.4, 0.2, 0.15]], 0.9, 500.0, 0.25, [0.0])
 	return _streams[which]

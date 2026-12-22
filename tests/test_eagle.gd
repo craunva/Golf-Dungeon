@@ -45,6 +45,7 @@ func _run() -> void:
 	_test_schedule()
 	_test_holds_and_restarts()
 	_test_copy_and_hard()
+	_test_cues()
 	_test_gust()
 	_test_gale()
 	_test_wingbeat()
@@ -222,6 +223,21 @@ func _test_copy_and_hard() -> void:
 	_check(is_equal_approx(float(hard.wind_now()[0].accel), 1.0), "phases 1 and 2 are no stronger on Hard")
 	var hcopy := CombatRules.from_dict(hard.to_dict()) as EagleFight
 	_check(hcopy != null and is_equal_approx(hcopy.storm_start, EagleFight.HARD_STORM), "the copy keeps the storm's start")
+
+
+func _test_cues() -> void:
+	print("His sounds")
+	var r := _fight([{"id": 1, "name": "A"}])
+	r.stage_round = EagleFight.GUST_EVERY
+	var gust := r.boss_mark()
+	r.stage = 2
+	r.stage_round = BossFight.GALE_EVERY
+	var gale := r.boss_mark()
+	r.stage = 3
+	r.stage_round = BossFight.SLAM_EVERY
+	var beat := r.boss_mark()
+	_check(EagleFight.attack_cue(gust) == "gust" and EagleFight.attack_cue(gale) == "gale" and EagleFight.attack_cue(beat) == "wingbeat",
+			"each attack fires with its own sound: gust, gale, wingbeat")
 
 
 func _test_gust() -> void:
@@ -536,6 +552,7 @@ func _test_live() -> void:
 	for z in cp._marks_root.get_children():
 		zone = zone or int(z.get_meta("cells", 0)) > 0
 	_check((cp.rules as EagleFight).stage_round == 2 and zone and same.call(), "round 2 in play: the wind has turned and his gust is drawn on the floor")
+	_check(CombatSound.played.has("veer") and not CombatSound.played.has("screech"), "the wind's turn is heard as a soft swish")
 	_check(eagle.pose == WindEagle.RAISED, "his wings are raised while the gust is marked")
 	for e in (cp.rules as EagleFight).live_guards():
 		cp.referee.rules.knock(e.id)
@@ -561,6 +578,7 @@ func _test_live() -> void:
 			"holing the first cup lands the hit, and the lanes blow round the eye (stage %d)" % b.stage)
 	_check(eagle.feathers == 2 and not eagle.grounded and eagle.pose in [WindEagle.OUT_L, WindEagle.OUT_R],
 			"the hit costs him a tail feather; a wing shows the ring's wind")
+	_check(CombatSound.played.has("screech"), "and he cries out")
 	b.stage = BossFight.STAGES
 	b.stage_round = 1
 	cp._sync_boss()
