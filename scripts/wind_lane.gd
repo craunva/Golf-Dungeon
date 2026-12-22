@@ -237,6 +237,16 @@ static func _make_horn(l: Dictionary, layout: HoleLayout, theme: HoleTheme) -> N
 	horn.position = Vector3(0, HORN_HEIGHT, 0)
 	horn.rotation.x = deg_to_rad(-12.0)
 	root.add_child(horn)
+	# The Blender lur (tools/blender/ascent_props.py) in one piece, else a
+	# plain horn of cylinders.
+	var lur := PaletteModels.mesh("wind_horn")
+	if lur:
+		var lm := MeshInstance3D.new()
+		lm.name = "Lur"
+		lm.mesh = lur
+		horn.add_child(lm)
+		root.add_child(_pennant(top))
+		return root
 	var body := MeshInstance3D.new()
 	var bm := CylinderMesh.new()
 	bm.top_radius = 0.105    # the mouth (the cylinder's +Y is turned to -Z)
@@ -305,6 +315,13 @@ static func _make_vane(l: Dictionary, layout: HoleLayout, theme: HoleTheme) -> N
 	post.material_override = theme.material("wood_dark")
 	root.add_child(post)
 	var pivot := Node3D.new()
+	var finial := PaletteModels.mesh("wind_vane_top")
+	if finial:
+		var fm := MeshInstance3D.new()
+		fm.name = "Finial"
+		fm.mesh = finial
+		fm.position = Vector3(0, VANE_HEIGHT, 0)
+		root.add_child(fm)
 	pivot.name = "Pennant"
 	pivot.position = Vector3(0, VANE_HEIGHT, 0)
 	pivot.set_meta("no_merge", true)   # it turns

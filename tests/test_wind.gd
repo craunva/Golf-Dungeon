@@ -117,6 +117,13 @@ func _test_look() -> void:
 	_check(sheet != null and gusts != null and absf(box.size.x - 2.0) < 0.01 and absf(box.size.z - 6.0) < 0.01 and box.size.y < 0.02,
 			"a lane is one sheet lying on the felt and one mesh of gusts (%s)" % box.size)
 	_check((lanes[1] as Node).get_node_or_null("Horn") == null, "a lane with horn off has no horn")
+	# The horn, before the builder merges its pieces into the hole's meshes.
+	var loose := Node3D.new()
+	root.add_child(loose)
+	var horn := (HoleBuilder.build(h, loose, null, {"merge": false}).root as Node).find_child("Horn", true, false)
+	_check(horn != null and (horn.find_child("Lur", true, false) != null) == PaletteModels.has("wind_horn") and horn.find_children("*", "MeshInstance3D", true, false).size() >= 3,
+			"a lane's horn is the Blender lur when that model is there, a plain horn when not (on its post, under its pennant)")
+	loose.free()
 	var walls := 0
 	for n in (lanes[0] as Node).find_children("*", "CollisionShape3D", true, false):
 		walls += 1

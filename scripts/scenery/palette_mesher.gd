@@ -162,7 +162,9 @@ func box(xf: Transform3D, size: Vector3, key: String, tone := 1, skip: Array = [
 ## would a face. Returns false when the model is missing (callers fall back).
 ## `warp`, if given, moves each placed vertex (course space in, course space
 ## out): FleetCourse presses a bulwark flat with it where a gangplank lands.
-func model(xf: Transform3D, name: String, warp := Callable()) -> bool:
+## `tinted`: this mesher's `tint` colours it as it would a face (the reef's
+## night rock).
+func model(xf: Transform3D, name: String, warp := Callable(), tinted := false) -> bool:
 	var m := PaletteModels.arrays(name)
 	if m.is_empty():
 		return false
@@ -184,7 +186,11 @@ func model(xf: Transform3D, name: String, warp := Callable()) -> bool:
 			if shade.is_valid():
 				k *= shade.call(p)
 		k = clampf(k, 0.0, 1.0)
-		main_st.set_color(Color(k * wash.r, k * wash.g, k * wash.b) if c.a > 0.5 else Color(k, k, k))
+		var out := Color(k * wash.r, k * wash.g, k * wash.b) if c.a > 0.5 else Color(k, k, k)
+		if tinted and tint.is_valid() and c.a > 0.5:
+			var t: Color = tint.call(p, n)
+			out = Color(clampf(out.r * t.r, 0.0, 1.0), clampf(out.g * t.g, 0.0, 1.0), clampf(out.b * t.b, 0.0, 1.0))
+		main_st.set_color(out)
 		main_st.set_normal(n)
 		main_st.set_uv(uv[i])
 		main_st.set_uv2(uv2[i] if i < uv2.size() else Vector2.ZERO)

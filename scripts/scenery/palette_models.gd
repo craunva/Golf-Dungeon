@@ -32,6 +32,39 @@ static func arrays(name: String) -> Dictionary:
 	return out
 
 
+static var _mesh_cache := {}
+
+## True when model `name` is there (asks quietly: `arrays` warns).
+static func has(name: String) -> bool:
+	return ResourceLoader.exists(DIR + name + ".glb")
+
+
+## Model `name` as a mesh of its own in the palette material (one draw), for
+## a hole object that is its own node (a beacon, a wind lane's horn); null
+## when the model is missing. Kept: every user shares the one mesh.
+static func mesh(name: String) -> ArrayMesh:
+	_lock.lock()
+	var hit: Variant = _mesh_cache.get(name)
+	_lock.unlock()
+	if hit != null:
+		return hit
+	if not has(name):
+		return null
+	var pm := PaletteMesher.new(1)
+	if not pm.model(Transform3D.IDENTITY, name):
+		return null
+	var built := pm.commit()
+	var out := PaletteMesher.make_mesh(built)
+	if out.get_surface_count() == 1:
+		# The hole builder merges it into the hole's meshes from this copy
+		# (reading a mesh back waits on the GPU).
+		out.set_meta(HoleBuilder.ARRAYS_META, [built.main])
+	_lock.lock()
+	_mesh_cache[name] = out
+	_lock.unlock()
+	return out
+
+
 static func _read(name: String) -> Dictionary:
 	var path := DIR + name + ".glb"
 	if not ResourceLoader.exists(path):

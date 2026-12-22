@@ -10,6 +10,8 @@ extends Node3D
 ## `height`: the basket's floor above the object's point.
 
 const LIGHT_ENERGY := 3.0
+## The modelled stand's basket floor is this far up (m).
+const MODEL_HEIGHT := 2.75
 const CATCH_TIME := 1.6
 
 var lit := false
@@ -27,7 +29,15 @@ static func make(theme: HoleTheme, pole := true, height := 2.75) -> Beacon:
 
 func _build(theme: HoleTheme, pole: bool, height: float) -> void:
 	var iron := theme.material("stone_dark")
-	if pole:
+	# The Blender stand (tools/blender/ascent_props.py) at its own height,
+	# else a plain pole and basket.
+	var stand := PaletteModels.mesh("beacon_post") if pole and is_equal_approx(height, MODEL_HEIGHT) else null
+	if stand:
+		var sm := MeshInstance3D.new()
+		sm.name = "Stand"
+		sm.mesh = stand
+		add_child(sm)
+	elif pole:
 		var pm := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.06

@@ -25,6 +25,11 @@ const SAG_OUTER := 1.7
 ## Shoulder corners away from the green move up to about this far sideways (m).
 const JITTER := 0.6
 const ROCK_TINT := Color(0.62, 0.66, 0.86)
+## The Blender rocks: dressing for a hole's rock, and the far rocks by radius.
+const DRESS_PARTS := ["reef_crag_a", "reef_crag_b", "reef_hang_a", "reef_hang_b"]
+const FAR_MODELS := {7.0: "reef_rock_a", 9.0: "reef_rock_b", 8.0: "reef_rock_c"}
+## A cluster of hanging points under every this many edges of the outline.
+const HANG_EVERY := 7
 const MOSS_TINT := Color(0.74, 0.95, 0.78)
 
 var _top := 0.0
@@ -54,6 +59,56 @@ func grow() -> void:
 		var w: Dictionary = plan.wreck
 		var xf := Transform3D(Basis(Vector3.UP, float(w.yaw)) * Basis(Vector3.RIGHT, float(w.roll)) * Basis(Vector3.BACK, float(w.pitch)), w.at)
 		wreck(xf, float(w.length))
+	_dress()
+
+
+## The Blender rocks (tools/blender/reef_props.py), when they are there:
+## a knot of crags on a few of the shoulder's outer cells (never under the
+## wreck), clusters of hanging points under the rim. Looks only, like the
+## rest of the rock. Drawn last, so a rock without them is otherwise the same.
+func _dress() -> void:
+	if not have_models(DRESS_PARTS):
+		return
+	tint = _stone_or_moss
+	var under := {}
+	for c in plan.get("wreck_cells", []):
+		under[c as Vector2i] = true
+	var outer: Array = MoundPlan._sorted(_shoulder.keys()).filter(func(c: Vector2i) -> bool: return int(_shoulder[c]) == 2 and not under.has(c))
+	for i in mini(3, outer.size()):
+		var c: Vector2i = outer[rng.randi_range(0, outer.size() - 1)]
+		var y := minf(minf(_corner_y(c), _corner_y(c + Vector2i(1, 0))), minf(_corner_y(c + Vector2i(0, 1)), _corner_y(c + Vector2i(1, 1))))
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.8, 1.3)), Vector3(c.x * 2.0, y, c.y * 2.0))
+		model(xf, "reef_crag_a" if rng.randf() < 0.5 else "reef_crag_b", Callable(), true)
+	# Under the rim: every few edges of the outline, a cluster hung from the
+	# flank's second ring.
+	var k := 0
+	for c: Vector2i in MoundPlan._sorted(_mine.keys() + _shoulder.keys()):
+		for d: Vector2i in DIRS:
+			if _in(c + d):
+				continue
+			k += 1
+			if k % HANG_EVERY != 0:
+				continue
+			var a := c + Vector2i(maxi(d.x, 0) if d.x != 0 else 0, maxi(d.y, 0) if d.y != 0 else 0)
+			var b := a + (Vector2i(0, 1) if d.x != 0 else Vector2i(1, 0))
+			var at := (_ring(a, 2) + _ring(b, 2)) / 2.0
+			at = Vector3(lerpf(at.x, _axis.x, 0.12), at.y, lerpf(at.z, _axis.y, 0.12))
+			var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(1.0, 1.7)), at)
+			model(xf, "reef_hang_a" if rng.randf() < 0.5 else "reef_hang_b", Callable(), true)
+	tint = Callable()
+
+
+## Rock's colour on a face that looks sideways or down, moss's on one that
+## looks up: what a Blender rock is tinted with.
+func _stone_or_moss(p: Vector3, n: Vector3) -> Color:
+	return _moss_tint(p, n) if n.y > 0.6 else _rock_tint(p, n)
+
+
+static func have_models(parts: Array) -> bool:
+	for part: String in parts:
+		if not ResourceLoader.exists(PaletteModels.DIR + part + ".glb"):
+			return false
+	return true
 
 
 ## Is the cell part of the rock's top outline (green or shoulder)?
@@ -294,6 +349,15 @@ static func far_rock(seed_value: int, radius: float, ship: bool) -> Dictionary:
 	var b := ReefBuilder.new(seed_value)
 	var sides := 10
 	var deep := far_depth(radius)
+	var modelled := String(FAR_MODELS.get(radius, ""))
+	if modelled != "" and have_models([modelled]):
+		# The Blender rock of this size, in the night's colours.
+		b.tint = b._stone_or_moss
+		b.model(Transform3D.IDENTITY, modelled, Callable(), true)
+		if ship:
+			var long := radius * 1.7
+			b.wreck(Transform3D(Basis(Vector3.UP, 0.6) * Basis(Vector3.RIGHT, 0.35), Vector3(0, long * 0.1, 0)), long, true)
+		return b.commit()
 	var rim: Array = []
 	for i in sides:
 		var a := TAU * i / sides

@@ -35,6 +35,7 @@ func _run() -> void:
 	_test_looks()
 	_test_fleet()
 	_test_longship()
+	_test_props()
 	_test_two_sides()
 	await _test_fleet_run()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -433,7 +434,7 @@ func _test_fleet() -> void:
 	var bare := Course.build(plan, {})
 	var built := Course.build(plan, {"pads": Course.pads_from([hole])})
 	var faces: PackedVector3Array = built.floor_faces
-	_check(bare.has("planks") and int(bare.tris) > 2000 and int(bare.tris) < 30000,
+	_check(bare.has("planks") and int(bare.tris) > 2000 and int(bare.tris) < 45000,
 			"a course in the fleet style is built by FleetCourse (%d triangles for two ships, a pier and the field)" % int(bare.tris))
 	var deck := 0.0 - FleetCourse.SINK
 	_check(absf(hole.tee.x) < 1.01 and absf(hole.tee.y) < 0.001 and hole.cup.z < hole.tee.z,
@@ -519,6 +520,20 @@ func _test_longship() -> void:
 	_check(int(built.tris) > int(plain.tris) + 4000 and int(built.tris) < int(plain.tris) + 16000
 			and (built.floor_faces as PackedVector3Array) == (plain.floor_faces as PackedVector3Array) and (built.walls as Array).size() == (plain.walls as Array).size(),
 			"with them it is the Blender longship (%d triangles for two against %d), on the same deck, walk floor and mast posts" % [int(built.tris), int(plain.tris)])
+	# The harbour (tools/blender/harbour_props.py): the same walls to meet and
+	# floors to walk as the grey-box gate, towers, apron and bridge.
+	var harbour := {"style": "fleet", "seed": 3, "area": Rect2(-30, -100, 90, 130), "shapes": [shape.call(18, Vector3(20, 4, -73), Vector2(24, 24), "field")]}
+	var grey := Course.build(harbour, {"hull": "plain"})
+	var stone := Course.build(harbour, {})
+	var same_walls := (grey.walls as Array).size() == (stone.walls as Array).size()
+	for i in mini((grey.walls as Array).size(), (stone.walls as Array).size()):
+		same_walls = same_walls and (grey.walls[i][0] as Vector3).is_equal_approx(stone.walls[i][0]) and (grey.walls[i][1] as Vector3).is_equal_approx(stone.walls[i][1])
+	if FleetCourse.HARBOUR_PARTS.all(func(part: String) -> bool: return ResourceLoader.exists(PaletteModels.DIR + part + ".glb")):
+		_check(int(stone.tris) > int(grey.tris) + 3000 and int(stone.tris) < int(grey.tris) + 14000 and same_walls
+				and (stone.floor_faces as PackedVector3Array) == (grey.floor_faces as PackedVector3Array),
+				"the harbour's gate, towers, apron and bridge are the Blender models (%d triangles against %d), with the grey-box's walls and floors" % [int(stone.tris), int(grey.tris)])
+	else:
+		print("  (the harbour's models are not exported here: the modelled harbour is not checked)")
 	# The bulwark is pressed flat where the gangplank comes aboard, and
 	# stands everywhere else along the straight of the hull.
 	var pos: PackedVector3Array = (built.main as Array)[Mesh.ARRAY_VERTEX]
@@ -539,6 +554,33 @@ func _test_longship() -> void:
 	# (The gangplank's own stringers lie in the gap, up to 0.35 m.)
 	_check(in_gap < 0.4 and at_rail > FleetCourse.BULWARK - 0.05,
 			"its bulwark stands %.2f m along the deck and is pressed flat where the gangplank comes aboard" % at_rail)
+
+
+## The small Blender props (tools/blender/ascent_props.py, reef_props.py):
+## each is drawn when its model is there and a plain stand-in when not.
+func _test_props() -> void:
+	print("The small Blender props")
+	_check(not PaletteModels.has("no_such_model") and PaletteModels.mesh("no_such_model") == null, "a model that is not there gives no mesh")
+	var theme := HoleTheme.get_theme("fleet")
+	var tall := Beacon.make(theme)
+	var low := Beacon.make(theme, true, 1.5)
+	var stand := tall.get_node_or_null("Stand") as MeshInstance3D
+	var have := PaletteModels.has("beacon_post")
+	_check((stand != null) == have and low.get_node_or_null("Stand") == null and tall.get_child_count() > 1 and low.get_child_count() > 1,
+			"a beacon of the usual height stands on the Blender stand when it is there (%s), any other on the plain pole" % have)
+	if stand:
+		_check(stand.mesh == PaletteModels.mesh("beacon_post") and stand.mesh.get_surface_count() == 1 and absf(stand.get_aabb().end.y - Beacon.MODEL_HEIGHT) < 0.8,
+				"the stand is one shared mesh, one draw, as tall as the plain pole (%.2f m)" % stand.get_aabb().end.y)
+	tall.free()
+	low.free()
+	# A far rock of each size, modelled or not, is about its radius across
+	# and hangs below its top.
+	for v: Array in ReefFar.VARIANTS:
+		var rock := ReefBuilder.far_rock(5, float(v[0]), false)
+		var box := PaletteMesher.make_mesh(rock).get_aabb()
+		var across := maxf(box.size.x, box.size.z) / 2.0
+		_check(int(rock.tris) > 60 and int(rock.tris) < 900 and across > float(v[0]) * 0.7 and across < float(v[0]) * 1.5 and box.position.y < -float(v[0]) * 0.5,
+				"a far rock of %d m is %.1f m across and hangs %.1f m (%d triangles)" % [int(v[0]), across, -box.position.y, int(rock.tris)])
 
 
 func _test_two_sides() -> void:

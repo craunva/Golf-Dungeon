@@ -42,6 +42,8 @@ const FLAT := 2.0
 ## are FLAT + BOW and FLAT + STERN: keep the script in step.
 const MODEL_HALF_BEAM := 5.5
 const MODEL_PROW := Vector3(0.0, 4.55, 8.3)
+const CARGO_PARTS := ["fleet_cargo_a", "fleet_cargo_b", "fleet_cargo_c"]
+const HARBOUR_PARTS := ["harbour_gate", "harbour_tower", "harbour_shaft", "harbour_apron", "harbour_span"]
 const MODEL_PARTS := ["fleet_hull_mid_a", "fleet_hull_mid_b", "fleet_hull_bow", "fleet_hull_stern", "fleet_prow", "fleet_mast",
 		"fleet_shield_a", "fleet_shield_b", "fleet_shield_c", "fleet_shield_d"]
 ## Half the opening pressed into the bulwark where a gangplank lands (m),
@@ -189,9 +191,15 @@ static func beam_at(w: float, half_long: float, beam: float) -> float:
 ## True when the Blender longship is there to build with (else `_ship` draws
 ## its own plain hull). `opts.hull` = "plain" asks for the plain one.
 func _modelled() -> bool:
+	return _have(MODEL_PARTS)
+
+
+## True when every one of these Blender models is there, and the plain
+## grey-box build was not asked for (`opts.hull` = "plain").
+func _have(parts: Array) -> bool:
 	if String(opts.get("hull", "")) == "plain":
 		return false
-	for part: String in MODEL_PARTS:
+	for part: String in parts:
 		if not ResourceLoader.exists(PaletteModels.DIR + part + ".glb"):
 			return false
 	return true
@@ -427,6 +435,36 @@ func _ship_model(d: Dictionary, number: int) -> void:
 				continue
 			var letter: String = ["a", "b", "c", "a", "d", "b", "c"][posmod(i * 3 + number * 2 + (0 if sx > 0.0 else 4), 7)]
 			model(hx * Transform3D(Basis(Vector3.UP, 0.0 if sx > 0.0 else PI), Vector3(sx * (beam + 0.085), BULWARK - 0.26, at)), "fleet_shield_" + letter)
+	_cargo(d, number)
+
+
+## Cargo stowed in the bow and stern, beyond the ends of the hole
+## (tools/blender/ascent_props.py): two of the four corners, each ship its
+## own, never where a gangplank comes aboard or on a green. Looks only.
+func _cargo(d: Dictionary, number: int) -> void:
+	if not _have(CARGO_PARTS):
+		return
+	var hx: Transform3D = d.hx
+	var half_long := (d.half as Vector2).y
+	var beam := float(d.beam)
+	var spots := [Vector2(1.0, half_long + 1.2), Vector2(-1.0, -(half_long + 1.0)), Vector2(-1.0, half_long + 1.2), Vector2(1.0, -(half_long + 1.0))]
+	var placed := 0
+	for i in spots.size():
+		var s: Vector2 = spots[(i + number) % spots.size()]
+		var w := s.y
+		var at := Vector2(s.x * (beam_at(w, half_long, beam) - 1.5), w)
+		var clear := placed < 2
+		for g: Vector2 in d.get("gaps", []):
+			if g.distance_to(Vector2(s.x * beam_at(w, half_long, beam), w)) < GANGWAY + 2.6:
+				clear = false
+		var p := hx * Vector3(at.x, 0, at.y)
+		if _pad.has(Vector2i(roundi(p.x / 2.0), roundi(p.z / 2.0))):
+			clear = false
+		if not clear:
+			continue
+		placed += 1
+		var turn := Basis(Vector3.UP, (PI / 2.0 if s.x > 0.0 else -PI / 2.0) + 0.25 * sin(number * 1.7 + i))
+		model(hx * Transform3D(turn, Vector3(at.x, 0, at.y)), CARGO_PARTS[(i + number * 2) % CARGO_PARTS.size()])
 
 
 ## The mast stands amidships, or on the nearest clear spot of the
@@ -619,10 +657,19 @@ func _harbour(d: Dictionary) -> void:
 	var r := float(d.radius)
 	var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(c.x, float(d.y), c.z))   # -Z is on towards Golfhalla
 	var gz := -(r + GATE_OUT)
+	# The Blender harbour (tools/blender/harbour_props.py) when it is there,
+	# else the grey-box boxes. The walls and floors are the same either way.
+	var modelled := _have(HARBOUR_PARTS)
 	# The towers rise from far below the field (they stand beside its rim).
 	for sx: float in [1.0, -1.0]:
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, -18.25, gz)), Vector3(4.5, 63.5, 4.5), "stone", 1)
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, 14.0, gz)), Vector3(5.4, 1.2, 5.4), "stone", 2)
+		if modelled:
+			var turn := Basis(Vector3.UP, 0.0 if sx > 0.0 else PI / 2.0)
+			model(xf * Transform3D(turn, Vector3(sx * 7.0, 0, gz)), "harbour_tower")
+			for k in 5:
+				model(xf * Transform3D(turn * Basis.from_scale(Vector3(1.0, 1.05, 1.0)), Vector3(sx * 7.0, -8.0 - 8.4 * k, gz)), "harbour_shaft")
+		else:
+			box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, -18.25, gz)), Vector3(4.5, 63.5, 4.5), "stone", 1)
+			box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, 14.0, gz)), Vector3(5.4, 1.2, 5.4), "stone", 2)
 		walls.append([xf * Vector3(sx * 7.0, 2.0, gz), Vector3(4.5, 4.0, 4.5), yaw])
 	# The wall between them: as thick and as high as the Eagle's own gate
 	# (WindEagle), so he perches on its top and stands at its doorway.
@@ -631,13 +678,25 @@ func _harbour(d: Dictionary) -> void:
 	var side := (4.75 - GATE_DOOR.x / 2.0)
 	for sx: float in [1.0, -1.0]:
 		var mid := sx * (GATE_DOOR.x / 2.0 + side / 2.0)
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(mid, top / 2.0, gz)), Vector3(side, top, thick), "stone", 2)
+		if not modelled:
+			box(xf * Transform3D(Basis.IDENTITY, Vector3(mid, top / 2.0, gz)), Vector3(side, top, thick), "stone", 2)
 		walls.append([xf * Vector3(mid, 2.0, gz), Vector3(side, 4.0, thick), yaw])
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, (top + GATE_DOOR.y) / 2.0, gz)), Vector3(GATE_DOOR.x, top - GATE_DOOR.y, thick), "stone", 2)
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, top - 0.2, gz)), Vector3(9.9, 0.4, thick + 0.3), "stone", 0)
+	if modelled:
+		model(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0, gz)), "harbour_gate")
+		# Shields of the fleet hung over the arch, if the longship's are there.
+		if _have(MODEL_PARTS):
+			var k := 0
+			for x: float in [-4.1, -3.15, -2.2, 2.2, 3.15, 4.1]:
+				model(xf * Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(x, 4.5, gz + thick / 2.0 + 0.02)), "fleet_shield_" + ["c", "a", "b", "d", "a", "c"][k])
+				k += 1
+	else:
+		box(xf * Transform3D(Basis.IDENTITY, Vector3(0, (top + GATE_DOOR.y) / 2.0, gz)), Vector3(GATE_DOOR.x, top - GATE_DOOR.y, thick), "stone", 2)
+		box(xf * Transform3D(Basis.IDENTITY, Vector3(0, top - 0.2, gz)), Vector3(9.9, 0.4, thick + 0.3), "stone", 0)
 	# The apron behind the gate (under hole 18's last lane), a landing
 	# under its tee where the pier comes in, then the bridge in spans.
-	_slab(xf, Vector3(0, -0.6, gz - 3.9), Vector3(19.0, 1.2, 10.2))
+	_slab(xf, Vector3(0, -0.6, gz - 3.9), Vector3(19.0, 1.2, 10.2), not modelled)
+	if modelled:
+		model(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0, gz - 3.9)), "harbour_apron")
 	_slab(xf, Vector3(0, -0.6, r - 0.8 + LANDING.y / 2.0), Vector3(LANDING.x, 1.2, LANDING.y))
 	var from := Vector3(0, 0, gz - 8.0)
 	var spans := 9
@@ -648,9 +707,20 @@ func _harbour(d: Dictionary) -> void:
 		var mid := (last + q) / 2.0
 		var dir := (q - last).normalized()
 		var bx := Vector3.UP.cross(dir).normalized()
-		box(xf * Transform3D(Basis(bx, dir.cross(bx), dir), mid), Vector3(7.0, 0.9, (q - last).length() + 0.3), "flag", 0)
+		var by := dir.cross(bx)
+		var long := (q - last).length()
+		if modelled:
+			# 6 m sections near the foot, stretched to 12 m further up (far off).
+			var n := maxi(1, roundi(long / (6.0 if i <= 3 else 12.0)))
+			for m in n:
+				model(xf * Transform3D(Basis(bx, by, dir * (long / n / 6.0)), last + dir * (long * (m + 0.5) / n) + by * 0.45), "harbour_span")
+		else:
+			box(xf * Transform3D(Basis(bx, by, dir), mid), Vector3(7.0, 0.9, long + 0.3), "flag", 0)
 		if i % 2 == 0 and i < spans:
-			box(xf * Transform3D(Basis.IDENTITY, q + Vector3(0, -14.0, 0)), Vector3(3.4, 28.0, 3.4), "stone", 2)
+			if modelled:
+				model(xf * Transform3D(Basis.from_scale(Vector3(3.4 / 4.5, 3.5, 3.4 / 4.5)), q + Vector3(0, -0.5, 0)), "harbour_shaft")
+			else:
+				box(xf * Transform3D(Basis.IDENTITY, q + Vector3(0, -14.0, 0)), Vector3(3.4, 28.0, 3.4), "stone", 2)
 		last = q
 	# Golfhalla: the wall, its gate and towers, the hall's long roof of shields.
 	var g := last + Vector3(0, 0, -30.0)
@@ -665,9 +735,11 @@ func _harbour(d: Dictionary) -> void:
 		box(xf * Transform3D(Basis(Vector3.BACK, -sx * 0.5), hall + Vector3(sx * 50.0, 46.0, 0)), Vector3(118.0, 5.0, 78.0), "gold", 3)
 
 
-## A stone slab to walk on: a box, its top a walk floor.
-func _slab(xf: Transform3D, mid: Vector3, size: Vector3) -> void:
-	box(xf * Transform3D(Basis.IDENTITY, mid), size, "flag", 1)
+## A stone slab to walk on: a box (if `drawn`: not when a model stands
+## for it), its top a walk floor.
+func _slab(xf: Transform3D, mid: Vector3, size: Vector3, drawn := true) -> void:
+	if drawn:
+		box(xf * Transform3D(Basis.IDENTITY, mid), size, "flag", 1)
 	var top := mid.y + size.y / 2.0
 	var quad := [xf * Vector3(mid.x - size.x / 2.0, top, mid.z + size.z / 2.0), xf * Vector3(mid.x + size.x / 2.0, top, mid.z + size.z / 2.0),
 			xf * Vector3(mid.x + size.x / 2.0, top, mid.z - size.z / 2.0), xf * Vector3(mid.x - size.x / 2.0, top, mid.z - size.z / 2.0)]
