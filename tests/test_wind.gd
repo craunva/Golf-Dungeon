@@ -111,11 +111,22 @@ func _test_look() -> void:
 		if n is WindLane:
 			lanes.append(n)
 	_check(built.wind != null and (built.wind as WindField).lanes.size() == 2 and lanes.size() == 2, "the builder hands the ball's wind over and draws each lane")
-	var sheet := (lanes[0] as Node).get_node_or_null("Sheet") as MeshInstance3D
+	# The floor under a lane is plain felt (Casey): the gusts alone show it,
+	# so they reach both its edges and keep inside it.
 	var gusts := (lanes[0] as Node).get_node_or_null("Gusts") as MeshInstance3D
-	var box := sheet.get_aabb() if sheet else AABB()
-	_check(sheet != null and gusts != null and absf(box.size.x - 2.0) < 0.01 and absf(box.size.z - 6.0) < 0.01 and box.size.y < 0.02,
-			"a lane is one sheet lying on the felt and one mesh of gusts (%s)" % box.size)
+	var left := INF
+	var right := -INF
+	var low := INF
+	for v: Vector3 in (gusts.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if gusts else PackedVector3Array()):
+		left = minf(left, v.x)
+		right = maxf(right, v.x)
+		low = minf(low, v.y)
+	_check((lanes[0] as Node).find_children("*", "MeshInstance3D", false, false) == [gusts], "a lane lays nothing on the floor: its gusts are its only mesh")
+	_check(left >= -1.0 and left < -0.9 and right <= 1.0 and right > 0.9 and low > 0.0 and low < 0.15,
+			"the gusts fill a 2 m lane from edge to edge, down to the felt (%.2f to %.2f, from %.2f up)" % [left, right, low])
+	(built.wind as WindField).set_wind(0, (built.wind as WindField).lanes[0].dir, 2.0 * BallPhysics.WIND_ACCEL)
+	(lanes[0] as WindLane)._apply()
+	_check(is_equal_approx(float((gusts.material_override as ShaderMaterial).get_shader_parameter("strength")), 2.0), "a stronger wind shows in its gusts")
 	_check((lanes[1] as Node).get_node_or_null("Horn") == null, "a lane with horn off has no horn")
 	# The horn, before the builder merges its pieces into the hole's meshes.
 	var loose := Node3D.new()

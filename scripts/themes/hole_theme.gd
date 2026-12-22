@@ -199,7 +199,7 @@ static func _yule() -> HoleTheme:
 ## roles). `env_night` with `env_cloud` hangs a still, overcast night sky: a
 ## cloud ceiling with one warm rift, a sea of cloud below, no stars, no
 ## aurora, no snowfall (as the concept picture, chapter2/1-wreck-reef.jpg).
-## Wind lanes read against it (their sheet is pale blue-green). First pass.
+## Wind lanes read against it (pale gusts). First pass.
 static func _reef() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "reef"

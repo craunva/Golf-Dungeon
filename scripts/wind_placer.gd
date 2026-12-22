@@ -18,7 +18,7 @@ extends RefCounted
 ## A horn marks the upwind end of each. On a cross lane it stands outside
 ## the fairway (on the base where a rail is missing); beside a tail or head
 ## lane it stands outside a rail. Where another fairway is in the way the
-## lane goes without a horn (its sheet and gusts still mark it).
+## lane goes without a horn (its gusts still mark it).
 ## Every number is a GUESS to tune with Casey after the wind playtest.
 
 ## Lanes a hole asks for, by difficulty 1 to 5: [at least, at most].

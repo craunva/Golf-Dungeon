@@ -1,24 +1,23 @@
 class_name WindLane
 extends Node3D
-## How one wind lane (WindField) looks: a pale blue-green sheet on the felt
-## with streaks running the way the wind blows, a few gust ribbons drifting
-## above it, and a carved horn on a post at the upwind end with a pennant
-## streaming downwind. No collision: the push is in GolfBall.
-## Two draws a lane that cannot be merged (sheet, gusts); horn, post and
+## How one wind lane (WindField) looks: gust ribbons drifting downwind over
+## the whole of it, and a carved horn on a post at the upwind end with a
+## pennant streaming downwind. The floor under it is plain felt (Casey,
+## 2026-12-22: no coloured sheet), so the ribbons are what shows how far the
+## lane reaches. No collision: the push is in GolfBall.
+## One draw a lane that cannot be merged (gusts); horn, post and
 ## pennant are plain static meshes in theme materials and merge with the
 ## hole's. The node stands at the lane's middle on its floor, turned so its
 ## -Z is the lane's own "along" (the wind as laid).
 
-const SHEET_SHADER := preload("res://scripts/themes/wind.gdshader")
 const GUST_SHADER := preload("res://scripts/themes/wind_gust.gdshader")
-## The sheet sits this far above the floor (m): over the felt overlays
-## (2 mm), under fresh snow (6 mm).
-const LIFT := 0.004
-const SQUARE := 0.25
 ## Gust ribbons: one per GUST_AREA m^2 of lane (at least 3, at most MAX_GUSTS).
-const GUST_AREA := 0.45
-const MAX_GUSTS := 28
+const GUST_AREA := 0.3
+const MAX_GUSTS := 90
 const GUST_WIDTH := 0.014
+## The lowest and highest a ribbon flies (m); most fly low, by the ball.
+const GUST_LOW := 0.05
+const GUST_HIGH := 0.5
 ## How far beyond the upwind end the horn's post stands (m), and how high
 ## the horn is.
 const HORN_BACK := 0.32
@@ -28,14 +27,12 @@ const HORN_HEIGHT := 0.5
 const VANE_HEIGHT := 1.7
 const VANE_PENNANT := 2.5
 const VANE_DROOP := 75.0
-const SHEET_COLOR := Color(0.62, 0.86, 0.88)
 const GUST_COLOR := Color(0.9, 0.96, 0.97)
 const PENNANT_COLOR := Color("#B32A2A")
 
 var lane := {}
 var field: WindField
 var _shown_rev := -1
-var _sheet: MeshInstance3D
 var _gusts: MeshInstance3D
 ## A weather vane's pennant (its pivot at the post's top), or null.
 var _vane: Node3D
@@ -50,9 +47,6 @@ static func make(l: Dictionary, wind: WindField, layout: HoleLayout, theme: Hole
 	node.field = wind
 	var c: Vector2 = l.c
 	node.transform = Transform3D(Basis(Vector3.UP, float(l.rot)), Vector3(c.x, float(l.y), c.y))
-	node._sheet = _make_sheet(l, layout)
-	if node._sheet:
-		node.add_child(node._sheet)
 	node._gusts = _make_gusts(l)
 	node.add_child(node._gusts)
 	if l.has("vane"):
@@ -70,7 +64,7 @@ func _process(_delta: float) -> void:
 		_apply()
 
 
-## Point the streaks and gusts the way the wind blows now, at its strength.
+## Point the gusts the way the wind blows now, at its strength.
 func _apply() -> void:
 	_shown_rev = field.rev if field else 0
 	var ax: Vector2 = lane.ax
@@ -80,14 +74,8 @@ func _apply() -> void:
 	var k := clampf(float(lane.accel) / BallPhysics.WIND_ACCEL, 0.25, 2.5)
 	# A lane stilled (a boss calming the wind) shows nothing.
 	var blowing := float(lane.accel) > 0.01
-	if _sheet:
-		_sheet.visible = blowing
 	if _gusts:
 		_gusts.visible = blowing
-	if _sheet:
-		var sm := _sheet.material_override as ShaderMaterial
-		sm.set_shader_parameter("flow", flow)
-		sm.set_shader_parameter("strength", k)
 	if _gusts:
 		# A wind turned across the lane: ribbons made for the lane's other
 		# measure, so they stay inside it.
@@ -102,68 +90,17 @@ func _apply() -> void:
 			add_child(_gusts)
 			_gusts.visible = blowing
 		_gusts.rotation.y = atan2(-flow.x, -flow.y)
+		(_gusts.material_override as ShaderMaterial).set_shader_parameter("strength", k)
 	if _vane:
 		# The pennant streams downwind, and hangs when the lane is still.
 		_vane.rotation = Vector3(0.0 if blowing else deg_to_rad(-VANE_DROOP), atan2(-flow.x, -flow.y), 0.0)
-		(_gusts.material_override as ShaderMaterial).set_shader_parameter("strength", k)
-
-
-## The sheet: squares on the lane's own grid, each on the floor under it (in
-## the node's space). Null when no floor lies under the lane.
-static func _make_sheet(l: Dictionary, layout: HoleLayout) -> MeshInstance3D:
-	var half: Vector2 = l.half
-	var nx := maxi(1, ceili(half.x * 2.0 / SQUARE))
-	var nz := maxi(1, ceili(half.y * 2.0 / SQUARE))
-	var step := Vector2(half.x * 2.0 / nx, half.y * 2.0 / nz)
-	var verts := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var y0: float = l.y
-	for iz in nz:
-		for ix in nx:
-			var o := Vector2(-half.x + ix * step.x, -half.y + iz * step.y)
-			var mid_h := layout.floor_at(WindField.from_lane(l, o + step / 2.0))
-			if is_nan(mid_h):
-				continue
-			var q := []
-			for p: Vector2 in [o, o + Vector2(step.x, 0), o + step, o + Vector2(0, step.y)]:
-				var h := layout.floor_at(WindField.from_lane(l, p))
-				# A corner on the floor's edge (or over a step down): the square's own height.
-				if is_nan(h) or absf(h - mid_h) > 0.2:
-					h = mid_h
-				# Lane frame (x across, y along with + = upwind) -> node space (+Z = upwind).
-				q.append([Vector3(p.x, h - y0 + LIFT, p.y), p])
-			# Front faces wind clockwise seen from above.
-			for k in [0, 1, 2, 0, 2, 3]:
-				verts.append(q[k][0])
-				uvs.append(q[k][1])
-	if verts.is_empty():
-		return null
-	var normals := PackedVector3Array()
-	normals.resize(verts.size())
-	normals.fill(Vector3.UP)
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mi := MeshInstance3D.new()
-	mi.name = "Sheet"
-	mi.mesh = mesh
-	var mat := ShaderMaterial.new()
-	mat.shader = SHEET_SHADER
-	mat.set_shader_parameter("half_size", half)
-	mat.set_shader_parameter("tint", SHEET_COLOR)
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.set_meta("no_merge", true)
-	return mi
 
 
 ## The gust ribbons: thin crossed strips the shader slides down the lane.
-## Each starts at the upwind end (+Z in the node's space) at its own place
-## across, height, length, speed and moment.
+## Each starts at the upwind end (+Z in the node's space) at its own
+## height, length, speed and moment. They are dealt evenly across the lane,
+## the outer two along its edges, so its width reads without a mark on the
+## floor.
 static func _make_gusts(l: Dictionary) -> MeshInstance3D:
 	var half: Vector2 = l.half
 	var rng := RandomNumberGenerator.new()
@@ -173,8 +110,9 @@ static func _make_gusts(l: Dictionary) -> MeshInstance3D:
 	var uvs := PackedVector2Array()
 	var uv2 := PackedVector2Array()
 	for i in n:
-		var x := rng.randf_range(-half.x + 0.08, half.x - 0.08)
-		var y := rng.randf_range(0.1, 0.5)
+		var slot := (half.x * 2.0 - 0.06) / (n - 1)
+		var x := clampf(-half.x + 0.03 + slot * (i + (rng.randf_range(-0.4, 0.4) if i > 0 and i < n - 1 else 0.0)), -half.x + 0.03, half.x - 0.03)
+		var y := lerpf(GUST_LOW, GUST_HIGH, pow(rng.randf(), 1.8))
 		var length := rng.randf_range(0.35, 0.7)
 		var who := Vector2(rng.randf(), rng.randf_range(0.75, 1.25))
 		for side: Vector3 in [Vector3(GUST_WIDTH / 2.0, 0, 0), Vector3(0, GUST_WIDTH / 2.0, 0)]:

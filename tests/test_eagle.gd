@@ -593,7 +593,7 @@ func _test_live() -> void:
 	for n in nodes:
 		var to := ((n as Node3D).get_node("Vane/Pennant") as Node3D).global_transform.basis * Vector3(0, 0, -1)
 		droop = droop and to.y < -0.9
-	_check(same.call() and nodes.all(func(n): return not (n as WindLane)._gusts.visible and ((n as WindLane)._sheet == null or not (n as WindLane)._sheet.visible)) and droop,
+	_check(same.call() and nodes.all(func(n): return not (n as WindLane)._gusts.visible) and droop,
 			"freed: the lanes are still and show nothing, and the pennants hang")
 	_check(eagle.freed and not eagle.grounded and eagle.pose == WindEagle.TUCKED and eagle._figure_key() == "gold_tucked",
 			"and he is back on his gate, gold, wings folded")
