@@ -53,6 +53,7 @@ func _run() -> void:
 	_test_field()
 	await _test_gate()
 	await _test_live()
+	await _test_open_rim()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -605,5 +606,46 @@ func _test_live() -> void:
 	_check(not eagle.freed and eagle.feathers == 3 and not eagle.grounded and eagle._figure_key().begins_with("dark"),
 			"the fight from the start: dark again, with all his feathers")
 	_check(not (cp.boss_gates[0] as MovingPart).is_open(), "and the portcullis is shut again")
+	game.queue_free()
+	await process_frame
+
+
+## Casey's answers 4 and 5 (2026-12-22): the rim is open, and his Gust may
+## slide a resting ball off it for a heart. On a round green as the hole 18
+## tool lays one (the tool's own output, not the saved hole, which Casey may
+## edit): small floor out to a round edge, kerbs only by the tee and cups.
+func _test_open_rim() -> void:
+	print("The open rim")
+	var tool := load("res://tools/make_eagles_field.gd") as GDScript
+	var h: HoleData = tool.call("make")
+	var eye: Vector3 = tool.get_script_constant_map()["EYE"]
+	var radius: float = tool.get_script_constant_map()["RADIUS"]
+	_check(EagleFight.is_eagle(h) and EagleFight.eagle_plan(h).warnings.is_empty() and HoleValidator.check(h, false).ok,
+			"the tool's round green is a whole eagle hole")
+	var game: Node = load("res://main.tscn").instantiate()
+	game.hole_data = h
+	root.add_child(game)
+	current_scene = game
+	for i in 8:
+		await physics_frame
+	var cp: CombatPlay = game.combat
+	# 30 degrees south of west: open rim. Due west: the kerb behind cup 1.
+	var open_at := eye + Vector3(-cos(PI / 6.0), 0, sin(PI / 6.0)) * (radius - 1.0)
+	var kerb_at := eye + Vector3(-(radius - 1.4), 0, -0.6)
+	var off: Dictionary = cp.slide(open_at, Vector3(-1, 0, 0), EagleFight.GUST_PUSH)
+	var held: Dictionary = cp.slide(kerb_at, Vector3(-1, 0, 0), EagleFight.GUST_PUSH)
+	var across: Dictionary = cp.slide(eye + Vector3(radius - 3.0, 0, 4.0), Vector3(1, 0, 0), 1.0)
+	_check(off.fell and float(off.dist) < EagleFight.GUST_PUSH, "a slide towards the open rim runs out of floor (after %.2f m)" % float(off.dist))
+	_check(not held.fell and float(held.dist) < EagleFight.GUST_PUSH and float(held.dist) > 0.5, "a kerb stops it (after %.2f m)" % float(held.dist))
+	_check(not across.fell and is_equal_approx(float(across.dist), 1.0), "and it crosses from the tiles onto the small floor without a catch")
+	var rr := cp.referee.rules as EagleFight
+	rr.enemy_phase()
+	rr.next_round()
+	var hearts := int(rr.player(1).hearts)
+	rr.shot_done(1, rr.round, open_at, false)
+	var gust := not rr.boss_mark().is_empty() and rr.across_dir().x < 0.0
+	rr.enemy_phase()
+	_check(gust and int(rr.player(1).hearts) == hearts - 1 and (rr.player(1).pos as Vector3).is_equal_approx(open_at),
+			"his gust slides a ball resting there over the rim: one heart, and the ball is put back where it lay")
 	game.queue_free()
 	await process_frame
