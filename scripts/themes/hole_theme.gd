@@ -203,7 +203,8 @@ static func _yule() -> HoleTheme:
 static func _reef() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "reef"
-	t.enemy_looks = {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller"}
+	t.enemy_looks = {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller",
+			CombatRules.RUNE_STONE: "great_horn"}
 	t.palette.merge({
 		"felt": Color("#4F8C4A"),
 		"stone_light": Color("#7C7F8C"),
@@ -244,7 +245,8 @@ static func _fleet() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "fleet"
 	t.tile_kit = false   # plain timber rails: a ship's deck, not stonework
-	t.enemy_looks = {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller"}
+	t.enemy_looks = {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller",
+			CombatRules.RUNE_STONE: "great_horn"}
 	t.palette.merge({
 		"felt": Color("#5FA050"),
 		"stone_light": Color("#8A6A46"),

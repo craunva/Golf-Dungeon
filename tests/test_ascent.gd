@@ -353,9 +353,10 @@ func _test_reef() -> void:
 func _test_looks() -> void:
 	print("The reef's enemies")
 	var reef := HoleTheme.get_theme("reef")
-	_check(reef.enemy_looks == {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller"}
+	_check(reef.enemy_looks == {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller",
+			CombatRules.RUNE_STONE: "great_horn"}
 			and HoleTheme.get_theme("dungeon").enemy_looks.is_empty(),
-			"on the reef the shield wall, caster and troll bowler wear other pictures; the barrow's wear their own")
+			"on the reef the shield wall, caster, troll bowler and rune stone wear other pictures; the barrow's wear their own")
 	for kind: String in reef.enemy_looks:
 		var look := String(reef.enemy_looks[kind])
 		var own: Image = Cutout.paint_images(kind)[0]

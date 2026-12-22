@@ -7,6 +7,8 @@ extends SceneTree
 ## of the test arena in play. His attacks that follow the wind (build step
 ## 2): the gust's push over the downwind half, the gale's lee behind a stone
 ## that swaps sides with the ring, the wingbeat's one-ball mooring rings.
+## The great horns (build step 3): a horn knocked over stills its lane from
+## the next round, and stands again after a wipe.
 
 var failures := 0
 
@@ -44,6 +46,7 @@ func _run() -> void:
 	_test_gust()
 	_test_gale()
 	_test_wingbeat()
+	_test_horns()
 	_test_field()
 	await _test_live()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -69,7 +72,7 @@ func _fight(entries: Array, hearts := 3, bare := false, stage := 1) -> EagleFigh
 			"steps": {1: S1, 2: S2, 3: S3}, "guards": {} if bare else {10: 1, 11: 2, 12: 3}, "need": {},
 			"blockers": [{"pos": STONE, "radius": 0.4}] if bare else [], "rings": RINGS.duplicate() if bare else [],
 			"item_stage": {},
-			"eagle": {"lanes": LANES.duplicate(true), "eye": EYE}})
+			"eagle": {"lanes": LANES.duplicate(true), "eye": EYE, "horns": {} if bare else {12: 3}}})
 	r.stage = stage
 	r.cup = r.stage_cup(stage)
 	r.start()
@@ -320,6 +323,37 @@ func _test_wingbeat() -> void:
 	_check(copy != null and _golds(_boss_mark(copy)) == _golds(_boss_mark(solo)), "the co-op copy carries the marked wingbeat")
 
 
+func _test_horns() -> void:
+	var r := _fight([{"id": 1, "name": "A", "hearts": 9, "max_hearts": 9}], 3, false, 3)
+	_check(_accels(r) == [1.0, 1.5, 1.0, 1.0] and r.stilled.is_empty(), "phase 3: every lane blows while its horn stands")
+	r.shot_done(1, r.round, SAFE, false, 0, [12])
+	_check(not r.enemy(12).alive and _accels(r) == [1.0, 1.5, 1.0, 1.0] and r.news.any(func(n): return String(n).contains("great horn")),
+			"a great horn knocked over: its lane blows on while the round lasts")
+	_next(r)
+	var now := r.wind_now()
+	_check(float(now[3].accel) == 0.0 and is_equal_approx(float(now[0].accel), 1.15) and is_equal_approx(float(now[1].accel), 1.725) and r.stilled == [3],
+			"from the next round its lane is still, and the others blow on, harder")
+	var copy := CombatRules.from_dict(r.to_dict()) as EagleFight
+	_check(copy != null and copy.wind_now() == now, "the co-op copy has the stilled lane")
+	var field := WindField.new()
+	for l in LANES:
+		field.lanes.append({"c": l.c, "ax": l.ax, "dir": l.ax, "accel": l.accel, "y": 0.0, "half": Vector2(1.5, 4.5)})
+	r.apply_wind(field)
+	var mid: Vector2 = LANES[3].c
+	_check(field.accel_at(Vector3(mid.x, 0.05, mid.y)).length() < 0.001 and field.accel_at(Vector3(LANES[0].c.x, 0.05, LANES[0].c.y)).length() > 1.0,
+			"a ball in the stilled lane is not pushed; one in another lane is")
+	var w := _fight([{"id": 1, "name": "A", "hearts": 1}], 3, false, 3)
+	w.shot_done(1, w.round, SAFE, false, 0, [12])
+	_next(w)
+	_check(w.stilled == [3], "(a horn down before a wipe)")
+	w.shot_done(1, w.round, w.player(1).pos, false, 1)
+	w.enemy_phase()
+	w.next_round()
+	w.stage = 3
+	_check(w.restarts == 1 and w.enemy(12).alive and w.stilled.is_empty() and _accels(w) == [1.0, 1.5, 1.0, 1.0],
+			"a wipe stands the horns up again: every lane blows")
+
+
 ## The plan from a hole, and the wind laid on a real WindField.
 func _test_field() -> void:
 	var h := HoleData.new()
@@ -334,6 +368,11 @@ func _test_field() -> void:
 	for i in 3:
 		h.add_object("cup", -2 + i * 2, 0, -3, 0, {"stage": i + 1})
 		h.add_object("rune_step", -2 + i * 2, 0, -2, 0, {"stage": i + 1})
+	# Two phase 3 rune stones: one beside the first lane, one far from both.
+	for at: Vector3 in [Vector3(2, 0, -9.8), Vector3(-2.2, 0, -9.6)]:
+		var stone := CombatRules.enemy_object({"kind": CombatRules.RUNE_STONE, "pos": at, "r": 0})
+		stone.params["stage"] = 3
+		h.objects.append(stone)
 	h.refresh()
 	_check(EagleFight.is_eagle(h), "a boss hole whose boss is the eagle's kind is his")
 	var plain := HoleData.new()
@@ -345,6 +384,9 @@ func _test_field() -> void:
 	_check(lanes.size() == 2 and (plan.eagle.eye as Vector2).is_equal_approx(Vector2(0, -6))
 			and is_equal_approx(float(lanes[1].accel), 1.5),
 			"his plan holds the hole's lanes, their strengths and the eye between them")
+	var horns: Dictionary = plan.eagle.horns
+	_check(horns.size() == 1 and horns.values() == [0] and String(h.objects[int(horns.keys()[0])].type) == CombatRules.RUNE_STONE,
+			"a phase 3 rune stone beside a lane is that lane's great horn; one out of reach is no lane's")
 	var r := EagleFight.new()
 	r.setup([{"id": 1, "name": "A"}], h.tee, h.cup, 0, [], 3, CombatRules.Clear.BOSS)
 	r.setup_boss(plan)
@@ -405,6 +447,13 @@ func _test_live() -> void:
 			"the lanes blow the round's wind from the first putt: all one way across")
 	_check(cp.boss_board == null and game.glance_text().contains("Wind-Eagle") and not game.glance_text().contains("Mound-King"),
 			"no Mound-King on the field, and the HUD names the Wind-Eagle")
+	var horn_lanes := {}
+	var horn_looks := true
+	for id in b.plan.eagle.horns:
+		horn_lanes[int(b.plan.eagle.horns[id])] = true
+		horn_looks = horn_looks and (cp.cutouts[int(id)] as Cutout).look == "great_horn"
+	_check(horn_lanes.size() == (b.plan.eagle.horns as Dictionary).size() and horn_lanes.size() >= 1 and horn_looks,
+			"each great horn has a lane of its own, and wears the horn's picture")
 	var nodes := []
 	_lane_nodes(game, nodes)
 	_check(nodes.size() == field.lanes.size() and nodes.all(func(n): return not n.has_node("Horn") and n.has_node("Vane/Pennant")),

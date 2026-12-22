@@ -31,17 +31,18 @@ const LANES := [
 	[Vector3(-3.5, 0, -14.5), [3.0, 9.0], 0],     # west
 ]
 # {kind, pos, r, stage, min_players}: two oarsmen (shield walls), two ravens
-# (casters), three great horns (rune stones for now).
+# (casters), three great horns (rune stones), each by the lane it blows:
+# west, north and east. The south lane has none and blows to the end.
 const GUARDS := [
 	[CombatRules.SHIELD, Vector3(-6.6, 0, -10.4), 45, 1, 0],
 	[CombatRules.SHIELD, Vector3(-6.6, 0, -13.6), 135, 1, 0],
 	[CombatRules.SHIELD, Vector3(-5.6, 0, -12.0), 90, 1, 2],
-	[CombatRules.CASTER, Vector3(6.6, 0, -12.6), -90, 2, 0],
+	[CombatRules.CASTER, Vector3(7.2, 0, -10.8), -90, 2, 0],
 	[CombatRules.CASTER, Vector3(-1.2, 0, -5.6), 0, 2, 0],
 	[CombatRules.CASTER, Vector3(0.0, 0, -18.4), 0, 2, 2],
 	[CombatRules.RUNE_STONE, Vector3(-3.5, 0, -19.9), 0, 3, 0],
 	[CombatRules.RUNE_STONE, Vector3(2.5, 0, -17.9), 0, 3, 0],
-	[CombatRules.RUNE_STONE, Vector3(6.0, 0, -13.2), 0, 3, 0],
+	[CombatRules.RUNE_STONE, Vector3(5.9, 0, -12.0), -90, 3, 0],
 ]
 # Standing stones between the lanes, and a mooring spot by each.
 const STONES := [Vector3(6.2, 0, -18.2), Vector3(6.2, 0, -5.8), Vector3(-6.2, 0, -5.8), Vector3(-6.2, 0, -18.2)]
@@ -169,13 +170,36 @@ func _shots(h: HoleData, out: String) -> void:
 		await _shot("%s%s.png" % [out, key])
 		if zone:
 			zone.free()
-	# From the tee, as a golfer sees the storm.
+	# Phase 3 with one great horn knocked over: its lane is still.
 	b.stage = 3
-	b.stage_round = 1
+	b.stage_round = 4
 	b.defeated = false
+	var horns: Dictionary = b.plan.eagle.horns
+	var down := int(horns.keys()[0]) if not horns.is_empty() else -1
+	if down >= 0:
+		b.stilled = [int(horns[down])]
+		(cp.cutouts[down] as Cutout).knock_down()
 	b.apply_wind(field)
 	for a in arrows.get_children():
 		a.free()
+	for lane in field.lanes:
+		if float(lane.accel) > 0.01:
+			arrows.add_child(_arrow(lane))
+	await _wait(0.8)
+	await _shot(out + "3_out_round4_one_horn_down.png")
+	# A great horn, close.
+	for a in arrows.get_children():
+		a.free()
+	if horns.size() > 1:
+		var horn := cp.cutouts[int(horns.keys()[1])] as Cutout
+		var at := horn.global_position
+		cam.look_at_from_position(at + horn.facing() * 1.6 + Vector3(0.5, 0.55, 0), at + Vector3(0, 0.32, 0), Vector3.UP)
+		await _wait(0.4)
+		await _shot(out + "great_horn.png")
+	# From the tee, as a golfer sees the storm.
+	b.stilled = []
+	b.stage_round = 1
+	b.apply_wind(field)
 	cam.look_at_from_position(Vector3(0, 1.6, 1.5), Vector3(0, 0, -12.0), Vector3.UP)
 	await _wait(0.6)
 	await _shot(out + "from_the_tee.png")

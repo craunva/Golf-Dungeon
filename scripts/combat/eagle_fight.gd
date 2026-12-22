@@ -49,8 +49,15 @@ extends BossFight
 ## The field of an attack is plan.arena round the eye (not round the gate).
 ## The storm is the soft clock, so the rings never stop appearing.
 ##
-## Not here yet (the doc's build steps 3 and 4): the great horns of phase 3
-## (plain rune stones for now) and his boards.
+## The great horns: phase 3's guards are rune stones (in chapter 2's themes
+## they wear the "great_horn" look). One standing within HORN_REACH of a
+## lane is that lane's horn (plan.eagle.horns: guard id -> lane, the nearest
+## lane, one horn a lane). A lane whose horn has been knocked over is STILL
+## from the start of the next round (`stilled`): never at once, so the wind
+## does not change under another golfer's rolling ball. A lane without a
+## horn blows to the end. A wipe stands the horns up again.
+##
+## Not here yet (the doc's build step 4): his boards.
 
 const KIND := "eagle"
 const ACROSS := "across"
@@ -71,9 +78,13 @@ const GUST_PUSH := 2.0
 ## A mooring ring's radius (m): room for one ball and a fair target in a
 ## storm. GUESS.
 const MOOR_RADIUS := 0.8
+## A phase 3 rune stone this close to a lane's rectangle (m) is its horn.
+const HORN_REACH := 2.0
 
 ## How strong the storm of phase 3 starts (1, or HARD_STORM on Hard).
 var storm_start := 1.0
+## Lanes (their order in the hole) stilled this round: their horns are down.
+var stilled: Array = []
 
 
 static func is_eagle(h: HoleData) -> bool:
@@ -86,7 +97,8 @@ static func is_eagle(h: HoleData) -> bool:
 
 
 ## BossFight's plan plus the eagle's wind: plan.eagle = {lanes: [{c, ax,
-## accel}] in the order of the hole's WindField, eye: Vector2}.
+## half, accel}] in the order of the hole's WindField, eye: Vector2, horns:
+## {guard id: lane} for the great horns of phase 3}.
 static func eagle_plan(h: HoleData) -> Dictionary:
 	var p := BossFight.plan_from_hole(h)
 	var lanes := []
@@ -94,14 +106,36 @@ static func eagle_plan(h: HoleData) -> Dictionary:
 	var wf := WindField.from_hole(h)
 	if wf:
 		for l in wf.lanes:
-			lanes.append({"c": l.c, "ax": l.ax, "accel": l.accel})
+			lanes.append({"c": l.c, "ax": l.ax, "half": l.half, "accel": l.accel})
 			eye += l.c as Vector2
 	if lanes.is_empty():
 		p.warnings.append("No wind lanes: the eagle has no wind to turn")
 		eye = Vector2(p.at.x, p.at.z)
 	else:
 		eye /= lanes.size()
-	p["eagle"] = {"lanes": lanes, "eye": eye}
+	# Each phase 3 rune stone is the horn of the nearest lane still without one.
+	var horns := {}
+	var taken := {}
+	for id in p.guards:
+		var o: Dictionary = h.objects[int(id)]
+		if int(p.guards[id]) != STAGES or String(o.type) != RUNE_STONE:
+			continue
+		var at := HoleBuilder.object_point(o)
+		var best := -1
+		var best_d := HORN_REACH
+		for i in lanes.size():
+			if taken.has(i):
+				continue
+			var q := WindField.to_lane(lanes[i], Vector2(at.x, at.z))
+			var half: Vector2 = lanes[i].half
+			var d := Vector2(maxf(0.0, absf(q.x) - half.x), maxf(0.0, absf(q.y) - half.y)).length()
+			if d <= best_d:
+				best = i
+				best_d = d
+		if best >= 0:
+			horns[int(id)] = best
+			taken[best] = true
+	p["eagle"] = {"lanes": lanes, "eye": eye, "horns": horns}
 	return p
 
 
@@ -109,6 +143,7 @@ func setup_boss(fight_plan: Dictionary) -> void:
 	super.setup_boss(fight_plan)
 	var hard := not players.is_empty() and players.all(func(p): return int(p.max_hearts) <= 1)
 	storm_start = HARD_STORM if hard else 1.0
+	stilled = []
 
 
 # ------------------------------------------------------------------- wind
@@ -160,7 +195,7 @@ func wind_now() -> Array[Dictionary]:
 				dir = ax * signf(along) if absf(along) >= 0.5 else tangent
 			OUT:
 				dir = away
-				accel = base * minf(STORM_MAX, storm_start + STORM_STEP * (n - 1))
+				accel = 0.0 if stilled.has(out.size()) else base * minf(STORM_MAX, storm_start + STORM_STEP * (n - 1))
 			CALM:
 				accel = 0.0
 		out.append({"dir": dir, "accel": accel})
@@ -200,6 +235,39 @@ func eye_pos() -> Vector3:
 	var e: Dictionary = plan.get("eagle", {})
 	var eye: Vector2 = e.get("eye", Vector2.ZERO)
 	return Vector3(eye.x, boss_pos().y, eye.y)
+
+
+## The lanes whose great horn lies knocked over (phase 3 only).
+func _horns_down() -> Array:
+	var out := []
+	if stage != STAGES or defeated:
+		return out
+	var horns: Dictionary = (plan.get("eagle", {}) as Dictionary).get("horns", {})
+	for id in horns:
+		var e := enemy(int(id))
+		if not e.is_empty() and not e.alive and not e.get("absent", false) and not out.has(int(horns[id])):
+			out.append(int(horns[id]))
+	out.sort()
+	return out
+
+
+## A horn knocked over this round stills its lane from the next one.
+func next_round() -> void:
+	if phase != PHASE_ENEMY:
+		return
+	super.next_round()
+	var now := _horns_down()
+	if now != stilled:
+		stilled = now
+		version += 1
+
+
+func knock(enemy_id: int, by := 0) -> bool:
+	if not super.knock(enemy_id, by):
+		return false
+	if ((plan.get("eagle", {}) as Dictionary).get("horns", {}) as Dictionary).has(enemy_id):
+		news.append("A great horn falls silent")
+	return true
 
 
 ## Turn the hole's lanes to the wind of this round (CombatPlay, on the host
@@ -331,7 +399,7 @@ func _hit_news() -> void:
 
 func to_dict() -> Dictionary:
 	var d := super.to_dict()
-	d.boss["eagle"] = {"storm_start": storm_start}
+	d.boss["eagle"] = {"storm_start": storm_start, "stilled": stilled.duplicate()}
 	return d
 
 
@@ -339,3 +407,4 @@ func _fill(d: Dictionary) -> void:
 	super._fill(d)
 	var e: Dictionary = (d.get("boss", {}) as Dictionary).get("eagle", {})
 	storm_start = float(e.get("storm_start", 1.0))
+	stilled = (e.get("stilled", []) as Array).duplicate()

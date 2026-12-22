@@ -48,7 +48,8 @@ const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, Comba
 ## its kind's rules, picture size and foot, and stands within a few cm of
 ## its height (the planner goes by the kind); its board is cut to its own
 ## picture. A theme names its looks in `HoleTheme.enemy_looks`.
-const LOOK_BASE := {"oarsmen": CombatRules.SHIELD, "raven": CombatRules.CASTER, "barrel_roller": CombatRules.BOWLER}
+const LOOK_BASE := {"oarsmen": CombatRules.SHIELD, "raven": CombatRules.CASTER, "barrel_roller": CombatRules.BOWLER,
+		"great_horn": CombatRules.RUNE_STONE}
 const SOLID_AFTER_HIT := 0.08
 const TIP_TIME := 0.35
 const CRUMBLE_TIME := 0.35
@@ -847,6 +848,34 @@ static func _shapes(enemy_kind: String) -> Array:
 			{"t": "ellipse", "c": Vector2(74, 108), "r": Vector2(6, 4), "col": Color(0.42, 0.4, 0.38)},
 			{"t": "ellipse", "c": Vector2(30, 98), "r": Vector2(10, 9), "col": skin.lightened(0.05), "body": true},
 			{"t": "ellipse", "c": Vector2(98, 98), "r": Vector2(10, 9), "col": skin.lightened(0.05), "body": true},
+		]
+	if enemy_kind == "great_horn":
+		# A great horn (the Wind-Eagle's phase 3 guard, the rune stone in
+		# chapter 2): a long bone lur on a timber trestle, its bell lifted
+		# to blow down a wind lane, iron bands and a gold rim.
+		var lur := Color(0.87, 0.81, 0.66)
+		var shade := lur.darkened(0.22)
+		var wood := Color(0.42, 0.29, 0.17)
+		var iron := Color(0.3, 0.31, 0.35)
+		var gold := Color(0.83, 0.66, 0.28)
+		return [
+			{"t": "rect", "a": Vector2(20, 150), "b": Vector2(108, 160), "col": wood.darkened(0.25), "body": true},
+			{"t": "line", "a": Vector2(36, 152), "b": Vector2(60, 104), "w": 8.0, "col": wood, "body": true},
+			{"t": "line", "a": Vector2(92, 152), "b": Vector2(68, 104), "w": 8.0, "col": wood, "body": true},
+			{"t": "line", "a": Vector2(42, 134), "b": Vector2(86, 134), "w": 6.0, "col": wood.lightened(0.1), "body": true},
+			{"t": "line", "a": Vector2(22, 122), "b": Vector2(46, 116), "w": 8.0, "col": shade, "body": true},
+			{"t": "line", "a": Vector2(46, 116), "b": Vector2(68, 102), "w": 13.0, "col": lur, "body": true},
+			{"t": "line", "a": Vector2(68, 102), "b": Vector2(84, 78), "w": 18.0, "col": lur, "body": true},
+			{"t": "line", "a": Vector2(84, 78), "b": Vector2(91, 46), "w": 25.0, "col": lur, "body": true},
+			{"t": "ellipse", "c": Vector2(93, 30), "r": Vector2(26, 15), "col": lur.lightened(0.1), "body": true},
+			{"t": "ellipse", "c": Vector2(93, 30), "r": Vector2(26, 15), "col": gold},
+			{"t": "ellipse", "c": Vector2(93, 29), "r": Vector2(21, 11), "col": Color(0.16, 0.12, 0.1)},
+			{"t": "line", "a": Vector2(60, 110), "b": Vector2(74, 94), "w": 3.0, "col": shade},
+			{"t": "line", "a": Vector2(78, 84), "b": Vector2(88, 58), "w": 3.5, "col": lur.lightened(0.2)},
+			{"t": "line", "a": Vector2(51, 104), "b": Vector2(59, 120), "w": 3.5, "col": iron},
+			{"t": "line", "a": Vector2(72, 80), "b": Vector2(92, 90), "w": 3.5, "col": iron},
+			{"t": "line", "a": Vector2(77, 56), "b": Vector2(104, 62), "w": 3.5, "col": iron},
+			{"t": "ellipse", "c": Vector2(22, 122), "r": Vector2(5, 6), "col": iron, "body": true},
 		]
 	if enemy_kind == CombatRules.RUNE_STONE:
 		# A standing rune stone (boss phase 3 guard): grey slab, rounded top,
