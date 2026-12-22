@@ -46,7 +46,7 @@ static var _r := 0
 ## point and "deg" a course heading (0 north, 90 east).
 const SOLVES := {
 	10: [{"aim": Vector2(-8.4, -46.7)}, {"cup": true}, {"cup": true}],
-	11: [{"aim": Vector2(6.3, -35.4)}, {"cup": true}, {"cup": true}],
+	11: [{"aim": Vector2(4.95, -35.0), "v": 3.75}, {"cup": true, "v": 2.5}, {"cup": true}],
 	12: [{"aim": Vector2(23.0, -18.0)}, {"aim": Vector2(31.5, -18.0), "past": 1.5}, {"cup": true}, {"cup": true}],
 	13: [{"aim": Vector2(42.0, -16.0)}, {"sync": [4.0, 0.0], "aim": Vector2(42.4, -8.5)}, {"cup": true}, {"cup": true}],
 	14: [{"aim": Vector2(25.0, 4.0)}, {"cup": true}, {"cup": true}],
@@ -351,39 +351,52 @@ static func stone_ship() -> HoleData:
 ## by dry-stone kerbs. The way down is a ramp at the east end of the first
 ## kerb and the west end of the second, so the hole zigzags; the second kerb
 ## has a broken stretch above the cup, where a brave putt drops off it.
+## Drawn at full size, then shrunk round the tee by TERRACE_K (Casey,
+## 2026-12-22: "a touch smaller"); the ramps keep their length.
+const TERRACE_K := 0.85
+const TERRACE_TEE := Vector2(0.0, -40.3)
 const SHELF_1 := -37.2
 const SHELF_2 := -32.6
 const RAMP := 1.6
+static func _k11(x: float, z: float) -> Vector2:
+	return TERRACE_TEE + (Vector2(x, z) - TERRACE_TEE) * TERRACE_K
+
+
 static func down_the_terrace() -> HoleData:
 	var ed := _hole("c1-11-down-the-terrace", "Down the Terrace", 3)
-	var edge := fill(ed, blob([Vector2(-1.9, -40.4), Vector2(-0.8, -40.95), Vector2(0.9, -40.95), Vector2(2.6, -41.6), Vector2(6.0, -41.9),
-			Vector2(8.2, -40.6), Vector2(8.7, -37.4), Vector2(8.2, -33.6), Vector2(8.5, -30.4), Vector2(7.1, -28.3), Vector2(3.8, -27.7),
-			Vector2(0.4, -28.1), Vector2(-1.7, -29.6), Vector2(-2.1, -33.4), Vector2(-1.7, -37.2)]))
-	var ramp1 := Vector2(5.3, 7.3)     # x span of each ramp
-	var ramp2 := Vector2(-1.3, 0.7)
+	var outline := []
+	for q in [[-1.9, -40.4], [-0.8, -40.95], [0.9, -40.95], [2.6, -41.6], [6.0, -41.9], [8.2, -40.6], [8.7, -37.4], [8.2, -33.6],
+			[8.5, -30.4], [7.1, -28.3], [3.8, -27.7], [0.4, -28.1], [-1.7, -29.6], [-2.1, -33.4], [-1.7, -37.2]]:
+		outline.append(_k11(q[0], q[1]))
+	var edge := fill(ed, blob(outline))
+	var sh1 := _k11(0.0, SHELF_1).y
+	var sh2 := _k11(0.0, SHELF_2).y
+	var ramp1 := Vector2(_k11(5.3, 0.0).x, _k11(7.3, 0.0).x)     # x span of each ramp
+	var ramp2 := Vector2(_k11(-1.3, 0.0).x, _k11(0.7, 0.0).x)
 	heights_sq(ed, func(p: Vector2, mid: Vector2) -> float:
-		if mid.y < SHELF_1:
+		if mid.y < sh1:
 			return 0.0
-		if mid.y < SHELF_2:
-			if mid.x > ramp1.x and mid.x < ramp1.y and mid.y < SHELF_1 + RAMP:
-				return -0.5 * clampf((p.y - SHELF_1) / RAMP, 0.0, 1.0)
+		if mid.y < sh2:
+			if mid.x > ramp1.x and mid.x < ramp1.y and mid.y < sh1 + RAMP:
+				return -0.5 * clampf((p.y - sh1) / RAMP, 0.0, 1.0)
 			return -0.5
-		if mid.x > ramp2.x and mid.x < ramp2.y and mid.y < SHELF_2 + RAMP:
-			return -0.5 - 0.5 * clampf((p.y - SHELF_2) / RAMP, 0.0, 1.0)
+		if mid.x > ramp2.x and mid.x < ramp2.y and mid.y < sh2 + RAMP:
+			return -0.5 - 0.5 * clampf((p.y - sh2) / RAMP, 0.0, 1.0)
 		return -1.0)
 	rim(ed, edge, func(_p: Vector2) -> int: return WALL, 0.0)
 	# The kerbs: along the top of each step, but not over its ramp; the second
-	# has its broken stretch (x 5.2 to 6.4).
+	# has its broken stretch above the cup.
 	var kerb := func(z: float, h: float, xs: Array) -> void:
 		for span in xs:
 			wall(ed, [Vector2(span[0], z - 0.07), Vector2((span[0] + span[1]) / 2.0, z - 0.07), Vector2(span[1], z - 0.07)], h)
-	kerb.call(SHELF_1, 0.0, [[-1.9, ramp1.x], [ramp1.y, 8.6]])
-	kerb.call(SHELF_2, -0.5, [[ramp2.y, 5.2], [6.4, 8.3]])
-	tee(ed, Vector2(0.0, -40.3))
-	cup(ed, Vector2(5.8, -30.0), -1.0)
-	obj(ed, "torch", Vector2(-1.4, -40.2))
-	obj(ed, "torch", Vector2(7.9, -29.0), 0.0, {}, -1.0)
-	obj(ed, "rock", Vector2(2.6, -35.0), 0.0, {"radius": 0.28}, -0.5)
+	var x := func(v: float) -> float: return _k11(v, 0.0).x
+	kerb.call(sh1, 0.0, [[x.call(-1.9), ramp1.x], [ramp1.y, x.call(8.6)]])
+	kerb.call(sh2, -0.5, [[ramp2.y, x.call(5.2)], [x.call(6.4), x.call(8.3)]])
+	tee(ed, TERRACE_TEE)
+	cup(ed, _k11(5.8, -30.0), -1.0)
+	obj(ed, "torch", _k11(-1.4, -40.2))
+	obj(ed, "torch", _k11(7.9, -29.0), 0.0, {}, -1.0)
+	obj(ed, "rock", _k11(2.6, -35.0), 0.0, {"radius": 0.26}, -0.5)
 	return finish(ed)
 
 
