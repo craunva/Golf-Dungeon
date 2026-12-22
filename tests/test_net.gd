@@ -283,6 +283,8 @@ func _test_combat_match() -> void:
 	var port := 36000 + randi() % 4000
 	var result_path := "user://net_peer_combat.json"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(result_path))
+	var seen_path := result_path + ".end"   # net_peer.gd's END_MARK
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(seen_path))
 	GhostLook.settings_path = "user://test_net_ghost_settings.cfg"
 	GhostLook.reload()
 	GhostLook.set_current({"body": "wanderer"})
@@ -406,6 +408,16 @@ func _test_combat_match() -> void:
 	_check(carried, "hole 2 started everyone on the hearts they ended hole 1 with")
 	_check(run.over and run.results.size() == 2 and game.score_text().contains("Run complete"), "the run ended after its last hole")
 	_check(game.score_text().contains("Enter:"), "the host is offered Enter at the end")
+	# A host reads the scoreboard before pressing Enter. Sent in the same
+	# breath as the run's end, "to the lobby" clears the guest's run before
+	# its next frame can look at it (a slow guest then reported no run and no
+	# scoreboard: the suite's old 1-in-2 failure beside other suites). So
+	# hold the lobby until the guest says it has read the scoreboard.
+	t0 = Time.get_ticks_msec()
+	while not FileAccess.file_exists(seen_path) and Time.get_ticks_msec() - t0 < 15000:
+		await process_frame
+	_check(FileAccess.file_exists(seen_path), "the guest read the run's scoreboard while the host stayed on it")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(seen_path))
 	session.back_to_lobby()
 	_check(RunDirector.current(self) == null and session.run == null, "back to the lobby ends the run")
 	t0 = Time.get_ticks_msec()

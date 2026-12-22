@@ -17,6 +17,9 @@ extends SceneTree
 ## and the VR shaft shows the hearts. The bot still putts through take_putt.
 
 const TIMEOUT_MS := 60000
+## Added to the result file's path: an empty file written when we have read
+## the run's last scoreboard.
+const END_MARK := ".end"
 
 var result := {"joined": false, "my_turns": 0, "samples": 0, "puppet_moved": false,
 		"finished": false, "final": {}, "lobby": false, "hole_name": "", "left_mid_hole": false,
@@ -100,6 +103,7 @@ var _host_tee := Vector3.INF
 var _combat_game: Node = null
 var _combat_hole: HoleData = null
 var _stuck_at := 0
+var _told_end := false
 
 
 ## One frame of a combat match: putt whenever the rules let us (everyone
@@ -138,6 +142,11 @@ func _combat_step(game: Node) -> bool:
 	if session and session.run and session.run.over and cp.run_hole_done():
 		result.run = session.run.to_dict()
 		result.run_text = game.score_text()
+		if not _told_end and String(result.run_text).contains("Waiting for the host"):
+			# Tell the host test we have read the run's scoreboard: it holds
+			# the lobby until this file is there.
+			_told_end = true
+			FileAccess.open(_arg("result", "user://net_peer_result.json") + END_MARK, FileAccess.WRITE).close()
 	if session:
 		result.host_body = session.player_look(1).body
 	var host_ghost := cp.remote_avatar(1)
