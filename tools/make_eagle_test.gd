@@ -3,9 +3,9 @@ extends SceneTree
 ## field to try the Chapter 2 boss fight's rules (EagleFight, steps 1 and 2
 ## of the Wind-Eagle design doc): four wind lanes in a pinwheel round a calm
 ## eye, which he turns every round, and his three attacks that follow the
-## wind. No boss art, great horns, open rim or gate yet: the gateway is a
-## marker at the back, and the last cup (east) is played in the calm after
-## the third hit.
+## wind, the great horns and his boards on a plain gate of his own. No open
+## rim yet, and the last cup (east) is played in the calm after the third
+## hit.
 ## With --out=<prefix> (needs a window, not --headless) it plays the hole
 ## and saves top-down pictures of the wind in each phase and of each attack,
 ## an arrow drawn on every lane (the arrows are the pictures' own, not the
@@ -196,6 +196,24 @@ func _shots(h: HoleData, out: String) -> void:
 		cam.look_at_from_position(at + horn.facing() * 1.6 + Vector3(0.5, 0.55, 0), at + Vector3(0, 0.32, 0), Vector3.UP)
 		await _wait(0.4)
 		await _shot(out + "great_horn.png")
+	# His boards, from the field: on the gate, down in the gateway, freed.
+	var eagle: WindEagle = cp.eagle_board
+	if eagle:
+		var gate := eagle.global_position
+		cam.look_at_from_position(gate + Vector3(0, 2.6, 13.0), gate + Vector3(0, 4.0, 0), Vector3.UP)
+		var poses := [[WindEagle.OUT_L, false, 3, false], [WindEagle.OUT_R, false, 3, false], [WindEagle.RAISED, false, 2, false],
+				[WindEagle.FORWARD, false, 2, false], [WindEagle.SPREAD, true, 1, false], [WindEagle.RAISED, true, 1, false],
+				[WindEagle.FORWARD, true, 1, false], [WindEagle.TUCKED, false, 0, true]]
+		eagle.reset()
+		for i in poses.size():
+			var st: Array = poses[i]
+			eagle.show_state(st[0], st[1], st[2], st[3])
+			await _wait(1.6)
+			await _shot("%seagle_%d_%s_%s.png" % [out, i, "freed" if st[3] else ("gateway" if st[1] else "gate"), st[0]])
+		print("the eagle at rest: ", eagle.draws(), " draw calls")
+		eagle.reset()
+		eagle.show_state(WindEagle.SPREAD, true, 1, false)
+		await _wait(1.0)
 	# From the tee, as a golfer sees the storm.
 	b.stilled = []
 	b.stage_round = 1

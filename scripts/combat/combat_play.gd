@@ -58,6 +58,8 @@ var prank := {}
 var seals: Array = []
 ## Boss holes: the Mound-King's cutout (HoleBuilder), or null.
 var boss_board: MoundKing
+## The Wind-Eagle's boards on his hole (HoleBuilder), or null.
+var eagle_board: WindEagle
 ## Boss holes: the gates that open when he falls (MovingPart, held), and the
 ## beacons lit when the final cup is sunk.
 var boss_gates: Array = []
@@ -532,6 +534,31 @@ func _sync_king(b: BossFight, prev: CombatRules) -> void:
 		boss_board.topple()
 
 
+## The Wind-Eagle's boards follow the fight: a wing held out the way the
+## wind blows (phases 1 and 2, on his gate), both spread in the storm (phase
+## 3, down in the gateway); wings raised while his attack is marked, swept
+## forward while it fires; a tail feather lost with each hit; freed at the
+## end, gold, back on the gate.
+func _sync_eagle(b: EagleFight, prev: CombatRules) -> void:
+	if not is_instance_valid(eagle_board):
+		return
+	var marked := func(r: CombatRules) -> bool:
+		return r != null and r.marks.any(func(m): return int(m.get("enemy", 0)) == BossFight.BOSS_ID)
+	var pose := eagle_board.pose_for(b.shown_wind())
+	if not b.defeated:
+		if b.phase == CombatRules.PHASE_PLAYER and marked.call(b):
+			pose = WindEagle.RAISED
+		elif b.phase == CombatRules.PHASE_ENEMY and (marked.call(prev) or eagle_board.pose == WindEagle.FORWARD):
+			pose = WindEagle.FORWARD
+	if pose == WindEagle.FORWARD and eagle_board.pose != WindEagle.FORWARD and prev != null:
+		CombatSound.play(game, eagle_board.global_position + Vector3(0, 3.0, 0), "gale", -1.0)
+	if b.defeated and not eagle_board.freed:
+		CombatSound.play_flat(game, "lift", -6.0)   # the dark lifts off him
+	if not b.defeated and eagle_board.freed:
+		eagle_board.reset()   # the fight started over
+	eagle_board.show_state(pose, b.stage == BossFight.STAGES and not b.defeated, WindEagle.FEATHERS - b.hits_landed, b.defeated)
+
+
 ## Boss holes: which of the hole's cups is this phase's (-1: none).
 func _boss_cup_index() -> int:
 	var b := rules as BossFight
@@ -557,6 +584,7 @@ func _sync_boss(prev: CombatRules = null) -> void:
 	var ef := b as EagleFight
 	if ef:
 		ef.apply_wind(game.ball.wind)   # the Wind-Eagle turns the lanes each round
+		_sync_eagle(ef, prev)
 	var current := _boss_cup_index()
 	for i in boss_flags.size():
 		if is_instance_valid(boss_flags[i]):

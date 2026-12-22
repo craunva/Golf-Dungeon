@@ -8,7 +8,9 @@ extends SceneTree
 ## 2): the gust's push over the downwind half, the gale's lee behind a stone
 ## that swaps sides with the ring, the wingbeat's one-ball mooring rings.
 ## The great horns (build step 3): a horn knocked over stills its lane from
-## the next round, and stands again after a wipe.
+## the next round, and stands again after a wipe. His boards (build step 4):
+## the wing he holds out shows the wind, wings raised for a marked attack,
+## down in the gateway for the storm, a tail feather lost a hit, freed gold.
 
 var failures := 0
 
@@ -447,6 +449,20 @@ func _test_live() -> void:
 			"the lanes blow the round's wind from the first putt: all one way across")
 	_check(cp.boss_board == null and game.glance_text().contains("Wind-Eagle") and not game.glance_text().contains("Mound-King"),
 			"no Mound-King on the field, and the HUD names the Wind-Eagle")
+	var eagle := cp.eagle_board
+	_check(eagle != null and eagle.draws() <= 4, "the Wind-Eagle is on his gate, in %d draw calls (gate, figure, tail)" % (eagle.draws() if eagle else 0))
+	if eagle == null:
+		game.queue_free()
+		return
+	var right := Vector2(eagle.transform.basis.x.x, eagle.transform.basis.x.z)
+	var ahead := Vector2(eagle.transform.basis.z.x, eagle.transform.basis.z.z)
+	_check(eagle.pose_for(right) == WindEagle.OUT_R and eagle.pose_for(-right) == WindEagle.OUT_L
+			and eagle.pose_for(ahead) == WindEagle.SPREAD and eagle.pose_for(Vector2.ZERO) == WindEagle.TUCKED,
+			"his pose for a wind: the wing on that side out, both spread for a wind from him, folded in a calm")
+	_check(eagle.pose in [WindEagle.OUT_L, WindEagle.OUT_R] and eagle.pose == eagle.pose_for(b.shown_wind())
+			and not eagle.grounded and eagle.feathers == 3 and not eagle.freed,
+			"round 1: he holds out the wing the wind blows to (%s), three tail feathers under him" % eagle.pose)
+	var first_pose := eagle.pose
 	var horn_lanes := {}
 	var horn_looks := true
 	for id in b.plan.eagle.horns:
@@ -472,6 +488,7 @@ func _test_live() -> void:
 	await process_frame
 	await process_frame
 	_check(same.call() and (field.lanes[0].dir as Vector2).is_equal_approx(-first), "the next round turns every lane the other way")
+	_check(eagle.pose != first_pose and eagle.pose in [WindEagle.OUT_L, WindEagle.OUT_R], "and he holds out the other wing (%s)" % eagle.pose)
 	_check(nodes.all(func(n): return (n as WindLane)._shown_rev == field.rev) and streams.call(), "and the lanes' streaks and pennants follow")
 	var inside := true
 	for n in nodes:
@@ -493,6 +510,7 @@ func _test_live() -> void:
 	for z in cp._marks_root.get_children():
 		zone = zone or int(z.get_meta("cells", 0)) > 0
 	_check((cp.rules as EagleFight).stage_round == 2 and zone and same.call(), "round 2 in play: the wind has turned and his gust is drawn on the floor")
+	_check(eagle.pose == WindEagle.RAISED, "his wings are raised while the gust is marked")
 	for e in (cp.rules as EagleFight).live_guards():
 		cp.referee.rules.knock(e.id)
 		(cp.cutouts[e.id] as Cutout).knock_down()
@@ -515,6 +533,12 @@ func _test_live() -> void:
 		turns.append(signf(((l.c as Vector2) - (b.plan.eagle.eye as Vector2)).cross(l.dir)))
 	_check(b.stage == 2 and b.wind_kind() == EagleFight.ROUND and same.call() and turns.min() == turns.max() and streams.call(),
 			"holing the first cup lands the hit, and the lanes blow round the eye (stage %d)" % b.stage)
+	_check(eagle.feathers == 2 and not eagle.grounded and eagle.pose in [WindEagle.OUT_L, WindEagle.OUT_R],
+			"the hit costs him a tail feather; a wing shows the ring's wind")
+	b.stage = BossFight.STAGES
+	b.stage_round = 1
+	cp._sync_boss()
+	_check(eagle.grounded and eagle.pose == WindEagle.SPREAD, "phase 3: he is down in the gateway, wings spread into the storm")
 	b.stage = BossFight.LANE
 	b.defeated = true
 	cp._sync_boss()
@@ -526,5 +550,14 @@ func _test_live() -> void:
 		droop = droop and to.y < -0.9
 	_check(same.call() and nodes.all(func(n): return not (n as WindLane)._gusts.visible and ((n as WindLane)._sheet == null or not (n as WindLane)._sheet.visible)) and droop,
 			"freed: the lanes are still and show nothing, and the pennants hang")
+	_check(eagle.freed and not eagle.grounded and eagle.pose == WindEagle.TUCKED and eagle._figure_key() == "gold_tucked",
+			"and he is back on his gate, gold, wings folded")
+	b.stage = 1
+	b.stage_round = 1
+	b.defeated = false
+	b.hits_landed = 0
+	cp._sync_boss()
+	_check(not eagle.freed and eagle.feathers == 3 and not eagle.grounded and eagle._figure_key().begins_with("dark"),
+			"the fight from the start: dark again, with all his feathers")
 	game.queue_free()
 	await process_frame

@@ -418,6 +418,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var is_prank := PrankFight.is_prank(data)
 	var prank := {"pile": null, "lids": {}}
 	var boss: MoundKing = null
+	var eagle: WindEagle = null
 	var wind := WindField.from_hole(data)   # the hole's wind lanes (`wind` objects), or null
 	var held: Array = []      # gates shut until the boss falls (MovingPart.is_held)
 	var beacons: Array = []   # Beacon
@@ -541,9 +542,16 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			"pipe":
 				pass   # mouth built with the cups, exit hood below
 			"boss":
-				# The Mound-King on his throne (MoundKing), facing the field.
-				# The Wind-Eagle (EagleFight) has no boards yet: only his rules.
-				if String((o.get("params", {}) as Dictionary).get("kind", "")) != EagleFight.KIND:
+				# The Mound-King on his throne (MoundKing), facing the field; or
+				# the Wind-Eagle on his gate (WindEagle; params.gate false
+				# when the hole's scenery has the gate).
+				var bp: Dictionary = o.get("params", {})
+				if String(bp.get("kind", "")) == EagleFight.KIND:
+					eagle = WindEagle.make(bool(bp.get("gate", true)))
+					eagle.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+					eagle.set_meta("no_merge", true)
+					root.add_child(eagle)
+				else:
 					var king := MoundKing.make()
 					king.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
 					king.set_meta("no_merge", true)
@@ -694,7 +702,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"snow": snow, "wind": wind, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
+	return {"snow": snow, "wind": wind, "eagle": eagle, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque

@@ -195,6 +195,7 @@ func _add_combat(built: Dictionary) -> void:
 		combat.seals = built.get("seals", [])
 		combat.boss_flags = built.get("flags", [])
 		combat.boss_board = built.get("boss")
+		combat.eagle_board = built.get("eagle")
 		combat.boss_gates = built.get("held_gates", [])
 		combat.beacons = built.get("beacons", [])
 		add_child(combat)

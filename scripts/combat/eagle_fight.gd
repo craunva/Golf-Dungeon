@@ -57,7 +57,8 @@ extends BossFight
 ## does not change under another golfer's rolling ball. A lane without a
 ## horn blows to the end. A wipe stands the horns up again.
 ##
-## Not here yet (the doc's build step 4): his boards.
+## His boards are WindEagle (HoleBuilder builds one for his `boss` object;
+## CombatPlay._sync_eagle poses it from shown_wind and the marks).
 
 const KIND := "eagle"
 const ACROSS := "across"
@@ -228,6 +229,21 @@ func ring_dir(p: Vector2) -> Vector2:
 	if radial.length() < 0.01:
 		return Vector2.ZERO
 	return Vector2(-radial.y, radial.x).normalized() * ring_turn()
+
+
+## The wind his own pose shows this round (hole x and z; zero in the calm):
+## phase 1's wind, the ring as it blows on the side of the field away from
+## the gate (where the golfers come from), the storm from the gate.
+func shown_wind() -> Vector2:
+	match wind_kind():
+		ACROSS:
+			return across_dir()
+		ROUND:
+			var e: Dictionary = plan.get("eagle", {})
+			return ring_dir((e.get("eye", Vector2.ZERO) as Vector2) + gate_out() * 4.0)
+		OUT:
+			return gate_out()
+	return Vector2.ZERO
 
 
 ## The eye, on the floor (the middle of his attacks' field).
