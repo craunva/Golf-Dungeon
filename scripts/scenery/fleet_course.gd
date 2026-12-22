@@ -148,9 +148,14 @@ func _deck_of(s: Dictionary) -> Dictionary:
 			d.outline = _rect_outline(xf, half + Vector2(1.5, 2.0))
 			d.inner = _rect_outline(xf, half + Vector2(1.5, 2.0) - Vector2(PLANK_INSET, PLANK_INSET))
 		"field":
-			var r := maxf(half.x, half.y) + 3.0
+			# The stone ends at the green's rim (hole 18's round green is
+			# 11.25 m in radius on a 24 m terrace): a ball that leaves
+			# the green must fall into the sky, not sink through paving.
+			var r := maxf(half.x, half.y) - FIELD_TRIM
 			d.radius = r
 			d.outline = _ring_outline(p, r, 24)
+			# The stone landing under hole 18's tee, where the pier comes in.
+			d.landing = _rect_outline(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0, r - 0.8 + LANDING.y / 2.0)), LANDING / 2.0)
 			d.inner = _ring_outline(p, r - PLANK_INSET, 24)
 	return d
 
@@ -201,6 +206,8 @@ func _ring_outline(p: Vector3, r: float, n: int) -> PackedVector2Array:
 
 ## Do two decks meet (the pier runs into the field)? Then no plank is needed.
 func _touch(a: Dictionary, b: Dictionary) -> bool:
+	if b.has("landing") and not Geometry2D.intersect_polygons(a.outline, b.landing).is_empty():
+		return true
 	return not Geometry2D.intersect_polygons(a.outline, b.outline).is_empty()
 
 
@@ -482,24 +489,48 @@ func _rock_under(d: Dictionary, depth: float) -> void:
 		face(tri, tn, "stone", 3, 0.12)
 
 
-## Behind the Eagle's Field: the harbour gate, the pale bridge climbing
-## away from it, and Golfhalla's wall and hall far up ahead.
+## The Eagle's Field is this much smaller in radius than half its terrace,
+## and the harbour gate's middle stands this far outside its north rim (hole
+## 18's boss object and portcullis sit in its doorway: see
+## tools/make_eagles_field.gd, which has the same numbers).
+const FIELD_TRIM := 0.6
+const GATE_OUT := 0.6
+const LANDING := Vector2(6.0, 3.4)      # the landing under the tee: wide, long (from 0.8 m inside the rim)
+const GATE_DOOR := Vector2(2.4, 3.0)    # the doorway: wide, high
+
+
+## At the back of the Eagle's Field: the harbour gate (two towers and a wall
+## between them with a doorway, the Wind-Eagle's perch along its top), the
+## pale bridge climbing away behind it, and Golfhalla's wall and hall far up
+## ahead.
 func _harbour(d: Dictionary) -> void:
 	var s: Dictionary = d.s
 	var yaw := float(s.yaw)
 	var c: Vector3 = s.pos
 	var r := float(d.radius)
 	var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(c.x, float(d.y), c.z))   # -Z is on towards Golfhalla
-	# The gate: two towers and a lintel where the Eagle perches.
+	var gz := -(r + GATE_OUT)
+	# The towers rise from far below the field (they stand beside its rim).
 	for sx: float in [1.0, -1.0]:
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, 6.0, -(r + 2.0))), Vector3(4.5, 15.0, 4.5), "stone", 1)
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, 14.0, -(r + 2.0))), Vector3(5.4, 1.2, 5.4), "stone", 2)
-		walls.append([xf * Vector3(sx * 7.0, 2.0, -(r + 2.0)), Vector3(4.5, 4.0, 4.5), yaw])
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 12.2, -(r + 2.0))), Vector3(12.0, 2.2, 3.4), "stone", 2)
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 13.6, -(r + 2.0))), Vector3(5.0, 0.7, 4.2), "stone", 0)
-	# The apron under the gate, then the bridge in spans.
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, -0.6, -(r + 2.5))), Vector3(19.0, 1.2, 9.0), "flag", 1)
-	var from := Vector3(0, 0, -(r + 6.0))
+		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, -18.25, gz)), Vector3(4.5, 63.5, 4.5), "stone", 1)
+		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 7.0, 14.0, gz)), Vector3(5.4, 1.2, 5.4), "stone", 2)
+		walls.append([xf * Vector3(sx * 7.0, 2.0, gz), Vector3(4.5, 4.0, 4.5), yaw])
+	# The wall between them: as thick and as high as the Eagle's own gate
+	# (WindEagle), so he perches on its top and stands at its doorway.
+	var top := WindEagle.PERCH
+	var thick := WindEagle.POST + 0.2
+	var side := (4.75 - GATE_DOOR.x / 2.0)
+	for sx: float in [1.0, -1.0]:
+		var mid := sx * (GATE_DOOR.x / 2.0 + side / 2.0)
+		box(xf * Transform3D(Basis.IDENTITY, Vector3(mid, top / 2.0, gz)), Vector3(side, top, thick), "stone", 2)
+		walls.append([xf * Vector3(mid, 2.0, gz), Vector3(side, 4.0, thick), yaw])
+	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, (top + GATE_DOOR.y) / 2.0, gz)), Vector3(GATE_DOOR.x, top - GATE_DOOR.y, thick), "stone", 2)
+	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, top - 0.2, gz)), Vector3(9.9, 0.4, thick + 0.3), "stone", 0)
+	# The apron behind the gate (under hole 18's last lane), a landing
+	# under its tee where the pier comes in, then the bridge in spans.
+	_slab(xf, Vector3(0, -0.6, gz - 3.9), Vector3(19.0, 1.2, 10.2))
+	_slab(xf, Vector3(0, -0.6, r - 0.8 + LANDING.y / 2.0), Vector3(LANDING.x, 1.2, LANDING.y))
+	var from := Vector3(0, 0, gz - 8.0)
 	var spans := 9
 	var last := from
 	for i in range(1, spans + 1):
@@ -523,6 +554,15 @@ func _harbour(d: Dictionary) -> void:
 	box(xf * Transform3D(Basis.IDENTITY, hall), Vector3(190.0, 44.0, 70.0), "wood_dark", 1)
 	for sx: float in [1.0, -1.0]:
 		box(xf * Transform3D(Basis(Vector3.BACK, -sx * 0.5), hall + Vector3(sx * 50.0, 46.0, 0)), Vector3(118.0, 5.0, 78.0), "gold", 3)
+
+
+## A stone slab to walk on: a box, its top a walk floor.
+func _slab(xf: Transform3D, mid: Vector3, size: Vector3) -> void:
+	box(xf * Transform3D(Basis.IDENTITY, mid), size, "flag", 1)
+	var top := mid.y + size.y / 2.0
+	var quad := [xf * Vector3(mid.x - size.x / 2.0, top, mid.z + size.z / 2.0), xf * Vector3(mid.x + size.x / 2.0, top, mid.z + size.z / 2.0),
+			xf * Vector3(mid.x + size.x / 2.0, top, mid.z - size.z / 2.0), xf * Vector3(mid.x - size.x / 2.0, top, mid.z - size.z / 2.0)]
+	floor_faces.append_array(PackedVector3Array([quad[0], quad[2], quad[1], quad[0], quad[3], quad[2]]))
 
 
 # ------------------------------------------------------------- round about

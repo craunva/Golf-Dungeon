@@ -50,6 +50,7 @@ func _run() -> void:
 	_test_wingbeat()
 	_test_horns()
 	_test_field()
+	await _test_gate()
 	await _test_live()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -420,8 +421,33 @@ func _lane_nodes(n: Node, out: Array) -> void:
 		_lane_nodes(c, out)
 
 
+## With a gate of his own he brings its stone; on a course's gate (hole 18:
+## boss params.gate false) he brings none and stands on the floor.
+func _test_gate() -> void:
+	print("His gate")
+	var own := WindEagle.make()
+	var guest := WindEagle.make(false)
+	root.add_child(own)
+	root.add_child(guest)
+	await process_frame
+	var shapes := func(e: WindEagle) -> int:
+		return e.find_children("*", "CollisionShape3D", true, false).size()
+	_check(shapes.call(own) == 3 and own.draws() == 3, "on his own gate: a kerb and two posts to bounce off, three draw calls")
+	_check(shapes.call(guest) == 0 and guest.draws() == 2, "on a course's gate: no stone of his own, nothing for a ball to hit, two draw calls")
+	_check(is_equal_approx(own._stand().y, WindEagle.PERCH) and is_equal_approx(guest._stand().y, WindEagle.PERCH),
+			"either way he perches at the same height")
+	own.show_state(WindEagle.SPREAD, true, 1)
+	guest.show_state(WindEagle.SPREAD, true, 1)
+	_check(is_equal_approx(own._stand().y, WindEagle.KERB.y) and guest._stand().y == 0.0 and guest._stand().z > 0.0,
+			"down in the gateway he stands on his kerb, or on the floor before a course's doorway")
+	own.free()
+	guest.free()
+
+
 func _test_live() -> void:
 	var h := HoleData.load_json("res://holes/eagle_test.json")
+	# A portcullis held shut until he is freed (as on hole 18), out of the way.
+	h.add_object("gate", 4, 0, -11, 0, {"hold": "boss", "width": 1.9})
 	_check(h != null and h.clear == "boss" and h.load_warnings.is_empty() and EagleFight.is_eagle(h)
 			and EagleFight.eagle_plan(h).warnings.is_empty(), "the test arena loads as the eagle's boss hole, its plan whole")
 	var game: Node = load("res://main.tscn").instantiate()
@@ -552,6 +578,7 @@ func _test_live() -> void:
 			"freed: the lanes are still and show nothing, and the pennants hang")
 	_check(eagle.freed and not eagle.grounded and eagle.pose == WindEagle.TUCKED and eagle._figure_key() == "gold_tucked",
 			"and he is back on his gate, gold, wings folded")
+	_check(cp.boss_gates.size() == 1 and (cp.boss_gates[0] as MovingPart).is_open(), "and the portcullis he held shut is released")
 	b.stage = 1
 	b.stage_round = 1
 	b.defeated = false
@@ -559,5 +586,6 @@ func _test_live() -> void:
 	cp._sync_boss()
 	_check(not eagle.freed and eagle.feathers == 3 and not eagle.grounded and eagle._figure_key().begins_with("dark"),
 			"the fight from the start: dark again, with all his feathers")
+	_check(not (cp.boss_gates[0] as MovingPart).is_open(), "and the portcullis is shut again")
 	game.queue_free()
 	await process_frame

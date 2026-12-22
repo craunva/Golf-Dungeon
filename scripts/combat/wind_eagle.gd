@@ -82,8 +82,11 @@ func _ready() -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	body.physics_material_override = BallPhysics.wall_material()
-	var boxes := [[KERB, Vector3(0, KERB.y / 2, 0)]]
+	# Without a gate of his own (hole 18: the course's harbour gate, with the
+	# hole's portcullis in its doorway) he brings no stone at all.
+	var boxes := []
 	if with_gate:
+		boxes.append([KERB, Vector3(0, KERB.y / 2, 0)])
 		var reach := GATEWAY / 2 + POST / 2
 		boxes.append([Vector3(POST, PERCH - 0.8, POST), Vector3(-reach, (PERCH - 0.8) / 2, 0)])
 		boxes.append([Vector3(POST, PERCH - 0.8, POST), Vector3(reach, (PERCH - 0.8) / 2, 0)])
@@ -103,15 +106,18 @@ func _ready() -> void:
 			cs.shape = shape
 			cs.position = at
 			body.add_child(cs)
-	var stone := MeshInstance3D.new()
-	stone.name = "Stone"
-	stone.mesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.5, 0.48, 0.46)
-	mat.roughness = 0.95
-	stone.material_override = mat
-	body.add_child(stone)
-	add_child(body)
+	if not boxes.is_empty():
+		var stone := MeshInstance3D.new()
+		stone.name = "Stone"
+		stone.mesh = st.commit()
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.5, 0.48, 0.46)
+		mat.roughness = 0.95
+		stone.material_override = mat
+		body.add_child(stone)
+		add_child(body)
+	else:
+		body.free()
 	_rocker = Node3D.new()
 	_rocker.name = "Rocker"
 	add_child(_rocker)
@@ -160,7 +166,9 @@ func _figure_key() -> String:
 
 ## Where his feet are: on the lintel, or on the threshold in the gateway.
 func _stand() -> Vector3:
-	return Vector3(0, KERB.y, KERB.z / 2 + 0.25) if grounded else Vector3(0, PERCH, POST / 2 + 0.15)
+	if grounded:
+		return Vector3(0, KERB.y if with_gate else 0.0, KERB.z / 2 + 0.25)
+	return Vector3(0, PERCH, POST / 2 + 0.15)
 
 
 ## The pose that shows a wind blowing along `dir` (the hole's x and z): the

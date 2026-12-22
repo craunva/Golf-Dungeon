@@ -21,7 +21,8 @@ extends SceneTree
 ## windy and open, the long one safe and slow (3); 15 the Oar Bank, three
 ## oars sweeping the lane (3); 16 the Flagship, up two decks past oarsmen and
 ## a raven (4); 17 the Long Pier, two crosswinds over open water (4); 18 the
-## Eagle's Field, a stand-in green until the Wind-Eagle fight is designed (3).
+## Eagle's Field, the Wind-Eagle boss fight on a round green, built by
+## tools/make_eagles_field.gd (no par).
 ##
 ## A ship's mast (FleetCourse._mast) stands on the free centreline cell
 ## nearest amidships, so a hole says where its mast goes by leaving that cell
@@ -306,20 +307,9 @@ static func long_pier() -> HoleData:
 	return _finish(ed)
 
 
-# --- 18. The Eagle's Field (par 3): a stand-in ------------------------------------
-## The round field under Golfhalla's gate, where Hraesvelgr the Wind-Eagle
-## will be fought (boss design comes late, plan doc step 5). Until then: a
-## wide green with two gusts crossing it opposite ways and the cup between.
+# --- 18. The Eagle's Field: the Wind-Eagle boss fight ---------------------------
+## Built by tools/make_eagles_field.gd (boss build step 5, 2026-12-22): a
+## round green with an open rim under the harbour gate, three sealed cups,
+## a last lane through the gateway, no par.
 static func eagles_field() -> HoleData:
-	var ed := _new("c2-18-eagles-field", "The Eagle's Field", 3)
-	_tile(ed, "tee", 0, 0)
-	_tile(ed, "straight", 0, -1)
-	_room(ed, -3, 3, -2, -8)
-	_cup(ed, 0, -5)
-	_wind(ed, Vector2(0, -7.0), Vector2(3.0, 14.0), 270)
-	_wind(ed, Vector2(0, -13.0), Vector2(3.0, 14.0), 90)
-	_open(ed, [[3, -3], [3, -4]], "e")
-	_open(ed, [[-3, -6], [-3, -7]], "w")
-	for p in [Vector2(-2.0, -8.0), Vector2(2.0, -12.0)]:
-		_obj(ed, "pillar", p, 0, {"radius": 0.16, "height": 0.5})
-	return _finish(ed)
+	return (load("res://tools/make_eagles_field.gd") as GDScript).call("make")

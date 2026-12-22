@@ -12,6 +12,8 @@ extends SceneTree
 ## game's).
 ##   godot --path . -s res://tools/make_eagle_test.gd
 ##   godot --path . -s res://tools/make_eagle_test.gd -- --out=<prefix>
+##   ... -- --out=<prefix> --hole=res://holes/fleet/c2_18_eagles_field.json
+##       the same pictures of another eagle hole, played alone (writes no hole)
 ## Running it again overwrites hand edits to the hole.
 
 const PATH := "res://holes/eagle_test.json"
@@ -108,9 +110,17 @@ static func _put(h: HoleData, type: String, p: Vector3, r: int, params: Dictiona
 
 func _run() -> void:
 	var out := ""
+	var other := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.trim_prefix("--out=")
+		if a.begins_with("--hole="):
+			other = a.trim_prefix("--hole=")
+	if other != "" and out != "":
+		# The same pictures of another eagle hole (hole 18), nothing written.
+		await _shots(HoleData.load_json(other), out)
+		quit(0)
+		return
 	var h := make()
 	var plan := EagleFight.eagle_plan(h)
 	print("plan warnings: ", plan.warnings)

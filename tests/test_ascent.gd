@@ -424,7 +424,7 @@ func _test_fleet() -> void:
 			shape.call(10, Vector3(0, 0, 0), Vector2(8, 22), "ship"),
 			shape.call(11, Vector3(20, 2, -10), Vector2(8, 22), "ship_aft"),
 			shape.call(12, Vector3(20, 4, -50), Vector2(8, 16), "pier"),
-			shape.call(13, Vector3(20, 4, -68), Vector2(12, 12), "field")]}
+			shape.call(13, Vector3(20, 4, -73), Vector2(24, 24), "field")]}
 	var made: Dictionary = _lane_hole(3)
 	var arr := ChapterArrangement.fit_to_course([made.h], plan, null, 10)
 	var e: Dictionary = arr.entries[0]
@@ -439,8 +439,20 @@ func _test_fleet() -> void:
 			"a hole fitted to a ship lies along its deck at the deck's height, played towards the bow")
 	_check(absf(_floor_under(faces, hole.tee.x, hole.tee.z) - deck) < 0.01 and absf(_floor_under(faces, 4.0, 0.0) - deck) < 0.01
 			and _floor_under(faces, 9.0, 0.0) == -INF and absf(_floor_under(faces, 20.0, -50.0) - (4.0 - FleetCourse.SINK)) < 0.01
-			and absf(_floor_under(faces, 26.0, -68.0) - (4.0 - FleetCourse.SINK)) < 0.01,
+			and absf(_floor_under(faces, 26.0, -73.0) - (4.0 - FleetCourse.SINK)) < 0.01,
 			"the walk floor: under the green and beside it on the ship, on the pier and the field, and none past the ship's side")
+	# The Eagle's Field: stone only as far as hole 18's round green (a ball
+	# off its rim falls into the sky), a landing where the pier comes in, the
+	# harbour gate just past the far rim with an apron behind it.
+	var rim := 12.0 - FleetCourse.FIELD_TRIM
+	var gate_z := -73.0 - rim - FleetCourse.GATE_OUT
+	var stone := 4.0 - FleetCourse.SINK
+	var gate_walls: Array = (built.walls as Array).filter(func(w): return absf((w[0] as Vector3).z - gate_z) < 0.01 and absf((w[0] as Vector3).x - 20.0) < 4.7)
+	var door_clear := gate_walls.all(func(w): return absf((w[0] as Vector3).x - 20.0) - (w[1] as Vector3).x / 2.0 >= FleetCourse.GATE_DOOR.x / 2.0 - 0.01)
+	_check(absf(_floor_under(faces, 20.0 + rim - 0.6, -73.0) - stone) < 0.01 and _floor_under(faces, 20.0 + rim + 0.4, -73.0) == -INF
+			and absf(_floor_under(faces, 20.5, -73.0 + rim + 1.5) - stone) < 0.01 and absf(_floor_under(faces, 20.5, gate_z - 5.0) - stone) < 0.01,
+			"the Eagle's Field: stone to the green's rim and open sky past it, a landing towards the pier, an apron behind the gate")
+	_check(gate_walls.size() == 2 and door_clear, "the harbour gate's wall is walked through only at its doorway")
 	_check(int(built.tris) > int(bare.tris) and int(built.tris) - int(bare.tris) < 60,
 			"the deck is planked on under a green (other decks show no holes) and only split open round the cup (%d more triangles)" % (int(built.tris) - int(bare.tris)))
 	var pad := {}
