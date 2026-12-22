@@ -23,16 +23,31 @@ extends PaletteMesher
 
 ## A deck lies this far under the felt of a green placed on it (m).
 const SINK := 0.03
-## Hull past the terrace's ends (m).
-const BOW := 7.0
-const STERN := 5.0
-## Deck between the terrace's long sides and the bulwark (m).
-const SIDE := 2.0
+## Hull past the terrace's ends (m). (7 and 5 until 2026-12-22: Casey asked
+## for the ship a touch smaller when it was modelled.)
+const BOW := 6.0
+const STERN := 4.0
+## Deck between the terrace's long sides and the bulwark (m; was 2.0).
+const SIDE := 1.5
 const BULWARK := 0.55
 const PLANK_WIDTH := 1.8
 ## How far inboard of the bulwark a gangplank lands (m).
 const PLANK_INSET := 1.3
-const MAST := 15.0
+const MAST := 13.0
+## The hull draws in to its ends from this far inside the terrace's ends (m).
+const FLAT := 2.0
+## The Blender longship (tools/blender/fleet_props.py): its hull sections
+## are modelled this wide each side and scaled across to the ship; the
+## dragon's head sits here in the bow section's frame. The sections' lengths
+## are FLAT + BOW and FLAT + STERN: keep the script in step.
+const MODEL_HALF_BEAM := 5.5
+const MODEL_PROW := Vector3(0.0, 4.55, 8.3)
+const MODEL_PARTS := ["fleet_hull_mid_a", "fleet_hull_mid_b", "fleet_hull_bow", "fleet_hull_stern", "fleet_prow", "fleet_mast",
+		"fleet_shield_a", "fleet_shield_b", "fleet_shield_c", "fleet_shield_d"]
+## Half the opening pressed into the bulwark where a gangplank lands (m),
+## and how far past it the bulwark climbs back to its height.
+const GANGWAY := 1.35
+const GANGWAY_EASE := 0.5
 const RING_IN := [1.0, 0.9, 0.66, 0.36]
 const RING_DEEP := [0.0, 0.3, 0.66, 0.9]
 const SHIELDS := [["paint_red", "paint_cream"], ["paint_blue", "paint_cream"], ["paint_cream", "paint_red"],
@@ -162,12 +177,24 @@ func _deck_of(s: Dictionary) -> Dictionary:
 
 ## Half the hull's beam at `w` along it (0 amidships, + to the bow).
 static func beam_at(w: float, half_long: float, beam: float) -> float:
-	var flat := half_long - 2.0
+	var flat := half_long - FLAT
 	if absf(w) <= flat:
 		return beam
 	var end := half_long + (BOW if w > 0.0 else STERN)
 	var t := clampf((absf(w) - flat) / (end - flat), 0.0, 1.0)
-	return maxf(beam * pow(1.0 - pow(t, 2.2), 0.6), 0.12)
+	# A longship's fine ends (as `plan` in tools/blender/fleet_props.py).
+	return maxf(beam * pow(1.0 - t * t, 0.8), 0.1)
+
+
+## True when the Blender longship is there to build with (else `_ship` draws
+## its own plain hull). `opts.hull` = "plain" asks for the plain one.
+func _modelled() -> bool:
+	if String(opts.get("hull", "")) == "plain":
+		return false
+	for part: String in MODEL_PARTS:
+		if not ResourceLoader.exists(PaletteModels.DIR + part + ".glb"):
+			return false
+	return true
 
 
 func _hull_outline(hx: Transform3D, half_long: float, beam: float, inset: float) -> PackedVector2Array:
@@ -268,6 +295,10 @@ func _surface(d: Dictionary, key: String) -> void:
 
 func _ship(d: Dictionary, number: int) -> void:
 	_surface(d, "wood")
+	if _modelled():
+		_ship_model(d, number)
+		_mast(d, number, true)
+		return
 	var hx: Transform3D = d.hx
 	var half_long := (d.half as Vector2).y
 	var beam := float(d.beam)
@@ -332,10 +363,77 @@ func _ship(d: Dictionary, number: int) -> void:
 	_mast(d, number)
 
 
+## The Blender longship on deck `d`: the straight middle in 2 m sections, the
+## bow and stern sections at its ends (all scaled across to this ship's
+## beam), the dragon's head, shields along the gunwale. Where a gangplank
+## comes aboard the bulwark is pressed down to the deck and no shield hangs.
+func _ship_model(d: Dictionary, number: int) -> void:
+	var hx: Transform3D = d.hx
+	var inv := hx.affine_inverse()
+	var half_long := (d.half as Vector2).y
+	var beam := float(d.beam)
+	var k := beam / MODEL_HALF_BEAM
+	var wide := Basis.from_scale(Vector3(k, 1.0, 1.0))
+	# Where each gangplank of this deck crosses the hull's side (hull space).
+	var gaps: Array = []
+	for pl in _planks:
+		for e in 2:
+			var here: Vector3 = pl[e]
+			var there: Vector3 = pl[1 - e]
+			if absf(here.y - float(d.y)) > 0.01 or not Geometry2D.is_point_in_polygon(Vector2(here.x, here.z), d.outline):
+				continue
+			var out := Vector2(there.x - here.x, there.z - here.z).normalized()
+			var q := Vector2(here.x, here.z)
+			for i in 60:
+				if not Geometry2D.is_point_in_polygon(q + out * 0.1, d.outline):
+					break
+				q += out * 0.1
+			var g := inv * Vector3(q.x, float(d.y), q.y)
+			gaps.append(Vector2(g.x, g.z))
+	d.gaps = gaps
+	var press := func(p: Vector3) -> Vector3:
+		var q := inv * p
+		# (The stem and stern posts stand on the centreline: never pressed.)
+		if q.y <= 0.0 or absf(q.x) < 0.5:
+			return p
+		var near := INF
+		for g: Vector2 in gaps:
+			near = minf(near, g.distance_to(Vector2(q.x, q.z)))
+		if near >= GANGWAY + GANGWAY_EASE:
+			return p
+		var keep := smoothstep(GANGWAY, GANGWAY + GANGWAY_EASE, near)
+		q.y = lerpf(-0.02, q.y, keep)
+		return hx * q
+	var flat := half_long - FLAT
+	var n := maxi(1, roundi(flat))
+	var step := 2.0 * flat / n
+	for i in n:
+		var at := -flat + step * (i + 0.5)
+		model(hx * Transform3D(wide * Basis.from_scale(Vector3(1.0, 1.0, step / 2.0)), Vector3(0, 0, at)),
+				"fleet_hull_mid_b" if (i + number) % 4 == 2 else "fleet_hull_mid_a", press)
+	model(hx * Transform3D(wide, Vector3(0, 0, flat)), "fleet_hull_bow", press)
+	model(hx * Transform3D(wide, Vector3(0, 0, -flat)), "fleet_hull_stern", press)
+	model(hx * Transform3D(Basis.from_scale(Vector3.ONE * minf(k, 1.2)), Vector3(0, MODEL_PROW.y, flat + MODEL_PROW.z)), "fleet_prow")
+	# Shields along the straight middle, each ship's in its own order.
+	var count := int(floor(flat))
+	for i in count:
+		var at := -flat + 1.0 + 2.0 * i * (flat - 1.0) / maxf(count - 1, 1.0)
+		for sx: float in [1.0, -1.0]:
+			var clear := true
+			for g: Vector2 in gaps:
+				if g.distance_to(Vector2(sx * beam, at)) < GANGWAY + GANGWAY_EASE + 0.5:
+					clear = false
+			if not clear:
+				continue
+			var letter: String = ["a", "b", "c", "a", "d", "b", "c"][posmod(i * 3 + number * 2 + (0 if sx > 0.0 else 4), 7)]
+			model(hx * Transform3D(Basis(Vector3.UP, 0.0 if sx > 0.0 else PI), Vector3(sx * (beam + 0.085), BULWARK - 0.26, at)), "fleet_shield_" + letter)
+
+
 ## The mast stands amidships, or on the nearest clear spot of the
 ## centreline when a green lies there, with its yard, a furled sail and a
 ## pennant. A wall for walkers, nothing for the ball (no green reaches it).
-func _mast(d: Dictionary, number: int) -> void:
+## `modelled`: the Blender mast, with only the stays and pennant drawn here.
+func _mast(d: Dictionary, number: int, modelled := false) -> void:
 	var hx: Transform3D = d.hx
 	var half_long := (d.half as Vector2).y
 	var at := NAN
@@ -354,19 +452,30 @@ func _mast(d: Dictionary, number: int) -> void:
 	if is_nan(at):
 		return
 	var foot := Vector3(0, 0, at)
-	_timber(hx, foot, foot + Vector3(0, MAST, 0), 0.5, "wood", 2)
 	walls.append([hx * (foot + Vector3(0, 1.5, 0)), Vector3(0.6, 3.0, 0.6), 0.0])
 	var beam := float(d.beam)
-	var yard := foot + Vector3(0, MAST - 3.0, 0)
-	_timber(hx, yard + Vector3(-beam - 1.0, 0, 0), yard + Vector3(beam + 1.0, 0, 0), 0.26, "wood", 1)
-	_timber(hx, yard + Vector3(-beam - 0.4, -0.42, 0), yard + Vector3(beam + 0.4, -0.42, 0), 0.62, "paint_cream", 1)
-	for x: float in [-0.6, -0.2, 0.2, 0.6]:
-		_timber(hx, yard + Vector3(x * beam - 0.2, -0.42, 0), yard + Vector3(x * beam + 0.2, -0.42, 0), 0.68, "wood_dark", 2)
+	# The modelled mast grows a little with the ship's beam (its yard spans it).
+	var tall := MAST * (clampf(beam / MODEL_HALF_BEAM, 1.0, 1.2) if modelled else 1.0)
+	if modelled:
+		model(hx * Transform3D(Basis.from_scale(Vector3.ONE * tall / MAST), foot), "fleet_mast")
+	else:
+		_timber(hx, foot, foot + Vector3(0, tall, 0), 0.5, "wood", 2)
+		var yard := foot + Vector3(0, tall - 3.0, 0)
+		_timber(hx, yard + Vector3(-beam - 1.0, 0, 0), yard + Vector3(beam + 1.0, 0, 0), 0.26, "wood", 1)
+		_timber(hx, yard + Vector3(-beam - 0.4, -0.42, 0), yard + Vector3(beam + 0.4, -0.42, 0), 0.62, "paint_cream", 1)
+		for x: float in [-0.6, -0.2, 0.2, 0.6]:
+			_timber(hx, yard + Vector3(x * beam - 0.2, -0.42, 0), yard + Vector3(x * beam + 0.2, -0.42, 0), 0.68, "wood_dark", 2)
+	# Stays down to the gunwale (not where a gangplank comes aboard).
 	for sx: float in [1.0, -1.0]:
-		_timber(hx, foot + Vector3(0, MAST - 0.6, 0), Vector3(sx * beam, BULWARK, at - 3.0), 0.06, "wood_dark", 3)
-		_timber(hx, foot + Vector3(0, MAST - 0.6, 0), Vector3(sx * beam, BULWARK, at + 3.0), 0.06, "wood_dark", 3)
+		for dz: float in [-3.0, 3.0]:
+			var clear := true
+			for g: Vector2 in d.get("gaps", []):
+				if g.distance_to(Vector2(sx * beam, at + dz)) < GANGWAY + GANGWAY_EASE:
+					clear = false
+			if clear:
+				_timber(hx, foot + Vector3(0, tall - 0.6, 0), Vector3(sx * (beam - 0.06), BULWARK, at + dz), 0.06, "wood_dark", 3)
 	# A pennant at the masthead, streaming aft.
-	var top := foot + Vector3(0, MAST - 0.2, 0)
+	var top := foot + Vector3(0, tall - 0.2, 0)
 	var flag := [hx * top, hx * (top + Vector3(0, -0.9, 0)), hx * (top + Vector3(0.3, -0.45, -3.2))]
 	var fn := (hx.basis * Vector3.RIGHT).normalized()
 	var key: String = SHIELDS[number % SHIELDS.size()][0]

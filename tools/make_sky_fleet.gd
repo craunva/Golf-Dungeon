@@ -11,8 +11,8 @@ extends SceneTree
 const OUT := "res://scenery/courses/sky_fleet.tscn"
 
 ## [name, kind, x, y, z, forward (deg: 0 north, 90 east, 180 south, 270 west), size, extra]
-## A ship's terrace is the part of its deck a hole may use: the hull is 4 m
-## wider and 12 m longer. Keep x and z on even metres.
+## A ship's terrace is the part of its deck a hole may use: the hull is 3 m
+## wider and 10 m longer. Keep x and z on even metres.
 const SHAPES := [
 	["Arrival", CourseShape.Kind.ARRIVAL, -10, 0, 84, 0, Vector2(6, 4), {"note": "Aboard at the stern, up out of the cloud"}],
 	["Terrace10", CourseShape.Kind.TERRACE, -10, 0, 70, 0, Vector2(8, 22), {"hole": 10, "note": "the first deck: one gust", "dressing": "ship"}],

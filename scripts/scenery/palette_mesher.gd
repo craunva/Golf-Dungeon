@@ -160,7 +160,9 @@ func box(xf: Transform3D, size: Vector3, key: String, tone := 1, skip: Array = [
 ## `xf`, copied into the palette surface: its swatch UVs, painted UV2 and baked
 ## AO are kept, and this mesher's `ao`, `dim` and `shade` darken it as they
 ## would a face. Returns false when the model is missing (callers fall back).
-func model(xf: Transform3D, name: String) -> bool:
+## `warp`, if given, moves each placed vertex (course space in, course space
+## out): FleetCourse presses a bulwark flat with it where a gangplank lands.
+func model(xf: Transform3D, name: String, warp := Callable()) -> bool:
 	var m := PaletteModels.arrays(name)
 	if m.is_empty():
 		return false
@@ -172,6 +174,8 @@ func model(xf: Transform3D, name: String) -> bool:
 	var nb := xf.basis.inverse().transposed()
 	for i: int in m.idx:
 		var p := xf * pos[i]
+		if warp.is_valid():
+			p = warp.call(p)
 		var n := (nb * nrm[i]).normalized()
 		var c := col[i] if i < col.size() else Color.WHITE
 		var k := c.r

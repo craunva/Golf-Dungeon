@@ -34,6 +34,7 @@ func _run() -> void:
 	_test_reef()
 	_test_looks()
 	_test_fleet()
+	_test_longship()
 	_test_two_sides()
 	await _test_fleet_run()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -491,6 +492,53 @@ func _test_fleet() -> void:
 	_check(sky_mat != null and sky_mat.shader == HoleTheme.DAWN_SKY and holder.get_node_or_null("Moonlight") != null,
 			"it hangs the dawn sky and a key light whatever the hole's enclosure")
 	holder.free()
+
+
+## The Blender longship (tools/blender/fleet_props.py) on a fleet course's
+## decks, and the plain hull FleetCourse draws without it.
+func _test_longship() -> void:
+	print("The modelled longship")
+	var shape := func(hole: int, pos: Vector3, size: Vector2, dressing: String) -> Dictionary:
+		return {"kind": "terrace", "pos": pos, "yaw": 0.0, "size": size, "hole": hole, "note": "", "dressing": dressing, "name": "T%d" % hole}
+	var plan := {"style": "fleet", "seed": 3, "area": Rect2(-30, -100, 90, 130), "shapes": [
+			shape.call(10, Vector3(0, 0, 0), Vector2(8, 22), "ship"),
+			shape.call(11, Vector3(24, 2, -10), Vector2(12, 18), "ship")]}
+	var plain := Course.build(plan, {"hull": "plain"})
+	var hull := 4.0 + FleetCourse.SIDE
+	_check(int(plain.tris) > 1500 and (plain.planks as Array).size() == 1
+			and is_equal_approx(FleetCourse.beam_at(0.0, 11.0, hull), hull) and is_equal_approx(FleetCourse.beam_at(11.0 - FleetCourse.FLAT, 11.0, hull), hull)
+			and FleetCourse.beam_at(11.0, 11.0, hull) > 4.2 and FleetCourse.beam_at(11.0 + FleetCourse.BOW, 11.0, hull) < 0.2,
+			"without the models a ship is the plain hull: full beam along the terrace's straight, wider than the terrace at its ends, drawn in to the stem")
+	var have := true
+	for part: String in FleetCourse.MODEL_PARTS:
+		have = have and ResourceLoader.exists(PaletteModels.DIR + part + ".glb")
+	if not have:
+		print("  (the longship's models are not exported here: the modelled ship is not checked)")
+		return
+	var built := Course.build(plan, {})
+	_check(int(built.tris) > int(plain.tris) + 4000 and int(built.tris) < int(plain.tris) + 16000
+			and (built.floor_faces as PackedVector3Array) == (plain.floor_faces as PackedVector3Array) and (built.walls as Array).size() == (plain.walls as Array).size(),
+			"with them it is the Blender longship (%d triangles for two against %d), on the same deck, walk floor and mast posts" % [int(built.tris), int(plain.tris)])
+	# The bulwark is pressed flat where the gangplank comes aboard, and
+	# stands everywhere else along the straight of the hull.
+	var pos: PackedVector3Array = (built.main as Array)[Mesh.ARRAY_VERTEX]
+	var pl: Array = (built.planks as Array)[0]
+	var a: Vector3 = pl[0]
+	var b: Vector3 = pl[1]
+	var out := Vector2(b.x - a.x, b.z - a.z).normalized()
+	var cross := Vector2(a.x, a.z) + out * FleetCourse.PLANK_INSET
+	var in_gap := 0.0
+	var at_rail := 0.0
+	for v in pos:
+		if v.y < -FleetCourse.SINK + 0.2 or v.y > 1.2 or absf(v.x) > hull + 0.3 or absf(v.z) > 9.0 or absf(v.x) < hull - 0.4:
+			continue
+		if Vector2(v.x, v.z).distance_to(cross) < FleetCourse.GANGWAY - 0.3:
+			in_gap = maxf(in_gap, v.y + FleetCourse.SINK)
+		elif Vector2(v.x, v.z).distance_to(cross) > FleetCourse.GANGWAY + FleetCourse.GANGWAY_EASE + 0.3:
+			at_rail = maxf(at_rail, v.y + FleetCourse.SINK)
+	# (The gangplank's own stringers lie in the gap, up to 0.35 m.)
+	_check(in_gap < 0.4 and at_rail > FleetCourse.BULWARK - 0.05,
+			"its bulwark stands %.2f m along the deck and is pressed flat where the gangplank comes aboard" % at_rail)
 
 
 func _test_two_sides() -> void:

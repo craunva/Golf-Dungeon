@@ -67,6 +67,11 @@ func _run() -> void:
 		await _tour(out, plan)
 		quit(0)
 		return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ships="):
+			await _ships(out, plan, a.trim_prefix("--ships=").split(","))
+			quit(0)
+			return
 	# Down into each hole's cup (the ground must not cap it).
 	for k in placed.size():
 		var cup: Vector3 = (placed[k] as HoleData).cup
@@ -108,6 +113,40 @@ func _tour(out: String, plan: Dictionary) -> void:
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = maxf(a.size.x, a.size.y) + 10
 	await _shot(out + "top.png", Vector3(c.x, 120, c.y), Vector3(c.x, 0, c.y - 0.01), 60)
+
+
+## Close looks at a fleet course's ships (`--ships=10,12`, the holes whose
+## decks to look at): the prow from off the bow, the bow from the deck, the
+## stern quarter, along the rail at eye height, the hull from below, and
+## each gangplank of the course where it comes aboard.
+func _ships(out: String, plan: Dictionary, holes: PackedStringArray) -> void:
+	for s in Course.shapes_of(plan, "terrace"):
+		if not holes.has(str(int(s.hole))) or not String(s.get("dressing", "")).contains("ship"):
+			continue
+		var p: Vector3 = s.pos
+		var f := Vector3(-sin(float(s.yaw)), 0, -cos(float(s.yaw))) * (-1.0 if String(s.dressing).contains("ship_aft") else 1.0)
+		var side := f.cross(Vector3.UP)
+		var half := (s.size as Vector2).y / 2.0
+		var wide := (s.size as Vector2).x / 2.0
+		var up := Vector3.UP
+		var n := "s%d_" % int(s.hole)
+		await _shot(out + n + "prow.png", p + f * (half + 11.0) + side * 6.0 + up * 4.5, p + f * (half + 5.0) + up * 2.6, 55)
+		await _shot(out + n + "head.png", p + f * (half + 8.6) + side * 2.6 + up * 5.4, p + f * (half + 6.6) + up * 5.0, 50)
+		await _shot(out + n + "bow_deck.png", p + f * (half - 4.0) + side * 1.0 + up * 1.7, p + f * (half + 6.0) + up * 2.6, 70)
+		await _shot(out + n + "stern.png", p - f * (half + 9.0) - side * 7.0 + up * 3.0, p - f * (half + 2.0) + up * 1.2, 55)
+		await _shot(out + n + "stern_deck.png", p - f * (half - 5.0) + side * 1.0 + up * 1.7, p - f * (half + 4.0) + up * 1.6, 70)
+		await _shot(out + n + "rail.png", p + side * (wide - 1.5) - f * 4.0 + up * 1.7, p + side * (wide + 1.5) + f * 6.0 + up * 0.4, 70)
+		await _shot(out + n + "side.png", p + side * (wide + 16.0) + up * 2.0 + f * 3.0, p + up * 1.0, 60)
+		await _shot(out + n + "below.png", p + side * (wide + 9.0) - up * 7.0 + f * 9.0, p - up * 1.0, 62)
+		await _shot(out + n + "mast.png", p - f * 9.0 + side * 2.0 + up * 1.7, p + up * 9.0, 75)
+	var k := 0
+	for pl: Array in course.last_built.get("planks", []):
+		for e in 2:
+			var here: Vector3 = pl[e]
+			var there: Vector3 = pl[1 - e]
+			var along := (Vector3(here.x, 0, here.z) - Vector3(there.x, 0, there.z)).normalized()
+			await _shot(out + "plank%d_%s.png" % [k, "ab"[e]], here + along * 4.5 + along.cross(Vector3.UP) * 2.5 + Vector3(0, 1.7, 0), here - along * 1.5 + Vector3(0, 0.3, 0), 70)
+		k += 1
 
 
 ## Close looks for a cleanup pass: every mound's door, the stream from its
