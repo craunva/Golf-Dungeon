@@ -122,6 +122,7 @@ func _snow() -> void:
 		var q: Vector2i = c
 		var a := Vector3(q.x * 2.0, ground_y, q.y * 2.0)
 		face([a + Vector3(-1, 0, -1), a + Vector3(1, 0, -1), a + Vector3(1, 0, 1), a + Vector3(-1, 0, 1)], Vector3.UP, "snow", 1)
+		flat.append(q)   # and floor to step off the green onto
 	_row_boxes(flat, ground_y)
 
 
@@ -132,16 +133,15 @@ func _paths() -> void:
 		var cells: Array = w.cells
 		for i in cells.size():
 			var c: Vector2i = cells[i]
-			var y := float(w.ys[i])
+			var bank := _bank_of(w, i)
 			var top := ground_y
-			if y > ground_y + 0.1:
-				top = y
-				box(Transform3D(Basis.IDENTITY, Vector3(c.x * 2.0, (ground_y + y) / 2.0, c.y * 2.0)),
-						Vector3(1.9, y - ground_y, 1.9), "snow", 2, ["-y"])
-				boxes.append(["floor", Vector3(c.x * 2.0, y - 0.1, c.y * 2.0), Vector3(2.0, 0.2, 2.0)])
+			if maxf(bank.from, bank.to) > ground_y + 0.1:
+				top = (float(bank.from) + float(bank.to)) / 2.0
+				_bank(bank)
 			var mid := Vector3(c.x * 2.0, top + 0.02, c.y * 2.0)
-			_patch(mid, Vector3(0.55, 0, 0), Vector3(0, 0, 0.55))
-			for j in [i - 1, i + 1]:
+			if top == ground_y:
+				_patch(mid, Vector3(0.55, 0, 0), Vector3(0, 0, 0.55))
+			for j in ([i - 1, i + 1] if top == ground_y else []):
 				if j < 0 or j >= cells.size():
 					continue
 				var d: Vector2i = (cells[j] as Vector2i) - c
@@ -152,12 +152,112 @@ func _paths() -> void:
 				var side := 1.0 if (i / 2) % 2 == 0 else -1.0
 				var perp := Vector3(-d.y, 0, d.x) * side
 				var p := Vector3(c.x * 2.0, top, c.y * 2.0) + perp * 0.85
+				if top > ground_y:
+					p.y = _bank_y(bank, Vector2(perp.x, perp.z) * 0.85) - 0.05
 				# The lamp hangs on the path's side of the post.
 				model(Transform3D(Basis(Vector3.UP, atan2(-perp.x, -perp.z)), p), "yule_lantern_post_lit")
 				# Small: the path runs right past it, and a big glow filled the view.
 				halo(p + Vector3(0, 2.0, 0) - perp * 0.3, 0.6, Color(WARM, 0.4))
 				pool(Vector3(c.x * 2.0, top, c.y * 2.0) + perp * 0.3, 3.2, Color(WARM, 0.22))
 				boxes.append(["wall", p + Vector3(0, 1.0, 0), Vector3(0.3, 2.0, 0.3)])
+
+
+## Cell `i` of a walk as a stretch of path: {cell, into (the way it comes in),
+## out (the way it goes on), from, to (its heights at those two edges)}.
+static func _bank_of(w: Dictionary, i: int) -> Dictionary:
+	var cells: Array = w.cells
+	var c: Vector2i = cells[i]
+	var last := i == cells.size() - 1
+	var into: Vector2i = c - ((cells[i - 1] as Vector2i) if i > 0 else (w.enter as Vector2i))
+	var on: Vector2i = ((cells[i + 1] as Vector2i) if not last else (w.exit as Vector2i)) - c
+	return {"cell": c, "into": into, "on": on,
+			"from": (float(w.ys[i - 1]) + float(w.ys[i])) / 2.0 if i > 0 else float(w.y0),
+			"to": (float(w.ys[i]) + float(w.ys[i + 1])) / 2.0 if not last else float(w.y1)}
+
+
+## Height of a bank at `o` metres from its cell's middle: an even slope from
+## edge to edge, winding round the inner corner where the path turns.
+func _bank_y(b: Dictionary, o: Vector2) -> float:
+	var into := Vector2(b.into)
+	var on := Vector2(b.on)
+	var t := clampf(o.dot(into) / 2.0 + 0.5, 0.0, 1.0)
+	if absf(into.dot(on)) < 0.5:
+		var arm := o - (on - into)   # from the corner between the two edges
+		t = clampf(atan2(maxf(arm.dot(into), 0.0), maxf(-arm.dot(on), 0.001)) / (PI / 2.0), 0.0, 1.0)
+	return maxf(ground_y, lerpf(float(b.from), float(b.to), t))
+
+
+## A bank of snow the path climbs (it was a stair of 1 m blocks nobody could
+## walk up, to the 13th tee; 2026-12-24), trodden down the middle.
+func _bank(b: Dictionary) -> void:
+	const N := 8
+	var mid := Vector3((b.cell as Vector2i).x * 2.0, 0, (b.cell as Vector2i).y * 2.0)
+	var into := Vector2(b.into)
+	var on := Vector2(b.on)
+	var at := func(x: int, z: int) -> Vector3:
+		var o := Vector2(x, z) * 2.0 / N - Vector2.ONE
+		return mid + Vector3(o.x, _bank_y(b, o), o.y)
+	for x in N:
+		for z in N:
+			var q: Array = [at.call(x, z), at.call(x + 1, z), at.call(x + 1, z + 1), at.call(x, z + 1)]
+			var o := Vector2(x + 0.5, z + 0.5) * 2.0 / N - Vector2.ONE
+			var trodden := (absf(o.dot(into.orthogonal())) < 0.5 and o.dot(into) < 0.5) or (absf(o.dot(on.orthogonal())) < 0.5 and o.dot(on) > -0.5)
+			for tri: Array in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]:
+				var nn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
+				face(tri, nn if nn.y > 0.0 else -nn, "snow", 2 if trodden else 1)
+				floor_tris.append_array(PackedVector3Array(tri))
+	# Its sides: drifts sloping out to the ground, uneven, straight down where
+	# a green lies beside it.
+	for d: Vector2i in ChapterLayout.DIRS4:
+		if d == -(b.into as Vector2i) or d == (b.on as Vector2i):
+			continue
+		var side := Vector2(d)
+		var along := side.orthogonal()
+		var beside: Vector2i = (b.cell as Vector2i) + d
+		var out := 0.0 if _hole3.has(beside) or (plan.get("next_cells", []) as Array).has(beside) else 1.0
+		# Where the path turns towards this side or ends, the drift narrows
+		# to nothing: it may not lie on the path or the tee.
+		var goes_on := [_drift_on(b, -along, d), _drift_on(b, along, d)]
+		var rows: Array = []   # top, waist and foot of the drift
+		for k in N + 1:
+			var o := side + along * (k * 2.0 / N - 1.0)
+			var y := _bank_y(b, o)
+			var p := mid + Vector3(o.x, 0, o.y)
+			var up := y - ground_y
+			var wide := up * (0.75 + 0.5 * noise.get_noise_2d(p.x * 1.5, p.z * 1.5)) * out
+			if not goes_on[0]:
+				wide *= smoothstep(0.0, 1.0, float(k) / N)
+			if not goes_on[1]:
+				wide *= smoothstep(0.0, 1.0, 1.0 - float(k) / N)
+			var waist := 0.4 + 0.2 * noise.get_noise_2d(p.x * 1.5 + 90.0, p.z * 1.5)
+			rows.append([p + Vector3(0, y, 0), p + Vector3(d.x * wide * 0.4, ground_y + up * waist, d.y * wide * 0.4), p + Vector3(d.x * wide, ground_y, d.y * wide)])
+		for k in N:
+			if maxf(rows[k][0].y, rows[k + 1][0].y) < ground_y + 0.02:
+				continue
+			for r in 2:
+				for tri: Array in [[rows[k][r], rows[k + 1][r], rows[k + 1][r + 1]], [rows[k][r], rows[k + 1][r + 1], rows[k][r + 1]]]:
+					_drift(tri, Vector3(d.x, 0.3, d.y))
+
+
+## Whether the drift on side `d` of bank `b` carries on along the path's next
+## or last cell, the one towards `along`.
+func _drift_on(b: Dictionary, along: Vector2, d: Vector2i) -> bool:
+	var n := (b.cell as Vector2i) + Vector2i(along)
+	for w in plan.walks:
+		var i: int = (w.cells as Array).find(n)
+		if i >= 0:
+			var o := _bank_of(w, i)
+			return d != -(o.into as Vector2i) and d != (o.on as Vector2i)
+	return false
+
+
+## One face of a drift, its normal on the side of `towards`.
+func _drift(tri: Array, towards: Vector3) -> void:
+	var nn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3))
+	if nn.length() < 1e-5:
+		return
+	nn = nn.normalized()
+	face(tri, nn if nn.dot(towards) > 0.0 else -nn, "snow", 1)
 
 
 ## A level patch of trodden snow (a shade darker than the fresh).

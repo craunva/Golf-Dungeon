@@ -479,6 +479,19 @@ func _test_bank_cut() -> void:
 	_check(not HoleBuilder.rail_behind_bank(Vector2i(-1, 1), Vector2(-2.9, 1), Vector2(-2.9, 3), 0, banks)
 			and not HoleBuilder.rail_behind_bank(Vector2i(0, 1), Vector2(-1, 2.9), Vector2(1, 2.9), 0, banks), "rails in front of the turn stay")
 	world.queue_free()
+	# The pieces whose bend ends against the rails half way down a lane: the
+	# outline turns in there, and the ball fell through the whole floor (2026-12-24).
+	for piece in ["bobsled_bend", "hairpin"]:
+		var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://setpieces/neutral/%s.json" % piece))
+		var ph := HoleData.from_dict(d.hole)
+		var pw := await _build(ph)
+		var bare := []
+		for t in ph.tiles:
+			var c := Vector2(t.x, t.z) * TileCatalog.CELL
+			if _ray_down(pw, c.x + 0.1, c.y + 0.1, HoleBuilder.FLOOR_LAYER).is_empty():
+				bare.append(c)
+		_check(bare.is_empty(), "%s has its floor (none at %s)" % [piece, bare])
+		pw.queue_free()
 
 func _circle(c: Vector2, r: float, n := 48) -> PackedVector2Array:
 	var out := PackedVector2Array()

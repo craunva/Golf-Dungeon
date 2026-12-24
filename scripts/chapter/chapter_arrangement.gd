@@ -86,7 +86,7 @@ func plan(holes: Array, first := 1) -> Dictionary:
 		var fwd := Vector2i(roundi(td.x), roundi(td.z))
 		var t_cell := ChapterLayout._cell_of(w.tee)
 		var range_y := height_range(w)
-		out.append({"hole": w, "offset": e.offset, "rot": int(e.rot), "cells": cells,
+		out.append({"hole": w, "offset": e.offset, "rot": int(e.rot), "cells": cells, "shut": ChapterLayout.shut_sides(w, cells),
 				"cup_cell": ChapterLayout._cell_of(w.cup), "cup_level": ChapterLayout._level_of(w.cup),
 				"tee_cell": t_cell, "tee_back": t_cell - fwd, "tee_level": ChapterLayout._level_of(w.tee),
 				"ways": ChapterLayout.tee_ways(t_cell, fwd, cells), "walk": {}, "low": range_y.x, "high": range_y.y})

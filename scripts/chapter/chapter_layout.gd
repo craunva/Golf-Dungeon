@@ -34,6 +34,8 @@ const HOLE_GAP := 2
 const SEARCH_RADII := [9, 16, 30]
 ## A walkway is at least this many cells long.
 const MIN_WALK := 2
+## Cells of path for every metre a forest path climbs, where there is room.
+const CLIMB_CELLS := 1.25
 ## Most path searches spent on one hole's spot.
 const MAX_TRIES := 40
 ## Extra cost (in cells of walking) of reaching the tee from its side rather
@@ -249,6 +251,37 @@ static func footprint(h: HoleData) -> Array[Vector2i]:
 	return out
 
 
+const DIRS4: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+
+## Sides of a hole's cells its floor does not reach (the outer side of a
+## curve, a cut corner, behind a banked wall): {[cell, dir]: true}. A walk
+## that left there began with a gap too wide to step over (2026-12-24).
+static func shut_sides(h: HoleData, cells: Array) -> Dictionary:
+	var out := {}
+	var lay := HoleLayout.new(h)
+	var banks := HoleBuilder.bank_cuts(h, lay)
+	for c: Vector2i in cells:
+		var ti := lay.tile_at_point(Vector2(c) * TileCatalog.CELL)
+		var tile: Dictionary = h.tiles[ti] if ti >= 0 else {}
+		var def: Dictionary = TileCatalog.get_def(String(tile.t)) if ti >= 0 else {}
+		var arc := TileCatalog.curve_arc(def)
+		var cut := HoleBuilder.floor_cut(def)
+		for d in DIRS4:
+			var p := (Vector2(c) + Vector2(d) * 0.46) * TileCatalog.CELL
+			var bare := is_nan(lay.floor_at(p))
+			if ti >= 0 and not bare:
+				var q := TileCatalog.rotate_point(p - Vector2(tile.x, tile.z) * TileCatalog.CELL, -int(tile.r))
+				if not arc.is_empty():
+					bare = q.distance_to(arc.centre) > float(arc.radius)
+				elif not cut.is_empty():
+					bare = Geometry2D.segment_intersects_segment(q, cut.keep, cut.a, cut.b) != null
+			for b in banks:
+				bare = bare or HoleBuilder.behind_bank(b, c, p)
+			if bare:
+				out[[c, d]] = true
+	return out
+
+
 static func _cell_of(p: Vector3) -> Vector2i:
 	return Vector2i(roundi(p.x / TileCatalog.CELL), roundi(p.z / TileCatalog.CELL))
 
@@ -260,15 +293,17 @@ static func _level_of(p: Vector3) -> int:
 ## Where hole `h` (its own coordinates) goes next, without changing anything:
 ## {hole: the world copy, placement, connector (empty for the first hole),
 ##  source: h's JSON}. Pure, so the director runs it on its thread on a
-## copy(). Null if no spot was found (never seen: the search widens to 30 cells).
+## copy(). Null if no spot was found, unless `force`: then the hole goes out
+## past everything placed, with no walkway (the party is set down on its tee),
+## so a run never stops for want of room.
 ##
 ## Spots are judged by the real walk (2026-12-03: picking the spot nearest
 ## as the crow flies sometimes sent the walkway all the way round the new
 ## hole when its tee faced the last cup). The walkway may reach the tee cell
 ## from behind (preferred) or from either side, never across the fairway.
-func plan_next(h: HoleData) -> Variant:
+func plan_next(h: HoleData, force := false) -> Variant:
 	if arranged.has(placements.size()):
-		return _plan_arranged(h, placements.size())
+		return _plan_arranged(h, placements.size(), force)
 	var local_cells := footprint(h)
 	var tee_dir := h.tee_direction()
 	var t_cell := _cell_of(h.tee)
@@ -285,17 +320,42 @@ func plan_next(h: HoleData) -> Variant:
 	elif dig_levels.has(placements.size()):
 		dy = int(dig_levels[placements.size()]) - _level_of(Vector3(0, h.min_floor_y(), 0))
 	var ways := tee_ways(t_cell, fwd, local_cells)
-	if ways.is_empty():
-		return null
-	var found: Variant = _search_spot(local_cells, local_cells, ways, t_cell)
+	var found: Variant = null
+	if forest and not ways.is_empty():
+		# Up to a tee high over the snow the path gets the length to climb it.
+		var rise := absf(level_y(_level_of(h.tee) + dy) - level_y(int(prev.cup_level)))
+		if ceili(rise * CLIMB_CELLS) > MIN_WALK:
+			found = _search_spot(local_cells, local_cells, ways, t_cell, ceili(rise * CLIMB_CELLS))
+	if found == null and not ways.is_empty():
+		found = _search_spot(local_cells, local_cells, ways, t_cell)
 	if found == null:
-		return null
+		if not force:
+			return null
+		var far := _spot_past(local_cells)
+		return _result(h, Vector3i(far.x, dy, far.y), local_cells, t_cell, t_back, {})
 	var o: Vector2i = found.o
 	var con := {"from": placements.size() - 1, "to": placements.size(), "level": int(prev.cup_level),
 			"level_to": _level_of(h.tee) + dy, "cells": found.path, "enter": found.enter, "exit": t_cell + o}
 	if ground_levels.has(placements.size()):
 		_out_of_mound(con, int(ground_levels[placements.size()]))
 	return _result(h, Vector3i(o.x, dy, o.y), local_cells, t_cell, t_back, con)
+
+
+## A shift for `cells` that puts them clear of everything placed or planned.
+func _spot_past(cells: Array) -> Vector2i:
+	var right := -(1 << 20)
+	for p in placements:
+		for c: Vector2i in p.cells:
+			right = maxi(right, c.x)
+	for set_: Dictionary in [near_extra, blocked_extra, reserve]:
+		for c: Vector2i in set_:
+			right = maxi(right, c.x)
+	var left := 1 << 20
+	var top := 1 << 20
+	for c: Vector2i in cells:
+		left = mini(left, c.x)
+		top = mini(top, c.y)
+	return Vector2i(right + 2 * HOLE_GAP + 6 - left, (placements[-1].cup_cell as Vector2i).y - top)
 
 
 ## Ways onto a tee cell (cells not in the hole) and what each costs on top of
@@ -319,7 +379,7 @@ static func tee_ways(t_cell: Vector2i, fwd: Vector2i, cells: Array) -> Dictionar
 ## hole, `solid` is what the walkway goes round, `ways` the cells it may end
 ## on (with their extra cost), `t_cell` the tee it leads to; all in the
 ## thing's own cells.
-func _search_spot(fit: Array, solid: Array, ways: Dictionary, t_cell: Vector2i) -> Variant:
+func _search_spot(fit: Array, solid: Array, ways: Dictionary, t_cell: Vector2i, min_walk := MIN_WALK) -> Variant:
 	var prev: Dictionary = placements[-1]
 	var walls := {}       # every placed hole's cells: walkways go round them
 	var near := {}        # ... grown by HOLE_GAP: no new hole cell may go here
@@ -375,7 +435,7 @@ func _search_spot(fit: Array, solid: Array, ways: Dictionary, t_cell: Vector2i) 
 			tried += 1
 			var found := find_path_to(starts, targets, blocked)
 			var path: Array[Vector2i] = found.path
-			if path.size() < MIN_WALK or found.cost >= best_cost:
+			if path.size() < min_walk or found.cost >= best_cost:
 				continue
 			best_cost = found.cost
 			best = {"o": o, "path": path, "enter": enters[path[0]]}
@@ -421,7 +481,7 @@ func _out_of_mound(con: Dictionary, ground: int) -> void:
 ## Arranged hole `i`: the first one places the whole block next to the last
 ## hole (or at the origin), later ones go where the arrangement puts them,
 ## with its own walkway from the hole before.
-func _plan_arranged(h: HoleData, i: int) -> Variant:
+func _plan_arranged(h: HoleData, i: int, force := false) -> Variant:
 	var a: Dictionary = arranged[i]
 	var b := block
 	var con := {}
@@ -447,15 +507,16 @@ func _plan_arranged(h: HoleData, i: int) -> Variant:
 							seen[c] = true
 							fit.append(c)
 			var found: Variant = _search_spot(fit, fit, a.ways, a.tee_cell)
-			if found == null:
+			if found == null and not force:
 				return null
-			var o: Vector2i = found.o
+			var o: Vector2i = found.o if found != null else _spot_past(fit)
 			var tee_to := int(ground_levels.get(i, prev.cup_level))
 			b = Vector3i(o.x, tee_to - int(a.tee_level), o.y)
-			con = {"from": i - 1, "to": i, "level": int(prev.cup_level), "level_to": tee_to,
-					"cells": found.path, "enter": found.enter, "exit": (a.tee_cell as Vector2i) + o}
-			if ground_levels.has(i):
-				_out_of_mound(con, int(ground_levels[i]))
+			if found != null:
+				con = {"from": i - 1, "to": i, "level": int(prev.cup_level), "level_to": tee_to,
+						"cells": found.path, "enter": found.enter, "exit": (a.tee_cell as Vector2i) + o}
+				if ground_levels.has(i):
+					_out_of_mound(con, int(ground_levels[i]))
 	elif not (a.walk as Dictionary).is_empty() and i > 0:
 		con = shift_walk(a.walk, b)
 		con.from = i - 1
@@ -467,7 +528,7 @@ func _plan_arranged(h: HoleData, i: int) -> Variant:
 	var cells: Array[Vector2i] = []
 	for c in a.cells:
 		cells.append(c + b2)
-	var place := {"offset": off, "rot": int(a.rot), "cells": cells, "cup_cell": _cell_of(w.cup),
+	var place := {"offset": off, "rot": int(a.rot), "cells": cells, "shut": shut_sides(w, cells), "cup_cell": _cell_of(w.cup),
 			"cup_level": _level_of(w.cup), "tee_cell": (a.tee_cell as Vector2i) + b2, "tee_back": (a.tee_back as Vector2i) + b2}
 	var out := {"hole": w, "placement": place, "connector": con, "source": h.to_json()}
 	if new_block:
@@ -514,7 +575,7 @@ func _result(h: HoleData, o: Vector3i, local_cells: Array[Vector2i], t_cell: Vec
 	var cells: Array[Vector2i] = []
 	for c in local_cells:
 		cells.append(c + o2)
-	var place := {"offset": o, "rot": 0, "cells": cells, "cup_cell": _cell_of(w.cup), "cup_level": _level_of(w.cup),
+	var place := {"offset": o, "rot": 0, "cells": cells, "shut": shut_sides(w, cells), "cup_cell": _cell_of(w.cup), "cup_level": _level_of(w.cup),
 			"tee_cell": t_cell + o2, "tee_back": t_back + o2}
 	return {"hole": w, "placement": place, "connector": con, "source": h.to_json()}
 
@@ -550,17 +611,22 @@ func _plan_course() -> void:
 				if c is Vector2i and not seen.has(c):
 					seen[c] = true
 					keep.append(c - b2)
+	var ground := level_y(int(placements[-2].cup_level)) if placements.size() > 1 else level_y(block.y)
+	var low: Array = []   # [cell, y]: greens there that dip under the ground
 	for k in placements.size() - 1:
+		var lay := HoleLayout.new(hole(k)) if hole(k) and hole(k).min_floor_y() < ground else null
 		for c in placements[k].cells:
 			if not seen.has(c):
 				seen[c] = true
 				keep.append(c - b2)
+			var y := MoundPlan.lowest_in_cell(lay, c) if lay else INF
+			if y < ground:
+				low.append([c - b2, y - block.y * TileCatalog.STEP])
 	var ks: Array = arranged.keys()
 	ks.sort()
-	var ground := level_y(int(placements[-2].cup_level)) if placements.size() > 1 else level_y(block.y)
 	scenery.append({"id": "course", "kind": "course", "course": course, "holes": ks,
 			"origin": Vector3(block.x * TileCatalog.CELL, block.y * TileCatalog.STEP, block.z * TileCatalog.CELL),
-			"keep": keep, "keep_y": ground - block.y * TileCatalog.STEP, "arrival": scenery.is_empty()})
+			"keep": keep, "keep_low": low, "keep_y": ground - block.y * TileCatalog.STEP, "arrival": scenery.is_empty()})
 
 
 ## After hole `i` is kept: a mound round its group when it ends one, the
@@ -608,7 +674,8 @@ func _plan_scenery(i: int) -> void:
 		return
 	var gi := _group_starting(i + 1)
 	if gi < 0:
-		scenery.append(MoundPlan.plan_surface(self, m, i, hash([m.seed, i])))
+		if course == "" or not arranged.has(i):   # the course has its own ground: this hid it (2026-12-24)
+			scenery.append(MoundPlan.plan_surface(self, m, i, hash([m.seed, i])))
 		return
 	# The next group is dug in from this surface: its holes go RISE_STEPS
 	# below it, clear of everything placed so far (the surface waits for it).
@@ -745,10 +812,13 @@ func _fits(local_cells: Array, o: Vector2i, near: Dictionary) -> bool:
 static func _exit_cells(p: Dictionary, walls: Dictionary) -> Array:
 	var cup: Vector2i = p.cup_cell
 	var found := {}
+	var shut: Dictionary = p.get("shut", {})
+	if p.cells.all(func(c): return DIRS4.all(func(d): return walls.has(c + d) or shut.has([c, d]))):
+		shut = {}   # better a gap to step round than no walk at all
 	for c in p.cells:
 		for d in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
 			var n: Vector2i = c + d
-			if walls.has(n):
+			if walls.has(n) or shut.has([c, d]):
 				continue
 			# Leaving straight out of the cup's own cell wins ties.
 			var dist := Vector2(n - cup).length() + (0.0 if c == cup else 0.01)

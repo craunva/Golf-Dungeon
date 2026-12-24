@@ -63,6 +63,8 @@ var hole_low := {}
 var occ := {}
 ## Collision: [kind ("floor" / "wall"), centre, size].
 var boxes: Array = []
+## Sloping floor for the walker (triangles, three points each).
+var floor_tris := PackedVector3Array()
 ## Positions of props placed so far (no two set pieces close together).
 var pieces: Array = []
 var set_pieces := 0
@@ -114,6 +116,7 @@ static func build(p: Dictionary) -> Dictionary:
 		out.own_hole = int(p.index)
 		out.next_hole = int(p.index) + 1
 	out.boxes = b.boxes
+	out.floor_tris = b.floor_tris
 	out.kind = p.kind
 	out.id = p.id
 	out.holes = p.holes
@@ -169,6 +172,13 @@ static func make_node(built: Dictionary) -> Node3D:
 		shape.shape = bs
 		shape.position = bx[1]
 		(floors if bx[0] == "floor" else walls).add_child(shape)
+	if not (built.get("floor_tris", PackedVector3Array()) as PackedVector3Array).is_empty():
+		var slopes := CollisionShape3D.new()
+		var mesh_shape := ConcavePolygonShape3D.new()
+		mesh_shape.set_faces(built.floor_tris)
+		mesh_shape.backface_collision = true
+		slopes.shape = mesh_shape
+		floors.add_child(slopes)
 	root.add_child(floors)
 	root.add_child(walls)
 	# A forest entry: its cardboard animals, and snow over the next hole's
@@ -1608,6 +1618,7 @@ func _ground() -> void:
 		for v in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 			pts.append(Vector3(c.x * 2.0 + v.x, ground_y, c.y * 2.0 + v.y))
 		_grass_tris(pts)
+		flat.append(c)   # and floor to step off the green onto
 	_row_boxes(flat, ground_y)
 	# Near the course: worn earth along the walk, flowers and more tufts
 	# (detail where the eye is; the far hills stay plain).

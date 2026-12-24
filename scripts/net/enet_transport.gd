@@ -6,6 +6,11 @@ extends NetTransport
 ## (Windows asks the first time the game hosts).
 
 const DEFAULT_PORT := 24680
+## How long the other side may stay silent before it counts as gone (ms). ENet's
+## own 5 s dropped a player while a machine stood still loading a chapter
+## (2026-12-24: 7.5 s on a busy PC, and a Quest is slower than that).
+const PATIENCE_MIN := 20000
+const PATIENCE_MAX := 40000
 
 
 func kind() -> String:
@@ -19,7 +24,15 @@ func host(where: Variant) -> MultiplayerPeer:
 	if err != OK:
 		last_error = "Could not open port %d (%s). Is another copy already hosting?" % [port, error_string(err)]
 		return null
+	_be_patient(peer)
 	return peer
+
+
+static func _be_patient(peer: ENetMultiplayerPeer) -> void:
+	peer.peer_connected.connect(func(id: int):
+		var other := peer.get_peer(id)
+		if other:
+			other.set_timeout(0, PATIENCE_MIN, PATIENCE_MAX))
 
 
 ## `where`: "address" or "address:port".
@@ -32,6 +45,7 @@ func join(where: Variant) -> MultiplayerPeer:
 	if err != OK:
 		last_error = "Could not reach %s:%d (%s)." % [address, port, error_string(err)]
 		return null
+	_be_patient(peer)
 	return peer
 
 

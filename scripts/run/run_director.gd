@@ -79,32 +79,7 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 		d.state.setup(mode, entries, s, length)
 	d.session = net
 	if walkable:
-		d.chapter = ChapterLayout.new()
-		if chapter_def:
-			d.chapter.theme = chapter_def.theme
-			# Handcrafted holes laid out in the chapter map go where Casey put them.
-			var plan := chapter_def.arranged_plan()
-			if not plan.is_empty():
-				d.chapter.set_arranged(chapter_def.random_holes, plan)
-				d.chapter.course = chapter_def.course
-				d.chapter.block_theme = chapter_def.course_theme
-			# The random half in barrows (Casey, 2026-12-13): mound, outdoor
-			# hole, mound, outdoor hole, the chieftain's barrow.
-			d.chapter.mound_groups = MoundPlan.chain_groups(chapter_def.random_holes)
-			if chapter_def.scenery == "forest":
-				# The Longest Night: no barrows, one snowy forest round every hole.
-				d.chapter.mound_groups = []
-				d.chapter.forest = true
-				d.chapter.forest_last = d.state.length - 1
-				if chapter_def.random_holes < d.state.length:
-					d.chapter.village_from = chapter_def.random_holes   # the handcrafted half
-			elif chapter_def.scenery == "open":
-				# Holes under the open sky with nothing round them.
-				d.chapter.mound_groups = []
-			elif chapter_def.scenery == "reef":
-				# Chapter 2: every hole on its own floating rock (ReefPlan).
-				d.chapter.mound_groups = []
-				d.chapter.reef = true
+		d.chapter = layout_for(chapter_def, d.state.length) if chapter_def else ChapterLayout.new()
 		if mound:
 			var g: Array = []
 			for k in MOUND_HOLES:
@@ -115,6 +90,37 @@ static func begin(tree: SceneTree, mode: String, entries: Array, net: NetSession
 		net.chapter = d.chapter
 	tree.root.add_child(d)
 	return d
+
+
+## The empty layout of a chapter's run of `length` holes: its scenery, and its
+## handcrafted holes' places.
+static func layout_for(chapter_def: ChapterDef, length: int) -> ChapterLayout:
+	var c := ChapterLayout.new()
+	c.theme = chapter_def.theme
+	# Handcrafted holes laid out in the chapter map go where Casey put them.
+	var plan := chapter_def.arranged_plan()
+	if not plan.is_empty():
+		c.set_arranged(chapter_def.random_holes, plan)
+		c.course = chapter_def.course
+		c.block_theme = chapter_def.course_theme
+	# The random half in barrows (Casey, 2026-12-13): mound, outdoor
+	# hole, mound, outdoor hole, the chieftain's barrow.
+	c.mound_groups = MoundPlan.chain_groups(chapter_def.random_holes)
+	if chapter_def.scenery == "forest":
+		# The Longest Night: no barrows, one snowy forest round every hole.
+		c.mound_groups = []
+		c.forest = true
+		c.forest_last = length - 1
+		if chapter_def.random_holes < length:
+			c.village_from = chapter_def.random_holes   # the handcrafted half
+	elif chapter_def.scenery == "open":
+		# Holes under the open sky with nothing round them.
+		c.mound_groups = []
+	elif chapter_def.scenery == "reef":
+		# Chapter 2: every hole on its own floating rock (ReefPlan).
+		c.mound_groups = []
+		c.reef = true
+	return c
 
 
 static func current(tree: SceneTree) -> RunDirector:
@@ -267,7 +273,7 @@ func _pump_scenery() -> void:
 
 func _wait_scenery() -> void:
 	if _scenery_thread:
-		var got: Variant = _scenery_thread.wait_to_finish()
+		var got: Variant = ThreadJoin.wait(_scenery_thread)
 		_scenery_thread = null
 		if got is Dictionary and chapter:
 			chapter.scenery_built[_scenery_id] = got
@@ -321,7 +327,7 @@ func _start_thread(i: int) -> void:
 			return null
 		var placed: Variant = null
 		if plan:
-			placed = plan.plan_next(h)
+			placed = place(plan, h, polished, func(again: int) -> HoleData: return RunState.make_hole(s, i, d, p, n, opts, again))
 			if placed == null:
 				return null
 			h = placed.hole
@@ -336,8 +342,25 @@ func _start_thread(i: int) -> void:
 		return placed if placed != null else h)
 
 
+## ChapterLayout.plan_next for a run, which must go on: when `h` fits nowhere,
+## other holes are tried (`another`: func(again: int) -> HoleData), and at last
+## it goes past everything, without a walk. A handcrafted hole is not swapped.
+static func place(plan: ChapterLayout, h: HoleData, polished: bool, another: Callable) -> Variant:
+	var placed: Variant = plan.plan_next(h)
+	for again in range(1, 1 if polished else 4):
+		if placed != null:
+			break
+		var other: HoleData = another.call(again)
+		if other:
+			placed = plan.plan_next(other)
+	if placed == null:
+		push_warning("Run: no room for hole %d by a walk, the party is set down on its tee" % (plan.size() + 1))
+		placed = plan.plan_next(h, true)
+	return placed
+
+
 func _take_thread() -> HoleData:
-	var got: Variant = _thread.wait_to_finish()
+	var got: Variant = ThreadJoin.wait(_thread)
 	_thread = null
 	_thread_index = -1
 	var h: HoleData = null

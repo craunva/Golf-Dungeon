@@ -61,10 +61,14 @@ extends Node3D
 var pads: Array = []
 var keep_out: Array = []
 var keep_y := 0.0
+var keep_low: Array = []   # [cell, y]: kept cells whose green lies lower than keep_y
 ## What the last build made: {tris, ms, spots}.
 var stats := {}
 ## The last build's data (heights grid etc.), for ground_at.
 var last_built := {}
+## Land made ahead for these very pads (`build`'s result): shown as the node
+## enters the tree instead of building it then.
+var made_ahead := {}
 
 signal rebuilt
 var _notes_for := 0
@@ -83,7 +87,18 @@ var _poll := 0.0
 
 
 func _ready() -> void:
-	rebuild()
+	if made_ahead.is_empty():
+		rebuild()
+		return
+	show_land(made_ahead, pads)
+	made_ahead = {}
+
+
+## Swap in land built elsewhere for `new_pads`.
+func show_land(built: Dictionary, new_pads: Array) -> void:
+	pads = new_pads
+	_last_sig = hash(read_plan())
+	_show(built)
 
 
 func _process(delta: float) -> void:
@@ -110,7 +125,7 @@ func rebuild() -> void:
 
 
 func _opts() -> Dictionary:
-	return {"pads": pads, "keep_out": keep_out, "keep_y": keep_y, "spots": show_spots, "arrival": show_arrival}
+	return {"pads": pads, "keep_out": keep_out, "keep_y": keep_y, "keep_low": keep_low, "spots": show_spots, "arrival": show_arrival}
 
 
 ## Build again with new `pads` on a worker thread (no hitch while editing)
@@ -129,7 +144,7 @@ func rebuild_soon(new_pads: Array) -> void:
 		_task = WorkerThreadPool.add_task(func(): box.built = build(plan, opts), false, "course land")
 		while not WorkerThreadPool.is_task_completed(_task):
 			await get_tree().process_frame
-		WorkerThreadPool.wait_for_task_completion(_task)
+		ThreadJoin.wait_task(_task)
 		_task = -1
 		_show(box.built)
 		rebuilt.emit()
@@ -139,7 +154,7 @@ func rebuild_soon(new_pads: Array) -> void:
 
 func _exit_tree() -> void:
 	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		ThreadJoin.wait_task(_task)
 		_task = -1
 
 
@@ -259,6 +274,14 @@ static func pads_from(holes: Array) -> Array:
 		var low := {}
 		for c in cells:
 			var lo := MoundPlan.lowest_in_cell(lay, c)
+			if not is_finite(lo):
+				# Hardly any floor in it (a narrow lane's edge): as its
+				# neighbours. At the hole's lowest it dug a pit beside a tee
+				# standing higher, too deep to step out of (chapter 1's hole
+				# 16; 2026-12-24).
+				for dx in range(-1, 2):
+					for dz in range(-1, 2):
+						lo = minf(lo, MoundPlan.lowest_in_cell(lay, c + Vector2i(dx, dz)))
 			if is_finite(lo) and absf(lo - y) > 0.001:
 				low[c] = lo
 		out.append({"cells": cells, "y": y, "low": low, "cuts": HoleBuilder._cut_spots(h, lay)})
@@ -378,7 +401,7 @@ class _Builder extends PaletteMesher:
 	var _pad_cells := {}                 # cell -> y
 	var footings := 0                    # boulders set under overhanging greens
 	var _cuts := {}                      # grid square Vector2i -> [cup centres] left open
-	var _keep := {}                      # cell -> true
+	var _keep := {}                      # cell -> the height the ground stays under
 	var _stream: PackedVector2Array
 	var _wl := PackedFloat32Array()      # water level per stream sample
 	var _clear: Array = []               # [Vector2 centre, radius] kept free of props
@@ -411,7 +434,9 @@ class _Builder extends PaletteMesher:
 						if not (_cuts[k] as Array).has(q):
 							_cuts[k].append(q)
 		for c in o.get("keep_out", []):
-			_keep[c] = true
+			_keep[c] = float(o.get("keep_y", 0.0))
+		for e in o.get("keep_low", []):
+			_keep[e[0]] = minf(float(e[1]), float(_keep.get(e[0], INF)))
 		_stream = p.get("stream", PackedVector2Array())
 		for i in _stream.size():
 			var bk := Vector2i(floori(_stream[i].x / 8.0), floori(_stream[i].y / 8.0))
@@ -620,13 +645,9 @@ class _Builder extends PaletteMesher:
 				h = minf(h, lerpf(bed, h, smoothstep(1.8, STREAM_BANK - 0.5, float(ns[0]))))
 		if not _keep.is_empty():
 			var c := Vector2i(roundi(x / 2.0), roundi(z / 2.0))
-			var near := false
 			for dx in range(-2, 3):
 				for dz in range(-2, 3):
-					if _keep.has(c + Vector2i(dx, dz)):
-						near = true
-			if near:
-				h = minf(h, float(opts.get("keep_y", 0.0)) - 0.4)
+					h = minf(h, float(_keep.get(c + Vector2i(dx, dz), INF)) - 0.4)
 		return h
 
 	# ---------------------------------------------------------------- ground

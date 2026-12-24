@@ -95,6 +95,8 @@ func _ready() -> void:
 		stage.layout = chapter
 		stage.theme = theme
 		stage.quiet = _between_holes
+		var net := NetSession.current(get_tree())
+		stage.guest = net != null and net.in_play() and not net.is_host()
 		add_child(stage)
 		built = stage.show_hole(hole_index)
 	else:
@@ -277,9 +279,10 @@ func move_to_hole(i: int) -> void:
 		combat = CombatPlay.new()
 		combat.session = session
 		_add_combat(built)
-	if cut and player and player.has_method("move_to_ball"):
+	var no_walk := cut or chapter.connector_to(i).is_empty()   # (or no room was found for a walk to it)
+	if no_walk and player and player.has_method("move_to_ball"):
 		player.move_to_ball()   # VR: there is no way to walk it
-	elif cut and player and player.has_method("end_walk"):
+	elif no_walk and player and player.has_method("end_walk"):
 		player.end_walk()       # desktop: back to the ball's view
 	elif player and player.has_method("walk_to_hole"):
 		player.walk_to_hole(chapter.walk_points(i))

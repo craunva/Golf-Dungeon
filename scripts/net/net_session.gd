@@ -27,7 +27,7 @@ extends Node
 ## match plays in rounds. The connection comes from a NetTransport (ENet on
 ## the network, EOS online).
 
-const PROTOCOL := 12   # 12: the Pile of Prank Presents (the boss state carries its waves of presents); 11: The Longest Night's pieces (lanterns that light, presents, thrown snow, the slamming door); 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
+const PROTOCOL := 13   # 13: scenery plans carry where paths begin and end, and the greens the course dips under; 12: the Pile of Prank Presents (the boss state carries its waves of presents); 11: The Longest Night's pieces (lanterns that light, presents, thrown snow, the slamming door); 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -136,7 +136,13 @@ func is_host() -> bool:
 
 
 func my_id() -> int:
-	return multiplayer.get_unique_id()
+	return multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 0
+
+
+## In a session with its connection up (not still joining, not just cut off).
+func linked() -> bool:
+	return active and multiplayer.has_multiplayer_peer() \
+			and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
 ## Player `id`'s ghost look ({body, cloth, hat}).
@@ -610,7 +616,8 @@ func _may_stream(id: int) -> bool:
 ## Shooter: one ball sample (unreliable: a lost one is just skipped).
 ## `hidden`: the ball is inside a hidden pipe (watchers hide it too).
 func send_ball(t: float, pos: Vector3, rot: Quaternion, hidden := false) -> void:
-	_ball.rpc(t, pos, rot, hidden)
+	if linked():
+		_ball.rpc(t, pos, rot, hidden)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -625,7 +632,8 @@ func _ball(t: float, pos: Vector3, rot: Quaternion, hidden: bool) -> void:
 ## floor (without it a VR club looks to float or sink on other screens).
 func send_club(club: Node3D) -> void:
 	var length := PutterModel.length_of(club) if club.has_node("Shaft") else PutterModel.LENGTH
-	_club.rpc(club.global_transform, club.visible, length)
+	if linked():
+		_club.rpc(club.global_transform, club.visible, length)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -635,7 +643,8 @@ func _club(xf: Transform3D, shown: bool, length: float) -> void:
 
 ## Our ghost body's pose for the others (see avatar_pose).
 func send_avatar(pos: Vector3, yaw: float) -> void:
-	_avatar.rpc(pos, yaw)
+	if linked():
+		_avatar.rpc(pos, yaw)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -670,6 +679,8 @@ func _set_look(id: int, look: Dictionary) -> void:
 ## We reached our ball on this hole (connected runs: the last-golfer timer
 ## waits for walkers; see CombatReferee.walk_grace).
 func report_arrived() -> void:
+	if not active:
+		return
 	if is_host():
 		if referee:
 			referee.arrived(1)

@@ -22,6 +22,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var layout := _test_layout()
 	_test_routes()
+	_test_no_room()
 	_test_walk_timer()
 	_test_view()
 	await _test_stage(layout)
@@ -112,6 +113,71 @@ func _test_layout() -> ChapterLayout:
 		same = same and copy.add_source(i, layout.sources[i]) and copy.hole(i).to_json() == layout.hole(i).to_json()
 	_check(same and copy.walk_points(2) == layout.walk_points(2), "a client's copy (plan + holes' own JSON) matches the host's world holes")
 	return layout
+
+
+## A hole that fits nowhere must not end the run (2026-12-24: chapter 1 runs
+## that stopped for good at hole 10).
+func _test_no_room() -> void:
+	var layout := ChapterLayout.new()
+	layout.place_next(_sample(0))
+	var ring := {}
+	for c: Vector2i in layout.placements[0].cells:
+		for x in range(-2, 3):
+			for z in range(-2, 3):
+				if maxi(absi(x), absi(z)) == 2:
+					ring[c + Vector2i(x, z)] = true
+	for c in layout.placements[0].cells:
+		for x in range(-1, 2):
+			for z in range(-1, 2):
+				ring.erase(c + Vector2i(x, z))
+	layout.blocked_extra = ring   # shut in all round
+	_check(layout.copy().plan_next(_sample(1)) == null, "a cup shut in all round has no way on to a next hole")
+	var asked := [0]
+	var got: Variant = RunDirector.place(layout.copy(), _sample(1), false, func(_k: int) -> HoleData:
+		asked[0] += 1
+		return _sample(1))
+	_check(got is Dictionary and asked[0] == 3, "a run tries other holes there, then puts one down all the same")
+	if got is Dictionary:
+		layout.add(got)
+		var clear := true
+		for c in layout.placements[1].cells:
+			clear = clear and not ring.has(c) and not layout.placements[0].cells.has(c)
+		_check(clear and layout.connector_to(1).is_empty() and layout.walk_points(1).size() < 2, "clear of everything, with no walk to it")
+	# Waiting for a thread that reads a mesh (leaving a run while a barrow is
+	# made): this stood still for good (2026-12-24).
+	var t := Thread.new()
+	t.start(func() -> int:
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, BoxMesh.new().get_mesh_arrays())
+		return m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size())
+	_check(int(ThreadJoin.wait(t)) == 24, "the game can wait for a thread that reads a mesh")
+	# A hole far out in the world keeps its tiles when copied: a co-op guest
+	# lost them, and the valley's ground lay over its greens (2026-12-24).
+	var far_out := ChapterLayout.shifted(_sample(0), Vector3i(0, 0, -400))
+	var back := ChapterLayout.shifted(far_out, Vector3i(0, 0, 400))
+	_check(far_out.tiles.size() == _sample(0).tiles.size() and back.tiles.size() == far_out.tiles.size() and far_out.tiles[0].z != back.tiles[0].z,
+			"a hole far out in the world is copied whole")
+	# A walk leaves only where the green's floor reaches the side (2026-12-24).
+	var bend := HoleData.new()
+	bend.theme = "dungeon"
+	bend.add_tile("tee", 0, 0, 0)
+	bend.add_tile("curve", 0, 0, -1)
+	bend.refresh()
+	var shut := ChapterLayout.shut_sides(bend, [Vector2i(0, 0), Vector2i(0, -1)])
+	var plain := ChapterLayout.DIRS4.filter(func(d): return shut.has([Vector2i(0, 0), d]))
+	var bent := ChapterLayout.DIRS4.filter(func(d): return shut.has([Vector2i(0, -1), d]))
+	_check(plain.is_empty() and bent.size() == 2, "a walk may not leave by a curve's two outer sides (%s)" % [bent])
+	# A barrow's door may not open into a pocket its own walls close off.
+	var door := {"cell": Vector2i.ZERO, "dir": Vector2i(0, 1)}
+	var walls := {}
+	for i in range(-3, 4):
+		for e: Vector2i in [Vector2i(i, 0), Vector2i(i, 6), Vector2i(-3, 3 + i), Vector2i(3, 3 + i)]:
+			walls[e] = true
+	var open := walls.duplicate()
+	open.erase(Vector2i(3, 4))
+	var none := ChapterLayout.new()
+	_check(not MoundPlan._leads_out(none, [0], door, [walls]) and MoundPlan._leads_out(none, [0], door, [open]),
+			"a door into a closed pocket leads nowhere, one with a gap in the wall leads out")
 
 
 ## Route finding (2026-12-03: walkways sometimes looped round the far side

@@ -54,8 +54,13 @@ var _lowered := {}  # index -> true: its flag lies on the green
 var _next_job := 0.0
 var _next_look := 0.0
 ## A co-op guest builds scenery further on itself (the host's RunDirector does it there).
+## Set by main: the next hole's scenery then waits for the thread instead of
+## stopping the game (11 s at The Longest Night's village on a busy PC, and the
+## host dropped the guest; 2026-12-24).
+var guest := false
 var _thread: Thread
 var _thread_entry := ""
+var _thread_hole := -1   # or the hole whose floor it bakes
 ## Inside (0) or outside (1) a mound, eased (the room mood blends).
 var _outside := -1.0
 
@@ -77,6 +82,8 @@ func show_hole(i: int) -> Dictionary:
 	for k in [i, i + 1]:
 		if not layout.same_side(k, i):
 			continue
+		if guest and keep_all and k > i and quiet.is_valid():
+			continue   # _pump_next, on the way over
 		if not built.has(k) and layout.hole(k) != null:
 			_build_hole(k)
 		_build_walk(k)
@@ -189,7 +196,9 @@ func look() -> void:
 				(n.get_node("Outer") as Node3D).visible = _view.sees_outside_of(id) and (near or not course_near or _last_mound(id))
 				continue
 			"surface":
-				n.visible = _view.outdoors and (open or (id == alone if alone != "" else near))
+				var stands: bool = open or (id == alone if alone != "" else near)
+				n.visible = _view.outdoors and stands
+				_solid_ground(n, stands)
 			"course":
 				n.visible = _view.outdoors
 			_:
@@ -199,6 +208,16 @@ func look() -> void:
 			shows[id] = true
 	_sync_far(shows)
 	_sync_lids()
+
+
+## A barrow chain's ground is only there to walk on while it can be seen from
+## outdoors: put away, it still lay a metre over the course's nearest greens
+## (2026-12-24).
+func _solid_ground(n: Node, on: bool) -> void:
+	for pair in [["SceneryFloor", WALK_LAYER], ["SceneryWalls", Scenery.WALL_LAYER]]:
+		var body := n.get_node_or_null(pair[0]) as StaticBody3D
+		if body:
+			body.collision_layer = pair[1] if on else 0
 
 
 ## Until the land is joined only one outdoor stretch can stand at a time: the
@@ -317,25 +336,75 @@ func _pump_scenery() -> void:
 	if _thread:
 		if not _thread.is_alive():
 			_take_thread()
+			if guest:
+				_sync_scenery(active - 1 if _behind else active)   # what waited for it
+				look()
 		return
-	if RunDirector.current(get_tree()):
+	if RunDirector.current(get_tree()) or _pump_next():
 		return
+	var next: Dictionary = {}
+	var least := 1 << 20
 	for e in layout.scenery:
-		if e.kind != "course" and not layout.scenery_fresh(e) and keeps(int(e.holes[0])):
-			_thread_entry = e.id
-			_thread = Thread.new()
-			_thread.start(MoundBuilder.build.bind(layout.build_input(e)))
-			return
+		if e.kind == "course" or layout.scenery_fresh(e):
+			continue
+		var last := int(e.holes[-1])
+		# From here on first, then the random half behind.
+		var far := last - active if last >= active else (1000 + active - last if keeps(int(e.holes[0])) and layout.hole(last) else least)
+		if far < least and (guest or keeps(int(e.holes[0]))):
+			least = far
+			next = e
+	if not next.is_empty():
+		_thread_entry = next.id
+		_thread_hole = -1
+		_thread = Thread.new()
+		_thread.start(MoundBuilder.build.bind(layout.build_input(next)))
+
+
+## A co-op guest's next hole: its floor baked on the thread, then built while
+## nobody is putting. (At once with the hole being stepped onto, it stopped the
+## game: The Longest Night's village square, 2026-12-24.) True: thread started.
+func _pump_next() -> bool:
+	var k := active + 1
+	var h := layout.hole(k)
+	if not guest or h == null or built.has(k) or not layout.same_side(k, active):
+		return false
+	if not h.has_meta(HoleBuilder.FLOOR_META):
+		_thread_entry = ""
+		_thread_hole = k
+		_thread = Thread.new()
+		var copy := h.duplicate_hole()
+		_thread.start(func() -> HoleData:
+			HoleBuilder.bake_floor(copy)
+			return copy)
+		return true
+	if quiet.is_valid() and quiet.call():
+		_build_hole(k)
+		_build_walk(k)
+		_settle()
+		_set_lights()
+		look()
+	return false
 
 
 func _take_thread() -> void:
-	if _thread:
-		layout.scenery_built[_thread_entry] = _thread.wait_to_finish()
-		_thread = null
+	if _thread == null:
+		return
+	var got: Variant = ThreadJoin.wait(_thread)
+	_thread = null
+	if _thread_hole < 0:
+		layout.scenery_built[_thread_entry] = got
+		return
+	HoleBuilder.release_bake(got)
+	if layout.hole(_thread_hole):
+		layout.hole(_thread_hole).set_meta(HoleBuilder.FLOOR_META, (got as HoleData).get_meta(HoleBuilder.FLOOR_META))
+	_thread_hole = -1
 
 
 func _exit_tree() -> void:
 	_take_thread()
+	if _land_task >= 0:
+		ThreadJoin.wait_task(_land_task)
+		_land_task = -1
 
 
 ## Is a stone walkway laid to hole `k`? Only where nothing else is underfoot:
@@ -527,6 +596,8 @@ func theme_for(k: int) -> HoleTheme:
 
 
 func _build_hole(k: int) -> void:
+	if _thread and _thread_hole == k:
+		_take_thread()
 	var holder := Node3D.new()
 	holder.name = "Hole%d" % k
 	add_child(holder)
@@ -606,8 +677,12 @@ func _sync_scenery(from: int) -> void:
 				(scenery_nodes[id] as Node).queue_free()
 			scenery_nodes.erase(id)
 	for id in want:
-		if not scenery_nodes.has(id):
-			_add_scenery(want[id])
+		if scenery_nodes.has(id):
+			continue
+		if guest and keep_all and not layout.scenery_built.has(id) and String(want[id].kind) != "course" \
+				and (want[id].holes as Array).all(func(k): return int(k) > active):
+			continue   # _pump_scenery makes it
+		_add_scenery(want[id])
 	if _outside < 0.0 and not scenery_nodes.is_empty():
 		_outside = 1.0 if _camera_outside() else 0.0
 		_apply_mood()
@@ -620,9 +695,12 @@ func _add_scenery(e: Dictionary) -> void:
 		layout.scenery_built[e.id] = MoundBuilder.build(layout.build_input(e))   # not built ahead (co-op guest, tests)
 	var n: Node3D
 	if String(e.kind) == "course":
-		n = make_course(e, layout)
+		_wait_land()
+		n = make_course(e, layout, _land if _land_key == _land_holes(e) else {})
 		if n == null:
 			return
+		_land_key = _land_holes(e)
+		_land = {}
 	else:
 		n = MoundBuilder.make_node(layout.scenery_built[e.id])
 	n.set_meta("entry", e)
@@ -635,13 +713,28 @@ func _add_scenery(e: Dictionary) -> void:
 ## arranged block's origin, its ground under every placed green, dropping
 ## away where the barrow chain stands (the stand-in barrow only shows when
 ## there is no chain). Null if the course scene is missing.
-static func make_course(e: Dictionary, lay: ChapterLayout) -> Course:
+## `land`: {built, pads} made ahead for the holes known now (_pump_land).
+static func make_course(e: Dictionary, lay: ChapterLayout, land := {}) -> Course:
 	var c := Course.instance(String(e.course))
 	if c == null:
 		return null
 	c.name = "Course"
 	c.show_spots = false
 	c.show_arrival = bool(e.get("arrival", false))
+	c.keep_out = e.get("keep", [])
+	c.keep_low = e.get("keep_low", [])
+	c.keep_y = float(e.get("keep_y", 0.0))
+	c.position = e.origin
+	if land.is_empty():
+		c.pads = Course.pads_from(_course_holes(e, lay))
+	else:
+		c.pads = land.pads
+		c.made_ahead = land.built
+	return c
+
+
+## The holes on the course that are known, in course space.
+static func _course_holes(e: Dictionary, lay: ChapterLayout) -> Array:
 	var origin: Vector3 = e.origin
 	var placed: Array = []
 	for k in e.holes:
@@ -651,11 +744,66 @@ static func make_course(e: Dictionary, lay: ChapterLayout) -> Course:
 		var h := lay.hole(int(k))   # co-op guest: only the holes made so far
 		if h:
 			placed.append(ChapterLayout.shifted(h, Vector3i(-roundi(origin.x / TileCatalog.CELL), -roundi(origin.y / TileCatalog.STEP), -roundi(origin.z / TileCatalog.CELL))))
-	c.pads = Course.pads_from(placed)
-	c.keep_out = e.get("keep", [])
-	c.keep_y = float(e.get("keep_y", 0.0))
-	c.position = origin
-	return c
+	return placed
+
+
+# The course's land is made on a thread (2026-12-24): as soon as the course is
+# in the layout, a hole or two before anyone gets there (building it then
+# stopped the game for a second, far longer on Quest), and again whenever a
+# co-op guest hears of another hole on it (its later greens lay under the
+# valley's own ground).
+var _land := {}              # {built, pads} of the last finished build not shown yet
+var _land_key: Array = []    # the holes that build (or the standing course) was made for
+var _land_task := -1
+var _land_box := {}
+
+
+## Which of the course's holes are known.
+func _land_holes(e: Dictionary) -> Array:
+	return (e.holes as Array).filter(func(k): return layout.arranged.has(int(k)) or layout.hole(int(k)) != null)
+
+
+func _pump_land() -> void:
+	if _land_task >= 0:
+		if WorkerThreadPool.is_task_completed(_land_task):
+			_wait_land()
+		return
+	for e in layout.scenery:
+		if String(e.kind) != "course" or _land_key == _land_holes(e):
+			continue
+		var c := Course.instance(String(e.course))   # for its plan; not kept
+		if c == null:
+			return
+		c.show_spots = false
+		c.show_arrival = bool(e.get("arrival", false))
+		c.keep_out = e.get("keep", [])
+		c.keep_low = e.get("keep_low", [])
+		c.keep_y = float(e.get("keep_y", 0.0))
+		var plan := c.read_plan()
+		var opts := c._opts()
+		c.free()
+		var placed := _course_holes(e, layout)
+		var box := {"key": _land_holes(e), "id": e.id}
+		_land_box = box
+		_land_task = WorkerThreadPool.add_task(func():
+			opts.pads = Course.pads_from(placed)
+			box.pads = opts.pads
+			box.built = Course.build(plan, opts), false, "course land ahead")
+		return
+
+
+func _wait_land() -> void:
+	if _land_task < 0:
+		return
+	ThreadJoin.wait_task(_land_task)
+	_land_task = -1
+	_land_key = _land_box.key
+	_land = {"built": _land_box.built, "pads": _land_box.pads}
+	var stands := scenery_nodes.get(_land_box.id) as Course
+	_land_box = {}
+	if stands:
+		stands.show_land(_land.built, _land.pads)
+		_land = {}
 
 
 ## How low the ball may fall at hole `i` when generated scenery stands round
@@ -687,6 +835,7 @@ func _process(delta: float) -> void:
 				look()
 		if keep_all:
 			_pump_scenery()
+		_pump_land()
 	if scenery_nodes.is_empty() or _outside < 0.0:
 		return
 	var target := 1.0 if _camera_outside() else 0.0

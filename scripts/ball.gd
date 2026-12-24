@@ -412,6 +412,12 @@ func _check_stuck(delta: float) -> bool:
 	return true
 
 
+## Stop a ball that will not settle: where it rolls, or where it was hit
+## from when it is in the air.
+func halt() -> void:
+	place(_last_safe_position if is_airborne() else global_position - Vector3(0, RADIUS, 0))
+
+
 ## Put a stuck ball back (what the stuck check does; tests call it directly).
 func unstick() -> void:
 	var from_putt := _from_putt

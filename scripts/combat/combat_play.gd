@@ -326,6 +326,12 @@ func _finish(holed: bool) -> void:
 	_awaiting = true
 	var ball: GolfBall = game.ball
 	var pos: Vector3 = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
+	if not holed and not ball.at_rest and not ball.in_pipe():
+		# Out of time and still rolling (the Wind-Eagle's storm can carry a ball
+		# round and round): it stops here. Left rolling, the next round waited
+		# for a ball that never came to rest (2026-12-24).
+		ball.halt()
+		pos = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
 	if session:
 		session.send_ball(_clock, ball.global_position, ball.quaternion, ball.in_pipe())
 		session.report_combat_shot(_round_no, pos, holed, _falls, _knocked.duplicate())

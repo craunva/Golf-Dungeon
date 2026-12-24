@@ -26,6 +26,8 @@ const THEMES := ["warrior", "hoard", "roots"]
 ## The earth sits this far under the green (Casey, 2026-12-12: holes built
 ## into the world, level with the floor, not stood on top of it).
 const SINK := 0.03
+## Doors looked at before a mound settles for one.
+const MAX_DOORS := 24
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 
 
@@ -119,26 +121,36 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int, ran
 		"door": {}, "entrance": {}, "rank": rank,
 		"sea": layout.theme == "deep",   # sunken barrows (bonus chapter): washed blue-green
 	}
-	plan.door = _pick_door(layout, room, shell, hole_cells, walk, last)
 	var first: Dictionary = layout.placements[group[0]]
-	var extra_used := {}
-	if int(group[0]) > 0:
-		var entry := _plan_entry(layout, group, room, shell, hole_cells, walk, plan.door, ground_level)
-		if not entry.is_empty():
-			plan.entrance = entry.entrance
-			plan.entry = entry.walk
-			for c in entry.walk.cells:
-				extra_used[c] = true
-			# The walk in, where it runs in the room, is one of the room's walks.
-			var inner := {"cells": [], "ys": [], "to": int(group[0])}
-			for i in (entry.walk.cells as Array).size():
-				if room.has(entry.walk.cells[i]):
-					inner.cells.append(entry.walk.cells[i])
-					inner.ys.append(entry.walk.ys[i])
-			plan.walks.append(inner)
-	else:
-		plan.entrance = _pick_entrance(room, first, plan.door)
-	plan.dome = _sorted(_dome_cells(layout, room, shell, plan.door, plan.entrance, extra_used).keys())
+	var inner_walks: Array = plan.walks
+	var doors := _doors(layout, room, shell, hole_cells, walk, last)
+	for i in maxi(1, doors.size()):
+		plan.door = doors[i] if not doors.is_empty() else {}
+		plan.walks = inner_walks.duplicate()
+		plan.erase("entry")
+		var extra_used := {}
+		if int(group[0]) > 0:
+			var entry := _plan_entry(layout, group, room, shell, hole_cells, walk, plan.door, ground_level)
+			plan.entrance = entry.get("entrance", {})
+			if not entry.is_empty():
+				plan.entry = entry.walk
+				for c in entry.walk.cells:
+					extra_used[c] = true
+				# The walk in, where it runs in the room, is one of the room's walks.
+				var inner := {"cells": [], "ys": [], "to": int(group[0])}
+				for k in (entry.walk.cells as Array).size():
+					if room.has(entry.walk.cells[k]):
+						inner.cells.append(entry.walk.cells[k])
+						inner.ys.append(entry.walk.ys[k])
+				plan.walks.append(inner)
+		else:
+			plan.entrance = _pick_entrance(room, first, plan.door)
+		var dome := _dome_cells(layout, room, shell, plan.door, plan.entrance, extra_used)
+		plan.dome = _sorted(dome.keys())
+		if doors.is_empty() or _leads_out(layout, group, plan.door, [room, shell, dome, extra_used]):
+			break
+		if i == doors.size() - 1:
+			push_warning("%s: every door opens into a closed pocket" % plan.id)
 	# Cells of other holes right beside the mound's foot (no kerb stones there).
 	var foot := {}
 	for c in room.keys() + shell.keys() + (plan.dome as Array):
@@ -402,7 +414,10 @@ static func _walk_of(con: Dictionary) -> Dictionary:
 	var ys: Array = []
 	for i in (con.cells as Array).size():
 		ys.append(ChapterLayout.walk_height(con, i))
-	return {"cells": (con.cells as Array).duplicate(), "ys": ys, "to": int(con.to)}
+	# y0, y1: where it leaves the green and where it meets the tee's.
+	return {"cells": (con.cells as Array).duplicate(), "ys": ys, "to": int(con.to),
+			"y0": ChapterLayout.level_y(int(con.level)), "y1": ChapterLayout.level_y(int(con.get("level_to", con.level))),
+			"enter": con.enter, "exit": con.exit}
 
 
 static func _plinths(hole_cells: Dictionary) -> Array:
@@ -494,9 +509,10 @@ static func _fill_notches(room: Dictionary) -> void:
 
 
 ## The exit: a room edge whose passage (SHELL cells straight out) and the
-## cell past it are clear, nearest the last cup by walking. {} if none.
-static func _pick_door(layout: ChapterLayout, room: Dictionary, shell: Dictionary, hole_cells: Dictionary,
-		walk: Dictionary, last: Dictionary) -> Dictionary:
+## cell past it are clear and that the last cup has a way to in the room.
+## The best few, the nearest to that cup first ([] if none).
+static func _doors(layout: ChapterLayout, room: Dictionary, shell: Dictionary, hole_cells: Dictionary,
+		walk: Dictionary, last: Dictionary) -> Array[Dictionary]:
 	var cup: Vector2i = last.cup_cell
 	var blocked := hole_cells.duplicate()
 	for c in walk:
@@ -534,13 +550,49 @@ static func _pick_door(layout: ChapterLayout, room: Dictionary, shell: Dictionar
 				var dist := absi(c.x - cup.x) + absi(c.y - cup.y)
 				options.append([dist, c.x, c.y, d.x, d.y, cells])
 	options.sort()
+	var out: Array[Dictionary] = []
+	var inside := _outside(room, blocked, last.cells)
 	for o in options:
 		var c := Vector2i(o[1], o[2])
 		# Reachable from the cup inside the room?
-		var path := ChapterLayout.find_path_to({cup: 0.0}, {c: 0.0}, _outside(room, blocked, last.cells))
-		if not path.path.is_empty():
-			return {"cell": c, "dir": Vector2i(o[3], o[4]), "cells": o[5]}
-	return {}
+		if not ChapterLayout.find_path_to({cup: 0.0}, {c: 0.0}, inside).path.is_empty():
+			out.append({"cell": c, "dir": Vector2i(o[3], o[4]), "cells": o[5]})
+			if out.size() >= MAX_DOORS:
+				break
+	return out
+
+
+## Can one walk from `door` away from everything placed so far (`walls`: sets
+## of cells the new mound takes)? A door in a bay whose mouth the dome closed
+## led into a pocket of 3 x 3 cells: nothing could be placed after it, and the
+## run stopped there (1 chapter 1 run in 24, at hole 10; 2026-12-24).
+static func _leads_out(layout: ChapterLayout, group: Array, door: Dictionary, walls: Array) -> bool:
+	var shut := layout.blocked_extra.duplicate()
+	for p in layout.placements:
+		for q in p.cells:
+			shut[q] = true
+	for con in layout.connectors:
+		if int(con.to) != int(group[0]):   # (its walk in is laid anew, in `walls`)
+			for q in con.cells:
+				shut[q] = true
+	for set_: Dictionary in walls:
+		shut.merge(set_)
+	var from: Vector2i = (door.cell as Vector2i) + (door.dir as Vector2i) * (SHELL + 1)
+	var box := Rect2i(from, Vector2i.ONE)
+	for q: Vector2i in shut:
+		box = box.expand(q)
+	box = box.grow(1)
+	var seen := {from: true}
+	var open: Array[Vector2i] = [from]
+	while not open.is_empty():
+		var q: Vector2i = open.pop_back()
+		if not box.has_point(q):
+			return true
+		for d: Vector2i in DIRS:
+			if not seen.has(q + d) and not shut.has(q + d):
+				seen[q + d] = true
+				open.append(q + d)
+	return false
 
 
 ## Blocked cells for a walk that must stay in the room (the last hole's own

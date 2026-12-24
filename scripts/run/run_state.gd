@@ -129,10 +129,13 @@ func progress_for(i: int) -> float:
 
 ## Hole `i` of a run, rule-checked by the generator (not bot-checked: the
 ## lobby's random holes skip the bot too). Only reads values, so it can run
-## on a thread. `opts` goes to the generator ({profile, players}).
-static func make_hole(run_seed: int, i: int, difficulty: int, progress: float, run_length: int, opts := {}) -> HoleData:
-	for k in 4:
-		var h := HoleGenerator.generate(difficulty, hash([run_seed, i, k]), HoleGenerator.DEFAULT_ATTEMPTS, progress, null, false, opts)
+## on a thread. `opts` goes to the generator ({profile, players}). `again`
+## makes another hole for the same place (the first did not fit there). When
+## nothing comes of it, an easier one: a run must never stop here.
+static func make_hole(run_seed: int, i: int, difficulty: int, progress: float, run_length: int, opts := {}, again := 0) -> HoleData:
+	for k in 4 + difficulty:
+		var easier := maxi(HoleGenerator.MIN_DIFFICULTY, difficulty - maxi(0, k - 3))
+		var h := HoleGenerator.generate(easier, hash([run_seed, i, k + again * 100]), HoleGenerator.DEFAULT_ATTEMPTS, progress, null, false, opts)
 		if h:
 			h.hole_name = "Hole %d of %d" % [i + 1, run_length]
 			return h

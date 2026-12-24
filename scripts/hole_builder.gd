@@ -1383,7 +1383,13 @@ static func _prism_mesh(poly: PackedVector2Array, y: float, bottom_y: float, top
 	for i in poly.size():
 		var a := poly[i]
 		var b := poly[(i + 1) % poly.size()]
-		_quad(st, Vector3(a.x, y, a.y), Vector3(a.x, bottom_y, a.y), Vector3(b.x, bottom_y, b.y), Vector3(b.x, y, b.y), mid)
+		# Outward by the outline's winding, not away from the middle: where the
+		# outline turns inwards (the notch by a banked wall's end) that is the
+		# other way, and the CSG union leaves out a slab with one side inside
+		# out: the ball fell through Bobsled Bend and Hairpin (2026-12-24).
+		var into := Vector2(b.y - a.y, a.x - b.x) * (-1.0 if _area(poly) > 0.0 else 1.0)
+		var m := (a + b) / 2.0 + into
+		_quad(st, Vector3(a.x, y, a.y), Vector3(a.x, bottom_y, a.y), Vector3(b.x, bottom_y, b.y), Vector3(b.x, y, b.y), Vector3(m.x, mid.y, m.y))
 	add_kept_surface(mesh, st, side_mat)
 	return mesh
 
@@ -1460,6 +1466,12 @@ static func bank_cuts(data: HoleData, layout: HoleLayout = null) -> Array[Dictio
 			cells[c] = true
 		out.append({"y": level, "cells": cells, "polys": polys, "near": near})
 	return out
+
+
+## Whether point `p` of `cell` lies behind a banked wall (an entry of
+## bank_cuts), where the floor is cut away.
+static func behind_bank(bank: Dictionary, cell: Vector2i, p: Vector2) -> bool:
+	return bank.cells.has(cell) and (bank.polys as Array).any(func(g: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(p, g))
 
 
 ## Where a ball can't pass: each tile side with a rail (its inner face) or
@@ -1855,6 +1867,7 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 		var seed_v := absi(hash(Vector3i(roundi(p0.x * 10 + i), roundi(p0.y * 10), roundi(p0.z * 10))))
 		var wobble := (seed_v % 7) * 0.004
 		var mi := MeshInstance3D.new()
+		mi.set_meta("piece", "RailBlock")
 		var bm := BoxMesh.new()
 		bm.size = Vector3(seg - gap, h + wobble, thickness)
 		mi.mesh = bm
@@ -1867,7 +1880,6 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 ## A thin rail along a sculpted square edge, from a to b (floor points on the
 ## edge line), set inside the square by its thickness and following the slope.
 static func _add_thin_rail(body: StaticBody3D, a: Vector3, b: Vector3, inward: Vector2, theme: HoleTheme) -> void:
-		mi.set_meta("piece", "RailBlock")
 	var t := Sculpt.RAIL_THICKNESS
 	var inn := Vector3(inward.x, 0, inward.y) * t
 	var sink := 0.03
@@ -1915,6 +1927,7 @@ static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleThe
 		parent.add_child(TileKit.shadow_box(Vector3(WALL_THICKNESS, 0.23, WALL_THICKNESS), Transform3D(turn, Vector3(p.x, floor_y + 0.075, p.y))))
 		return
 	var mi := MeshInstance3D.new()
+	mi.set_meta("piece", "Post")
 	var bm := BoxMesh.new()
 	var s := WALL_THICKNESS + POST_PROUD
 	bm.size = Vector3(s, WALL_HEIGHT + 0.07, s)
@@ -1927,7 +1940,6 @@ static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleThe
 static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys: PhysicsMaterial, tee := Vector3.INF) -> Area3D:
 	# Cup bottom.
 	var cup_body := StaticBody3D.new()
-	mi.set_meta("piece", "Post")
 	cup_body.name = "Cup"
 	cup_body.physics_material_override = floor_phys
 	cup_body.position = cup + Vector3(0, -CUP_DEPTH, 0)
@@ -2309,6 +2321,7 @@ static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: Strin
 		return
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
+	mi.set_meta("piece", "RailBlock")
 	mi.mesh = kept_mesh(st)
 	# Triangle winding flips with the tile's rotation, so draw both sides.
 	var rail := theme.rail_material(1)
@@ -2321,7 +2334,6 @@ static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: Strin
 
 ## Wedge jump ramp. `pos` is the middle of its footprint on the floor; it
 ## climbs `height` over `run` towards local -Z, `width` across.
-	mi.set_meta("piece", "RailBlock")
 static func _add_kicker(body: StaticBody3D, pos: Vector3, r: int, width: float, height: float, run: float, theme: HoleTheme) -> void:
 	var w := width / 2
 	var l := run / 2

@@ -75,7 +75,7 @@ func _run() -> void:
 		for c: Vector2i in ChapterLayout.footprint(w):
 			var own := MoundPlan.lowest_in_cell(lay, c)
 			if not is_finite(own):
-				own = (w as HoleData).min_floor_y()
+				continue   # hardly any floor in it: what there is, the next check samples
 			for o: Vector2 in [Vector2(0, 0), Vector2(-0.9, -0.9), Vector2(0.9, 0.9), Vector2(-0.9, 0.9), Vector2(0.9, -0.9)]:
 				var x := c.x * TileCatalog.CELL + o.x
 				var z := c.y * TileCatalog.CELL + o.y
@@ -347,6 +347,14 @@ func _test_run(def: ChapterDef) -> void:
 	_check(ok and not entry.is_empty() and (entry.origin as Vector3).is_equal_approx(Vector3(b.x * 2.0, b.y * 0.5, b.z * 2.0))
 			and (entry.holes as Array).size() == 9 and (entry.keep as Array).size() > 0,
 			"the arranged block gets a course entry at its origin, round all nine, keeping off the hole before")
+	# Out of the last barrow onto the course: no second ground there (a barrow
+	# chain's grass buried chapter 1's hole 11, 2026-12-24).
+	var out := ChapterLayout.new()
+	out.course = def.course
+	out.mound_groups = [[0]]
+	out.set_arranged(1, arranged)
+	ok = out.place_next(gen.generate(1, 5)) != null and out.place_next(hs[0]) != null
+	_check(ok and out.scenery.map(func(e): return e.kind) == ["mound", "course"], "the course is the only ground outside the last barrow")
 	var world := Node3D.new()
 	root.add_child(world)
 	var stage := ChapterStage.new()

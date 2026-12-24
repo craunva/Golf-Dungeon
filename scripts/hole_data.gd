@@ -393,9 +393,17 @@ static func _migrate(d: Dictionary, _from_version: int) -> Dictionary:
 	return d
 
 
-## A deep copy (for undo snapshots and "copy of an earlier hole").
+## A deep copy (for undo snapshots and "copy of an earlier hole"). Field by
+## field, not by way of the file format: a run's holes stand far out in the
+## world, past the size cap a file has, and lost their tiles (a co-op guest's
+## ground then covered the greens; 2026-12-24).
 func duplicate_hole() -> HoleData:
-	var h := HoleData.from_dict(to_dict())
+	var h := HoleData.new()
+	for prop in get_property_list():
+		if int(prop.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			var v: Variant = get(prop.name)
+			h.set(prop.name, v.duplicate(true) if v is Array or v is Dictionary else v)
+	h.load_warnings = PackedStringArray()
 	return h
 
 

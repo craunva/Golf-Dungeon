@@ -149,6 +149,19 @@ func _test_no_pull_in() -> void:
 		if main.is_holed:
 			break
 	_check(not main.is_holed, "a ball hanging over the lip, centre outside, stays out")
+	# A ball that never settles is stopped where it rolls (the shot's time limit).
+	main.is_holed = false
+	main.ball.place(cup + Vector3(0, 0, 0.9))
+	for i in 4:
+		await physics_frame
+	main.ball.putt(Vector3.BACK, 1.5)
+	for i in 10:
+		await physics_frame
+	var at: Vector3 = main.ball.global_position
+	main.ball.halt()
+	for i in 5:
+		await physics_frame
+	_check(main.ball.at_rest and main.ball.global_position.distance_to(at) < 0.02, "halt stops a rolling ball where it is")
 
 
 func _check(ok: bool, what: String) -> void:

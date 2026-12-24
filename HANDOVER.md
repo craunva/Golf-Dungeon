@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). **Keep it short**: a few bullets per system, the current state only, no dated change logs, no measurements past the one number you need. Detail, history and the reasons behind numbers live in `HANDOVER_HISTORY.md` (two frozen snapshots: 2026-12-11 and 2026-12-23, about 470 KB): Grep it for a system or constant name, don't read it whole. `README.md` is the player-facing guide, `CAPTURE.md` the capture kit's keys.
 
-Last updated: 2026-12-24 (Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
+Last updated: 2026-12-24 (bug hunt over whole runs and co-op, see Runs and chapters, Multiplayer and `play_through` under Tools; Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
 
 ## State of the game
 
@@ -39,7 +39,7 @@ Engine: Godot 4.7.2 standard (GDScript, not .NET), Jolt physics at 90 ticks/s, m
 - When `class_name` scripts are added outside the editor, run the tests with `-Import`. If the open editor shows "Could not find script for class" errors after a pull, restart it; the files are fine.
 - Content writer tools (`tools/make_*.gd`) overwrite hand edits to what they write: check `git log` on the target before rerunning one.
 - Never print timings from a windowed game piped to a shell: each `print` costs about 15 ms. Collect timings and print them at the end.
-- Threads: never make or free nodes with visuals on a thread (crashes). Plain data, Images, `CpuMesh`, off-tree CSG bakes are fine; free their nodes on the main thread.
+- Threads: never make or free nodes with visuals on a thread (crashes). Plain data, Images, `CpuMesh`, off-tree CSG bakes are fine; free their nodes on the main thread. On the main thread wait with `ThreadJoin.wait` / `wait_task`, never plain `wait_to_finish` on a running thread: a thread that reads a mesh needs the main thread to answer, and the game stood still for good.
 - `surface_get_arrays` / `PrimitiveMesh.get_mesh_arrays` read back from the GPU (about 100 ms a hole with a window open). Meshes the builder makes keep a CPU copy (`HoleBuilder.kept_mesh`, `add_kept_surface`).
 - The test runner fails a suite whose log contains "script error" in any case: never put those words in a check's text.
 - Blender models (`assets/blender/*.glb`) and PNGs are git LFS: only the PC can commit them. A cloud thread may build them to look, never stage them. A new glb needs tangents, LODs, shadow meshes and compression turned off in its `.import` (copy another's `[params]`), then `godot --headless --import`.
@@ -158,6 +158,9 @@ Each section says where the code lives and what you need to know before changing
 - Chapter map (`chapter_map.gd`): move, turn, raise holes, Fit to terraces, play from any hole. Don't fit chapter 1's back nine (its holes are drawn for their spots by `make_chapter1_back9.gd`).
 - Chapter 1 holes 10-17 by `tools/make_chapter1_back9.gd`, 18 by `make_golfhalla.gd`. Longest Night 10-18 by `make_longest_night.gd` (free-shape holes, no tiles; a green may not reach behind its tee or no walk onto it exists). Chapter 2 10-17 by `make_chapter2_back9.gd`. Drowned Hall by `make_bonus_deep.gd`. Pars are hand-set GUESSes.
 - Scoreboard: 18-hole golf card on desktop, a panel in VR.
+- A run never stops for want of room: `RunDirector.place` tries three other holes, then sets the hole down past everything, without a walk (the party is put on its tee). A walk leaves a green only where its floor reaches the side (`ChapterLayout.shut_sides`: curves, cuts, banks) and a barrow's door never opens into a closed pocket (`MoundPlan._doors`).
+- `HoleData.duplicate_hole()` copies field by field. Never send a hole that stands in the world through `to_dict` / `from_dict`: the size cap drops its tiles without a word.
+- A shot that never comes to rest (the Eagle's storm) is stopped after `SHOT_TIMEOUT` 40 s (`GolfBall.halt`).
 - Kept holes (Casey, 2026-12-23): `ChapterStage.keeps(k)` keeps every hole before `ChapterLayout.random_count()` (all of a plain run). Later ones are built one at a time between holes (`_build_ahead`, `main._between_holes`), so the switch itself doesn't hitch. A kept hole away from the party (`_near`) is out of the ball's way (feet still stand on it), casts no shadow, lowers its flag once finished (`HoleBuilder.lower_flag`), pauses its moving parts while hidden.
   - `StageView` (`scripts/chapter/stage_view.gd`) decides 10 times a second what the player could see, by lines over the cells: barrow walls hide all but what shows through a door. A mound is two meshes, `Mesh` (room) and `Outer` (dome, kerbs, passages). It errs toward seeing.
   - Quest only: `golf/quality/kept_hole_view.android=20` (metres a kept outdoor hole is still drawn; 0 on PC = no limit).
@@ -166,9 +169,9 @@ Each section says where the code lives and what you need to know before changing
 ### Scenery (`scripts/scenery/*`, `scenery/*`)
 - Backdrop rooms by id (`Scenery.add`: walk collision, at most 2 lights, merged meshes): `barrow`, `crypt_hall`.
 - Barrow chain (chapter 1 and the Drowned Hall's random half, `MoundPlan`, `MoundBuilder`, `PaletteMesher`): mound of 2 / outdoor hole / mound of 2 / outdoor hole / chieftain's barrow of 3. Holes built into the floor; cups cut through any ground (`cut_quad`). Mounds build on threads; `RANK_TRI_CAP` limits each.
-- Forest (Longest Night, `ForestPlan`, `ForestBuilder`): one entry per hole on one level, ridge, pines, village houses from hole 10, the square round hole 18.
+- Forest (Longest Night, `ForestPlan`, `ForestBuilder`): paths up to a raised tee are sloped snow drifts (`_bank_of`, `_drift`), long enough to climb (`ChapterLayout.CLIMB_CELLS`); one entry per hole on one level, ridge, pines, village houses from hole 10, the square round hole 18.
 - Wreck Reef (chapter 2, `ReefPlan`, `ReefBuilder`, `ReefFar`): a floating rock shell round each hole (no shoulder past an open edge, no collision), in ledges with grass, crags, wrecks and wreckage from Blender (`tools/blender/reef_props.py`), far rocks in seeded squares. About 7,000 triangles an entry.
-- Courses for the back nine (`Course`, `CourseShape` markers in `scenery/courses/*.tscn`): `barrow_valley` (chapter 1), `aegir_reef` (seabed), `sky_fleet` (style `fleet`: longships, pier, Eagle's Field and harbour gate, `FleetCourse`; decks planked and flagged by `_lay`, stone edges by `_masonry`; far ships and Golfhalla on its floating mountain from `tools/blender/fleet_far.py`, the mountain in a mesh of its own with `haze_material`, because the dawn's fog turned it into a cream cut-out). Move markers in the editor and it rebuilds. Ground is forced under every green (`pads_from`).
+- Courses for the back nine (`Course`, `CourseShape` markers in `scenery/courses/*.tscn`): `barrow_valley` (chapter 1), `aegir_reef` (seabed), `sky_fleet` (style `fleet`: longships, pier, Eagle's Field and harbour gate, `FleetCourse`; decks planked and flagged by `_lay`, stone edges by `_masonry`; far ships and Golfhalla on its floating mountain from `tools/blender/fleet_far.py`, the mountain in a mesh of its own with `haze_material`, because the dawn's fog turned it into a cream cut-out). Move markers in the editor and it rebuilds. Ground is forced under every green (`pads_from`) and under the random half's (`keep_low`). The land is made on a thread as soon as the course is planned (`ChapterStage._pump_land`), and again when a co-op guest hears of another hole on it. The course is the only ground outside the last barrow (no "surface" entry there: it buried hole 11), and a barrow chain's ground is only solid while it is shown.
 - Blender props via `tools/blender/*.py` into `assets/blender/`, read by `PaletteModels` into the palette surface (no extra draw). Every prop keeps its code-made stand-in when its glb is missing.
 - Crypt bone props (`CryptProps`): skull, bones, sleeping skeleton, wall niche.
 
@@ -190,8 +193,8 @@ Each section says where the code lives and what you need to know before changing
 - `make_hub.gd` rewrites every `assets/hub/*.res` and `hub.tscn` even when nothing changed: commit only the files you meant to change.
 
 ### Multiplayer (`scripts/net/*`, `lobby.tscn`)
-- `NetSession` at `/root/NetSession` (not an autoload, so `-s` test scripts work; null in single player). `PROTOCOL` 12. Every match is combat co-op; each machine putts its own ball and streams it; other golfers are `GhostBall`s and ghost avatars. Late join and rejoin by player key.
-- Transports: `EnetTransport` (LAN, port 24680), `eos_transport.gd` (online rooms, no class_name, loaded by path), `ChunkedPeer` (splits and zstd-packs big messages for EOS's 1170-byte packets). EOSG 3.0.0 plugin with only 4 autoloads (turning the plugin off and on re-adds all 10: remove them again). Credentials in `eos_credentials.cfg` (git-ignored).
+- `NetSession` at `/root/NetSession` (not an autoload, so `-s` test scripts work; null in single player). `PROTOCOL` 13. Every match is combat co-op; each machine putts its own ball and streams it; other golfers are `GhostBall`s and ghost avatars. Late join and rejoin by player key. A guest makes the next hole's floor and scenery on a thread (`ChapterStage.guest`, `_pump_next`, `_pump_scenery`), not while the hole switches.
+- Transports: `EnetTransport` (LAN, port 24680, waits 20 s for a machine that stands still loading), `eos_transport.gd` (online rooms, no class_name, loaded by path), `ChunkedPeer` (splits and zstd-packs big messages for EOS's 1170-byte packets). EOSG 3.0.0 plugin with only 4 autoloads (turning the plugin off and on re-adds all 10: remove them again). Credentials in `eos_credentials.cfg` (git-ignored).
 - Same PC, two copies: LAN `-- --desktop --name=A --host` / `--name=B --join=127.0.0.1`; online needs `--eos-new-user` on the second. `tools/eos_smoke.gd` tests the real internet.
 
 ### Desktop player (`scripts/desktop_player.gd`)
@@ -253,18 +256,19 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 - Content writers (overwrite hand edits): `make_chapter1` / `make_chapter1_back9` / `make_golfhalla`, `make_longest_night`, `make_chapter2_back9` / `make_eagles_field` / `make_sky_fleet`, `make_bonus_deep` / `make_aegir_reef`, `make_hub`, `make_barrow`, `make_ball_look`, test-hole writers (`make_*_test`, `make_*_sampler`, `make_wind_lab`, `make_combat_puzzle`).
 - Checks: `perf_probe`, `kept_holes_probe`, `piece_bot`, `profile_bot`, `walk_ground_probe`, `fit_course`, `eos_smoke`, timing tools.
 - Blender sources: `tools/blender/*.py` (palette export in `palette.py`).
+- Long runs: `play_through -- --chapter=chapter_1 --seed=N [--from= --to=]` plays a chapter without a person (planner's putts, some fuzz), checks each walk, floor and buried green, prints `PROBLEM` lines; `--role=host|guest --port=N [--leave=K]` for co-op on one PC, `--slow=MS` reports frames that long. Not in the suite (minutes a run). Headless it can crash Godot about once in 50 runs: the headless renderer's meshes aren't thread-safe; with a window (`--windowed --position 6000,3000`) it never did.
 - Parse check for a tool: `godot --headless --path . --check-only -s tools/<x>.gd`.
 
 ## Known issues and open questions
 
 Almost everything built since 2026-11-28 waits on Casey's playtest or a headset check; the constants marked GUESS in each script are the ones to tune from his feedback. Open items:
-- Left from the quality check: the Longest Night's raised snow walks are plain blocks; station words overlap seen from the hall's far end; the new look hasn't been seen in a headset or on a Quest.
+- Left from the quality check: station words overlap seen from the hall's far end; the new look hasn't been seen in a headset or on a Quest.
 - Kept holes: worst views went up outdoors (chapter 1 hole 6 128k to 191k triangles on Quest settings); not measured on a Quest.
 - Exporting: `tools/export_quest.ps1` leaves out godot_ai (its autoload `_mcp_game_helper` runs in every launch), tests, tools and docs and checks the shadow override; a Steam export will need the same.
 - Quest: never probed on a Quest 2; the heavy views above are unmeasured with Quest settings. A chapter's start keeps one worker thread busy for 10-20 s making holes.
-- Planner and bot never bank, time gates or knock enemies: generator par runs high and the bot is no judge of combat, gate or banked holes. Set piece "Bobsled Bend" makes the bot fall off 4-5 times on every random hole that has it (not looked into; tests turn library pieces off).
+- Planner and bot never bank, time gates or knock enemies: generator par runs high and the bot is no judge of combat, gate or banked holes.
 - Soft locks: a ball resting in an enclosed pocket of a hand-built hole; R is refused in runs and matches.
-- Chapters: hearts carry straight from hole 9 into 10. A co-op guest's PC doesn't mark the chapter cleared. A ball falling off an upper hole can land on a lower one when both are built. Late join into a later chapter hole on two machines is untried.
+- Chapters: hearts carry straight from hole 9 into 10. A co-op guest's PC doesn't mark the chapter cleared. A ball falling off an upper hole can land on a lower one when both are built. Dropping out and coming back on a later hole works between two games on one PC, untried on two machines.
 - Chapter 1: the boss ends at the jetty cup (Casey's question about a walk to a boat is unanswered). Hole 18's banked back corners still have floor behind them. A golfer down when the others land a hit stays down into the next phase.
 - Longest Night: everything past step 1 is first GUESSes; open rims have no marking; raised holes stand on plain snow skirts; VR swings at 12 m/s beat the Door-Slammer; the Door-Slammer's hold rule is Claude's addition (tell Casey if it changes); step 7 (polish, sound, music) not started.
 - Chapter 2: wind strengths untested by a person; the reef-to-fleet change is a cut; open rails on the decks drop the ball into the deck, not over the side; hole 15 the bot can't play; the feel pass of the Wind-Eagle in a headset is all that's left of its build.

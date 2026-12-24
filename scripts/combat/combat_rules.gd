@@ -236,7 +236,7 @@ func enemy(id: int) -> Dictionary:
 
 ## Still on the course: not holed, picked up, fallen or gone.
 func is_playing(p: Dictionary) -> bool:
-	return not (p.holed or p.cleared or p.picked_up or p.fallen or p.gone)
+	return not (p.is_empty() or p.holed or p.cleared or p.picked_up or p.fallen or p.gone)   # empty: joining, not in yet
 
 
 ## True when this golfer may take this round's stroke now.

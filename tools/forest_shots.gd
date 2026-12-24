@@ -1,7 +1,7 @@
 extends SceneTree
 ## Pictures of a forest chapter's front nine (The Longest Night) as a run
 ## plays it: from behind each tee at eye height, from the cup looking back,
-## and from high above, with draw calls, primitives and each forest entry's
+## from high above and beside the walk to it, with draw calls, primitives and each forest entry's
 ## triangles printed.
 ##   godot --path . -s res://tools/forest_shots.gd -- --seed=21 --out=<path prefix> [--chapter=bonus_longest_night] [--holes=9] [--from=1]
 ## --from=10 --holes=17 pictures holes 10 to 17 only (the first hole is still built first).
@@ -73,6 +73,20 @@ func _run() -> void:
 		cam.look_at((h.tee + h.cup) * 0.5)
 		await _wait(0.4)
 		await _shot(out + "high%d.png" % (i + 1), "high over hole %d" % (i + 1))
+		var walk := layout.walk_points(i)
+		if i > 0 and walk.size() > 1:
+			var mid: Vector3 = walk[walk.size() / 2]
+			var along: Vector3 = (h.tee - layout.hole(i - 1).cup).normalized()
+			cam.global_position = mid - along * 6.0 + Vector3.UP.cross(along) * 4.0 + Vector3(0, 3.0, 0)
+			cam.look_at(mid)
+			await _wait(0.4)
+			await _shot(out + "walk%d.png" % (i + 1), "the walk to hole %d" % (i + 1))
+			for k in 4:   # and as the walker sees it, on and back
+				var at: Vector3 = walk[(walk.size() - 1) * (k + 1) / 5]
+				cam.global_position = at + Vector3(0, 1.6, 0)
+				cam.look_at((h.tee if k < 1 else walk[0]) + Vector3(0.01, 0.6, 0.01))
+				await _wait(0.4)
+				await _shot(out + "walk%d_%d.png" % [i + 1, k], "on the walk to hole %d" % (i + 1))
 		if i >= ChapterStage.GLIMPSE_FROM:
 			cam.global_position = h.tee + Vector3(0, 1.7, 0)
 			cam.look_at(ChapterStage.glimpse_spot(layout, i) + Vector3(0, 6, 0))
@@ -80,7 +94,7 @@ func _run() -> void:
 			await _shot(out + "village%d.png" % (i + 1), "hole %d, looking north to the village" % (i + 1))
 	for e in layout.scenery:
 		var b: Dictionary = layout.scenery_built.get(e.id, {})
-		if not b.is_empty():
+		if b.has("tris"):
 			report.append("%s: %d triangles, %d glow, %d animals, %d ground cells, %d ridge cells" % [e.id, int(b.tris), int(b.glow_tris),
 					(b.get("boards", []) as Array).size(), ForestPlan.cells_of(e).size(), ForestPlan.raised_of(e).size()])
 	for r in report:

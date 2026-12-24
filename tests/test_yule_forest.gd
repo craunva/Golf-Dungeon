@@ -419,6 +419,23 @@ func _test_forest_build(lay: ChapterLayout) -> void:
 	_check(no_floor == 0, "and has level snow to walk on")
 	_check(animals >= 3, "cardboard animals stand on the slopes (%d in nine entries)" % animals)
 	_check(lids == 8, "every entry but the last lays snow over the next hole's spot")
+	# A path up to a raised tee climbs evenly, round a corner too.
+	var climb := ForestBuilder.new(1)
+	climb.ground_y = 0.0
+	var w := {"cells": [Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 1)], "ys": [0.75, 1.5, 2.25], "y0": 0.0, "y1": 3.0,
+			"enter": Vector2i(0, -1), "exit": Vector2i(2, 1)}
+	var way: Array = []   # heights along the middle of the path
+	var turn := ForestBuilder._bank_of(w, 1)
+	for t in 9:
+		way.append(climb._bank_y(ForestBuilder._bank_of(w, 0), Vector2(0, t / 4.0 - 1.0)))
+	for t in 9:
+		way.append(climb._bank_y(turn, Vector2(1, -1) + Vector2.from_angle(PI - t * PI / 16.0) * 1.0))
+	for t in 9:
+		way.append(climb._bank_y(ForestBuilder._bank_of(w, 2), Vector2(t / 4.0 - 1.0, 0)))
+	var steep := 0.0
+	for i in way.size() - 1:
+		steep = maxf(steep, absf(way[i + 1] - way[i]))
+	_check(is_zero_approx(way[0]) and is_equal_approx(way[-1], 3.0) and steep < 0.2, "the path climbs to a raised tee without a step (largest %.2f m)" % steep)
 	# Entries meet level: the ground is at the forest floor along every edge.
 	var fb := ForestBuilder.new(1)
 	fb.plan = lay.scenery[0]
@@ -526,6 +543,21 @@ func _test_stage(lay: ChapterLayout) -> void:
 	_check(far_wrong == 0 and far_seen > 0, "where a forest was taken away flat snow stays, so no pit shows behind the golfers (%d on hole 9)" % far_seen)
 	_check(wrong == 0 and gone > 0, "earlier holes' snow stands while it is within %d cells of the green being played (%d times in this run), and is dropped when far (%d times)" % [ChapterStage.FOREST_KEEP, kept, gone])
 	ChapterStage.keep_all = true
+	st.free()
+	# A co-op guest makes its scenery itself: the next hole's on a thread, or
+	# the game stood still so long that the host dropped them (2026-12-24).
+	lay.scenery_built.clear()
+	st = ChapterStage.new()
+	st.layout = lay
+	st.theme = HoleTheme.get_theme("yule")
+	st.guest = true
+	root.add_child(st)
+	st.show_hole(3)
+	_check(st.scenery_nodes.has("forest3") and not st.scenery_nodes.has("forest4"), "a co-op guest's next forest doesn't hold the hole up")
+	var t0 := Time.get_ticks_msec()
+	while not st.scenery_nodes.has("forest4") and Time.get_ticks_msec() - t0 < 30000:
+		await process_frame
+	_check(st.scenery_nodes.has("forest4"), "and stands once its thread has made it")
 	root.free()
 	await process_frame
 
