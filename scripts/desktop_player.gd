@@ -236,7 +236,7 @@ var _opt_kick: Button
 var _opt_ball: Button
 var _opt_ghost: Button
 ## Volume sliders by bus (GameSound): label shown beside each.
-const VOLUME_BUSES := {"Master": "Volume", "SFX": "Effects"}
+const VOLUME_BUSES := {"Master": "Volume", "SFX": "Effects", "Music": "Music"}
 var _opt_volumes := {}
 var _opt_trail: Button
 var _opt_last: Label
@@ -1339,7 +1339,7 @@ func _build_options(layer: CanvasLayer) -> void:
 	_opt_ghost.pressed.connect(next_ghost_body)
 	_opt_ghost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	look_row.add_child(_opt_ghost)
-	# Sound: overall and effects volume on one row (saved in [audio]).
+	# Sound: overall, effects and music volume on one row (saved in [audio]).
 	var vol_row := HBoxContainer.new()
 	vol_row.add_theme_constant_override("separation", 8)
 	box.add_child(vol_row)

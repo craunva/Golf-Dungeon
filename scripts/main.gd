@@ -80,6 +80,7 @@ var run_panel: Control
 
 
 func _ready() -> void:
+	GameMusic.ensure(get_tree())
 	_find_chapter()
 	hole = _load_hole()
 	theme = HoleTheme.get_theme(chapter.theme_of(hole_index) if chapter else hole.theme)

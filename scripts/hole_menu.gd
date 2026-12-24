@@ -79,6 +79,7 @@ var _place_wait := 0.0
 
 
 func _ready() -> void:
+	GameMusic.ensure(get_tree())
 	if not _skipped_once or force_skip:
 		_skipped_once = true
 		var practice := ChapterDef.practice_from_args(OS.get_cmdline_user_args())

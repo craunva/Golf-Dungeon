@@ -193,6 +193,7 @@ var _menu_ghost: Button
 var _menu_ball: Button
 var _menu_volume: Button
 var _menu_effects: Button
+var _menu_music: Button
 var _menu_continue: Button
 var _menu_reset: Button
 var _menu_leave: Button
@@ -1006,14 +1007,24 @@ func _build_menu() -> void:
 		["Ghost", next_ghost_body],
 		["Volume", func(): GameSound.step_volume("Master"); _refresh_menu()],
 		["Effects", func(): GameSound.step_volume("SFX"); _refresh_menu()],
+		["Music", func(): GameSound.step_volume("Music"); _refresh_menu()],
 		["Swap putter hand", swap_putter_hand],
 		["Leave", func(): close_menu(); game.back_to_menu()],
 	]
+	var levels := HBoxContainer.new()
+	levels.add_theme_constant_override("separation", 8)
 	for item in items:
 		var b := UIStyle.button(item[0])
 		# Deferred: the press arrives while the pointer is still feeding the panel.
 		b.pressed.connect(item[1], CONNECT_DEFERRED)
-		col.add_child(b)
+		if item[0] in ["Effects", "Music"]:
+			# Side by side: the panel has no room for another row.
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			levels.add_child(b)
+			if levels.get_parent() == null:
+				col.add_child(levels)
+		else:
+			col.add_child(b)
 		match item[0]:
 			"Continue": _menu_continue = b
 			"Reset hole": _menu_reset = b
@@ -1024,6 +1035,7 @@ func _build_menu() -> void:
 			"Ghost": _menu_ghost = b
 			"Volume": _menu_volume = b
 			"Effects": _menu_effects = b
+			"Music": _menu_music = b
 			"Leave": _menu_leave = b
 	col.add_child(UIStyle.label("Point and pull the trigger.  Stick click closes.", 13, UIStyle.MUTED, true))
 	menu_panel.set_ui(frame)
@@ -1039,7 +1051,8 @@ func _refresh_menu() -> void:
 	_menu_ghost.text = "Ghost: %s" % GhostLook.body_name()
 	GameSound.ensure_buses()
 	_menu_volume.text = "Volume: %d%%" % roundi(GameSound.volume("Master") * 100.0)
-	_menu_effects.text = "Effects volume: %d%%" % roundi(GameSound.volume("SFX") * 100.0)
+	_menu_effects.text = "Effects: %d%%" % roundi(GameSound.volume("SFX") * 100.0)
+	_menu_music.text = "Music: %d%%" % roundi(GameSound.volume("Music") * 100.0)
 	if game and game.get("hole"):
 		_menu_score.text = game.score_text()
 	# Labels depend on the match, which main.gd sets up after this player.

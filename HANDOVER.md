@@ -14,7 +14,7 @@ A playable prototype for desktop and PC VR (Casey tests on Quest 3 over Virtual 
 - build holes in the workshop (VR tabletop and full desktop mouse and keyboard) and arrange a chapter in the chapter map;
 - putt replay, capture kit for trailer footage, ball and ghost cosmetics.
 
-Not built yet: Steam sign-in and invites, saving a run in progress, cosmetic unlocks, rolling sound, music.
+Not built yet: Steam sign-in and invites, saving a run in progress, cosmetic unlocks, rolling sound.
 
 Design docs (Casey's decisions are in these):
 - Hole generator: https://claude.ai/artifact/TGMxJFN7ptxiPFRQkLMghV
@@ -206,6 +206,12 @@ Each section says where the code lives and what you need to know before changing
 
 ### Sound (`scripts/game_sound.gd`, `putt_sound.gd`, `combat/combat_sound.gd`, `audio/`)
 - Recorded effects from the Sonniss bundles (`tools/make_sfx.py`, `audio/CREDITS.md`), Casey's own cup recordings. Combat cues are all recorded since 2026-12-24 (`CombatSound`, `combat_*.wav`; no code-made sounds left there), picked by Claude by name and shape: Casey still to judge them by ear. `make_sfx.py --only <prefix>` recuts some; extras `speed`, `lowcut`, `drive`. Buses made in code; volumes saved. No rolling sound yet.
+
+### Music (`scripts/game_music.gd`, `audio/music/`)
+- `GameMusic` is one node at `/root/Music` (made by `main` and `hole_menu`, not an autoload) that outlives scenes and looks at the current scene 5 times a second (`wanted`): the hall's tune in the hub, menus, lobby and workshop, else by the hole's theme (`THEME_TRACKS`). A place change fades out, then in; the same tune plays on across holes. Silent in headless runs unless `headless_too`.
+- A track is `<name>_calm.ogg` plus layers of exactly the same length, played as one `AudioStreamSynchronized`; only volumes move. `_combat` is up while enemies stand and you have reached the ball; `_phase2` / `_phase3` follow a boss's stage (waves for the presents), and the chapter's tune returns 12 s after the boss hole is done.
+- Swap a tune: replace its files under the same names (Loop on in the import settings; `test_music` checks loop and lengths). Loudness: `MUSIC_DB` -3, `COMBAT_DB` -3 (GUESSes). Music has its own volume in the options (O) and the VR pause menu.
+- Casey has only heard and liked the Mead Hall tune; the chapter and boss tunes and the levels wait for his ears.
 
 ### Putt replay and capture kit (`putt_replay.gd`, `scripts/capture/capture_kit.gd`)
 - Replay: ball only, V on desktop, a floating screen in VR. Capture kit: F9-F12 (see CAPTURE.md), off until a key is pressed, never in the H help.
