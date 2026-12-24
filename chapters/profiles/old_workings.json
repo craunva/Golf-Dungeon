@@ -1,0 +1,31 @@
+{
+	"name": "old_workings",
+	"note": "Chapter 5, The Club Forge: the dwarves' old workings, on basalt over the melt. The machines still run: trip hammers over the lanes, conveyor belts across them and round the rooms, bellows that puff where a rail is missing. Broad round floors more than corridors. Plans: see scripts/hole_plans.gd and scripts/forge_steps.gd.",
+	"theme": "forge",
+	"open_edges": 1.0,
+	"open_min": 0.12,
+	"moves": {"straight": 1.2, "turn": 1.0, "feature": 0.8, "fork": 1.0},
+	"turns": {"curve": 1.4, "corner": 0.6, "diagonal": 0.5},
+	"features": {"bump": 0.4, "hill": 0.6, "hazard": 1.0},
+	"room_decor": {"pillar": 0.6, "mound": 0.4},
+	"combat": {"focus": 1.1, "sealed": 0.5},
+	"roster": {"slime": [1.0, 0.2], "shield_wall": [0.5, 1.4], "caster": [0.4, 1.4], "troll_bowler": [0.2, 1.4]},
+	"plans": [
+		{"name": "First Hammer", "at": [0.0, 0.4], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": 1, "kinds": ["hammer"]}], ["lead", {"n": [0, 1], "turn": 0.0}]], "cup": ["chamber", {"w": 3, "d": 3, "decor": ["anvils"], "cup": "far"}]},
+		{"name": "Ore Line", "at": [0.0, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": [2, 3], "kinds": ["cross"], "gap": 0}]], "cup": ["chamber", {"w": 3, "d": 3, "decor": ["anvils"], "cup": "side"}]},
+		{"name": "Haul Chain", "at": [0.0, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": 1, "kinds": ["with", "against"]}], "bend", ["machines", {"n": 1, "kinds": ["cross"]}]], "cup": ["chamber", {"w": 3, "d": [2, 3], "cup": "far", "open": 0.3}]},
+		{"name": "Bellows Walk", "at": [0.0, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": [2, 3], "kinds": ["bellows"]}], "bend", ["lead", {"n": 1, "turn": 0.0}]], "cup": ["chamber", {"w": 3, "d": 2, "cup": "far", "open": 0.3}]},
+		{"name": "Carousel", "at": [0.1, 1.0], "weight": 2.0, "steps": [["lead", {"n": 1, "turn": 0.0}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "decor": ["carousel"], "cup": "centre"}]},
+		{"name": "Drop Forge", "at": [0.2, 1.0], "start": 1, "steps": [["lead", {"n": 1, "turn": 0.0}], ["cascade", {"n": 1}], ["lead", {"n": [0, 1], "turn": 0.0}], ["machines", {"n": 1, "kinds": ["hammer"]}]], "cup": ["chamber", {"w": 3, "d": [2, 3], "cup": "far", "open": 0.4}]},
+		{"name": "Tread Mill", "at": [0.2, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": [4, 5], "d": [4, 5], "solid": [2, 2], "decor": ["carousel"]}]], "cup": "lane"},
+		{"name": "Hopper Hill", "at": [0.2, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["climb", {"n": [1, 2], "style": ["stairs", "switchback"]}], ["machines", {"n": 1, "kinds": ["cross", "bellows"]}]], "cup": "lane"},
+		{"name": "Slag Run", "at": [0.3, 1.0], "start": 2, "steps": [["lead", {"n": 1, "turn": 0.0}], ["slide", {"n": [1, 2]}], ["machines", {"n": 1, "kinds": ["hammer"]}]], "cup": ["chamber", {"w": 3, "d": 3, "decor": ["anvils"], "cup": "far"}]},
+		{"name": "Split Shift", "at": [0.3, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], "fork", ["machines", {"n": 1, "kinds": ["hammer", "cross"]}]], "cup": "lane", "par": [3, 5]},
+		{"name": "Rolling Mill", "at": [0.0, 0.8], "steps": [["lead", {"n": [1, 2], "turn": 0.5}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover", "zig"], "decor": ["line", "anvils"], "cup": "far"}]},
+		{"name": "Long Shift", "at": [0.4, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": [2, 3], "kinds": ["hammer"]}], "bend", ["machines", {"n": 1, "kinds": ["cross", "bellows"]}]], "cup": ["chamber", {"w": 3, "d": 2, "cup": "far"}], "par": [3, 5]},
+		{"name": "Cog Wheel", "at": [0.0, 0.7], "weight": 2.0, "steps": [["lead", {"n": [0, 1], "turn": 0.0}], ["piece", {"names": ["Cog Wheel"]}]], "cup": "lane"},
+		{"name": "Crucible", "at": [0.35, 1.0], "weight": 2.0, "start": 1, "steps": [["lead", {"n": [0, 2], "turn": 0.6}]], "cup": ["piece", {"names": ["Crucible"]}]},
+		{"name": "Smithy", "at": [0.35, 1.0], "weight": 2.0, "guards": [2, 4], "steps": [["lead", {"n": [1, 2], "turn": 0.5}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover"], "decor": ["anvils"], "cup": "far"}]},
+		{"name": "Night Shift", "at": [0.6, 1.0], "weight": 2.0, "guards": [3, 5], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": 1, "kinds": ["hammer", "cross"]}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "decor": ["line"], "cup": "far", "open": 0.3}]}
+	]
+}

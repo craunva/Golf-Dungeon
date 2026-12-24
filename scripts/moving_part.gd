@@ -5,6 +5,11 @@ extends AnimatableBody3D
 ##   gate:          an iron portcullis across the lane that rises and drops.
 ##   sliding_wall:  a stone block that slides side to side.
 ##   piston:        a stone ram that shoots out of its housing and draws back.
+##   hammer:        a dwarves' trip hammer (the Club Forge, chapter 5): a great
+##                  iron head that drops across the lane, lies there for `down`
+##                  of the cycle, is hauled up slowly and hangs. A ball under
+##                  it as it lands is batted out at `kick` m/s, the way it was
+##                  going (a resting ball: out by the nearer face).
 ## Each one runs on a cycle of `period` seconds, offset by `phase` (0..1 of a
 ## cycle), so several can be timed against each other. Motion is a function of
 ## time since the hole started, the same for every part, so later multiplayer
@@ -19,13 +24,19 @@ extends AnimatableBody3D
 ## before each move the part looks for a ball in the way and wakes it, so
 ## the engine pushes it like any other body.
 
-const TYPES := ["gate", "sliding_wall", "piston"]
+signal struck   ## a hammer's head has landed
+
+const TYPES := ["gate", "sliding_wall", "piston", "hammer"]
 ## Defaults (params): sizes in metres, period in seconds.
 const DEFAULTS := {
 	"gate": {"width": 1.6, "lift": 0.35, "period": 4.0, "phase": 0.0},
 	"sliding_wall": {"size": [0.6, 0.15, 0.2], "travel": 1.0, "period": 3.0, "phase": 0.0},
 	"piston": {"size": [0.4, 0.15, 0.3], "travel": 0.6, "period": 3.0, "phase": 0.0},
+	"hammer": {"size": [1.0, 0.3, 0.4], "lift": 0.5, "down": 0.45, "period": 3.0, "phase": 0.0, "kick": BallPhysics.HAMMER_KICK},
 }
+## A hammer's haul up and its fall, as shares of the cycle.
+const HAUL := 0.25
+const FALL := 0.05
 const GATE_HEIGHT := 0.45
 const GATE_THICK := 0.05
 const OPEN_TIME := 2.5
@@ -42,6 +53,8 @@ static var clock_origin := 0
 var time_override := NAN
 ## Held gates: how open (0..1) and since when it was released (NAN: shut).
 var _released_at := NAN
+var _under: Array[GolfBall] = []   # hammer: balls batted out, not yet clear of the head
+var _was_up := false
 var _shape: Shape3D
 var _shape_xf := Transform3D.IDENTITY   # the collision shape's transform in body space
 
@@ -90,6 +103,12 @@ func offset_at(t: float) -> Vector3:
 			elif u < 0.8:
 				out = 1.0 - (u - 0.4) / 0.4
 			return Vector3(0, 0, -float(params.get("travel", 0.6)) * out)
+		"hammer":
+			var down := clampf(float(params.get("down", 0.45)), 0.05, 0.65)
+			var up := smoothstep(down, down + HAUL, u)
+			if u > 1.0 - FALL:
+				up = 1.0 - pow((u - 1.0 + FALL) / FALL, 2.0)
+			return Vector3(0, float(params.get("lift", 0.5)) * up, 0)
 	return Vector3.ZERO
 
 
@@ -115,8 +134,11 @@ static func restart_clock() -> void:
 	clock_origin = Engine.get_physics_frames()
 
 
+## Seconds of play since time 0. The step stays the same length when the
+## physics run faster (HoleBot) or slower (the desktop's slow motion), so
+## time_scale belongs in it: without it the parts jumped as either began.
 static func now() -> float:
-	return float(Engine.get_physics_frames() - clock_origin) / Engine.physics_ticks_per_second
+	return float(Engine.get_physics_frames() - clock_origin) * Engine.time_scale / Engine.physics_ticks_per_second
 
 
 func time() -> float:
@@ -130,9 +152,71 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	var next := home.translated_local(offset_at(time()))
 	# Parts on the bench model have no collision (stripped): nothing to wake.
-	if collision_layer != 0:
+	if kind == "hammer":
+		_strike(next)
+	elif collision_layer != 0:
 		_wake_balls(next)
 	transform = next
+
+
+## A hammer coming down: a ball under the head is batted out before the iron
+## reaches it (squeezed between head and floor the engine shot it anywhere).
+func _strike(next: Transform3D) -> void:
+	var high := home.basis.y.dot(next.origin - home.origin)
+	var falling := high < home.basis.y.dot(transform.origin - home.origin) - 1e-6
+	if collision_layer != 0:
+		if falling and high < HoleBuilder.BALL_RADIUS * 2.0 + 0.06:
+			for b in _balls_at(home, 0.0):
+				if b in _under:
+					continue
+				var frame := (get_parent_node_3d().global_transform if get_parent_node_3d() else Transform3D.IDENTITY) * home
+				var out := frame.basis.z.normalized()
+				var going := b.linear_velocity.dot(out)
+				if absf(going) < 0.1:
+					going = (b.global_position - frame.origin).dot(out)
+				add_collision_exception_with(b)
+				_under.append(b)
+				b.knock(out * (1.0 if going >= 0.0 else -1.0) * maxf(float(params.get("kick", BallPhysics.HAMMER_KICK)), absf(b.linear_velocity.dot(out))))
+		if not _under.is_empty():
+			var still := _balls_at(home, 0.005)
+			for b: GolfBall in _under.duplicate():
+				if not is_instance_valid(b) or b not in still:
+					if is_instance_valid(b):
+						remove_collision_exception_with(b)
+					_under.erase(b)
+	var up := high > 0.02
+	if _was_up and not up:
+		struck.emit()
+		_ring()
+	_was_up = up
+
+
+## The blow: a heavy knock, softer than a shot's own sounds, and sparks.
+func _ring() -> void:
+	if collision_layer == 0 or not is_visible_in_tree():
+		return   # the bench model's hammers are silent
+	CombatSound.play(get_parent(), global_position, "hammer", -9.0)
+	var sparks := get_node_or_null("Sparks") as GPUParticles3D
+	if sparks:
+		sparks.global_transform = (get_parent_node_3d().global_transform if get_parent_node_3d() else Transform3D.IDENTITY) * home
+		sparks.restart()
+
+
+## Balls in the box the part fills when it stands at `xf` (parent space).
+func _balls_at(xf: Transform3D, margin: float) -> Array[GolfBall]:
+	var out: Array[GolfBall] = []
+	if _shape == null or not is_inside_tree():
+		return out
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _shape
+	var parent := get_parent_node_3d()
+	q.transform = (parent.global_transform * xf if parent else xf) * _shape_xf
+	q.collision_mask = 2   # the ball
+	q.margin = margin
+	for hit in get_world_3d().direct_space_state.intersect_shape(q, 4):
+		if hit.get("collider") is GolfBall:
+			out.append(hit.collider)
+	return out
 
 
 ## Wake any resting ball the part is about to move into.
@@ -142,22 +226,22 @@ func _wake_balls(next: Transform3D) -> void:
 	# Only when it actually moves this step.
 	if next.origin.is_equal_approx(transform.origin):
 		return
-	var space := get_world_3d().direct_space_state
-	var q := PhysicsShapeQueryParameters3D.new()
-	q.shape = _shape
-	var parent := get_parent_node_3d()
-	q.transform = (parent.global_transform * next if parent else next) * _shape_xf
-	q.collision_mask = 2   # the ball
-	q.margin = 0.01
-	for hit in space.intersect_shape(q, 4):
-		var b: Object = hit.get("collider")
-		if b is GolfBall:
-			(b as GolfBall).wake()
+	for b in _balls_at(next, 0.01):
+		b.wake()
 
 
 # --- Looks (cozy crypt) -----------------------------------------------------------
 
 func _build(theme: HoleTheme) -> void:
+	if kind == "hammer":
+		var hs: Array = params.get("size", [1.0, 0.3, 0.4])
+		var head := Vector3(float(hs[0]), float(hs[1]), float(hs[2]))
+		_collision(head, Vector3(0, head.y / 2, 0))
+		add_child(ForgeProps.hammer_head(head, float(params.get("lift", 0.5)), theme))
+		var sparks := ForgeProps.sparks(head)
+		sparks.top_level = true   # they fly from the anvil, not with the head
+		add_child(sparks)
+		return
 	if theme.tile_kit:
 		_build_kit(theme)
 		return

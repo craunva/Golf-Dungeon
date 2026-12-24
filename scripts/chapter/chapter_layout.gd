@@ -106,6 +106,9 @@ var forest_owned := {}
 ## Wreck Reef (chapter 2, ChapterDef.scenery "reef"): every hole on its own
 ## floating rock, a ReefPlan entry each, planned as the hole is placed.
 var reef := false
+## The Club Forge's Old Workings (chapter 5, scenery "forge"): `reef` too, its
+## rocks built as basalt standing in a molten lake (ForgeBuilder, ForgeFar).
+var forge := false
 ## The handcrafted holes' course backdrop (Course id, ChapterDef.course): when
 ## the arranged block is placed, a "course" scenery entry puts the course at
 ## the block's origin (its space is the arrangement's space).
@@ -637,7 +640,7 @@ func _plan_scenery(i: int) -> void:
 		return
 	if reef and not arranged.has(i):
 		# Its rock and wreck. No later hole or walk goes where the wreck hangs.
-		var e := ReefPlan.plan(self, i, hash([sources.get(i, ""), i, "reef"]))
+		var e := ReefPlan.plan(self, i, hash([sources.get(i, ""), i, "reef"]), "forge" if forge else "reef")
 		scenery.append(e)
 		for c in e.wreck_cells:
 			near_extra[c] = true
@@ -933,6 +936,7 @@ func copy() -> ChapterLayout:
 	c.village_from = village_from
 	c.forest_owned = forest_owned.duplicate()
 	c.reef = reef
+	c.forge = forge
 	c.block_theme = block_theme
 	c.block_from = block_from
 	return c
@@ -954,7 +958,7 @@ func to_dict() -> Dictionary:
 			cd.ys = c.ys
 		cs.append(cd)
 	return {"theme": theme, "village_from": village_from, "placements": ps, "connectors": cs, "scenery": MoundPlan.to_plain(scenery),
-			"forest": forest, "forest_level": forest_level, "reef": reef, "block_theme": block_theme, "block_from": block_from}
+			"forest": forest, "forest_level": forest_level, "reef": reef, "forge": forge, "block_theme": block_theme, "block_from": block_from}
 
 
 ## Rebuild from to_dict(), keeping holes this copy already had.
@@ -963,6 +967,7 @@ func merge_dict(d: Dictionary) -> void:
 	forest = bool(d.get("forest", false))
 	forest_level = int(d.get("forest_level", 0))
 	reef = bool(d.get("reef", false))
+	forge = bool(d.get("forge", false))
 	block_theme = String(d.get("block_theme", ""))
 	village_from = int(d.get("village_from", -1))
 	block_from = int(d.get("block_from", -1))

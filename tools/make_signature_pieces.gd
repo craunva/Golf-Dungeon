@@ -13,6 +13,7 @@ extends SceneTree
 ##   Ascent         Spiral Stair, Sky Bridge
 ##   Drowned Hall   The Swell, Scallop Shell (cup)
 ##   Longest Night  Toboggan Chute, Yule Star (cup)
+##   Club Forge     Cog Wheel, Crucible (cup)
 
 const LN := preload("res://tools/make_longest_night.gd")
 const STEP := TileCatalog.STEP
@@ -24,7 +25,7 @@ const HALF := 0.97
 func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(HolePlans.PIECE_DIR))
 	var bad := 0
-	for made in [twin_mounds(), barrow_crown(), spiral_stair(), sky_bridge(), the_swell(), scallop_shell(), toboggan_chute(), yule_star()]:
+	for made in [twin_mounds(), barrow_crown(), spiral_stair(), sky_bridge(), the_swell(), scallop_shell(), toboggan_chute(), yule_star(), cog_wheel(), crucible()]:
 		var sp: SetPiece = made
 		var err := sp.save("%s/%s.json" % [HolePlans.PIECE_DIR, SetPiece._slug(sp.name)])
 		var why := _plays(sp)
@@ -275,4 +276,43 @@ static func yule_star() -> SetPiece:
 	LN._heights(ed, func(p: Vector2) -> float: return 0.16 * _dome(p, mid, 1.9))
 	_rails(ed, edge)
 	LN._cup(ed, Vector2(0, -8.1), 0.0)
+	return _done(ed)
+
+
+# --- The Club Forge -------------------------------------------------------------------
+
+## A great cog lying flat, its blunt teeth all round the floor and its axle
+## standing in the middle. Four belts run round the axle: one way round
+## carries the ball on, the other holds it back.
+static func cog_wheel() -> SetPiece:
+	var ed := _new("Cog Wheel")
+	_lane(ed, Vector2i(0, 0), 0)
+	_lane(ed, Vector2i(0, -5), 0)
+	var mid := Vector2(0, -5.0)
+	var pts := []
+	for i in 32:   # eight teeth, two points each on the tips and in the gaps
+		var a := TAU * (i + 0.5) / 32.0
+		pts.append(mid + Vector2.from_angle(a) * (3.95 if i % 4 < 2 else 3.05))
+	var edge := _floor(ed, LN._union([LN._blob(pts), _neck(Vector2(0, -0.4), Vector2(0, -2.6)), _neck(Vector2(0, -9.6), Vector2(0, -7.4))]))
+	_rails(ed, edge)
+	LN._obj(ed, "pillar", mid, 0.0, {"radius": 0.7, "height": 0.8}, 0.0)
+	for k in 4:
+		LN._obj(ed, "belt", mid + Vector2.from_angle(TAU * k / 4.0) * 1.75, -90.0 * k, {"size": [0.9, 2.1], "speed": 0.7}, 0.0)
+	return _done(ed)
+
+
+## The crucible: a round pot sunk in the floor, a lip all round it and the cup
+## at the bottom, with the pouring spout to one side. Over the lip gently and
+## the pot does the rest; too hard, and the ball climbs out again.
+static func crucible() -> SetPiece:
+	var ed := _new("Crucible")
+	_lane(ed, Vector2i(0, 0), 1)
+	var mid := Vector2(0, -4.9)
+	var spout := LN._blob([Vector2(1.6, -7.0), Vector2(2.9, -6.6), Vector2(4.3, -7.3), Vector2(4.5, -8.3), Vector2(3.4, -8.7), Vector2(1.9, -8.2)])
+	var edge := _floor(ed, LN._union([LN._circle(mid, 3.4), spout, _neck(Vector2(0, -0.4), Vector2(0, -3.0))]))
+	LN._heights(ed, func(p: Vector2) -> float:
+		return STEP - 0.26 * LN._smooth(clampf((2.5 - p.distance_to(mid)) / 1.6, 0.0, 1.0)))
+	_rails(ed, edge)
+	LN._cup(ed, mid, STEP - 0.26)
+	LN._obj(ed, "anvil", Vector2(3.5, -7.8), 200.0, {}, STEP)
 	return _done(ed)

@@ -529,7 +529,9 @@ func _putt(game: Node) -> void:
 	var goal := _goal(game, at)
 	var key := str(goal.pos)
 	_tries[key] = int(_tries.get(key, 0)) + 1
-	var square: bool = cp.rules is PrankFight   # no planner there: straight at it
+	# No planner there: straight at it. (On the Forge-Master's floor of belts
+	# it would think for minutes.)
+	var square: bool = cp.rules is PrankFight or cp.rules is ForgeFight
 	var planner: HolePlanner = null
 	if not square:
 		planner = await _planner(game, goal)

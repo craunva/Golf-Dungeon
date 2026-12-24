@@ -48,7 +48,7 @@ extends Node3D
 ## bonus chapter, 2026-12-20: the sea floor under Aegir's hall: sand and sea
 ## grass washed blue-green, kelp instead of trees, sea stacks rising into the
 ## murk instead of far land and mountains, no stream, no sky river of fog).
-@export_enum("valley", "seabed", "fleet") var style := "valley"
+@export_enum("valley", "seabed", "fleet", "forge") var style := "valley"
 ## Designing aids (spots, terrace labels, the stand-in barrow).
 @export var show_spots := true
 @export var show_arrival := true
@@ -284,7 +284,9 @@ static func pads_from(holes: Array) -> Array:
 						lo = minf(lo, MoundPlan.lowest_in_cell(lay, c + Vector2i(dx, dz)))
 			if is_finite(lo) and absf(lo - y) > 0.001:
 				low[c] = lo
-		out.append({"cells": cells, "y": y, "low": low, "cuts": HoleBuilder._cut_spots(h, lay)})
+		var pad := {"cells": cells, "y": y, "low": low, "cuts": HoleBuilder._cut_spots(h, lay)}
+		pad.merge(ForgeCourse.rim_of(h, lay))
+		out.append(pad)
 	return out
 
 
@@ -296,6 +298,8 @@ static func pads_from(holes: Array) -> Array:
 static func build(plan: Dictionary, opts := {}) -> Dictionary:
 	if String(plan.get("style", "valley")) == "fleet":
 		return FleetCourse.build(plan, opts)   # no land: ships, a pier and the harbour in the sky (chapter 2)
+	if String(plan.get("style", "valley")) == "forge":
+		return ForgeCourse.build(plan, opts)   # no land: stone floors over a molten lake (chapter 5)
 	var b := _Builder.new(int(plan.get("seed", 7)))
 	b.setup(plan, opts)
 	b.run()
@@ -325,6 +329,8 @@ static func make_nodes(built: Dictionary, label_range := 60.0, collide := true) 
 		far.material_override = FleetCourse.haze_material()
 		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(far)
+	if built.has("lake"):
+		root.add_child(MoltenLake.make(built.lake.area, float(built.lake.y)))   # the forge's
 	var floors := StaticBody3D.new()
 	floors.name = "CourseFloor"
 	floors.collision_layer = ChapterStage.WALK_LAYER

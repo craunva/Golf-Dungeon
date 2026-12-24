@@ -1,0 +1,84 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/scenery/course.gd" id="1_a6qlw"]
+[ext_resource type="Script" path="res://scripts/scenery/course_shape.gd" id="2_j6ptf"]
+
+[node name="ForgeHall" type="Node3D" unique_id=1185517526]
+script = ExtResource("1_a6qlw")
+area = Rect2(-48, -72, 84, 142)
+seed_value = 41
+style = "forge"
+
+[node name="Shapes" type="Node3D" parent="." unique_id=730568805]
+
+[node name="Terrace10" type="Marker3D" parent="Shapes" unique_id=1477960540]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 9, 54)
+script = ExtResource("2_j6ptf")
+size = Vector2(10, 14)
+hole = 10
+note = "one hammer"
+dressing = "arrival"
+
+[node name="Terrace11" type="Marker3D" parent="Shapes" unique_id=2110143448]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 8.5, 43)
+script = ExtResource("2_j6ptf")
+size = Vector2(6, 16)
+hole = 11
+note = "three belts"
+
+[node name="Terrace12" type="Marker3D" parent="Shapes" unique_id=2109019089]
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 4, 8, 30)
+script = ExtResource("2_j6ptf")
+size = Vector2(10, 18)
+hole = 12
+note = "bellows along the open side"
+
+[node name="Terrace13" type="Marker3D" parent="Shapes" unique_id=40106521]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 7, 18)
+script = ExtResource("2_j6ptf")
+size = Vector2(14, 14)
+hole = 13
+note = "round the horseshoe, or over the gap"
+
+[node name="Terrace14" type="Marker3D" parent="Shapes" unique_id=394375038]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 5.5, 18)
+script = ExtResource("2_j6ptf")
+size = Vector2(10, 22)
+hole = 14
+note = "downhill to a hammer"
+
+[node name="Terrace15" type="Marker3D" parent="Shapes" unique_id=2083792608]
+transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -24, 5, 2)
+script = ExtResource("2_j6ptf")
+size = Vector2(10, 14)
+hole = 15
+note = "two hammers or a belt"
+
+[node name="Terrace16" type="Marker3D" parent="Shapes" unique_id=746644217]
+transform = Transform3D(1.1924881e-08, 0, -1, 0, 1, 0, 1, 0, 1.1924881e-08, -1, 4.5, 0)
+script = ExtResource("2_j6ptf")
+size = Vector2(14, 16)
+hole = 16
+note = "the smiths"
+
+[node name="Terrace17" type="Marker3D" parent="Shapes" unique_id=855239349]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 4, -12)
+script = ExtResource("2_j6ptf")
+size = Vector2(6, 26)
+hole = 17
+note = "four hammers in cadence"
+
+[node name="Terrace18" type="Marker3D" parent="Shapes" unique_id=367218046]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16, 3.5, -48)
+script = ExtResource("2_j6ptf")
+size = Vector2(22, 30)
+hole = 18
+note = "the Forge-Master"
+dressing = "master"
+
+[node name="Arrival" type="Marker3D" parent="Shapes" unique_id=137499456]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9, 64)
+script = ExtResource("2_j6ptf")
+kind = 5
+size = Vector2(6, 4)
+note = "In by the south door"

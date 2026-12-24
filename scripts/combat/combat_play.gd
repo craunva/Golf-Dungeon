@@ -60,6 +60,8 @@ var seals: Array = []
 var boss_board: MoundKing
 ## The Wind-Eagle's boards on his hole (HoleBuilder), or null.
 var eagle_board: WindEagle
+## The Forge-Master's boards on his hole (HoleBuilder), or null.
+var forge_board: ForgeMaster
 ## Boss holes: the gates that open when he falls (MovingPart, held), and the
 ## beacons lit when the final cup is sunk.
 var boss_gates: Array = []
@@ -585,6 +587,39 @@ func _sync_eagle(b: EagleFight, prev: CombatRules) -> void:
 	eagle_board.show_state(pose, b.stage == BossFight.STAGES and not b.defeated, WindEagle.FEATHERS - b.hits_landed, b.defeated)
 
 
+## The Forge-Master's boards follow the fight: his hammer raised while an
+## attack is marked, down on the anvil as it fires; a plate off his mask with
+## each hit; up on his block in phase 3; his own face at the end.
+func _sync_forge(b: ForgeFight, prev: CombatRules) -> void:
+	if not is_instance_valid(forge_board):
+		return
+	var marked := func(r: CombatRules) -> bool:
+		return r != null and r.marks.any(func(m): return int(m.get("enemy", 0)) == BossFight.BOSS_ID)
+	var pose := ForgeMaster.REST
+	if not b.defeated:
+		if b.phase == CombatRules.PHASE_PLAYER and marked.call(b):
+			pose = ForgeMaster.RAISED
+		elif b.phase == CombatRules.PHASE_ENEMY and (marked.call(prev) or forge_board.pose == ForgeMaster.STRUCK):
+			pose = ForgeMaster.STRUCK
+	var at := forge_board.global_position + Vector3(0, 2.4, 0.9)
+	if pose == ForgeMaster.STRUCK and forge_board.pose != ForgeMaster.STRUCK and prev != null:
+		for m in prev.marks:
+			if int(m.get("enemy", 0)) == BossFight.BOSS_ID:
+				CombatSound.play(game, at, ForgeFight.attack_cue(m), -1.0)
+	var was := prev as ForgeFight
+	var left := ForgeMaster.PLATES - b.hits_landed
+	if not b.defeated and left < forge_board.plates:
+		CombatSound.play(game, at, "crumble", -4.0)
+	elif was != null and not b.defeated and not was.defeated and was.belt_turn() != b.belt_turn():
+		var eye := b.eye_pos()
+		CombatSound.play(game, Vector3(eye.x, at.y - 2.0, eye.z), "clack", -6.0)   # the levers are thrown
+	if b.defeated and not forge_board.freed:
+		CombatSound.play_flat(game, "lift", -6.0)
+	if not b.defeated and forge_board.freed:
+		forge_board.reset()   # the fight started over
+	forge_board.show_state(pose, b.stage == BossFight.STAGES and not b.defeated, left, b.defeated)
+
+
 ## Boss holes: which of the hole's cups is this phase's (-1: none).
 func _boss_cup_index() -> int:
 	var b := rules as BossFight
@@ -611,6 +646,10 @@ func _sync_boss(prev: CombatRules = null) -> void:
 	if ef:
 		ef.apply_wind(game.ball.wind)   # the Wind-Eagle turns the lanes each round
 		_sync_eagle(ef, prev)
+	var ff := b as ForgeFight
+	if ff:
+		ff.apply_belts(game.ball.wind)   # the Forge-Master throws the levers each round
+		_sync_forge(ff, prev)
 	var current := _boss_cup_index()
 	for i in boss_flags.size():
 		if is_instance_valid(boss_flags[i]):
@@ -1890,7 +1929,7 @@ func boss_line() -> String:
 	for i in BossFight.STAGES:
 		pips += "◇" if i < b.hits_landed else "◆"
 	if b.defeated:
-		return ("The Wind-Eagle is free  " if b is EagleFight else "The Mound-King has fallen  ") + pips
+		return ("The Wind-Eagle is free  " if b is EagleFight else ("The Forge-Master is free  " if b is ForgeFight else "The Mound-King has fallen  ")) + pips
 	return "%s  %s  phase %d of %d" % [b.boss_title(), pips, b.stage, BossFight.STAGES]
 
 

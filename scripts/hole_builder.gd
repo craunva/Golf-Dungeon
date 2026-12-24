@@ -423,6 +423,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var prank := {"pile": null, "lids": {}}
 	var boss: MoundKing = null
 	var eagle: WindEagle = null
+	var forge: ForgeMaster = null
 	var wind := WindField.from_hole(data)   # the hole's wind lanes (`wind` objects), or null
 	var held: Array = []      # gates shut until the boss falls (MovingPart.is_held)
 	var beacons: Array = []   # Beacon
@@ -498,7 +499,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				# A freely drawn curved wall (CurveWall): one smooth trimesh
 				# on the rails' body, following the floor.
 				CurveWall.build(walls, o, layout, sculpt_layers, theme)
-			"gate", "sliding_wall", "piston":
+			"gate", "sliding_wall", "piston", "hammer":
 				# Moving parts: their own animated bodies (MovingPart).
 				var mxf := Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
 				var part := MovingPart.create(o.type, params, mxf, theme)
@@ -519,6 +520,21 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 					band.transform = hxf.translated_local(Vector3(0, 0, -hs.z / 2 + 0.015))
 					band.material_override = theme.material("gold")
 					walls.add_child(band)
+				elif o.type == "hammer":
+					# The frame it hangs in: two posts beside the lane (solid) and
+					# a beam over it, high above any ball.
+					var feet: Array[float] = []
+					for q in ForgeProps.post_places(part.params):
+						var foot := mxf * Vector3(q.x, 0, q.y)
+						var under := layout.floor_at(Vector2(foot.x, foot.z))
+						feet.append(BASE_THICKNESS if is_nan(under) else base_y - under)
+						var post := CollisionShape3D.new()
+						var post_box := BoxShape3D.new()
+						post_box.size = Vector3(ForgeProps.POST.x, 1.0, ForgeProps.POST.z)
+						post.shape = post_box
+						post.transform = mxf.translated_local(Vector3(q.x, 0.5 - feet[-1], q.y))
+						walls.add_child(post)
+					walls.add_child(ForgeProps.gantry(part.params, mxf, feet, theme))
 				elif o.type == "gate" and not part.is_held():   # a held gate stands in the course's doorway
 					# Stone posts at each side of the portcullis.
 					var gw := float(part.params.get("width", 1.6))
@@ -557,6 +573,11 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 					eagle.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
 					eagle.set_meta("no_merge", true)
 					root.add_child(eagle)
+				elif String(bp.get("kind", "")) == ForgeFight.KIND:
+					forge = ForgeMaster.make()
+					forge.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
+					forge.set_meta("no_merge", true)
+					root.add_child(forge)
 				else:
 					var king := MoundKing.make()
 					king.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
@@ -636,13 +657,18 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				for lane in wind.lanes:
 					if int(lane.index) == oi:
 						root.add_child(WindLane.make(lane, wind, layout, theme))
+			WindField.BELT:
+				# A conveyor belt: looks only, GolfBall carries the ball (WindField).
+				for b in wind.belts:
+					if int(b.index) == oi:
+						root.add_child(BeltLane.make(b, wind, layout, theme, data.objects.filter(CurveWall.is_edge).map(CurveWall.outline)))
 			"mead_horn", "brazier", "heal_spot":
 				# Recovery items and heal spots: no collision, the ball rolls through.
 				var pk := Pickup.make(oi, o.type)
 				pk.position = Vector3(xz.x, base_y, xz.y)
 				root.add_child(pk)
 				pickups[oi] = pk
-			"plank", "barrel", "crate", "urn", "coffin", "candles", "skull", "bones", "skeleton", "crypt_niche", "bridge":
+			"plank", "barrel", "crate", "anvil", "urn", "coffin", "candles", "skull", "bones", "skeleton", "crypt_niche", "bridge":
 				_add_prop(o.type, walls, root, Vector3(xz.x, base_y, xz.y), o.r, params, theme, floor_phys)
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
@@ -708,7 +734,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"snow": snow, "wind": wind, "eagle": eagle, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
+	return {"snow": snow, "wind": wind, "eagle": eagle, "forge": forge, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque
@@ -2667,6 +2693,18 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 			for y in [0.2, 0.8]:
 				mesh_at.call(walls, cyl.call(rad * 0.96, 0.02), Transform3D(Basis.IDENTITY, pos + Vector3.UP * h * y), "iron")
 			mesh_at.call(walls, cyl.call(rad * 0.8, 0.005), Transform3D(Basis.IDENTITY, pos + Vector3.UP * (h + 0.002)), "wood_dark")
+		"anvil":
+			# The Club Forge's bumper: an anvil on its block, its horn to local +X.
+			var asz: Array = params.get("size", [0.42, 0.45, 0.36])
+			var asize := Vector3(float(asz[0]), float(asz[1]), float(asz[2]))
+			var acs := CollisionShape3D.new()
+			var abs_ := BoxShape3D.new()
+			abs_.size = asize
+			acs.shape = abs_
+			acs.transform = Transform3D(turn, pos + Vector3.UP * asize.y / 2)
+			walls.add_child(acs)
+			TileKit.use(theme)
+			walls.add_child(TileKit.scaled("forge_anvil", asize / Vector3(0.62, 0.767, 0.56), Transform3D(turn, pos)))
 		"crate":
 			var sz: Array = params.get("size", [0.3, 0.3, 0.3])
 			var size := Vector3(float(sz[0]), float(sz[1]), float(sz[2]))

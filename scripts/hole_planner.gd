@@ -387,6 +387,11 @@ func clear(p: Vector2, margin := MARGIN, allow_cup := false) -> bool:
 	return allow_cup or not _near_hole(p, CUP_KEEP_OUT)
 
 
+## Is p on a conveyor belt, or within `grow` of one? (Nothing stands on one.)
+func on_belt(p: Vector2, grow := 0.0) -> bool:
+	return _wind != null and _wind.belts.any(func(b): return WindField.inside(b, p, grow))
+
+
 ## How much room the ball's centre line has at p: the largest margin that
 ## clear() would accept there (negative inside a rail or object, -INF off the hole).
 ## An edge with no rail counts as OPEN_MARGIN - MARGIN nearer than it is.
@@ -854,10 +859,15 @@ func _wind_roll(a: Vector2, dir: Vector2, v0: float, cup_at := Vector2.INF, chec
 	var to_cup := cup_at != Vector2.INF
 	var best := INF
 	for i in 1200:
+		var belt := _wind.belt_at(p)
+		if not belt.is_empty():
+			# Carried by a conveyor belt (the same sums as GolfBall).
+			var on := WindField.carried(Vector3(vel.x, 0, vel.y), Vector3((belt.dir as Vector2).x, 0, (belt.dir as Vector2).y), belt.speed, WIND_DT)
+			vel = Vector2(on.x, on.z)
 		var push := _wind.accel2(p)
 		vel += push * WIND_DT
 		var speed := vel.length()
-		if speed > 0.0:
+		if speed > 0.0 and belt.is_empty():
 			var decel := BallPhysics.felt_decel(speed)
 			if push.length() <= BallPhysics.SLOW_DECEL:
 				decel = GolfBall.slow_decel(decel, speed)
@@ -885,6 +895,8 @@ func _wind_roll(a: Vector2, dir: Vector2, v0: float, cup_at := Vector2.INF, chec
 				if not clear_fast(p, m, near_cup):
 					return {"ok": false, "p": p, "speed": speed}
 				var fh := floor_fast(p)
+				if not belt.is_empty() and not is_nan(fh):
+					h0 = fh   # a belt may carry it up or down a ramp
 				if is_nan(fh) or absf(fh - h0) > 0.002:
 					return {"ok": false, "p": p, "speed": speed}
 				# A jump needs its own speed, which the wind sums know nothing of.
@@ -1003,6 +1015,8 @@ static func _object_height(o: Dictionary) -> float:
 			return float(params.get("radius", 0.18))
 		"sliding_wall", "piston":
 			return float((params.get("size", [0.6, 0.15, 0.2]) as Array)[1])
+		"hammer":
+			return 1.0
 		"gate":
 			return MovingPart.GATE_HEIGHT + float(params.get("lift", 0.35))
 		"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker":
@@ -1071,8 +1085,8 @@ func _collect_obstacles() -> void:
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.18)) * 1.15})
 			"barrel", "urn":
 				obstacles.append({"kind": "circle", "c": c, "r": float(params.get("radius", 0.15 if o.type == "barrel" else 0.1))})
-			"crate", "coffin":
-				var bs: Array = params.get("size", [0.3, 0.3, 0.3] if o.type == "crate" else [0.6, 0.14, 0.26])
+			"crate", "coffin", "anvil":
+				var bs: Array = params.get("size", {"crate": [0.3, 0.3, 0.3], "anvil": [0.42, 0.45, 0.36]}.get(o.type, [0.6, 0.14, 0.26]))
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(bs[0]), float(bs[2])) / 2, "rot": rot})
 			"crypt_niche":
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(CryptProps.NICHE_SIZE.x, CryptProps.NICHE_SIZE.z) / 2, "rot": rot})
@@ -1104,6 +1118,11 @@ func _collect_obstacles() -> void:
 					half = Vector2(half.x + 0.04, half.y + travel / 2 + hz / 2)
 					shift = Vector2(0, (hz - travel) / 2)
 				obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(shift, o.r), "half": half, "rot": rot})
+			"hammer":
+				# Up more than half the time: timed like a gate, only the
+				# frame's posts are in the way.
+				for q in ForgeProps.post_places(params):
+					obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(q, o.r), "half": Vector2(ForgeProps.POST.x, ForgeProps.POST.z) / 2, "rot": rot})
 			"gate":
 				# A gate is open half the time: the plan goes through it (and
 				# only its side posts block), timing is up to the player.

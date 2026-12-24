@@ -93,6 +93,8 @@ static func build(p: Dictionary) -> Dictionary:
 	var b: MoundBuilder = ForestBuilder.new(int(p.seed)) if p.kind == "forest" else MoundBuilder.new(int(p.seed))
 	if p.kind == "reef":
 		b = ReefBuilder.new(int(p.seed))   # chapter 2's floating rocks and wrecks
+		if String(p.get("style", "")) == "forge":
+			b = ForgeBuilder.new(int(p.seed))   # chapter 5's basalt blocks in the molten lake
 	b.plan = p
 	if p.get("sea", false):
 		b.wash = SEA_WASH

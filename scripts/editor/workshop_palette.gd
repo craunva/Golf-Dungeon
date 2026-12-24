@@ -587,7 +587,7 @@ func _gen_step(d: int) -> void:
 ## to the catalog later shows up at the end unless it is listed in HIDDEN_TILES.
 const PALETTE_ORDER := ["plaza", "fine", "deck", "tee", "room_cup", "corner", "curve", "ramp", "ledge"]
 const HIDDEN_TILES := ["straight", "t_junction", "cross", "dead_end", "cup"]
-const PALETTE_LABELS := {"plaza": "Floor", "fine": "Small floor", "deck": "Bridge", "room_cup": "Cup", "tee_spot": "Tee", "corner": "Corner bank", "room_mound": "Floor with mound", "wind": "Wind lane"}
+const PALETTE_LABELS := {"hammer": "Trip hammer", "belt": "Conveyor", "plaza": "Floor", "fine": "Small floor", "deck": "Bridge", "room_cup": "Cup", "tee_spot": "Tee", "corner": "Corner bank", "room_mound": "Floor with mound", "wind": "Wind lane"}
 
 
 static func palette_tiles() -> Array:
@@ -607,8 +607,8 @@ const TILE_GROUPS := {
 	"Hazards": ["gap", "half_gap", "pit", "side_pit", "crumble"],
 }
 const OBJECT_GROUPS := {
-	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "cup", "tee_spot", "pipe", "plank", "barrel", "crate", "urn", "coffin"],
-	"Moving": ["gate", "sliding_wall", "piston", "wind"],
+	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "cup", "tee_spot", "pipe", "plank", "barrel", "crate", "anvil", "urn", "coffin"],
+	"Moving": ["gate", "sliding_wall", "piston", "hammer", "belt", "wind"],
 	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "snowman", "nutcracker", "door_slammer", "present_lad", "present"],
 	"Items": ["heal_spot", "mead_horn", "brazier", "lantern"],
 	"Decor": ["torch", "candles", "skull", "bones", "skeleton", "crypt_niche", "bridge"],
@@ -616,6 +616,7 @@ const OBJECT_GROUPS := {
 const ICON_BUTTON := Vector2(98, 80)
 ## Settings buttons shown per part kind (others: all).
 const PART_BUTTONS := {"pipe": ["Slower", "Faster", "Narrower", "Wider"], "patroller": ["Shorter", "Longer"],
+		"belt": ["Slower", "Faster", "Shorter", "Longer", "Narrower", "Wider"],
 		"wind": ["Slower", "Faster", "Shorter", "Longer", "Narrower", "Wider"]}
 
 

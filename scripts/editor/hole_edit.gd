@@ -58,6 +58,12 @@ const OBJECTS := {
 	"gate": {"width": 1.6, "lift": 0.35, "period": 4.0, "phase": 0.0},
 	"sliding_wall": {"size": [0.6, 0.15, 0.2], "travel": 1.0, "period": 3.0, "phase": 0.0},
 	"piston": {"size": [0.4, 0.15, 0.3], "travel": 0.6, "period": 3.0, "phase": 0.0},
+	# The Club Forge (chapter 5): a trip hammer over the lane (`span` is the
+	# clear width between its frame's posts) and a conveyor belt running the
+	# way it is turned (towards -Z at r = 0) at `speed` m/s (WindField).
+	"hammer": {"size": [1.0, 0.3, 0.4], "lift": 0.5, "down": 0.45, "period": 3.0, "phase": 0.0},
+	"belt": {"size": [1.0, 2.0], "speed": BallPhysics.BELT_SPEED},
+	"anvil": {"size": [0.42, 0.45, 0.36]},   # a bumper, like a crate
 	# Cardboard cutout enemies (combat): fixed, facing the way they are turned.
 	"slime": {},
 	"caster": {},
@@ -88,6 +94,8 @@ const OBJECTS := {
 	# way it is turned (towards -Z at r = 0) over `size` [across, along]
 	# metres and pushes the ball `strength` m/s^2. A carved horn stands at its
 	# upwind end (`horn` false leaves it out; `horn_x` moves it across).
+	# `pulse` [period, share, phase] makes it puff, `bellows` true stands a
+	# pair of forge bellows there (chapter 5).
 	"wind": {"size": [1.5, 2.0], "strength": BallPhysics.WIND_ACCEL},
 }
 ## Where a cup object may go (design doc suggestions, not yet confirmed by

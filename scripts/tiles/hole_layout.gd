@@ -202,9 +202,7 @@ func objects_of(type: String) -> Array[Vector3]:
 			var off: Array = params.get("offset", [0, 0])
 			var local := Vector2(float(off[0]), float(off[1])) if off.size() >= 2 else Vector2.ZERO
 			var xz := Vector2(o.x, o.z) * TileCatalog.CELL + TileCatalog.rotate_point(local, o.r)
-			var y := floor_at(xz)
-			if params.has("base"):
-				y = float(params.base)
+			var y := float(params.base) if params.has("base") else floor_at(xz)
 			out.append(Vector3(xz.x, o.y * TileCatalog.STEP if is_nan(y) else y, xz.y))
 	return out
 

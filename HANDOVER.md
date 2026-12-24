@@ -2,14 +2,14 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). **Keep it short**: a few bullets per system, the current state only, no dated change logs, no measurements past the one number you need. Detail, history and the reasons behind numbers live in `HANDOVER_HISTORY.md` (two frozen snapshots: 2026-12-11 and 2026-12-23, about 470 KB): Grep it for a system or constant name, don't read it whole. `README.md` is the player-facing guide, `CAPTURE.md` the capture kit's keys.
 
-Last updated: 2026-12-24 (bug hunt over whole runs and co-op, see Runs and chapters, Multiplayer and `play_through` under Tools; Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
+Last updated: 2026-12-24 (chapter 5, the Club Forge, built whole, see its section; bug hunt over whole runs and co-op, see Runs and chapters, Multiplayer and `play_through` under Tools; Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
 
 ## State of the game
 
 A playable prototype for desktop and PC VR (Casey tests on Quest 3 over Virtual Desktop), plus a standalone Quest APK that runs on his Quest 3 (`tools/export_quest.ps1`); Quest 2 standalone is the last target. You can:
 - start in the mead hall (the main menu): Continue, campaign map, practice green (its cup opens Free play: the flat hole list, generator and workshop), guest stone (lobby), options, cosmetics;
 - play chapters of 18 holes (9 random, then 9 handcrafted, as one walkable space with scenery), 9-hole runs, single holes, practice runs (`--back9`, `--hole18`);
-- chapter 1 "The Barrow" (barrow chain, back nine round the barrow valley course, the Mound-King boss), chapter 2 "The Ascent" (preview: Wreck Reef random nine, fleet back nine, Wind-Eagle boss), bonus "The Drowned Hall" (sea) and bonus "The Longest Night" (Christmas, snow, Pile of Prank Presents boss);
+- chapter 1 "The Barrow" (barrow chain, back nine round the barrow valley course, the Mound-King boss), chapter 2 "The Ascent" (preview: Wreck Reef random nine, fleet back nine, Wind-Eagle boss), chapter 5 "The Club Forge" (preview, built before 3 and 4: cavern random nine, great hall back nine, the Forge-Master), bonus "The Drowned Hall" (sea) and bonus "The Longest Night" (Christmas, snow, Pile of Prank Presents boss);
 - combat built into holes, co-op over LAN or online (EOS; PC to Quest cross-play works), VR and desktop together;
 - build holes in the workshop (VR tabletop and full desktop mouse and keyboard) and arrange a chapter in the chapter map;
 - putt replay, capture kit for trailer footage, ball and ghost cosmetics.
@@ -152,6 +152,15 @@ Each section says where the code lives and what you need to know before changing
 - Chapter 2, the Wind-Eagle (`EagleFight`, `WindEagle` boards, hole 18 by `tools/make_eagles_field.gd`): turns four wind lanes each round (across, round, out as a storm, calm when freed); gust, gale, wingbeat; great horns still their lanes from the next round. Hole 18's arrangement offset is set by hand: put it back after a `fit_course` refit.
 - Only the current phase's flag shows. Boss sounds are recorded (`audio/sfx/boss_*`, `combat_*`).
 
+### The Club Forge (chapter 5, built 2026-12-24, nothing in it played by Casey yet)
+- Machines, all hole objects and all in the workshop's palette: `hammer` (`MovingPart`: drops across the lane on a beat; a ball under it is batted on at `HAMMER_KICK`, never squeezed), `belt` (`WindField.belts`, drawn by `BeltLane`: carries a ball towards its own speed until it is off the end; no enemies on one, `HolePlanner.on_belt`), `wind` with `bellows` and `pulse` [period, share, phase] (puffs), `anvil` (a block to bank off). The player and moving floor never mix: belts carry the ball only.
+- The planner aims off for belts and treats hammers and puffs like gates; `HoleBot` waits for hammers but not for puffs, so it falls on the bellows holes more than a person would.
+- Random nine: profile `old_workings`, 16 hole plans; its own steps are in `scripts/forge_steps.gd` (`"machines"`, and chamber decor `carousel`, `line`, `press`, `anvils`), signature pieces Cog Wheel and Crucible. Scenery "forge": the reef's rock shell built as basalt (`ForgeBuilder`) in a molten lake (`ForgeFar`, `MoltenLake`).
+- Back nine: holes by `tools/make_club_forge.gd` (10-17) and `make_forge_masters_floor.gd` (18), then the hall and the arrangement by `make_forge_hall.gd` (`ForgeCourse`, style "forge"): run it after either. All three overwrite hand edits.
+- Boss (`ForgeFight`, `ForgeMaster`): four belts in a ring turn about each round and run faster each phase; hammer blows left, right, middle; then bellows with shelter behind the anvils; then molten pours, middle and rim. Freed, the belts stand still and the grate to the last lane opens.
+- Enemies wear forge pictures (`enemy_looks`: slag, strikers, stoker, slag roller). Props by `tools/blender/forge_props.py`, sounds by `tools/make_forge_sfx.py` (made in code), music borrowed from chapter 1.
+- `test_forge` covers it; `forge_boss_shots` draws the fight. JSON key `number` gives a chapter its campaign number when it is not its place in the list.
+
 ### Wind lanes (`scripts/wind_field.gd`, `scripts/wind_lane.gd`)
 - `wind` object: a steady push (`strength`, default `WIND_ACCEL` 1.0) toward local -Z inside its box, on the felt and in the air; a resting ball is never moved; above `SLOW_DECEL` the slow-stop brake is skipped. Shown only by gust ribbons and a horn or weather vane (the floor stays plain felt, Casey 2026-12-22). `set_wind` turns a lane in play.
 - Keep cross lanes 1 to 1.5 m deep per 2 m of width; never on ramps (the planner refuses).
@@ -280,6 +289,7 @@ Almost everything built since 2026-11-28 waits on Casey's playtest or a headset 
 - Chapter 1: the boss ends at the jetty cup (Casey's question about a walk to a boat is unanswered). Hole 18's banked back corners still have floor behind them. A golfer down when the others land a hit stays down into the next phase.
 - Longest Night: everything past step 1 is first GUESSes; open rims have no marking; raised holes stand on plain snow skirts; VR swings at 12 m/s beat the Door-Slammer; the Door-Slammer's hold rule is Claude's addition (tell Casey if it changes); step 7 (polish, sound, music) not started.
 - Chapter 2: wind strengths untested by a person; the reef-to-fleet change is a cut; open rails on the decks drop the ball into the deck, not over the side; hole 15 the bot can't play; the feel pass of the Wind-Eagle in a headset is all that's left of its build.
+- Club Forge: hammer beats, belt speeds, puffs and the boss's timing are all GUESSes, untested in a headset; the cavern to hall change is a cut; no tune of its own; the random half reaches 135 draws on Quest settings (hall 36-98, about 250k primitives). A few holes give the bot no way to judge par (12, 17).
 - Drowned Hall: the figurehead reads as a log; gold under the sea wash looks olive.
 - VR: hard swings over about 1.65 m/s launch the ball slower than the head (the club can visibly pass through). The VR name can't be typed in the headset.
 - Multiplayer: no Steam; online tried on one PC and PC-to-Quest; the shooter is trusted; bandwidth unmeasured.

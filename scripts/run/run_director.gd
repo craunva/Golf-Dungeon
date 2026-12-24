@@ -120,6 +120,11 @@ static func layout_for(chapter_def: ChapterDef, length: int) -> ChapterLayout:
 		# Chapter 2: every hole on its own floating rock (ReefPlan).
 		c.mound_groups = []
 		c.reef = true
+	elif chapter_def.scenery == "forge":
+		# Chapter 5: every hole on a block of basalt in the molten lake.
+		c.mound_groups = []
+		c.reef = true
+		c.forge = true
 	return c
 
 

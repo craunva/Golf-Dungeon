@@ -74,6 +74,7 @@ func play(hole: HoleData, max_strokes: int) -> Dictionary:
 		if shot.is_empty():
 			result.reason = "no shot from %s" % at.snapped(Vector3.ONE * 0.01)
 			break
+		await _wait_for_hammers(at, shot)
 		var falls_before: int = state.falls
 		ball.putt(shot.dir, shot.speed)
 		result.strokes += 1
@@ -96,3 +97,48 @@ func play(hole: HoleData, max_strokes: int) -> Dictionary:
 	result.ok = state.holed and result.strokes <= max_strokes
 	vp.queue_free()
 	return result
+
+
+## Longest the bot stands over a putt for the hammers (s of play).
+const PATIENCE := 9.0
+
+## Trip hammers are there to be timed (the planner aims under them, as
+## through a gate): hold the putt until every hammer on its line will be up
+## as the ball goes by, reckoned on flat felt.
+func _wait_for_hammers(at: Vector3, shot: Dictionary) -> void:
+	var dir := Vector2(shot.dir.x, shot.dir.z).normalized()
+	var far := BallPhysics.roll_distance(float(shot.speed))
+	var passes: Array = []   # [hammer, time it is reached, time it is left]
+	for m in _world.find_children("*", "MovingPart", true, false):
+		var part := m as MovingPart
+		if part.kind != "hammer":
+			continue
+		var to := Vector2(part.home.origin.x - at.x, part.home.origin.z - at.z)
+		var s := to.dot(dir)
+		var half := float((part.params.size as Array)[0]) / 2.0
+		if s < -0.3 or s - 0.35 > far or absf(to.dot(Vector2(-dir.y, dir.x))) > half + 0.15:
+			continue
+		passes.append([part, _time_to(float(shot.speed), s - 0.35), _time_to(float(shot.speed), s + 0.35)])
+	if passes.is_empty():
+		return
+	for i in int(PATIENCE * TICKS):
+		var t := MovingPart.now()
+		if passes.all(func(p: Array) -> bool:
+			for k in 6:
+				if (p[0] as MovingPart).offset_at(t + lerpf(p[1], p[2], k / 5.0)).y < 0.1:
+					return false
+			return true):
+			return
+		await get_tree().physics_frame
+
+
+## When a ball putted at `speed` on flat felt has rolled `d` metres (when it
+## stops, if it never does).
+static func _time_to(speed: float, d: float) -> float:
+	var t := 0.0
+	var v := speed
+	while d > 0.0 and v > 0.05:
+		d -= v * 0.02
+		v -= BallPhysics.felt_decel(v) * 0.02
+		t += 0.02
+	return t

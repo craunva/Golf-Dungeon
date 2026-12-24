@@ -41,7 +41,9 @@ const AROUND := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1
 		Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]
 
 
-static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
+## `style` "forge": the same shell for the Club Forge's rocks (ForgeBuilder),
+## without wrecks.
+static func plan(layout: ChapterLayout, k: int, seed_value: int, style := "reef") -> Dictionary:
 	var h: HoleData = layout.hole(k)
 	var cells: Array = layout.placements[k].cells
 	var mine := {}
@@ -106,7 +108,7 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 	var top := h.min_floor_y() - SINK
 	var wreck := {}
 	var wreck_cells: Array = []
-	if rng.randf() < WRECK_CHANCE:
+	if style == "reef" and rng.randf() < WRECK_CHANCE:
 		var line := Vector2(h.cup.x - h.tee.x, h.cup.z - h.tee.z)
 		if line.length() < 0.1:
 			line = Vector2(0, -1)
@@ -134,7 +136,7 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 			wreck_cells = under
 			break
 	return {
-		"kind": "reef", "id": "reef%d" % k, "holes": [k], "index": k, "seed": seed_value,
+		"kind": "reef", "style": style, "drop": MoundPlan._sorted(drop.keys()), "id": "reef%d" % k, "holes": [k], "index": k, "seed": seed_value,
 		"top": top, "mid": mid, "hole_cells": MoundPlan._sorted(cells), "shoulder": MoundPlan._sorted(shoulder.keys()),
 		"fill": MoundPlan.half_covered(h, cells, top),
 		"shoulder2": MoundPlan._sorted(outer.keys()),

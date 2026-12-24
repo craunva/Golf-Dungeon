@@ -528,10 +528,23 @@ var _glimpse: Node3D
 
 ## Wreck Reef (chapter 2): the far rocks all round, drawn about the hole being played.
 var _reef_far: ReefFar
+## The Club Forge (chapter 5): its cavern and molten lake, the same way.
+var _forge_far: ForgeFar
 
 func _sync_reef_far() -> void:
 	var h := layout.hole(active)
 	if not layout.reef or h == null:
+		return
+	if layout.forge:
+		if layout.theme_of(active) != layout.theme:
+			if _forge_far:
+				_forge_far.visible = false   # in the great hall
+			return
+		if _forge_far == null:
+			_forge_far = ForgeFar.make(hash([layout.sources.get(0, ""), "far"]))
+			add_child(_forge_far)
+		_forge_far.visible = true
+		_forge_far.show_round(h.tee, layout)
 		return
 	if layout.theme_of(active) != layout.theme:
 		if _reef_far:
@@ -610,7 +623,7 @@ func _build_hole(k: int) -> void:
 ## and guards stand there, as when the fight begins (CombatPlay._sync_boss
 ## takes over from then on). The rest cost some forty draws from afar.
 func _hush_boss(h: HoleData, b: Dictionary) -> void:
-	if h.clear != "boss" or (b.boss == null and b.eagle == null):
+	if h.clear != "boss" or (b.boss == null and b.eagle == null and b.get("forge") == null):
 		return
 	for i in (b.flags as Array).size():
 		(b.flags[i] as Node3D).visible = i == 0

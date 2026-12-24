@@ -1,0 +1,35 @@
+{
+	"id": "chapter_5",
+	"title": "The Club Forge",
+	"number": 5,
+	"theme": "forge",
+	"difficulty": [3, 5],
+	"progress": [0.5, 0.85],
+	"generator": "old_workings",
+	"scenery": "forge",
+	"preview": true,
+	"course": "forge_hall",
+	"course_theme": "forge_hall",
+	"holes": [
+		"res://holes/forge/c5_10_first_blow.json",
+		"res://holes/forge/c5_11_ore_line.json",
+		"res://holes/forge/c5_12_bellows_row.json",
+		"res://holes/forge/c5_13_horseshoe.json",
+		"res://holes/forge/c5_14_slag_run.json",
+		"res://holes/forge/c5_15_two_fires.json",
+		"res://holes/forge/c5_16_smithy_floor.json",
+		"res://holes/forge/c5_17_long_beat.json",
+		"res://holes/forge/c5_18_forge_masters_floor.json"
+	],
+	"arrangement": [
+		{"offset": [0, 18, 30], "rot": 0},
+		{"offset": [8, 17, 25], "rot": 0},
+		{"offset": [6, 16, 14], "rot": 1},
+		{"offset": [-7, 14, 12], "rot": 0},
+		{"offset": [-18, 11, 14], "rot": 0},
+		{"offset": [-15, 10, 1], "rot": 3},
+		{"offset": [-4, 9, 0], "rot": 3},
+		{"offset": [8, 8, 0], "rot": 0},
+		{"offset": [8, 7, -17], "rot": 0}
+	]
+}

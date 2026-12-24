@@ -53,6 +53,13 @@ extends Resource
 ##               the wind blows, params.size [across, along] metres,
 ##               params.strength the push in m/s^2, params.horn / horn_x the
 ##               carved horn at its upwind end. No format change.
+##               The Club Forge (2026-12-24) adds "hammer", a trip hammer over
+##               the lane (MovingPart: size, lift, down, period, phase, kick,
+##               span), "belt", a conveyor belt running the way of its r
+##               (WindField.belts: size [across, along], speed), "anvil", a
+##               block to go round, and for "wind" params.pulse [period, share,
+##               phase] and params.bellows. A boss of params.kind "forge" is
+##               the Forge-Master's (ForgeFight).
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
 ## `sculpt_rails`; 4 = adds `clear`; 5 = adds the "sealed" clear mode; 6 = adds
 ## the "boss" clear mode; 7 = adds `snow`. Older files load unchanged.
@@ -175,15 +182,16 @@ func refresh() -> void:
 			tee = cell_center(tile.x, tile.y, tile.z)
 		elif f == "cup":
 			cup = cell_center(tile.x, tile.y, tile.z)
+	var lay := HoleLayout.new(self)
 	for o in objects:
 		if o.get("type", "") == "cup":
-			var placed := HoleLayout.new(self).cup_objects()
+			var placed := lay.cup_objects()
 			if not placed.is_empty():
 				cup = placed[0]
 			break
 	for o in objects:
 		if o.get("type", "") == "tee_spot":
-			var placed := HoleLayout.new(self).tee_objects()
+			var placed := lay.tee_objects()
 			if not placed.is_empty():
 				tee = placed[0]
 			break

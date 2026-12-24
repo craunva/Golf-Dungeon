@@ -187,6 +187,18 @@ func wake() -> void:
 	_stuck_time = 0.0
 
 
+## Knocked on its way at `velocity` by something that struck it (a trip
+## hammer), resting or rolling.
+func knock(velocity: Vector3) -> void:
+	wake()
+	if puppet or freeze:
+		return
+	linear_velocity = velocity
+	angular_velocity = Vector3.UP.cross(velocity) / RADIUS
+	_sound_velocity = velocity
+	_last_velocity = velocity
+
+
 func place(pos: Vector3) -> void:
 	freeze = true
 	linear_velocity = Vector3.ZERO
@@ -345,13 +357,20 @@ func _physics_process(delta: float) -> void:
 				along -= downhill * slope_accel * (1.0 - BallPhysics.RAMP_CLIMB_GRAVITY) * delta
 				v = along + n * v.dot(n)
 		var speed := along.length()
+		var belt := wind.belt_at(Vector2(global_position.x, global_position.z), global_position.y) if wind and _cup_mode == CupMode.NONE else {}
 		if snow:
 			_snow_fresh = 0.0
 			var at := Vector2(global_position.x, global_position.z)
 			if speed > 0.0:
 				_snow_fresh = snow.fresh_ahead(at, Vector2(along.x, along.z).normalized())
 			snow.pack(at)
-		if speed > 0.0:
+		if not belt.is_empty():
+			# A conveyor belt: carried along at its pace, up a ramp too.
+			var run := Vector3((belt.dir as Vector2).x, 0, (belt.dir as Vector2).y)
+			var carried := WindField.carried(along, (run - n * run.dot(n)).normalized(), belt.speed, delta)
+			linear_velocity = v - along + carried
+			angular_velocity = n.cross(carried) / RADIUS
+		elif speed > 0.0:
 			var decel := roll_resistance + BallPhysics.felt_decel(speed) - BallPhysics.ROLL_DECEL
 			if _snow_fresh > 0.0:
 				# Fresh snow: the felt's drag, SNOW_DRAG times over.

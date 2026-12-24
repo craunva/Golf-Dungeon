@@ -27,6 +27,10 @@ const HORN_HEIGHT := 0.5
 const VANE_HEIGHT := 1.7
 const VANE_PENNANT := 2.5
 const VANE_DROOP := 75.0
+## A puffing lane's bellows stand this far back (m), and how strong its gusts
+## show at the height of a puff (the shader's own `alpha`).
+const BELLOWS_BACK := 1.05
+const GUST_ALPHA := 0.42
 const GUST_COLOR := Color(0.9, 0.96, 0.97)
 const PENNANT_COLOR := Color("#B32A2A")
 
@@ -38,6 +42,8 @@ var _gusts: MeshInstance3D
 var _vane: Node3D
 ## Are the gust ribbons made for a wind across the lane (see _apply)?
 var _gusts_across := false
+## A puffing lane's bellows (ForgeProps.bellows), or null.
+var _bellows: Node3D
 
 
 static func make(l: Dictionary, wind: WindField, layout: HoleLayout, theme: HoleTheme) -> WindLane:
@@ -49,7 +55,10 @@ static func make(l: Dictionary, wind: WindField, layout: HoleLayout, theme: Hole
 	node.transform = Transform3D(Basis(Vector3.UP, float(l.rot)), Vector3(c.x, float(l.y), c.y))
 	node._gusts = _make_gusts(l)
 	node.add_child(node._gusts)
-	if l.has("vane"):
+	if l.has("bellows"):
+		node._bellows = _stand_bellows(l, layout, theme)
+		node.add_child(node._bellows)
+	elif l.has("vane"):
 		var post := _make_vane(l, layout, theme)
 		node._vane = post.get_node("Pennant")
 		node.add_child(post)
@@ -62,6 +71,24 @@ static func make(l: Dictionary, wind: WindField, layout: HoleLayout, theme: Hole
 func _process(_delta: float) -> void:
 	if field and field.rev != _shown_rev:
 		_apply()
+	if lane.has("pulse"):
+		var t := MovingPart.now()
+		var k := WindField.puff(lane, t)
+		if _gusts:
+			_gusts.visible = k > 0.02 and float(lane.accel) > 0.01
+			(_gusts.material_override as ShaderMaterial).set_shader_parameter("alpha", GUST_ALPHA * k)
+		if _bellows:
+			ForgeProps.set_bellows(_bellows, ForgeProps.fill_at(lane.pulse, t))
+
+
+## The bellows stand beyond the upwind end, their nozzle to the lane.
+static func _stand_bellows(l: Dictionary, layout: HoleLayout, theme: HoleTheme) -> Node3D:
+	var root := ForgeProps.bellows(theme)
+	var half: Vector2 = l.half
+	var at := Vector2(float(l.get("horn_x", 0.0)), half.y + BELLOWS_BACK)
+	var ground := layout.floor_at(WindField.from_lane(l, at))
+	root.position = Vector3(at.x, -HoleBuilder.BASE_THICKNESS + 0.12 if is_nan(ground) else ground - float(l.y), at.y)
+	return root
 
 
 ## Point the gusts the way the wind blows now, at its strength.

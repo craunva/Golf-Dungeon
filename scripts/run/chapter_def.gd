@@ -66,11 +66,15 @@ var course_theme := ""
 ## What stands round the random holes: "" = the barrow chain (MoundPlan),
 ## "forest" = every hole out of doors in a snowy forest (ForestPlan; The
 ## Longest Night, 2026-12-20), "reef" = every hole on its own floating rock
-## with wrecks (ReefPlan; chapter 2, 2026-12-21), "open" = nothing: holes
+## with wrecks (ReefPlan; chapter 2, 2026-12-21), "forge" = every hole on a
+## block of basalt in a molten lake (ForgeFar; chapter 5), "open" = nothing: holes
 ## under the theme's sky with walkways between them.
 var scenery := ""
 ## Playable before the chapter before it is cleared (a chapter being built).
 var preview := false
+## The chapter's number in the campaign when it is not its place in the list
+## (JSON key "number"; chapter 5 was built before 3 and 4), 0 = its place.
+var campaign_number := 0
 ## The random holes' generator profile, ready to use (HoleGenerator.profile_from).
 var generator: Dictionary = HoleGenerator.profile_from(null)
 ## A practice run (`practice`): the chapter's own number of its first hole
@@ -99,6 +103,7 @@ static func from_dict(d: Dictionary, file := "") -> ChapterDef:
 	c.course_theme = String(d.get("course_theme", ""))
 	c.scenery = String(d.get("scenery", ""))
 	c.preview = bool(d.get("preview", false))
+	c.campaign_number = maxi(0, int(d.get("number", 0)))
 	for p in d.get("holes", []):
 		if c.holes.size() < POLISHED_HOLES:
 			c.holes.append(String(p) if p is String else "")
@@ -291,7 +296,7 @@ func practice(kind: String) -> ChapterDef:
 func practice_label(number: int, kind: String) -> String:
 	var first := random_holes + 1
 	var last := random_holes + holes.size()
-	var who := ("Bonus: " + title) if bonus else "Chapter %d" % number
+	var who := ("Bonus: " + title) if bonus else "Chapter %d" % (campaign_number if campaign_number > 0 else number)
 	if kind == "back9":
 		return "%s back nine (holes %d-%d)" % [who, first, last]
 	return "%s hole %d alone" % [who, last] + (": the Mound-King" if id == "chapter_1" else "")
@@ -353,7 +358,7 @@ static func owning(hole_path: String) -> Dictionary:
 func label(number: int) -> String:
 	if bonus:
 		return "Bonus: %s" % title
-	return "Chapter %d: %s" % [number, title]
+	return "Chapter %d: %s" % [campaign_number if campaign_number > 0 else number, title]
 
 
 func placeholder_count() -> int:

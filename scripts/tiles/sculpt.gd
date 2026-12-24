@@ -141,10 +141,24 @@ func _compute_clips() -> void:
 		var box := Rect2(poly[0], Vector2.ZERO)
 		for q in poly:
 			box = box.expand(q)
+		# Only squares the edge's line runs through (or touches) need cutting;
+		# any other is wholly in or out, as its middle is. (Cutting them all
+		# held a chapter's start up for seconds.)
+		var near := {}
+		for i in poly.size():
+			var a := poly[i]
+			var b := poly[(i + 1) % poly.size()]
+			for z in range(floori((minf(a.y, b.y) - 0.001) / Q), floori((maxf(a.y, b.y) + 0.001) / Q) + 1):
+				for x in range(floori((minf(a.x, b.x) - 0.001) / Q), floori((maxf(a.x, b.x) + 0.001) / Q) + 1):
+					near[Vector2i(x, z)] = true
 		for z in range(floori(box.position.y / Q) - 1, ceili(box.end.y / Q) + 1):
 			for x in range(floori(box.position.x / Q) - 1, ceili(box.end.x / Q) + 1):
 				var c := Vector2i(x, z)
 				if not has(c) or parts.get(c, null) is bool:
+					continue
+				if not near.has(c):
+					if Geometry2D.is_point_in_polygon((Vector2(c) + Vector2(0.5, 0.5)) * Q, poly):
+						parts[c] = true
 					continue
 				var sh := base_polygon(c)
 				var area0 := _area(sh)

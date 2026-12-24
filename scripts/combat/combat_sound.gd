@@ -29,11 +29,15 @@ extends RefCounted
 ##   screech:  a hit lands and he reels
 ##   veer:     the wind turns: a soft swish
 ##   horn:     a great horn falls silent: a low note sinking away
+## The Forge-Master (chapter 5's boss):
+##   anvil:    his blow lands: iron on the great anvil, ringing away
+##   pour:     molten metal is poured: a low roar and a hiss
+##   hammer:   a trip hammer lands: a dull thump of iron (the forge's holes)
 ## Each is loaded once and shared.
 
 const BOSS := ["sweep", "gale", "slam", "crumble", "lift", "grind", "catch"]
 const NAMES := ["mark", "hit", "knock", "heal", "turn", "sweep", "gale", "slam", "crumble", "lift", "grind", "catch",
-		"bell", "snowball", "clack", "door", "pop", "gust", "wingbeat", "screech", "veer", "horn"]
+		"bell", "snowball", "clack", "door", "pop", "gust", "wingbeat", "screech", "veer", "horn", "anvil", "pour", "hammer"]
 
 static var _streams := {}
 ## The last cue played, and every cue so far (tests).

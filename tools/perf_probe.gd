@@ -176,6 +176,10 @@ func _run() -> void:
 		ChapterDef.progress_path = "user://perf_progress.cfg"   # never mark Casey's chapter cleared
 		var def: ChapterDef = ChapterDef.all()[0]
 		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--chapter="):   # another chapter by id; give it before --from
+				for c: ChapterDef in ChapterDef.all():
+					if c.id == a.trim_prefix("--chapter="):
+						def = c
 			if a.begins_with("--from="):   # only the handcrafted holes from this one (1-9)
 				def = def.subset(int(a.trim_prefix("--from=")) - 1)
 		await _run_scenario("chapter", def)
@@ -378,6 +382,9 @@ func _run_scenario(key: String, def: ChapterDef) -> void:
 			if Time.get_ticks_msec() - t_fin > 20000:
 				print("  hole %d did not finish by reports: %s" % [i + 1, cp.rules.to_dict()])
 				break
+			for who in cp.referee.rules.players:   # a wipe would end the run
+				if key == "chapter" and who.hearts > 0:
+					who.hearts = maxi(who.hearts, who.max_hearts)
 			if cp.referee.rules.can_shoot(1):
 				n += 1
 				# Chapter holes are holed at once: 18 holes of enemy phases at par can wipe the golfer.

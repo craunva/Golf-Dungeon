@@ -28,6 +28,7 @@ static var _theme_material: Material = null
 ## The theme's own set of pieces ("ship_": tools/blender/ship_kit.py), "" for the stonework.
 static var _set := ""
 static var _swaps := {}
+static var _molten := false
 
 
 ## The material the next pieces are made in: the theme's (HoleBuilder.build
@@ -35,6 +36,7 @@ static var _swaps := {}
 static func use(theme: HoleTheme) -> void:
 	_theme_material = theme.kit_material()
 	_set = theme.kit_set
+	_molten = theme.palette.has("molten")
 
 
 ## The piece laid for `model`: the theme's own set's when it has one.
@@ -328,6 +330,11 @@ static func pit(rect: Rect2, at: Callable) -> MeshInstance3D:
 		var pb: Vector3 = at.call(Vector3(q.x, 0, q.y))
 		var inward: Vector3 = (at.call(Vector3(mid.x, 0, mid.y)) as Vector3) - (pa + pb) / 2
 		_base_run(bag, pa, pb, inward.normalized(), pa.y - 0.5, RAIL_LENGTH)
+	if _molten:
+		# The forge's pits: a dull bed of molten metal instead of stakes.
+		var hot := func(x: float, z: float) -> Vector3: return at.call(Vector3(x, -0.34, z))
+		bag.quad(hot.call(rect.position.x, rect.position.y), hot.call(rect.end.x, rect.position.y), hot.call(rect.end.x, rect.end.y), hot.call(rect.position.x, rect.end.y), up, "ember", 3)
+		return bag.node("PitStakes")
 	# The bed and its stakes.
 	var bed := func(x: float, z: float) -> Vector3: return at.call(Vector3(x, -0.5, z))
 	bag.quad(bed.call(rect.position.x, rect.position.y), bed.call(rect.end.x, rect.position.y), bed.call(rect.end.x, rect.end.y), bed.call(rect.position.x, rect.end.y), up, "earth", 3, 0.7)

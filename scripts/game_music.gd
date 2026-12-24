@@ -29,6 +29,7 @@ const HUB_TRACK := "mead_hall"
 const THEME_TRACKS := {
 	"dungeon": "barrow", "reef": "ascent", "fleet": "ascent",
 	"deep": "drowned_hall", "yule": "yulehaven",
+	"forge": "barrow", "forge_hall": "barrow",   # borrowed until the forge has a tune of its own
 }
 const DEFAULT_TRACK := "barrow"
 ## The boss's own tune by the same themes, from reaching the tee. When the
@@ -38,6 +39,7 @@ const DEFAULT_TRACK := "barrow"
 ## Hall has no boss.)
 const BOSS_TRACKS := {
 	"dungeon": "mound_king", "reef": "wind_eagle", "fleet": "wind_eagle", "yule": "prank_pile",
+	"forge_hall": "mound_king",   # borrowed too
 }
 const AFTER_BOSS := 12.0
 const LAYERS := ["_calm", "_combat", "_phase2", "_phase3"]

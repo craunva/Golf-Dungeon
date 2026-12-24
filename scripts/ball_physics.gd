@@ -237,6 +237,15 @@ const SNOW_TRACK_RADIUS := 0.05
 ## inside a 2 m fairway).
 const WIND_ACCEL := 1.0
 
+## Conveyor belts (the Club Forge, chapter 5): how fast a belt runs unless it
+## says otherwise (m/s), and how hard it draws the ball to its own speed
+## (m/s^2: enough to carry a ball up a ramp, whose pull is about 1.7). GUESSes.
+const BELT_SPEED := 0.8
+const BELT_GRIP := 4.0
+## A trip hammer coming down on a ball bats it out from under the head at
+## this speed (m/s). GUESS.
+const HAMMER_KICK := 2.2
+
 
 # --- Ball material (leave the surface to decide, see above) ---------------
 const BALL_FRICTION := 1.0

@@ -166,6 +166,7 @@ static func _step(w, cur: Dictionary, spec: Variant, cup := false) -> Dictionary
 		"leap": return leap(w, cur, o)
 		"plank": return plank(w, cur, o)
 		"waves": return waves(w, cur, o)
+		"machines": return ForgeSteps.machines(w, cur, o)
 		"chamber": return chamber(w, cur, o)
 		"snail": return snail(w, cur, o)
 		"piece": return piece(w, cur, o, cup)
@@ -554,7 +555,9 @@ static func cup_lane(w, cur: Dictionary) -> Dictionary:
 ##            whole floor), "field" (deep snow with one swept path),
 ##            "drifts" (patches of snow), "whirl" (a whirlpool: a hollow
 ##            whose current carries the ball on), "undertow" (a current that
-##            takes it back). A list inside the list is one of several
+##            takes it back), "carousel", "line", "press", "anvils" (the
+##            Club Forge's: see ForgeSteps). A list inside the list is one of
+##            several
 ##   open     chance each of its outer sides has no rail
 static func chamber(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 	var wide := roll(w, o.get("w", [3, 4]))
@@ -682,6 +685,7 @@ static func chamber(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 				_rail(w, apex, apex + fvf * arm + svf * arm * sgn, level)
 		if decor.has("arc"):
 			_arc_wall(w, cup, fvf, svf, level)
+	ForgeSteps.furnish(w, decor, wide, deep, way_in, goal, o.has("cup"), solid, at, fits_in, level, h)
 	if decor.has("gale"):
 		_gale(w, at, wide, deep, level, h)
 	if decor.has("field"):
@@ -1163,7 +1167,7 @@ static func place_guards(w, h: HoleData, kinds: Array, planner: HolePlanner, rng
 		var base := Vector2(c) * TileCatalog.CELL
 		for t in 4:
 			var p := base + Vector2(rng.randf_range(-0.45, 0.45), rng.randf_range(-0.45, 0.45)) * (1.0 if t < 3 else 0.0)
-			if planner.clearance(p) >= 0.45 and p.distance_to(Vector2(h.cup.x, h.cup.z)) >= 1.5 and p.distance_to(Vector2(h.tee.x, h.tee.z)) >= 3.0:
+			if planner.clearance(p) >= 0.45 and not planner.on_belt(p, 0.3) and p.distance_to(Vector2(h.cup.x, h.cup.z)) >= 1.5 and p.distance_to(Vector2(h.tee.x, h.tee.z)) >= 3.0:
 				spots.append(Vector3(p.x, y, p.y))
 				break
 	spots.sort_custom(func(a, b): return a.distance_to(h.cup) < b.distance_to(h.cup))

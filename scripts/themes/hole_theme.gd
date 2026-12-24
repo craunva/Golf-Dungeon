@@ -46,6 +46,10 @@ static func get_theme(theme_id: String) -> HoleTheme:
 			return _reef()
 		"fleet":
 			return _fleet()
+		"forge":
+			return _forge()
+		"forge_hall":
+			return _forge_hall()
 	# Unknown ids fall back to the dungeon so maps still load.
 	if theme_id != "dungeon":
 		push_warning("Unknown theme '%s', using dungeon" % theme_id)
@@ -275,6 +279,60 @@ static func _fleet() -> HoleTheme:
 	return t
 
 
+## "The Old Workings" (chapter 5 "The Club Forge", 2026-12-24): the dwarves'
+## worked-out caverns over a lake of molten metal. The same stonework in dark
+## basalt, felt a shade smokier than the dungeon's, soot-black iron.
+## `env_cave` makes build_environment fill the cavern with warm dark whatever
+## the hole's enclosure; `molten` puts metal in the pits instead of stakes.
+static func _forge() -> HoleTheme:
+	var t := _dungeon()
+	t.id = "forge"
+	t.enemy_looks = {CombatRules.SLIME: "slag", CombatRules.SHIELD: "strikers", CombatRules.CASTER: "stoker", CombatRules.BOWLER: "slag_roller"}
+	t.palette.merge({
+		"felt": Color("#4F8347"),
+		"stone_light": Color("#6E6C70"),
+		"stone_dark": Color("#343034"),
+		"kit_stone": Color("#6E6C70"),
+		"torch": Color("#F0913A"),
+		"shadow": Color("#150E0D"),
+		"gold": Color("#E2B044"),
+		"accent": Color("#D9A05A"),
+		"wood": Color("#7C5534"),
+		"wood_dark": Color("#48311F"),
+		"iron": Color("#4C484B"),
+		"molten": true,
+		"env_cave": true,
+		"env_fog": Color("#21140F"),
+		"env_ambient": Color("#A0989C"),
+		"env_key": Color("#FFEAD6"),
+		"env_haze": Vector2(16.0, 125.0),
+	}, true)
+	return t
+
+
+## "The Great Forge" (chapter 5's handcrafted half): the hall the dwarves
+## still work in. Paler dressed stone, more light from the hearths, and air
+## one can see a long way through.
+static func _forge_hall() -> HoleTheme:
+	var t := _forge()
+	t.id = "forge_hall"
+	t.palette.merge({
+		"felt": Color("#53894A"),
+		"stone_light": Color("#8C8078"),
+		"stone_dark": Color("#433B38"),
+		"kit_stone": Color("#8C8078"),
+		"env_fog": Color("#2E1E16"),
+		"env_ambient": Color("#AFA29C"),
+		"env_haze": Vector2(30.0, 210.0),
+	}, true)
+	return t
+
+
+## The forge's light (themes with `env_cave`). GUESSes.
+const CAVE_AMBIENT := 0.8
+const CAVE_KEY := 0.85
+
+
 ## Where the dawn sun stands (the fleet theme): low in the east, a little
 ## south. The key light comes from the same side but higher (DAWN_KEY), or
 ## every rail would throw a shadow right across the felt.
@@ -391,6 +449,9 @@ func mood(kind: String) -> Dictionary:
 		# The same out on every deck, and the numbers build_environment sets.
 		return {"ambient_color": palette.env_ambient, "ambient_energy": DAWN_AMBIENT, "background_color": palette.env_sky_horizon,
 				"fog_color": palette.env_fog, "fog_density": 1.0, "moon_energy": DAWN_KEY_ENERGY, "light": palette.torch}
+	if palette.has("env_cave"):
+		return {"ambient_color": palette.env_ambient, "ambient_energy": CAVE_AMBIENT, "background_color": palette.env_fog,
+				"fog_color": palette.env_fog, "fog_density": 1.0, "moon_energy": CAVE_KEY, "light": palette.torch}
 	if palette.has("env_night"):
 		# The longest night: the same all through the forest (it has no
 		# mounds), and the same numbers build_environment sets.
@@ -504,6 +565,21 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		e.fog_depth_end = 700.0
 		e.fog_depth_curve = 0.9
 		e.fog_sky_affect = 0.0
+	elif palette.has("env_cave"):
+		# The forge's caverns: warm dark on every side, closing in with distance.
+		e.background_mode = Environment.BG_COLOR
+		e.background_color = palette.env_fog
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		e.ambient_light_color = palette.env_ambient
+		e.ambient_light_energy = CAVE_AMBIENT
+		e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		e.fog_enabled = true
+		e.fog_mode = Environment.FOG_MODE_DEPTH
+		e.fog_light_color = palette.env_fog
+		e.fog_density = 1.0
+		e.fog_depth_begin = (palette.env_haze as Vector2).x
+		e.fog_depth_end = (palette.env_haze as Vector2).y
+		e.fog_depth_curve = 0.8
 	elif hole.enclosure == "open_sky":
 		# Dusk courtyard: purple to amber sky, same palette.
 		var sky := dusk_sky()
@@ -573,7 +649,9 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 	if palette.has("env_dawn"):
 		moon.basis = Basis.looking_at(-DAWN_KEY.normalized(), Vector3.UP)
 		moon.light_energy = DAWN_KEY_ENERGY
-	if hole.enclosure == "open_sky" and not (palette.has("env_night") or palette.has("env_dawn") or palette.has("env_fog")):
+	if palette.has("env_cave"):
+		moon.light_energy = CAVE_KEY
+	if hole.enclosure == "open_sky" and not (palette.has("env_cave") or palette.has("env_night") or palette.has("env_dawn") or palette.has("env_fog")):
 		dusk_key(moon, 1.0)
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 25.0

@@ -885,6 +885,8 @@ static func from_dict(d: Dictionary) -> CombatRules:
 	if d.has("boss"):
 		if (d.boss as Dictionary).has("prank"):
 			r = PrankFight.new()
+		elif (d.boss as Dictionary).has("forge"):
+			r = ForgeFight.new()
 		else:
 			r = EagleFight.new() if (d.boss as Dictionary).has("eagle") else BossFight.new()
 	r._fill(d)
@@ -1190,7 +1192,10 @@ static func _spot_in_cell(planner: HolePlanner, c: Vector3, rng: RandomNumberGen
 
 
 ## Is the floor at `p` and a foot's width round it level at height `level`?
+## (Not on a conveyor belt: that floor moves.)
 static func level_floor(planner: HolePlanner, p: Vector2, level: float) -> bool:
+	if planner.on_belt(p, 0.2):
+		return false
 	for o in [Vector2.ZERO, Vector2(0.18, 0), Vector2(-0.18, 0), Vector2(0, 0.18), Vector2(0, -0.18)]:
 		if not (absf(planner.floor_y(p + o) - level) <= 0.012):   # NAN (no floor) fails too
 			return false

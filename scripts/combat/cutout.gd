@@ -49,7 +49,8 @@ const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, Comba
 ## its height (the planner goes by the kind); its board is cut to its own
 ## picture. A theme names its looks in `HoleTheme.enemy_looks`.
 const LOOK_BASE := {"oarsmen": CombatRules.SHIELD, "raven": CombatRules.CASTER, "barrel_roller": CombatRules.BOWLER,
-		"great_horn": CombatRules.RUNE_STONE}
+		"great_horn": CombatRules.RUNE_STONE, "strikers": CombatRules.SHIELD, "stoker": CombatRules.CASTER,
+		"slag_roller": CombatRules.BOWLER, "slag": CombatRules.SLIME}
 const SOLID_AFTER_HIT := 0.08
 const TIP_TIME := 0.35
 const CRUMBLE_TIME := 0.35
@@ -907,6 +908,112 @@ static func _shapes(enemy_kind: String) -> Array:
 			{"t": "ellipse", "c": Vector2(98, 108), "r": Vector2(10, 8), "col": Color(0.85, 0.75, 0.6), "body": true},
 			{"t": "rect", "a": Vector2(16, 158), "b": Vector2(104, 165), "col": Color(0.9, 0.72, 0.3)},
 			{"t": "ellipse", "c": Vector2(60, 118), "r": Vector2(7, 7), "col": Color(0.9, 0.72, 0.3)},
+		]
+	if enemy_kind == "slag":
+		# A lump of slag with a temper (the Club Forge's slime): dark crust,
+		# dull metal in its cracks.
+		var crust := Color(0.27, 0.22, 0.22)
+		var metal := Color(0.78, 0.36, 0.14)
+		return [
+			{"t": "ellipse", "c": Vector2(64, 86), "r": Vector2(54, 36), "col": crust, "body": true},
+			{"t": "ellipse", "c": Vector2(60, 60), "r": Vector2(35, 36), "col": crust, "body": true},
+			{"t": "ellipse", "c": Vector2(88, 72), "r": Vector2(22, 24), "col": crust.lightened(0.06), "body": true},
+			{"t": "rect", "a": Vector2(12, 100), "b": Vector2(116, 120), "col": crust.darkened(0.15), "body": true},
+			{"t": "line", "a": Vector2(20, 88), "b": Vector2(36, 98), "w": 3.5, "col": metal},
+			{"t": "line", "a": Vector2(36, 98), "b": Vector2(30, 114), "w": 3.0, "col": metal.darkened(0.15)},
+			{"t": "line", "a": Vector2(36, 98), "b": Vector2(56, 106), "w": 3.0, "col": metal.darkened(0.1)},
+			{"t": "line", "a": Vector2(92, 96), "b": Vector2(108, 86), "w": 3.5, "col": metal},
+			{"t": "line", "a": Vector2(92, 96), "b": Vector2(98, 114), "w": 3.0, "col": metal.darkened(0.15)},
+			{"t": "line", "a": Vector2(62, 27), "b": Vector2(54, 42), "w": 3.0, "col": metal},
+			{"t": "line", "a": Vector2(54, 42), "b": Vector2(66, 50), "w": 2.5, "col": metal.darkened(0.1)},
+			{"t": "ellipse", "c": Vector2(40, 48), "r": Vector2(9, 5), "col": crust.lightened(0.2)},
+			{"t": "ellipse", "c": Vector2(47, 72), "r": Vector2(10, 8), "col": Color(0.98, 0.8, 0.45)},
+			{"t": "ellipse", "c": Vector2(79, 72), "r": Vector2(10, 8), "col": Color(0.98, 0.8, 0.45)},
+			{"t": "ellipse", "c": Vector2(50, 74), "r": Vector2(4, 5), "col": dark},
+			{"t": "ellipse", "c": Vector2(82, 74), "r": Vector2(4, 5), "col": dark},
+			{"t": "line", "a": Vector2(35, 61), "b": Vector2(57, 67), "w": 5.0, "col": crust.darkened(0.35)},
+			{"t": "line", "a": Vector2(91, 61), "b": Vector2(69, 67), "w": 5.0, "col": crust.darkened(0.35)},
+			{"t": "line", "a": Vector2(52, 92), "b": Vector2(76, 92), "w": 5.0, "col": dark},
+		]
+	if enemy_kind == "strikers":
+		# Three dwarf strikers behind riveted plates (the forge's shield
+		# wall): iron caps, soot-dark faces, beards over the edge.
+		var iron := Color(0.42, 0.42, 0.46)
+		var skin := Color(0.6, 0.46, 0.38)
+		var beards := [Color(0.6, 0.32, 0.15), Color(0.32, 0.27, 0.25), Color(0.66, 0.6, 0.52)]
+		var out := []
+		for i in 3:
+			var x := 24.0 + i * 40.0
+			out.append({"t": "ellipse", "c": Vector2(x, 21), "r": Vector2(14, 14), "col": skin, "body": true})
+			out.append({"t": "ellipse", "c": Vector2(x, 12), "r": Vector2(15, 9), "col": iron, "body": true})
+			out.append({"t": "rect", "a": Vector2(x - 15, 12), "b": Vector2(x + 15, 16), "col": iron.darkened(0.3)})
+			for sx: float in [-1.0, 1.0]:
+				out.append({"t": "ellipse", "c": Vector2(x + sx * 6, 21), "r": Vector2(3, 2.4), "col": Color(1.0, 0.86, 0.55)})
+			out.append({"t": "ellipse", "c": Vector2(x, 32), "r": Vector2(15, 9), "col": beards[i], "body": true})
+		for i in 3:
+			var x := 24.0 + i * 40.0
+			var plate := iron.darkened(0.12 + 0.1 * (i % 2))
+			out.append({"t": "rect", "a": Vector2(x - 20, 34 + (i % 2) * 2), "b": Vector2(x + 20, 80), "col": plate, "body": true})
+			out.append({"t": "rect", "a": Vector2(x - 20, 52), "b": Vector2(x + 20, 58), "col": Color(0.5, 0.33, 0.18)})
+			for q: Vector2 in [Vector2(-15, 41), Vector2(15, 41), Vector2(-15, 73), Vector2(15, 73)]:
+				out.append({"t": "ellipse", "c": Vector2(x + q.x, q.y), "r": Vector2(2.4, 2.4), "col": iron.lightened(0.25)})
+			out.append({"t": "line", "a": Vector2(x - 11, 65), "b": Vector2(x + 4, 69), "w": 1.8, "col": plate.darkened(0.25)})
+		return out
+	if enemy_kind == "stoker":
+		# The stoker (the forge's caster): a hooded dwarf in a leather coat, a
+		# brazier of coals on his pole.
+		var coat := Color(0.42, 0.26, 0.17)
+		var iron := Color(0.3, 0.3, 0.33)
+		return [
+			{"t": "rect", "a": Vector2(101, 34), "b": Vector2(109, 172), "col": Color(0.33, 0.23, 0.15), "body": true},
+			{"t": "ellipse", "c": Vector2(105, 16), "r": Vector2(11, 9), "col": Color(0.86, 0.42, 0.16), "body": true},
+			{"t": "ellipse", "c": Vector2(102, 14), "r": Vector2(5, 4), "col": Color(1.0, 0.72, 0.36)},
+			{"t": "trap", "y0": 18.0, "y1": 36.0, "cx": 105.0, "w0": 15.0, "w1": 8.0, "col": iron, "body": true},
+			{"t": "trap", "y0": 74.0, "y1": 172.0, "cx": 58.0, "w0": 26.0, "w1": 44.0, "col": coat, "body": true},
+			{"t": "rect", "a": Vector2(20, 126), "b": Vector2(98, 135), "col": coat.darkened(0.4)},
+			{"t": "rect", "a": Vector2(50, 123), "b": Vector2(66, 138), "col": Color(0.8, 0.62, 0.27)},
+			{"t": "ellipse", "c": Vector2(58, 56), "r": Vector2(30, 32), "col": coat.darkened(0.22), "body": true},
+			{"t": "ellipse", "c": Vector2(58, 58), "r": Vector2(19, 19), "col": Color(0.1, 0.07, 0.07)},
+			{"t": "ellipse", "c": Vector2(51, 56), "r": Vector2(4, 3.4), "col": Color(1.0, 0.72, 0.34)},
+			{"t": "ellipse", "c": Vector2(66, 56), "r": Vector2(4, 3.4), "col": Color(1.0, 0.72, 0.34)},
+			{"t": "trap", "y0": 68.0, "y1": 112.0, "cx": 58.0, "w0": 19.0, "w1": 7.0, "col": Color(0.4, 0.33, 0.3), "body": true},
+			{"t": "line", "a": Vector2(52, 72), "b": Vector2(56, 104), "w": 2.0, "col": Color(0.55, 0.47, 0.42)},
+			{"t": "line", "a": Vector2(65, 72), "b": Vector2(60, 104), "w": 2.0, "col": Color(0.55, 0.47, 0.42)},
+			{"t": "line", "a": Vector2(80, 92), "b": Vector2(98, 108), "w": 14.0, "col": coat.lightened(0.05), "body": true},
+			{"t": "ellipse", "c": Vector2(101, 110), "r": Vector2(11, 9), "col": Color(0.24, 0.18, 0.15), "body": true},
+			{"t": "rect", "a": Vector2(16, 160), "b": Vector2(100, 168), "col": coat.darkened(0.3)},
+		]
+	if enemy_kind == "slag_roller":
+		# The slag roller (the forge's bowler): a soot-grey troll in a smith's
+		# apron, holding up a cooling ball of slag.
+		var skin := Color(0.5, 0.46, 0.44)
+		var hide := Color(0.4, 0.26, 0.17)
+		var metal := Color(0.76, 0.35, 0.14)
+		return [
+			{"t": "rect", "a": Vector2(30, 120), "b": Vector2(52, 160), "col": skin.darkened(0.25), "body": true},
+			{"t": "rect", "a": Vector2(76, 120), "b": Vector2(98, 160), "col": skin.darkened(0.25), "body": true},
+			{"t": "ellipse", "c": Vector2(64, 96), "r": Vector2(48, 42), "col": skin, "body": true},
+			{"t": "trap", "y0": 76.0, "y1": 144.0, "cx": 64.0, "w0": 28.0, "w1": 38.0, "col": hide, "body": true},
+			{"t": "ellipse", "c": Vector2(34, 18), "r": Vector2(6, 10), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(94, 18), "r": Vector2(6, 10), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 40), "r": Vector2(28, 26), "col": skin, "body": true},
+			{"t": "rect", "a": Vector2(38, 28), "b": Vector2(90, 36), "col": hide.darkened(0.3)},
+			{"t": "ellipse", "c": Vector2(53, 34), "r": Vector2(9, 8), "col": Color(0.27, 0.27, 0.3)},
+			{"t": "ellipse", "c": Vector2(75, 34), "r": Vector2(9, 8), "col": Color(0.27, 0.27, 0.3)},
+			{"t": "ellipse", "c": Vector2(53, 34), "r": Vector2(5.5, 5), "col": Color(0.9, 0.66, 0.34)},
+			{"t": "ellipse", "c": Vector2(75, 34), "r": Vector2(5.5, 5), "col": Color(0.9, 0.66, 0.34)},
+			{"t": "ellipse", "c": Vector2(64, 46), "r": Vector2(7, 5), "col": skin.darkened(0.18)},
+			{"t": "rect", "a": Vector2(52, 54), "b": Vector2(76, 58), "col": dark},
+			{"t": "rect", "a": Vector2(55, 50), "b": Vector2(58, 55), "col": bone},
+			{"t": "rect", "a": Vector2(70, 50), "b": Vector2(73, 55), "col": bone},
+			{"t": "ellipse", "c": Vector2(64, 98), "r": Vector2(30, 28), "col": Color(0.25, 0.21, 0.21), "body": true},
+			{"t": "line", "a": Vector2(46, 84), "b": Vector2(60, 96), "w": 3.0, "col": metal},
+			{"t": "line", "a": Vector2(60, 96), "b": Vector2(54, 116), "w": 3.0, "col": metal.darkened(0.12)},
+			{"t": "line", "a": Vector2(60, 96), "b": Vector2(82, 92), "w": 3.0, "col": metal},
+			{"t": "line", "a": Vector2(74, 78), "b": Vector2(82, 92), "w": 2.5, "col": metal.darkened(0.12)},
+			{"t": "line", "a": Vector2(82, 92), "b": Vector2(84, 110), "w": 2.5, "col": metal.darkened(0.12)},
+			{"t": "ellipse", "c": Vector2(30, 98), "r": Vector2(10, 9), "col": hide.darkened(0.2), "body": true},
+			{"t": "ellipse", "c": Vector2(98, 98), "r": Vector2(10, 9), "col": hide.darkened(0.2), "body": true},
 		]
 	var green := Color(0.42, 0.78, 0.36)
 	return [
