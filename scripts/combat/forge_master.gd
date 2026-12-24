@@ -185,13 +185,7 @@ func reset() -> void:
 func _drop_plate() -> void:
 	var f := MeshInstance3D.new()
 	f.name = "Plate"
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.6, 0.4, 0.06)
-	f.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.17, 0.17, 0.2)
-	mat.roughness = 0.6
-	f.material_override = mat
+	f.mesh = PaletteModels.mesh("forge_mask_plate")
 	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.position = _rocker.position + _mask.position + Vector3(0, 1.0, 0.2)
 	add_child(f)

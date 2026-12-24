@@ -1744,15 +1744,19 @@ func _snow_lands(at: Vector3, radius: float) -> void:
 
 ## The troll bowler's boulder rolls down its lane and crumbles at the end.
 ## Where the theme dresses him as the barrel-roller (chapter 2's reef) it is
-## a barrel on its side: the same size, speed and lane.
+## a barrel on its side: the same size, speed and lane; in the forge a lump
+## of cooling slag.
 func _roll_boulder(a: Vector3, b: Vector3) -> void:
 	var rock := MeshInstance3D.new()
 	var theme := game.get("theme") as HoleTheme
 	var barrel := theme != null and String(theme.enemy_looks.get(CombatRules.BOWLER, "")) == "barrel_roller"
+	var slag: ArrayMesh = PaletteModels.mesh("forge_slag") if theme != null and String(theme.enemy_looks.get(CombatRules.BOWLER, "")) == "slag_roller" else null
 	rock.name = "Barrel" if barrel else "Boulder"
 	var mat := StandardMaterial3D.new()
 	mat.roughness = 1.0
-	if barrel:
+	if slag:
+		rock.mesh = slag
+	elif barrel:
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.13
 		cm.bottom_radius = 0.13
@@ -1767,7 +1771,8 @@ func _roll_boulder(a: Vector3, b: Vector3) -> void:
 		sm.height = 0.3
 		rock.mesh = sm
 		mat.albedo_color = Color(0.5, 0.48, 0.46)
-	rock.material_override = mat
+	if not slag:
+		rock.material_override = mat
 	game.add_child(rock)
 	var lift := Vector3(0, 0.15, 0)
 	rock.global_position = a + lift

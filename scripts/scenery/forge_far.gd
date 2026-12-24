@@ -2,7 +2,7 @@ class_name ForgeFar
 extends Node3D
 ## The cavern of the Old Workings, far and near (chapter 5's random half):
 ## the molten lake, great pillars going up into the dark, stacks of basalt,
-## cold furnaces on their own rocks, chains and ladles hanging from a roof
+## cold furnaces and winding towers on their own rocks, chains and ladles hanging from a roof
 ## nobody sees. Looks only; a few draws. Like ReefFar the cavern is cut into
 ## squares that always hold the same things for the same run; unlike the
 ## reef's rocks a pillar passes through the holes' own height, so none
@@ -14,10 +14,11 @@ const REACH := 4
 const CLEAR := 4
 ## [models, scale from, to, share, base: "lake" stands in it, "roof" hangs].
 const KINDS := [
-	["forge_pillar", 2.0, 2.6, 0.4, "lake"],
+	["forge_pillar", 2.0, 2.6, 0.35, "lake"],
 	["forge_basalt_c", 2.4, 5.0, 0.26, "lake"],
-	["forge_furnace", 1.3, 1.7, 0.1, "rock"],
-	["forge_ladle", 1.5, 2.1, 0.12, "roof"],
+	["forge_furnace", 1.3, 1.7, 0.08, "rock"],
+	["forge_headframe", 1.3, 1.7, 0.09, "rock"],
+	["forge_ladle", 1.5, 2.1, 0.1, "roof"],
 	["forge_chain", 1.6, 2.6, 0.12, "roof"],
 ]
 ## Lowest a hanging thing comes over the first hole's felt (m).

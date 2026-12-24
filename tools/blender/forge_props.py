@@ -18,11 +18,14 @@ Working parts (ForgeProps places them; keep the sizes in step):
         hinge at the nozzle end), the leather between them, 1 m high.
 Dressing (small, for the shoulders of the greens):
   forge_anvil, forge_ingots, forge_coal, forge_quench, forge_rack,
-  forge_mould, forge_tongs
+  forge_mould, forge_tongs, forge_cart (an ore tub on its bit of track)
+Combat: forge_slag (the slag roller's ball, origin its middle),
+  forge_mask_plate (what falls off the Forge-Master's mask)
 Great pieces (the hall, the far cavern):
   forge_pillar 14 m, forge_furnace, forge_ladle and forge_chain (origin their
   top), forge_gear, forge_statue, forge_great_anvil, forge_bridge (2 m along
-  z, 2.2 m wide, its top at y 0), forge_basalt_a / _b / _c
+  z, 2.2 m wide, its top at y 0), forge_basalt_a / _b / _c, forge_stamps (a
+  stamp mill), forge_crane (its foot 3 m under the origin), forge_headframe
 
 Rules (Casey): uneven and worn, nothing perfectly geometric; iron, stone,
 timber and leather tones; only fire glows, and the hearths' coals are dull.
@@ -245,25 +248,87 @@ def ingots():
     return p.finish()
 
 
+def shovel(p, blade, grip):
+    """A coal shovel, its blade at `blade` running down past it."""
+    a, b = Vector(blade), Vector(grip)
+    d = (b - a).normalized()
+    side = d.cross(Vector((0, 0, 1))).normalized()
+    out = d.cross(side).normalized()
+    stick(p, tuple(a), tuple(b), 0.034, 0.034, "wood", 1)
+    stick(p, tuple(b - side * 0.09), tuple(b + side * 0.09), 0.036, 0.036, "wood", 2)
+    stick(p, tuple(a - d * 0.02), tuple(a + d * 0.16), 0.05, 0.05, "iron", 2)
+    rings = []
+    for t, w, bow in ((0.02, 0.07, 0.0), (-0.03, 0.125, 0.012), (-0.2, 0.12, 0.02), (-0.27, 0.05, 0.03)):
+        c = a + d * t
+        rings.append([tuple(c - side * w + out * 0.03), tuple(c + out * bow * -1.0), tuple(c + side * w + out * 0.03),
+                      tuple(c + side * w + out * 0.045), tuple(c + out * (0.016 - bow)), tuple(c - side * w + out * 0.045)])
+    p.loft(rings, [("iron", 1), ("iron", 1), ("iron", 0)])
+
+
 def coal():
+    """A real heap: a mound of fines under the lumps, a shovel left in it."""
     p = Piece("forge_coal")
-    for _ in range(16):
-        a, r = U(0, math.tau), math.sqrt(U(0, 1)) * 0.5
-        s = U(0.08, 0.17)
-        hall.rock(p, (math.cos(a) * r, (0.5 - r) * 0.55 + s * 0.3, math.sin(a) * r), s, s * 0.8, "dark" if U(0, 1) < 0.6 else "iron", 3 if U(0, 1) < 0.5 else 2)
-    # a shovel stuck in it
-    stick(p, (0.1, 0.25, 0.05), (0.42, 1.05, 0.3), 0.035, 0.035, "wood", 1)
-    stick(p, (0.34, 1.0, 0.36), (0.5, 1.08, 0.24), 0.035, 0.035, "wood", 2)
+    rings = []
+    turn = U(0, 1)
+    jit = [U(0.82, 1.14) for _ in range(11)]
+    for r, y in ((0.66, -0.02), (0.56, 0.07), (0.36, 0.22), (0.14, 0.33), (0.02, 0.36)):
+        rings.append([(math.cos(turn + math.tau * j / 11) * r * jit[j], y + U(-0.015, 0.015), math.sin(turn + math.tau * j / 11) * r * jit[j] * 0.86) for j in range(11)])
+    p.loft(rings, [("dark", 2), ("dark", 1), ("dark", 2), ("dark", 1)])
+    for i in range(24):
+        a = math.tau * i * 0.381966 + U(-0.2, 0.2)
+        r = 0.1 + 0.52 * math.sqrt((i + 0.5) / 24)
+        s = U(0.055, 0.12) * (1.15 if i < 8 else 0.95)
+        hall.rock(p, (math.cos(a) * r, max(0.02, 0.37 - r * 0.62) + s * 0.25, math.sin(a) * r * 0.86), s, s * 0.8, "dark" if U(0, 1) < 0.65 else "iron", 3 if U(0, 1) < 0.4 else 2)
+    for x, z in ((0.78, 0.2), (-0.7, -0.42), (0.35, -0.7)):
+        hall.rock(p, (x, 0.03, z), U(0.04, 0.07), 0.05, "dark", 2)
+    shovel(p, (0.16, 0.24, -0.06), (0.52, 1.12, 0.16))
     return p.finish()
 
 
+def staves(p, at, r0, r1, h, n=12, wall=0.05, key="wood", long=1.0):
+    """A coopered tub: staves of uneven height, hollow, two iron hoops."""
+    x, y, z = at
+    for j in range(n):
+        a0, a1 = math.tau * j / n + 0.012, math.tau * (j + 1) / n - 0.012
+        top = h + U(-0.02, 0.02)
+        def pt(a, r, yy):
+            return (x + math.cos(a) * r * long, yy, z + math.sin(a) * r)
+        lo = [pt(a0, r0, y), pt(a1, r0, y), pt(a1, r0 - wall, y), pt(a0, r0 - wall, y)]
+        hi = [pt(a0, r1, y + top), pt(a1, r1, y + top), pt(a1, r1 - wall, y + top), pt(a0, r1 - wall, y + top)]
+        p.loft([lo, hi], [(key, rng.choice((1, 2, 2)))])
+    for t in (0.2, 0.74):
+        r = r0 + (r1 - r0) * t + 0.008
+        yy = y + h * t
+        rings = [[(x + math.cos(math.tau * j / n) * q * long, yy + dy, z + math.sin(math.tau * j / n) * q) for j in range(n)] for q, dy in ((r, -0.028), (r + 0.012, -0.02), (r + 0.012, 0.02), (r, 0.028))]
+        p.loft(rings, [("iron", 2), ("iron", 1), ("iron", 2)], caps=False)
+
+
+def pincers(p, jaw, spread, up, tone=2):
+    """A smith's tongs hung over a rim: the jaws at `jaw`, handles along `up`."""
+    j, u, s = Vector(jaw), Vector(up), Vector(spread)
+    L = u.length
+    piv = j + u * 0.2
+    for k in (-1, 1):
+        stick(p, tuple(piv), tuple(j + u * 0.09 + s * k * 0.55), 0.026, 0.03, "iron", tone)
+        stick(p, tuple(j + u * 0.09 + s * k * 0.55), tuple(j + s * k * 0.12), 0.024, 0.03, "iron", tone)
+        stick(p, tuple(piv), tuple(j + u + s * -k * 0.8), 0.022, 0.024, "iron", tone + (k > 0))
+    bolt(p, tuple(piv), tuple(u.cross(s).normalized()), 0.024)
+
+
 def quench():
+    """A long coopered tub of black water on two bearers; a club head cooling."""
     p = Piece("forge_quench")
-    # a stone trough of dark water, a blade-thin iron club head cooling in it
-    for lo, hi in (((-0.62, 0, -0.3), (0.62, 0.42, -0.18)), ((-0.62, 0, 0.18), (0.62, 0.42, 0.3)), ((-0.64, 0, -0.27), (-0.5, 0.44, 0.27)), ((0.5, 0, -0.27), (0.64, 0.44, 0.27))):
-        slab(p, lo, hi, "stone", rng.choice((1, 2)), chip=0.05)
-    p.face([(-0.52, 0.33, -0.2), (0.52, 0.33, -0.2), (0.52, 0.33, 0.2), (-0.52, 0.33, 0.2)], "paint_black", 2, (0, 1, 0))
-    club(p, (0.16, 0.2, 0.0), (0.42, 1.25, 0.2), 1.0)
+    for x in (-0.36, 0.36):
+        beam(p, (x, 0.05, -0.36), (x, 0.05, 0.36), 0.12, 0.1, "wood_dark", 1, wobble=0.004)
+    staves(p, (0, 0.09, 0), 0.31, 0.37, 0.42, n=14, long=1.75)
+    n = 14
+    ring = [(math.cos(math.tau * j / n) * 0.315 * 1.75, 0.38, math.sin(math.tau * j / n) * 0.315) for j in range(n)]
+    p.face(ring, "paint_black", 2, (0, 1, 0))
+    club(p, (0.2, 0.33, 0.02), (0.56, 1.28, 0.2), 0.95)
+    pincers(p, (-0.36, 0.3, -0.1), (0.11, 0, 0.03), (-0.1, 0.62, -0.26))
+    # a rag over the edge
+    p.loft([[(-0.12, 0.53, -0.3), (0.1, 0.54, -0.3), (0.1, 0.52, -0.33), (-0.12, 0.51, -0.33)], [(-0.13, 0.52, -0.4), (0.1, 0.53, -0.4), (0.1, 0.51, -0.38), (-0.13, 0.5, -0.38)],
+            [(-0.11, 0.27, -0.41), (0.07, 0.31, -0.4), (0.07, 0.31, -0.385), (-0.11, 0.27, -0.395)]], [("sack", 2), ("sack", 1)])
     return p.finish()
 
 
@@ -301,24 +366,138 @@ def rack():
 
 
 def mould():
+    """The casting bench: two stone moulds with club heads cooling in them,
+    the third one's lid prised off and leaning on it."""
     p = Piece("forge_mould")
-    slab(p, (-0.5, 0.0, -0.34), (0.5, 0.24, 0.34), "stone", 2, chip=0.05)
-    # the club head's hollow, the cooled iron in it dark
-    out = [(-0.34, -0.1), (-0.1, -0.12), (0.16, -0.2), (0.34, -0.14), (0.36, 0.06), (0.1, 0.14), (-0.34, 0.04)]
-    p.face([(x, 0.247, z) for x, z in out], "iron", 3, (0, 1, 0))
-    p.face([(x * 0.86 + 0.01, 0.251, z * 0.8) for x, z in out], "iron", 1, (0, 1, 0))
-    slab(p, (-0.44, 0.0, 0.42), (0.38, 0.2, 0.56), "stone", 1, chip=0.06)
-    stick(p, (-0.62, 0.02, -0.3), (-0.5, 0.42, 0.1), 0.03, 0.03, "iron", 2)
+    slab(p, (-0.62, 0.0, -0.36), (-0.34, 0.2, 0.36), "stone", 2, chip=0.05)
+    slab(p, (0.34, 0.0, -0.36), (0.62, 0.2, 0.36), "stone", 2, chip=0.05)
+    slab(p, (-0.72, 0.19, -0.42), (0.72, 0.31, 0.42), "stone", 1, chip=0.02)
+    head = [(-0.13, -0.05), (0.02, -0.07), (0.13, -0.11), (0.16, 0.0), (0.12, 0.09), (-0.02, 0.05), (-0.13, 0.03)]
+    for i, x in enumerate((-0.46, 0.0, 0.46)):
+        z = U(-0.04, 0.04)
+        slab(p, (x - 0.2, 0.3, z - 0.27), (x + 0.2, 0.42, z + 0.27), "flag", (2, 1, 2)[i], chip=0.03)
+        # the hollow's rim, then the iron in it standing a little proud
+        p.loft([[(x + a * 1.18, 0.421, z - 0.05 + b * 1.3) for a, b in head], [(x + a * 1.18, 0.424, z - 0.05 + b * 1.3) for a, b in head]], [("dark", 1)])
+        if i != 1:
+            p.loft([[(x + a, 0.424, z - 0.05 + b) for a, b in head], [(x + a * 0.8, 0.445, z - 0.05 + b * 0.78) for a, b in head]], [("iron", 1)])
+        # its pouring channel
+        slab(p, (x - 0.035, 0.415, z + 0.09), (x + 0.035, 0.427, z + 0.27), "dark", 1, chip=0.0)
+    # the lid, on edge against the bench
+    rings = []
+    for t, o in ((0.0, 0.0), (0.05, 0.02)):
+        rings.append([(-0.18 + 0.02 * o, 0.02, -0.66 + t), (0.2, 0.02, -0.66 + t), (0.2, 0.47, -0.5 + t), (-0.18, 0.45, -0.5 + t)])
+    p.loft(rings, [("flag", 2)])
+    # a small ladle left on the end
+    ringed(p, (0.62, 0.31, -0.25), (0, 1, 0), [(0.0, 0.045, ("iron", 3)), (0.03, 0.075, ("iron", 2)), (0.1, 0.085, ("iron", 1)), (0.1, 0.065, ("dark", 1)), (0.06, 0.0, ("dark", 2))], sides=8)
+    stick(p, (0.62, 0.38, -0.18), (0.68, 0.5, 0.42), 0.022, 0.026, "iron", 2)
     return p.finish()
 
 
 def tongs():
+    """The tool bin: an open slatted box with handles, tongs, a hammer, files
+    and a finished club standing in it."""
     p = Piece("forge_tongs")
-    crate(p, (0, 0, 0), 0.52, tone=2)
+    w, d, h = 0.32, 0.23, 0.44
+    p.face([(-w, 0.06, -d), (w, 0.06, -d), (w, 0.06, d), (-w, 0.06, d)], "dark", 1, (0, 1, 0))
     for sx in (-1, 1):
-        stick(p, (sx * 0.05 - 0.1, 0.2, 0.0), (-0.1 - sx * 0.1, 0.95, 0.12), 0.03, 0.03, "iron", 2)
-        stick(p, (0.12 + sx * 0.04, 0.2, -0.1), (0.2 - sx * 0.08, 0.85, -0.2), 0.03, 0.03, "iron", 3)
-    club(p, (0.14, 0.35, 0.14), (0.3, 1.2, 0.3), 0.9)
+        for sz in (-1, 1):
+            stick(p, (sx * w, 0.0, sz * d), (sx * w * 1.03, h + 0.05, sz * d * 1.03), 0.06, 0.06, "wood_dark", 1 + (sx * sz > 0))
+    for i in range(4):
+        y = 0.07 + i * 0.105
+        k = 1.0 + 0.03 * i / 4
+        for sz in (-1, 1):
+            slab(p, (-w * k - 0.02, y, sz * d * k - 0.012), (w * k + 0.02, y + 0.09 + U(-0.008, 0.006), sz * d * k + 0.012), "wood", rng.choice((1, 2, 2)), chip=0.012)
+        for sx in (-1, 1):
+            slab(p, (sx * w * k - 0.012, y, -d * k), (sx * w * k + 0.012, y + 0.09 + U(-0.008, 0.006), d * k), "wood", rng.choice((1, 2, 2)), chip=0.02)
+    for sx in (-1, 1):
+        stick(p, (sx * (w + 0.05), 0.33, -0.09), (sx * (w + 0.05), 0.33, 0.09), 0.03, 0.03, "wood_dark", 2)
+    pincers(p, (-0.16, 0.92, 0.02), (0.1, 0, 0.04), (0.04, -0.8, 0.0))
+    pincers(p, (0.02, 0.8, -0.12), (0.03, 0, 0.09), (0.03, -0.7, 0.04), tone=3)
+    club(p, (0.18, 0.3, 0.1), (0.3, 1.25, 0.26), 0.9)
+    stick(p, (0.2, 0.1, -0.1), (0.27, 0.74, -0.15), 0.032, 0.032, "wood", 1)
+    slab(p, (0.17, 0.7, -0.2), (0.38, 0.79, -0.11), "iron", 1)
+    return p.finish()
+
+
+def slag():
+    """The slag roller's ball: a cooling lump, 0.16 in radius, its middle the
+    origin; the last heat dull in a few seams (no glow)."""
+    p = Piece("forge_slag")
+    res = hall.bmesh.ops.create_icosphere(p.bm, subdivisions=2, radius=0.15)
+    for v in res["verts"]:
+        v.co *= U(0.9, 1.07)
+    seen = {f for v in res["verts"] for f in v.link_faces}
+    for f in seen:
+        f.normal_update()
+        roll = U(0, 1)
+        f.material_index = p.mi("clay", 3) if roll < 0.1 else p.mi("dark" if roll < 0.4 else "iron", 2 if roll < 0.75 else 3)
+    for _ in range(7):
+        a, b = U(0, math.tau), U(-0.9, 0.9)
+        c = math.sqrt(1 - b * b)
+        hall.rock(p, (math.cos(a) * c * 0.135, b * 0.135, math.sin(a) * c * 0.135), U(0.03, 0.05), 0.035, "iron", 2)
+    return p.finish()
+
+
+def mask_plate():
+    """A plate of the Forge-Master's mask: beaten iron, riveted, bent; 0.6 x
+    0.42, its middle the origin, its face to +Z (he faces the green)."""
+    p = Piece("forge_mask_plate")
+    out = [(-0.3, 0.16), (-0.1, 0.21), (0.14, 0.19), (0.3, 0.08), (0.26, -0.12), (0.08, -0.21), (-0.2, -0.17), (-0.31, -0.02)]
+    def bent(k, z):
+        return [(x * k, y * k, z - 0.5 * x * x * k) for x, y in out]
+    p.loft([bent(0.96, -0.028), bent(1.0, -0.01), bent(1.0, 0.012), bent(0.93, 0.03)], [("iron", 3), ("iron", 3), ("iron", 1)], )
+    for x, y in out[::2] + [(0.02, 0.0)]:
+        bolt(p, (x * 0.8, y * 0.8, 0.026 - 0.4 * x * x), (0, 0, 1), 0.026)
+    return p.finish()
+
+
+def cart():
+    """An ore tub on four iron wheels, on its own bit of track; 1.5 m long, along x."""
+    p = Piece("forge_cart")
+    for sz in (-1, 1):
+        stick(p, (-1.0, 0.075, sz * 0.27), (1.0, 0.075, sz * 0.27), 0.045, 0.05, "iron", 1)
+    for i in range(5):
+        x = -0.84 + i * 0.42 + U(-0.04, 0.04)
+        beam(p, (x, 0.02, -0.44 + U(-0.05, 0.03)), (x, 0.02, 0.44 + U(-0.03, 0.05)), 0.13, 0.07, "wood_dark", 1 + i % 2, wobble=0.006)
+    for x in (-0.36, 0.36):
+        for sz in (-1, 1):
+            ringed(p, (x, 0.24, sz * 0.23), (0, 0, sz), [(0.0, 0.17, ("iron", 2)), (0.02, 0.17, ("iron", 1)), (0.025, 0.145, ("iron", 2)), (0.08, 0.145, ("iron", 1)), (0.08, 0.05, ("iron", 3)), (0.12, 0.045, ("iron", 2))], sides=10, wob=0.01)
+        ringed(p, (x, 0.24, -0.24), (0, 0, 1), [(0.0, 0.03, ("iron", 2)), (0.48, 0.03, ("iron", 2))], sides=6)
+    slab(p, (-0.62, 0.31, -0.24), (0.62, 0.38, 0.24), "wood_dark", 2)
+    # the tub: planks between iron ribs, flaring upwards, open
+    lo, hi = (0.5, 0.25), (0.68, 0.4)
+    y0, y1 = 0.37, 0.9
+    for i in range(4):
+        a, b = i / 4, (i + 0.93) / 4
+        def rim(t, inset):
+            hx, hz = lo[0] + (hi[0] - lo[0]) * t - inset, lo[1] + (hi[1] - lo[1]) * t - inset
+            return hx, hz, y0 + (y1 - y0) * t
+        for sz in (-1, 1):
+            q = []
+            for t in (a, b):
+                hx, hz, y = rim(t, 0)
+                q.append([(-hx, y, sz * hz), (hx, y, sz * hz), (hx - 0.03, y, sz * (hz - 0.035)), (-hx + 0.03, y, sz * (hz - 0.035))])
+            p.loft(q, [("wood", rng.choice((1, 2, 2)))])
+        for sx in (-1, 1):
+            q = []
+            for t in (a, b):
+                hx, hz, y = rim(t, 0)
+                q.append([(sx * hx, y, -hz), (sx * hx, y, hz), (sx * (hx - 0.035), y, hz - 0.03), (sx * (hx - 0.035), y, -hz + 0.03)])
+            p.loft(q, [("wood", rng.choice((1, 2, 2)))])
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            stick(p, (sx * 0.5, y0 - 0.02, sz * 0.25), (sx * 0.69, y1 + 0.03, sz * 0.41), 0.075, 0.075, "iron", 2)
+            stick(p, (sx * 0.17, y0, sz * 0.262), (sx * 0.22, y1 + 0.01, sz * 0.413), 0.06, 0.03, "iron", 2)
+    for sz in (-1, 1):
+        stick(p, (-0.7, y1 + 0.015, sz * 0.41), (0.7, y1 + 0.015, sz * 0.41), 0.05, 0.05, "iron", 1)
+    for sx in (-1, 1):
+        stick(p, (sx * 0.69, y1 + 0.015, -0.41), (sx * 0.69, y1 + 0.015, 0.41), 0.05, 0.05, "iron", 1)
+        stick(p, (sx * 0.62, 0.35, 0), (sx * 0.8, 0.33, 0), 0.07, 0.06, "iron", 2)     # coupling
+    p.face([(-0.62, 0.8, -0.35), (0.62, 0.8, -0.35), (0.62, 0.8, 0.35), (-0.62, 0.8, 0.35)], "dark", 2, (0, 1, 0))
+    for i in range(17):
+        a = math.tau * i * 0.381966
+        r = math.sqrt((i + 0.5) / 17)
+        hall.rock(p, (math.cos(a) * r * 0.5, 0.86 + 0.16 * (1 - r) + U(-0.02, 0.02), math.sin(a) * r * 0.26), U(0.09, 0.15), 0.1, rng.choice(("stone", "clay", "iron", "stone")), rng.choice((2, 3)))
     return p.finish()
 
 
@@ -439,32 +618,222 @@ def gear():
 
 
 def statue():
-    """A dwarf smith-king in stone, hands on a great club, on a plinth: 7 m."""
+    """A dwarf smith-king in stone, 7 m: a fur-collared cloak over a smith's
+    apron, plaited beard, crowned helm, both hands on the grip of a great
+    club standing head down before him. A piece of the plinth has gone."""
     p = Piece("forge_statue")
-    slab(p, (-1.5, 0, -1.3), (1.5, 0.9, 1.3), "stone", 2, chip=0.05)
-    slab(p, (-1.25, 0.88, -1.1), (1.25, 1.25, 1.1), "stone", 1, chip=0.04)
-    for sx in (-1, 1):     # boots and legs
-        slab(p, (min(sx * 0.2, sx * 0.85), 1.24, -0.85), (max(sx * 0.2, sx * 0.85), 1.75, 0.35), "stone", 2, chip=0.05)
-        slab(p, (min(sx * 0.22, sx * 0.8), 1.7, -0.4), (max(sx * 0.22, sx * 0.8), 2.7, 0.4), "stone", 2, chip=0.04)
-    rings = []     # the body: a smith's apron, wide shoulders
-    for y, w, d in ((2.55, 1.0, 0.62), (3.0, 1.05, 0.68), (3.7, 1.0, 0.66), (4.6, 1.42, 0.7), (4.95, 1.3, 0.6), (5.1, 0.6, 0.45)):
-        rings.append([(sx * w + U(-0.04, 0.04), y, sz * d + U(-0.04, 0.04)) for sx, sz in ((0.7, 1), (1, 0.6), (1, -0.6), (0.7, -1), (-0.7, -1), (-1, -0.6), (-1, 0.6), (-0.7, 1))])
-    p.loft(rings, [("stone", 2), ("stone", 1), ("stone", 2), ("stone", 1), ("stone", 1)])
-    slab(p, (-1.08, 3.02, -0.74), (1.08, 3.3, 0.74), "iron", 2)     # belt
-    for sx in (-1, 1):     # arms down to the club
-        stick(p, (sx * 1.35, 4.7, -0.05), (sx * 1.25, 3.7, -0.6), 0.52, 0.55, "stone", 2)
-        stick(p, (sx * 1.25, 3.75, -0.55), (sx * 0.2, 3.55, -1.05), 0.42, 0.44, "stone", 1)
-    rings = []     # head and helm
-    for y, w, d in ((4.95, 0.5, 0.5), (5.3, 0.62, 0.62), (5.85, 0.64, 0.64), (5.9, 0.74, 0.74), (6.1, 0.74, 0.74), (6.55, 0.5, 0.5), (6.85, 0.1, 0.1)):
-        rings.append([(sx * w, y, sz * d) for sx, sz in ((0.6, 1), (1, 0.6), (1, -0.6), (0.6, -1), (-0.6, -1), (-1, -0.6), (-1, 0.6), (-0.6, 1))])
-    p.loft(rings, [("stone", 1), ("stone", 1), ("stone", 1), ("iron", 2), ("stone", 1), ("stone", 0)])
-    for k, x in enumerate((-0.34, 0.0, 0.34)):     # the beard in three plaits
-        stick(p, (x, 5.45, -0.62), (x * 1.1, 4.0 - (k == 1) * 0.3, -0.92), 0.33, 0.22, "stone", 0 if k == 1 else 1)
-    stick(p, (0, 5.75, -0.6), (0, 5.45, -0.76), 0.16, 0.16, "stone", 0)     # nose
+    S = "stone"
+    slab(p, (-1.6, 0, -1.45), (1.6, 0.55, 1.4), S, 2, chip=0.03)
+    slab(p, (-1.4, 0.53, -1.25), (1.4, 1.02, 1.2), S, 1, chip=0.03)
+    slab(p, (-1.5, 1.0, -1.35), (1.5, 1.22, 1.3), S, 2, chip=0.03)
+    for k in range(5):     # a band of cut diamonds round the plinth's face
+        x = -1.0 + k * 0.5
+        p.loft([[(x - 0.16, 0.78, -1.25), (x, 0.92, -1.25), (x + 0.16, 0.78, -1.25), (x, 0.64, -1.25)], [(x - 0.03, 0.78, -1.32), (x, 0.81, -1.32), (x + 0.03, 0.78, -1.32), (x, 0.75, -1.32)]], [(S, 0)])
+    hall.rock(p, (1.75, 0.16, -1.1), 0.32, 0.24, S, 2)
+
+    def ring(y, w, d, z=0.0, n=10, sq=0.72):
+        out = []
+        for j in range(n):
+            a = math.tau * (j + 0.5) / n
+            c, s = math.cos(a), math.sin(a)
+            out.append((math.copysign(abs(c) ** sq, c) * w * U(0.985, 1.015), y, z + math.copysign(abs(s) ** sq, s) * d * U(0.985, 1.015)))
+        return out
+
+    for sx in (-1, 1):     # boots with turned-up toes, gaiters, thick legs
+        x = sx * 0.55
+        p.loft([[(x + q[0], q[1], q[2]) for q in ring(1.2, 0.4, 0.62, -0.22)], [(x + q[0], q[1], q[2]) for q in ring(1.5, 0.38, 0.6, -0.22)],
+                [(x + q[0], q[1], q[2]) for q in ring(1.72, 0.32, 0.38, -0.02)], [(x + q[0], q[1], q[2]) for q in ring(2.05, 0.36, 0.4, 0.0)],
+                [(x + q[0], q[1], q[2]) for q in ring(2.1, 0.42, 0.45, 0.0)], [(x + q[0], q[1], q[2]) for q in ring(2.25, 0.42, 0.45, 0.0)],
+                [(x + q[0], q[1], q[2]) for q in ring(2.3, 0.36, 0.4, 0.0)], [(x + q[0], q[1], q[2]) for q in ring(2.9, 0.44, 0.46, 0.0)]],
+               [(S, 2), (S, 1), (S, 2), (S, 2), (S, 1), (S, 1), (S, 2)])
+    # tunic and barrel of a body
+    p.loft([ring(2.35, 1.06, 0.66), ring(2.5, 1.08, 0.7), ring(3.15, 0.98, 0.72, -0.03), ring(3.55, 1.04, 0.8, -0.06), ring(4.2, 1.16, 0.78, -0.03), ring(4.7, 1.12, 0.62), ring(5.0, 0.62, 0.48)],
+           [(S, 1), (S, 2), (S, 2), (S, 1), (S, 1), (S, 1)])
+    # the apron: a slab hanging in front, a pocket on it
+    p.loft([[(-0.5, 4.25, -0.72), (0.5, 4.25, -0.72), (0.5, 4.25, -0.86), (-0.5, 4.25, -0.86)], [(-0.72, 3.35, -0.74), (0.72, 3.35, -0.74), (0.72, 3.35, -0.92), (-0.72, 3.35, -0.92)],
+            [(-0.78, 2.15, -0.68), (0.78, 2.08, -0.68), (0.78, 2.08, -0.86), (-0.78, 2.15, -0.86)]], [(S, 0), (S, 1)])
+    # belt with a great buckle
+    p.loft([ring(3.08, 1.03, 0.94, -0.03), ring(3.12, 1.09, 0.99, -0.03), ring(3.34, 1.09, 1.0, -0.03), ring(3.38, 1.03, 0.95, -0.03)], [("iron", 2), ("iron", 2), ("iron", 2)])
+    slab(p, (-0.27, 3.0, -1.14), (0.27, 3.46, -0.98), "iron", 1, chip=0.02)
+    # the cloak, falling to the plinth behind, in folds
+    n = 9
+    rings = []
+    for y, w, d in ((1.22, 1.3, 0.95), (2.6, 1.28, 0.86), (4.1, 1.34, 0.82), (4.85, 1.16, 0.66)):
+        front = []
+        back = []
+        for j in range(n):
+            a = -0.12 + (math.pi + 0.24) * j / (n - 1)
+            f = 1.0 + (0.07 if j % 2 else -0.05) * (1.6 if y < 2 else 1.0)
+            front.append((math.cos(a) * w * f, y, math.sin(a) * d * f))
+            back.append((math.cos(a) * (w * f - 0.13), y, math.sin(a) * (d * f - 0.13)))
+        rings.append(front + back[::-1])
+    p.loft(rings, [(S, 2), (S, 3), (S, 2)])
+    # fur collar and round shoulder plates
+    p.loft([ring(4.62, 1.2, 0.76, 0.02, 12, 0.85), ring(4.8, 1.34, 0.86, 0.02, 12, 0.85), ring(5.02, 1.1, 0.74, 0.03, 12, 0.85), ring(5.12, 0.6, 0.5, 0.03, 12, 0.85)], [(S, 1), (S, 0), (S, 1)])
     for sx in (-1, 1):
-        slab(p, (min(sx * 0.12, sx * 0.42), 5.68, -0.7), (max(sx * 0.12, sx * 0.42), 5.78, -0.55), "dark", 2)
-    stick(p, (0, 1.5, -1.05), (0, 4.0, -1.05), 0.16, 0.16, "stone", 2)     # the club, head down
-    slab(p, (-0.25, 1.2, -1.32), (0.75, 1.62, -0.8), "iron", 2, chip=0.04)
+        for k, (r, y) in enumerate(((0.56, 4.55), (0.48, 4.78))):
+            hall.rock(p, (sx * (1.26 - k * 0.1), y, -0.08), r, r * 0.62, "iron" if k == 0 else S, 1)
+        # upper arm, bracer, hand on the grip
+        ringed(p, (sx * 1.34, 4.6, -0.08), (sx * -0.02, -1.0, -0.42), [(0.0, 0.34, (S, 2)), (0.5, 0.36, (S, 1)), (1.05, 0.29, (S, 2))], sides=8)
+        ringed(p, (sx * 1.33, 3.72, -0.44), (sx * -1.1, -0.02, -0.82), [(0.0, 0.3, ("iron", 2)), (0.1, 0.35, ("iron", 1)), (0.72, 0.29, ("iron", 2)), (0.8, 0.23, (S, 1)), (1.2, 0.2, (S, 1))], sides=8)
+    slab(p, (-0.34, 3.72, -1.62), (0.3, 4.05, -1.14), S, 1, chip=0.06)
+    slab(p, (-0.3, 3.4, -1.6), (0.34, 3.72, -1.14), S, 0, chip=0.06)
+    # the club: shaft, grip, and a putter's head like a hammer's on the plinth
+    ringed(p, (0, 1.5, -1.38), (0, 1, 0), [(0.0, 0.11, (S, 2)), (1.7, 0.1, (S, 2)), (1.72, 0.14, ("iron", 1)), (1.84, 0.14, ("iron", 2)), (1.86, 0.12, (S, 2)), (3.0, 0.13, ("iron", 1)), (3.12, 0.2, ("iron", 1)), (3.24, 0.08, ("iron", 1))], sides=7)
+    slab(p, (-0.42, 1.2, -1.66), (0.72, 1.62, -1.12), "iron", 2, chip=0.02)
+    slab(p, (-0.46, 1.27, -1.7), (-0.3, 1.55, -1.08), "iron", 1, chip=0.02)
+    # head: jaw, cheeks, brow, nose, eyes sunk under it
+    hz = -0.14
+    p.loft([ring(4.95, 0.46, 0.46, hz), ring(5.25, 0.56, 0.56, hz), ring(5.7, 0.58, 0.58, hz), ring(5.95, 0.56, 0.56, hz)], [(S, 1), (S, 1), (S, 1)])
+    for sx in (-1, 1):
+        slab(p, (min(sx * 0.1, sx * 0.4), 5.62, hz - 0.62), (max(sx * 0.1, sx * 0.4), 5.76, hz - 0.5), "dark", 2, chip=0.0)
+        stick(p, (sx * 0.03, 5.8, hz - 0.62), (sx * 0.5, 5.9, hz - 0.5), 0.15, 0.16, S, 0)
+        hall.rock(p, (sx * 0.31, 5.47, hz - 0.5), 0.17, 0.13, S, 1)
+        ringed(p, (sx * 0.08, 5.36, hz - 0.62), (sx, -0.25, -0.04), [(0.0, 0.12, (S, 0)), (0.3, 0.12, (S, 0)), (0.58, 0.02, (S, 1))], sides=6)     # moustache
+    p.loft([[(-0.07, 5.82, hz - 0.56), (0.07, 5.82, hz - 0.56), (0.07, 5.82, hz - 0.68), (-0.07, 5.82, hz - 0.68)], [(-0.15, 5.46, hz - 0.56), (0.15, 5.46, hz - 0.56), (0.13, 5.48, hz - 0.84), (-0.13, 5.48, hz - 0.84)]], [(S, 0)])
+    # the beard: a broad fall, then three bound plaits over the belt
+    p.loft([ring(5.42, 0.5, 0.3, hz - 0.42), ring(5.1, 0.56, 0.34, hz - 0.5), ring(4.6, 0.52, 0.3, hz - 0.62), ring(4.3, 0.42, 0.22, hz - 0.68)], [(S, 0), (S, 1), (S, 0)])
+    for k, x in enumerate((-0.32, 0.0, 0.32)):
+        lo = 3.62 if k == 1 else 3.85
+        prof = []
+        t = 0.0
+        L = 4.5 - lo
+        for i in range(4):
+            prof += [(L * i / 4, 0.12, (S, i % 2)), (L * (i + 0.5) / 4, 0.17, (S, (i + 1) % 2))]
+        prof += [(L, 0.09, ("iron", 1)), (L + 0.1, 0.11, ("iron", 1)), (L + 0.24, 0.03, (S, 1))]
+        ringed(p, (x, 4.5, hz - 0.82), (x * 0.25, -1.0, -0.06), prof, sides=6)
+    # crowned helm: brim, cheek plates, ridge
+    p.loft([ring(5.88, 0.68, 0.68, hz), ring(5.92, 0.74, 0.74, hz), ring(6.12, 0.74, 0.74, hz), ring(6.16, 0.66, 0.66, hz), ring(6.5, 0.52, 0.52, hz), ring(6.76, 0.26, 0.26, hz), ring(6.86, 0.05, 0.05, hz)],
+           [("iron", 1), ("iron", 2), ("iron", 1), (S, 1), (S, 0), (S, 0)])
+    for j in range(7):
+        a = math.tau * j / 7 - math.pi / 2
+        c, s = math.cos(a), math.sin(a)
+        stick(p, (c * 0.72, 6.05, hz + s * 0.72), (c * 0.78, 6.42 if j else 6.6, hz + s * 0.78), 0.2, 0.08, "iron", 1)
+    for sx in (-1, 1):
+        slab(p, (sx * 0.62 - 0.07, 5.3, hz - 0.34), (sx * 0.62 + 0.07, 5.92, hz + 0.2), "iron", 2, chip=0.03)
+    return p.finish()
+
+
+def stamps():
+    """A stamp mill as tall as a house, 6 m wide: five iron-shod stamps in a
+    timber frame over a stone mortar, their cam shaft and its great pulley.
+    Front to -Z."""
+    p = Piece("forge_stamps")
+    for x0, x1, y1, t in ((-3.1, 3.1, 0.55, 2), (-2.7, 2.7, 1.0, 1)):
+        slab(p, (x0, y1 - 0.56, -1.15 if t == 2 else -0.85), (x1, y1, 1.15 if t == 2 else 0.85), "stone", t, chip=0.02)
+    slab(p, (-2.05, 0.98, -0.62), (2.05, 1.55, 0.62), "iron", 3, chip=0.01)
+    slab(p, (-2.15, 1.45, -0.7), (2.15, 1.62, 0.7), "iron", 2, chip=0.01)
+    for sx in (-1, 1):
+        for z in (-0.45, 0.45):
+            beam(p, (sx * 2.45, 0.9, z), (sx * 2.4, 6.6, z * 0.8), 0.42, 0.42, "wood_dark", 1, tones=(1, 2), wobble=0.03, rings=2)
+            slab(p, (sx * 2.45 - 0.27, 0.95, z - 0.27), (sx * 2.45 + 0.27, 1.25, z + 0.27), "iron", 2)
+        beam(p, (sx * 3.0, 0.9, 1.5), (sx * 2.45, 5.0, 0.3), 0.3, 0.3, "wood_dark", 2, wobble=0.03, rings=2)
+        for y in (3.1, 5.3):
+            slab(p, (sx * 2.42 - 0.25, y, -0.68), (sx * 2.42 + 0.25, y + 0.16, 0.68), "iron", 2)
+    for y, z in ((3.3, -0.62), (3.3, 0.62), (5.5, -0.58), (5.5, 0.58)):
+        beam(p, (-2.95, y, z), (2.95, y + U(-0.04, 0.04), z), 0.24, 0.42, "wood", 2, tones=(1, 2), wobble=0.03, rings=2)
+    beam(p, (-3.1, 6.65, 0), (3.1, 6.7, 0), 1.0, 0.36, "wood_dark", 1, wobble=0.03, rings=2)
+    for i, up in enumerate((0.1, 0.75, 1.15, 0.45, 0.0)):
+        x = -1.56 + i * 0.78
+        y = 1.6 + up
+        slab(p, (x - 0.31, y, -0.36), (x + 0.31, y + 0.62, 0.36), "iron", 2, chip=0.015, top=("iron", 1))
+        slab(p, (x - 0.25, y + 0.6, -0.27), (x + 0.25, y + 0.78, 0.27), "iron", 1, chip=0.01)
+        beam(p, (x, y + 0.7, 0), (x, y + 4.4, 0), 0.27, 0.27, "wood", 1 + i % 2, wobble=0.012, rings=2)
+        slab(p, (x - 0.2, y + 2.5, -0.42), (x + 0.2, y + 2.74, 0.17), "iron", 2)     # the tappet the cam lifts
+    ringed(p, (-3.3, 3.95, -0.78), (1, 0, 0), [(0.0, 0.1, ("iron", 1)), (0.2, 0.2, ("wood_dark", 2)), (6.2, 0.2, ("wood_dark", 1)), (6.5, 0.1, ("iron", 1))], sides=8)
+    for i in range(5):
+        x = -1.56 + i * 0.78
+        for k in range(3):
+            a = math.tau * k / 3 + i * 0.9
+            stick(p, (x, 3.95 + math.cos(a) * 0.12, -0.78 + math.sin(a) * 0.12), (x, 3.95 + math.cos(a) * 0.46, -0.78 + math.sin(a) * 0.46), 0.17, 0.15, "iron", 2)
+    # the driving wheel on the end of the shaft
+    cx = 3.45
+    n = 12
+    ring = []
+    for x, r in ((cx - 0.14, 1.1), (cx - 0.16, 1.34), (cx + 0.16, 1.34), (cx + 0.14, 1.1)):
+        ring.append([(x, 3.95 + math.cos(math.tau * j / n) * r, -0.78 + math.sin(math.tau * j / n) * r) for j in range(n)])
+    p.loft(ring + [ring[0]], [("wood_dark", 2), ("iron", 2), ("wood_dark", 2), ("wood_dark", 3)], caps=False)
+    for k in range(4):
+        a = math.pi * k / 4 + 0.2
+        c, s = math.cos(a) * 1.15, math.sin(a) * 1.15
+        beam(p, (cx, 3.95 - c, -0.78 - s), (cx, 3.95 + c, -0.78 + s), 0.16, 0.16, "wood", 1 + k % 2, wobble=0.01, rings=2)
+    return p.finish()
+
+
+def crane():
+    """A slewing crane of heavy timber on its own stone foot, 8 m tall, the
+    jib out to -Z with a small crucible on its chain; origin its foot."""
+    p = Piece("forge_crane")
+    rings = []
+    for y, r in ((-3.0, 1.75), (-0.1, 1.55), (0.0, 1.75), (0.5, 1.7), (0.56, 1.5), (1.0, 0.95), (1.1, 0.85)):
+        rings.append([(x + U(-0.04, 0.04), h, z + U(-0.04, 0.04)) for x, h, z in octagon(r, y)])
+    p.loft(rings, [("stone", 2), ("stone", 1), ("stone", 1), ("stone", 2), ("stone", 2), ("iron", 2)])
+    beam(p, (0, 0.8, 0), (0.05, 7.9, 0), 0.62, 0.62, "wood_dark", 1, tones=(1, 2), wobble=0.03, rings=4)
+    for y in (1.5, 3.2, 6.6):
+        slab(p, (-0.38, y, -0.38), (0.4, y + 0.2, 0.38), "iron", 2)
+    for sx in (-1, 1):
+        beam(p, (sx * 0.4, 6.9, 1.7), (sx * 0.26, 7.35, -4.9), 0.26, 0.42, "wood", 1 + (sx > 0), tones=(1, 2), wobble=0.03, rings=4)
+        beam(p, (sx * 0.38, 3.35, -0.2), (sx * 0.3, 6.95, -3.1), 0.24, 0.32, "wood_dark", 2, wobble=0.03, rings=2)
+    for z, y in ((1.5, 6.95), (-1.6, 7.14), (-3.1, 7.24), (-4.8, 7.36)):
+        slab(p, (-0.55, y - 0.27, z - 0.12), (0.55, y + 0.27, z + 0.12), "iron", 2)
+    # the weight behind, the drum and its crank
+    slab(p, (-0.75, 5.75, 1.25), (0.75, 6.75, 2.15), "stone", 2, chip=0.03)
+    for sx in (-1, 1):
+        stick(p, (sx * 0.5, 5.7, 1.7), (sx * 0.5, 7.05, 1.7), 0.14, 0.95, "iron", 2)
+    ringed(p, (-0.8, 2.35, 0.62), (1, 0, 0), [(0.0, 0.42, ("iron", 2)), (0.08, 0.42, ("iron", 1)), (0.1, 0.24, ("iron", 3)), (1.5, 0.24, ("iron", 2)), (1.52, 0.42, ("iron", 1)), (1.6, 0.42, ("iron", 2))], sides=10, wob=0.01)
+    stick(p, (0.8, 2.35, 0.62), (1.05, 2.35, 0.62), 0.1, 0.1, "iron", 1)
+    stick(p, (1.02, 2.35, 0.62), (1.02, 1.8, 0.95), 0.1, 0.1, "iron", 2)
+    for sx in (-1, 1):
+        slab(p, (min(sx * 0.3, sx * 0.72), 2.2, 0.2), (max(sx * 0.3, sx * 0.72), 2.5, 0.72), "wood_dark", 2)
+    stick(p, (0, 2.6, 0.62), (0, 7.2, 0.5), 0.05, 0.05, "iron", 2)
+    # the block at the jib's end, the chain and the pot
+    ringed(p, (-0.2, 7.36, -4.45), (1, 0, 0), [(0.0, 0.3, ("iron", 1)), (0.1, 0.22, ("iron", 2)), (0.3, 0.22, ("iron", 2)), (0.4, 0.3, ("iron", 1))], sides=8)
+    link_chain(p, (0, 7.15, -4.45), 2.4, 0.36)
+    stick(p, (-0.55, 4.72, -4.45), (0.55, 4.72, -4.45), 0.12, 0.14, "iron", 2)
+    for sx in (-1, 1):
+        stick(p, (sx * 0.52, 4.72, -4.45), (sx * 0.58, 3.9, -4.45), 0.08, 0.06, "iron", 2)
+    ringed(p, (0, 3.1, -4.45), (0, 1, 0), [(0.0, 0.28, ("iron", 3)), (0.1, 0.42, ("iron", 2)), (0.5, 0.53, ("iron", 3)), (0.56, 0.59, ("iron", 1)), (0.68, 0.59, ("iron", 2)), (0.72, 0.54, ("iron", 3)),
+                                          (1.0, 0.57, ("iron", 1)), (1.0, 0.48, ("dark", 1)), (0.85, 0.0, ("dark", 2))], sides=10)
+    return p.finish()
+
+
+def headframe():
+    """The winding tower over an old shaft, 9 m tall: four raking legs, a
+    great wheel, a plank hut's roof broken in. Seen from afar."""
+    p = Piece("forge_headframe")
+    top = 7.4
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            beam(p, (sx * 1.9, 0, sz * 1.9 + (0.9 if sz > 0 else 0)), (sx * 0.75, top, sz * 0.7), 0.34, 0.34, "wood_dark", 1, tones=(1, 2), wobble=0.04)
+        for y, k in ((1.7, 1.63), (4.2, 1.25)):
+            beam(p, (sx * k, y, -k), (sx * k, y + U(-0.1, 0.1), k + 0.5), 0.2, 0.26, "wood", 2, wobble=0.03)
+        beam(p, (sx * 1.6, 1.8, -1.6), (sx * 1.2, 4.2, 1.45), 0.15, 0.2, "wood", 1, wobble=0.03)
+    for sz in (-1, 1):
+        for y, k in ((1.7, 1.63), (4.2, 1.25)):
+            beam(p, (-k, y, sz * k + (0.45 if sz > 0 else 0)), (k, y + U(-0.1, 0.1), sz * k + (0.45 if sz > 0 else 0)), 0.2, 0.26, "wood", 1, wobble=0.03)
+    beam(p, (-1.65, 4.2, -1.26), (1.2, 1.75, -1.62), 0.15, 0.2, "wood", 2, wobble=0.03)
+    for sx in (-1, 1):
+        beam(p, (sx * 0.72, top, -1.25), (sx * 0.72, top, 1.3), 0.32, 0.36, "wood_dark", 1, wobble=0.02)
+        slab(p, (sx * 0.72 - 0.2, top + 0.15, -0.25), (sx * 0.72 + 0.2, top + 0.5, 0.25), "iron", 2)
+    n = 14
+    cy = top + 0.4
+    ring = []
+    for x, r in ((-0.12, 1.12), (-0.17, 1.34), (0.0, 1.24), (0.17, 1.34), (0.12, 1.12)):
+        ring.append([(x, cy + math.cos(math.tau * j / n) * r, math.sin(math.tau * j / n) * r) for j in range(n)])
+    p.loft(ring + [ring[0]], [("iron", 2), ("iron", 3), ("iron", 3), ("iron", 2), ("iron", 3)], caps=False)
+    for k in range(3):
+        a = math.pi * k / 3 + 0.35
+        c, s = math.cos(a) * 1.16, math.sin(a) * 1.16
+        stick(p, (0, cy - c, -s), (0, cy + c, s), 0.12, 0.12, "iron", 2)
+    ringed(p, (-0.8, cy, 0), (1, 0, 0), [(0.0, 0.1, ("iron", 1)), (1.6, 0.1, ("iron", 2))], sides=6)
+    for z in (-1.24, 1.24):
+        stick(p, (0, cy, z), (U(-0.05, 0.05), -0.2 if z < 0 else 1.0, z * (1.0 if z < 0 else 2.2)), 0.06, 0.06, "iron", 2)
+    # the shaft's collar and a bucket left on it
+    for k in range(3):
+        slab(p, (-1.3, k * 0.32 - 0.1, -1.95), (1.3, k * 0.32 + 0.22, -1.65), "wood_dark", 1 + k % 2)
+        for sx in (-1, 1):
+            slab(p, (sx * 1.3 - 0.14, k * 0.32 - 0.1, -1.9), (sx * 1.3 + 0.14, k * 0.32 + 0.2, 0.5), "wood_dark", 1 + (k + 1) % 2)
+    ringed(p, (0.3, 1.1, -1.25), (0.1, 1, 0), [(0.0, 0.3, ("iron", 2)), (0.7, 0.42, ("iron", 1)), (0.7, 0.36, ("dark", 1)), (0.5, 0.0, ("dark", 2))], sides=9)
     return p.finish()
 
 
@@ -521,13 +890,14 @@ BUILDERS = {
     "forge_hammer_head": hammer_head, "forge_hammer_stem": hammer_stem, "forge_gantry_post": gantry_post, "forge_gantry_beam": gantry_beam,
     "forge_cam": cam, "forge_bellows_stand": bellows_stand, "forge_bellows_board": bellows_board, "forge_bellows_bag": bellows_bag,
     "forge_anvil": anvil, "forge_ingots": ingots, "forge_coal": coal, "forge_quench": quench, "forge_rack": rack, "forge_mould": mould, "forge_tongs": tongs,
+    "forge_slag": slag, "forge_mask_plate": mask_plate, "forge_cart": cart, "forge_stamps": stamps, "forge_crane": crane, "forge_headframe": headframe,
     "forge_pillar": pillar, "forge_furnace": furnace, "forge_ladle": ladle, "forge_chain": chain, "forge_gear": gear, "forge_statue": statue,
     "forge_great_anvil": great_anvil, "forge_bridge": bridge,
     "forge_basalt_a": lambda: basalt("forge_basalt_a", [(0, 0, 1.9), (1, 0, 1.2), (0, 1, 1.45), (-1, 1, 0.7), (-1, 0, 1.0), (1, -1, 0.5)]),
     "forge_basalt_b": lambda: basalt("forge_basalt_b", [(0, 0, 0.9), (1, 0, 0.55), (0, -1, 0.35), (-1, 1, 1.25)]),
     "forge_basalt_c": lambda: basalt("forge_basalt_c", [(0, 0, 3.4), (1, 0, 2.5), (0, 1, 2.9), (-1, 1, 1.9), (-1, 0, 2.2), (0, -1, 1.4), (1, -1, 1.7), (2, -1, 0.8)]),
 }
-GREAT = ("forge_pillar", "forge_furnace", "forge_ladle", "forge_chain", "forge_gear", "forge_statue", "forge_great_anvil", "forge_bridge", "forge_basalt_c")
+GREAT = ("forge_stamps", "forge_crane", "forge_headframe", "forge_pillar", "forge_furnace", "forge_ladle", "forge_chain", "forge_gear", "forge_statue", "forge_great_anvil", "forge_bridge", "forge_basalt_c")
 
 
 if __name__ == "__main__":
@@ -539,7 +909,8 @@ if __name__ == "__main__":
     if "--no-export" not in args:
         out = os.path.join(palette.ROOT, "assets", "blender")
         for n, obj in built.items():
-            palette.export(obj, os.path.join(out, n + ".glb"), rays=32, reach=1.5 if n in GREAT else 0.5, ground=n not in ("forge_ladle", "forge_chain", "forge_bridge", "forge_cam", "forge_bellows_bag", "forge_bellows_board"))
+            palette.export(obj, os.path.join(out, n + ".glb"), rays=32, reach=1.5 if n in GREAT else 0.5, ground=n not in ("forge_ladle", "forge_chain", "forge_bridge", "forge_cam", "forge_bellows_bag", "forge_bellows_board",
+                                                                                                          "forge_slag", "forge_mask_plate", "forge_crane"))
     if sheet:
         import yule_build as yb
         folder = os.path.dirname(sheet)

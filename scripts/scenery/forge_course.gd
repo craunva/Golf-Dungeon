@@ -23,8 +23,15 @@ const RIM_CLEAR := 2.6
 const COURSES := [[0.32, 0.08], [0.62, 0.0], [0.66, 0.03], [1.1, -0.02], [1.3, 0.02], [1.6, -0.03], [1.8, 0.0]]
 const HALL_WALL := 14.0        # the hall's walls stand this far outside the course's area
 const HALL_TALL := 46.0
-const LITTER := ["forge_anvil", "forge_rack", "forge_ingots", "forge_coal", "forge_quench", "forge_mould", "forge_tongs", "barrow_barrel_a"]
-const NEEDS := ["forge_pillar", "forge_furnace", "forge_statue", "forge_bridge", "forge_gear", "forge_ladle", "forge_chain"]
+const LITTER := ["forge_anvil", "forge_rack", "forge_ingots", "forge_coal", "forge_quench", "forge_mould", "forge_tongs", "forge_cart", "barrow_barrel_a"]
+## Half the length of what is too long to stand just anywhere on an apron.
+const LONG := {"forge_cart": 1.05}
+const NEEDS := ["forge_pillar", "forge_furnace", "forge_statue", "forge_bridge", "forge_gear", "forge_ladle", "forge_chain", "forge_stamps", "forge_crane"]
+## A crane stands in the lake in place of every so many pillars, this big, and
+## its jib reaches this far (m).
+const CRANE_EVERY := 6
+const CRANE_SIZE := 1.35
+const CRANE_REACH := 6.4
 const WARM := Color(1.0, 0.56, 0.36)
 const COOL := Color(0.72, 0.67, 0.64)
 const FLAG := Color(0.8, 0.74, 0.7)
@@ -563,8 +570,16 @@ func _litter(f: Dictionary) -> void:
 		var y := _height(f, p) - SINK
 		if absf(_height(f, p + t * 0.6) - _height(f, p - t * 0.6)) > 0.12:
 			continue    # not on a slope
+		var what: String = LITTER[(made * 4 + int(f.s.hole)) % LITTER.size()]
+		var skew := dice.randf_range(-0.4, 0.4)
+		if LONG.has(what):
+			# Along the rim, both its ends on the paving and off the green.
+			skew *= 0.2
+			var ends := [p + t * float(LONG[what]), p - t * float(LONG[what])]
+			if ends.any(func(q: Vector2) -> bool: return _gap(ring, q) < 0.4 or not Geometry2D.is_point_in_polygon(q, ring) or _gap(green, q) < 0.6 or Geometry2D.is_point_in_polygon(q, green)):
+				continue
 		busy.append(p)
-		model(Transform3D(Basis(Vector3.UP, atan2(-inward.x, -inward.y) + dice.randf_range(-0.4, 0.4)), Vector3(p.x, y, p.y)), LITTER[(made * 3 + int(f.s.hole)) % LITTER.size()])
+		model(Transform3D(Basis(Vector3.UP, atan2(-inward.x, -inward.y) + skew), Vector3(p.x, y, p.y)), what)
 		made += 1
 
 
@@ -651,16 +666,22 @@ func _hall() -> void:
 			var mid := (p + q) / 2.0
 			if number % 3 == 1:
 				model(Transform3D(Basis(Vector3.UP, atan2(-on.x, -on.z)).scaled(Vector3.ONE * 1.9), Vector3(mid.x, bottom + 0.6, mid.y) + on * 3.4), "forge_furnace", Callable(), true)
+			elif number % 6 == 2:
+				model(Transform3D(Basis(Vector3.UP, atan2(-on.x, -on.z)).scaled(Vector3.ONE * 1.75), Vector3(mid.x, bottom + 0.5, mid.y) + on * 3.2), "forge_stamps", Callable(), true)
 			elif number % 3 == 0:
 				model(Transform3D(Basis(Vector3.UP, atan2(on.x, on.z)).scaled(Vector3.ONE * 2.0), Vector3(mid.x, bottom + 15.0, mid.y) + on * 1.5), "forge_gear", Callable(), true)
 	# Pillars on a loose grid, wherever no floor or bridge is near.
 	var inner: Rect2 = plan.area
+	var stood := 0
 	for gx in range(floori(inner.position.x / 19.0), ceili(inner.end.x / 19.0) + 1):
 		for gz in range(floori(inner.position.y / 21.0), ceili(inner.end.y / 21.0) + 1):
 			for tries in 6:
 				var at := Vector2(gx * 19.0, gz * 21.0) + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * (1.0 + tries * 1.6)
 				if not inner.grow(4.0).has_point(at) or not _room_for(at, 5.0) or _in_first_view(at):
 					continue
+				stood += 1
+				if stood % CRANE_EVERY == 2 and _crane(at, bottom):
+					break
 				var s := rng.randf_range(1.45, 1.75)
 				model(Transform3D(Basis(Vector3.UP, rng.randi_range(0, 3) * PI / 2.0 + rng.randf_range(-0.05, 0.05)).scaled(Vector3(s, 3.0, s)), Vector3(at.x, bottom, at.y)), "forge_pillar", Callable(), true)
 				break
@@ -675,6 +696,19 @@ func _hall() -> void:
 		var s := rng.randf_range(1.3, 2.0)
 		model(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * s), Vector3(at.x, high_ + 5.0 + 7.0 * s + rng.randf_range(0.0, 6.0), at.y)), "forge_ladle" if i % 3 != 2 else "forge_chain", Callable(), true)
 	tint = Callable()
+
+
+## A crane standing in the lake at `at`, its jib turned to where nothing is
+## under it; false when there is no such way.
+func _crane(at: Vector2, bottom: float) -> bool:
+	var first := rng.randf_range(0.0, TAU)
+	for k in 8:
+		var turn := first + TAU * k / 8.0
+		var out := Vector2(-sin(turn), -cos(turn))
+		if [0.5, 1.0].all(func(u: float) -> bool: return _room_for(at + out * CRANE_REACH * u, 1.6)):
+			model(Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * CRANE_SIZE), Vector3(at.x, bottom + 2.6 * CRANE_SIZE, at.y)), "forge_crane", Callable(), true)
+			return true
+	return false
 
 
 ## Is `at` right in the middle of what a golfer sees on walking in?
