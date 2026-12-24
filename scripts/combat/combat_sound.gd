@@ -1,14 +1,13 @@
 class_name CombatSound
 extends RefCounted
-## Combat sound cues: recorded sounds from the Sonniss bundles (since
-## 2026-12-24 all of them, Casey: the old code-made dings out), cut by
-## tools/make_sfx.py, sources in audio/CREDITS.md:
+## Combat sound cues, all WAVs in audio/sfx. `mark`, `hit` and the Mound-King's
+## are library recordings (tools/make_sfx.py, audio/CREDITS.md); the rest are
+## the old code-made sounds until Casey picks replacements (2026-12-24):
 ##   mark:  a low rush of fire when enemies mark their zones
 ##   hit:   a body blow when a zone takes a heart
-##   knock: a box thumping over when a cutout tips
-##   heal:  two happy plucks, when a heal spot or item heals
-##   turn:  a run of wooden xylophone notes: you are the last to putt (timer on)
-##   hurry: a clock ticking: 10 s left on that timer
+##   knock: a wooden knock when a cutout tips over
+##   heal:  a soft rising chime, when a heal spot or item heals
+##   turn:  a chime: you are the last to putt (timer on)
 ## The Mound-King (boss step 6, 2026-12-18), heavier and lower than the rest:
 ##   sweep:   his sword sweep fires
 ##   gale:    the grave-gale: a long breathy wind
@@ -18,22 +17,22 @@ extends RefCounted
 ##   grind:   the gate grinding up
 ##   catch:   the beacon catches fire
 ## The Longest Night (Christmas chapter):
-##   bell:     a small metal bell: a lantern lights
+##   bell:     a small bell: a lantern lights
 ##   snowball: a soft pat: a snowball lands
 ##   clack:    a wooden knock: a ball bounces off a nutcracker's front
 ##   door:     a wooden door slams: the Door-Slammer's
-##   pop:      a christmas cracker: a present bursts open
+##   pop:      a present bursts open
 ## The Wind-Eagle (chapter 2's boss; his gale and the dark lifting off him
 ## reuse the Mound-King's `gale` and `lift`):
 ##   gust:     his gust fires: a rush of air
 ##   wingbeat: his wingbeat fires: a heavy beat of air
-##   screech:  a hit lands and he reels: a red kite's call, slowed down
+##   screech:  a hit lands and he reels
 ##   veer:     the wind turns: a soft swish
 ##   horn:     a great horn falls silent: a low note sinking away
 ## Each is loaded once and shared.
 
 const BOSS := ["sweep", "gale", "slam", "crumble", "lift", "grind", "catch"]
-const NAMES := ["mark", "hit", "knock", "heal", "turn", "hurry", "sweep", "gale", "slam", "crumble", "lift", "grind", "catch",
+const NAMES := ["mark", "hit", "knock", "heal", "turn", "sweep", "gale", "slam", "crumble", "lift", "grind", "catch",
 		"bell", "snowball", "clack", "door", "pop", "gust", "wingbeat", "screech", "veer", "horn"]
 
 static var _streams := {}

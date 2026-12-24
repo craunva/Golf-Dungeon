@@ -31,20 +31,6 @@ them by ear on 2026-12-17 from the audition folders in `C:\Games\Sounds\Audition
 | boss_catch | GDC 2026 | Epic Stock Media - Elemental Mutation Whooshes and Impacts / FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav |
 | combat_mark | GDC 2026 | Epic Stock Media - Elemental Mutation Whooshes and Impacts / FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav |
 | combat_hit | GDC 2026 | 344 Audio - Cinematic Fight Vol. 1 / FGHTImpt_4 x Punch, Body 02_344 Audio_Cinematic Fight Vol 1.wav |
-| combat_knock | GDC 2024 | Mechanical Wave - Cardboard and Paper / OBJPack_Big Cardboard Box Impact_ 02_MWSFX_CDAP.wav |
-| combat_heal | GDC 2026 | Cinematic Sound Design - User Interface / Interface Plucks Happy.wav |
-| combat_turn | GDC 2026 | CB_Sounddesign - Applicable Sounds - Organic UI and Building Games SFX / UIMisc_Xylophone Ringtone 2_CB Sounddesign_APPlicable Sounds.wav |
-| combat_hurry | GDC 2026 | 344 Audio - Antique Clocks / CLOCKTick_You're Running Late _344 Audio_Antique Clocks.wav |
-| combat_bell | GDC 2024 | Mechanical Wave - Sound Effects Collection / BELLHand_Metallic Bell_ 22_MWSFX_SEC.wav |
-| combat_snowball | GDC 2026 | InMotionAudio - Foley T-Shirt / FOLYClth_SinglePats04_InMotionAudio_FoleyT-Shirt.wav |
-| combat_clack | GDC 2026 | 344 Audio - Historical Weapons Vol. 2 / WEAPBlnt_Spear And Stick Impact, Wooden MKH 2_344 Audio_Medieval Weapons Vol 2.wav |
-| combat_door | GDC 2024 | Rogue Waves - Creaking Door / DOORCreak_Wooden Door, Door Slams, Impacts, 3_RogueWaves_CreakingDoor.wav |
-| combat_pop | GDC 2026 | InMotionAudio - Christmas Cracker / OBJMisc_CrackerPull_WithBang_Effected_03_InMotionAudio_ChristmasCracker.wav |
-| combat_gust | GDC 2026 | 344 Audio - Elemental Palette Designed Vol. 1 / WINDDsgn_Wind, Rush, Whoosh, Long x5 01_344 Audio_Elemental Palette Designed Vol 1.wav |
-| combat_wingbeat | GDC 2024 | Rescopic Sound - Distinct Whooshes / WHSH_Deviant-Whoosh Flabby Slow 09_RSCPC_DW.wav |
-| combat_screech | GDC 2024 | Jake Fielding - Red Kite / BIRDPrey_Red Kite Call, Screech, Bird of Prey, Hawk,_Jake Fielding_Red Kite_02.wav |
-| combat_veer | GDC 2024 | Rescopic Sound - Distinct Whooshes / WHSH_Watery-Whoosh FIzzy Fast 03_RSCPC_DW.wav |
-| combat_horn | GDC 2024 | Mechanical Wave - Cinematic Feel / DSGNBram_Cinematic Horn_MWSFX_CF 05.wav |
 
 `cup_1`, `cup_2`, `cup_3` are Casey's own recordings of a ball dropping into a cup (2026-12-18, phone
 m4a decoded with Windows' transcoder), cleaned with
@@ -52,6 +38,6 @@ m4a decoded with Windows' transcoder), cleaned with
 3 kHz low-pass to soften the clicks; Casey picked these "warm" versions). Originals are kept on his PC
 in `C:\Games\Sounds\Recordings`.
 
-The `combat_*` cues (2026-12-24, Casey: swap the old made-up dings for the library) were picked by Claude by name and measured shape, not yet by Casey's ear. They are matched in loudness to the cues they replaced.
+`combat_mark` and `combat_hit` are from the library (Casey liked them, 2026-12-24). The other `combat_*.wav` are our own code-made sounds, saved as files: Casey turned down the first library picks for them.
 
 The `boss_*` sounds (the Mound-King, 2026-12-18) were picked by Claude by name and level, not yet by Casey's ear: alternates are in `C:\Games\Sounds\Audition\i_boss_*` (`1_` is the one in the game).

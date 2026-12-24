@@ -398,7 +398,7 @@ func _test_turn_warning() -> void:
 	_check(cp.status_text(false).contains("30 s left"), "and the HUD counts it down")
 	cp.timer_left = 9.6
 	await _frames(3)
-	_check(CombatSound.last_played == "hurry" and dp.alert_text().contains("10 s left") and dp.alert_text().contains("Tab"), "a stronger cue at 10 s left (%s)" % dp.alert_text())
+	_check(CombatSound.last_played == "turn" and dp.alert_text().contains("10 s left") and dp.alert_text().contains("Tab"), "a stronger banner at 10 s left, no second sound (%s)" % dp.alert_text())
 	_check(cp.status_text(false).contains("10 s left"), "the HUD's countdown ticks")
 	cp.timer_left = -1.0
 	cp.timer_id = 0
@@ -423,7 +423,7 @@ func _test_turn_warning() -> void:
 	_check(CombatSound.last_played == "turn" and dp.alert_text() == "", "VR hears the chime as the timer starts, with no banner")
 	cp.timer_left = 9.6
 	await _frames(3)
-	_check(CombatSound.last_played == "hurry", "and the pings at 10 s left")
+	_check(CombatSound.last_played == "turn", "and no second sound at 10 s left")
 	cp.timer_id = 0
 	cp.timer_left = -1.0
 	await _frames(2)

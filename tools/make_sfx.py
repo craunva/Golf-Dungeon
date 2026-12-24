@@ -49,24 +49,10 @@ CUTS = {
     "boss_lift": (B24, "Orbital Emitter - Cinematic Transitions for Editors Volume 2/112,StringsSectionRiser.wav", 3.0, 8.8, 1.6, -4.0),
     "boss_grind": (B26, "344 Audio - Extreme Winds Vol. 1/METLFric_Large Metal Box, Drag, Geofon_344 Audio_Extreme Winds Vol 1.wav", 2.0, 4.6, 0.6, -2.0),
     "boss_catch": (B26, "Epic Stock Media - Elemental Mutation Whooshes and Impacts/FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav", 0.0, 2.0, 0.7, -3.0),
-    # The rest of combat (2026-12-24, Casey: swap the code-made cues for the
-    # library; picked by name and measured shape, Casey to audition).
+    # Combat (2026-12-24): the two library cues Casey liked; Casey turned down the
+    # first picks for the other cues, which are the old code-made sounds again.
     "combat_mark": (B26, "Epic Stock Media - Elemental Mutation Whooshes and Impacts/FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav", 0.08, 1.30, 0.7, -3.0, {"speed": 0.95, "lowcut": 260, "drive": 5}),
     "combat_hit": (B26, "344 Audio - Cinematic Fight Vol. 1/FGHTImpt_4 x Punch, Body 02_344 Audio_Cinematic Fight Vol 1.wav", 0.12, 0.55, 0.2, -1.5, {"drive": 4}),
-    "combat_knock": (B24, "Mechanical Wave - Cardboard and Paper/OBJPack_Big Cardboard Box Impact_ 02_MWSFX_CDAP.wav", 0.0, 0.62, 0.15, -2.0),
-    "combat_heal": (B26, "Cinematic Sound Design - User Interface/Interface Plucks Happy.wav", 0.0, 0.84, 0.3, -3.0, {"drive": 2}),
-    "combat_turn": (B26, "CB_Sounddesign - Applicable Sounds - Organic UI and Building Games SFX/UIMisc_Xylophone Ringtone 2_CB Sounddesign_APPlicable Sounds.wav", 0.0, 0.95, 0.35, -2.0, {"drive": 7}),
-    "combat_hurry": (B26, "344 Audio - Antique Clocks/CLOCKTick_You're Running Late _344 Audio_Antique Clocks.wav", 0.0, 1.62, 0.15, -1.0, {"drive": 16}),
-    "combat_bell": (B24, "Mechanical Wave - Sound Effects Collection/BELLHand_Metallic Bell_ 22_MWSFX_SEC.wav", 0.04, 1.40, 0.8, -3.0, {"drive": 6}),
-    "combat_snowball": (B26, "InMotionAudio - Foley T-Shirt/FOLYClth_SinglePats04_InMotionAudio_FoleyT-Shirt.wav", 0.05, 0.50, 0.2, -2.0),
-    "combat_clack": (B26, "344 Audio - Historical Weapons Vol. 2/WEAPBlnt_Spear And Stick Impact, Wooden MKH 2_344 Audio_Medieval Weapons Vol 2.wav", 0.68, 0.98, 0.15, -1.0, {"drive": 3}),
-    "combat_door": (B24, "Rogue Waves - Creaking Door/DOORCreak_Wooden Door, Door Slams, Impacts, 3_RogueWaves_CreakingDoor.wav", 0.0, 0.60, 0.3, -1.0),
-    "combat_pop": (B26, "InMotionAudio - Christmas Cracker/OBJMisc_CrackerPull_WithBang_Effected_03_InMotionAudio_ChristmasCracker.wav", 0.0, 0.45, 0.2, -2.0, {"drive": 2}),
-    "combat_gust": (B26, "344 Audio - Elemental Palette Designed Vol. 1/WINDDsgn_Wind, Rush, Whoosh, Long x5 01_344 Audio_Elemental Palette Designed Vol 1.wav", 0.0, 1.04, 0.45, -2.0, {"drive": 4}),
-    "combat_wingbeat": (B24, "Rescopic Sound - Distinct Whooshes/WHSH_Deviant-Whoosh Flabby Slow 09_RSCPC_DW.wav", 1.05, 3.05, 0.6, -7.0),
-    "combat_screech": (B24, "Jake Fielding - Red Kite/BIRDPrey_Red Kite Call, Screech, Bird of Prey, Hawk,_Jake Fielding_Red Kite_02.wav", 0.14, 1.75, 0.6, -3.0, {"speed": 0.62, "drive": 2}),
-    "combat_veer": (B24, "Rescopic Sound - Distinct Whooshes/WHSH_Watery-Whoosh FIzzy Fast 03_RSCPC_DW.wav", 0.55, 2.30, 0.7, -3.0),
-    "combat_horn": (B24, "Mechanical Wave - Cinematic Feel/DSGNBram_Cinematic Horn_MWSFX_CF 05.wav", 4.40, 6.70, 1.4, -5.0),
 }
 
 RATE = 48000

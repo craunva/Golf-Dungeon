@@ -116,8 +116,8 @@ var _countdown_shown := -1
 var _timer_shown := -1
 ## Casey (2026-12-18): a desktop golfer who is the last to putt may be off
 ## walking, so their timer is announced as it starts (a cue and a banner that
-## says how to get back) and again, stronger, at HURRY_AT seconds left.
-## 0 none yet, 1 the start cue, 2 the hurry cue; reset when the timer goes.
+## says how to get back) and again, stronger but silent (Casey, 2026-12-24), at
+## HURRY_AT seconds left. 0 none yet, 1 the start cue, 2 hurry; reset when the timer goes.
 const HURRY_AT := 10.0
 const TURN_BANNER_TIME := 4.0
 var _cue_stage := 0
@@ -987,7 +987,8 @@ func _on_players_changed() -> void:
 
 # ---------------------------------------------------------------- state
 
-## The last-golfer timer is ours: cue it at the start and at HURRY_AT left,
+## The last-golfer timer is ours: cue it at the start, and again without a sound
+## at HURRY_AT left,
 ## with a banner that says how to get back to the ball while walking.
 ## VR gets the cues and a toast (its countdown is on the wrist card).
 func _turn_cues() -> void:
@@ -1003,12 +1004,11 @@ func _turn_cues() -> void:
 	if not game.player:
 		return
 	if game.is_vr or not game.player.has_method("show_alert"):
-		# VR: the same two cues (Casey, 2026-12-18) and a short line in front
+		# VR: the same sound (Casey, 2026-12-18) and a short line in front
 		# of the eyes; the countdown is on the wrist card.
 		var toast: bool = game.player.has_method("toast")
 		if _cue_stage < 2 and timer_left <= HURRY_AT and timer_left > 0.0:
 			_cue_stage = 2
-			CombatSound.play_flat(game, "hurry")
 			if toast:
 				game.player.toast("%d s left to putt" % ceili(timer_left), 2.5)
 		elif _cue_stage == 0:
@@ -1022,7 +1022,6 @@ func _turn_cues() -> void:
 	var what := "Walk to your ball" if timer_walk else "Your stroke"
 	if _cue_stage < 2 and timer_left <= HURRY_AT and timer_left > 0.0:
 		_cue_stage = 2
-		CombatSound.play_flat(game, "hurry")
 	elif _cue_stage == 0:
 		_cue_stage = 1
 		CombatSound.play_flat(game, "turn")
