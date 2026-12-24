@@ -14,6 +14,8 @@
 	"combat": {"focus": 1.2, "sealed": 0.5, "enemies": 1.3},
 	"roster": {"slime": [0.0, 1.2], "caster": [0.0, 1.2], "patroller": [0.35, 1.6], "troll_bowler": [0.6, 1.4]},
 	"plans": [
+		{"name": "Spiral Stair", "at": [0.35, 1.0], "weight": 2.0, "steps": [["lead", {"n": [0, 1], "turn": 0}], ["piece", {"names": ["Spiral Stair"]}]], "cup": "lane", "par": [3, 5]},
+		{"name": "Sky Bridge", "at": [0.0, 0.7], "weight": 2.0, "start": 1, "steps": [["lead", {"n": [0, 1], "turn": 0}], ["piece", {"names": ["Sky Bridge"]}], ["lead", {"n": 1, "turn": 0.5}]], "cup": "lane"},
 		{"name": "First Rung", "at": [0.0, 0.3], "steps": [["lead", {"n": 1, "turn": 0.0}], ["climb", {"n": 2, "style": ["stairs", "switchback"]}]], "cup": ["chamber", {"round": false, "w": 3, "d": [2, 3], "open": 0.5, "cup": "far"}]},
 		{"name": "Switchback", "at": [0.1, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["climb", {"n": 2, "style": "switchback"}]], "cup": "lane"},
 		{"name": "Broken Decks", "at": [0.0, 0.9], "steps": [["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["terraces", {"n": [1, 2], "w": 3}]},

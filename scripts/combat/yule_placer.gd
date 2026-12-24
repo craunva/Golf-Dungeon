@@ -221,7 +221,7 @@ static func lanterns(h: HoleData, rng: RandomNumberGenerator, planner: HolePlann
 			if planner.clearance(c2 + d * 0.9) > 0.25:
 				continue   # no rail that way
 			var p: Vector2 = c2 + d * LANTERN_IN
-			if absf(planner.floor_y(p) - w.y) > 0.01:
+			if absf(planner.floor_y(p) - w.y) > 0.01 or planner.clearance(p) < 0.2:
 				continue
 			var ok := true
 			for q: Vector2 in taken:

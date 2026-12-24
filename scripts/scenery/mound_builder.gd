@@ -1453,10 +1453,15 @@ func _mound_colliders() -> void:
 	var passage_floor := func() -> void:
 		if door.is_empty():
 			return
-		for i in (door.cells as Array).size():
-			var c: Vector2i = door.cells[i]
-			var y := _door_floor((i + 0.5) / (door.cells as Array).size())
-			boxes.append(["floor", Vector3(c.x * 2.0, y - 0.1, c.y * 2.0), Vector3(2.0, 0.2, 2.0)])
+		# In half-metre slabs along the ramp one sees: with one a cell, the way
+		# out from a deep hole had steps taller than a player gets up.
+		var d := Vector3(door.dir.x, 0, door.dir.y)
+		var n := (door.cells as Array).size() * 4
+		var from := Vector3(door.cell.x * 2.0, 0, door.cell.y * 2.0) + d
+		for k in n:
+			var at := from + d * (k + 0.5) * 0.5
+			at.y = _door_floor((k + 0.5) / n) - 0.1
+			boxes.append(["floor", at, Vector3(2.0, 0.2, 2.0) - d.abs() * 1.5])
 	passage_floor.call()
 	if _open_entrance():
 		_as_passage(entrance, passage_floor)

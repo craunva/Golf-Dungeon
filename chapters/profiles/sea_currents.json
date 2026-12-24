@@ -12,6 +12,8 @@
 	"combat": {"focus": 1.2, "sealed": 0.5, "enemies": 1.2},
 	"roster": {"slime": [0.0, 1.5], "patroller": [0.0, 1.6], "shield_wall": [0.5, 1.0], "troll_bowler": [0.7, 1.2]},
 	"plans": [
+		{"name": "The Swell", "at": [0.0, 0.7], "weight": 2.0, "steps": [["lead", {"n": [0, 1], "turn": 0.0}], ["piece", {"names": ["The Swell"]}]], "cup": "lane"},
+		{"name": "Scallop Shell", "at": [0.35, 1.0], "weight": 2.0, "steps": [["lead", {"n": [0, 2], "turn": 0.6}]], "cup": ["piece", {"names": ["Scallop Shell"]}]},
 		{"name": "Swell", "at": [0.0, 0.6], "steps": [["lead", {"n": 1, "turn": 0.0}], ["feature", {"kinds": ["bumpy"]}], "bend"], "cup": "lane"},
 		{"name": "Tide Walls", "at": [0.0, 0.8], "steps": [["lead", {"n": 1, "turn": 0.0}], ["waves", {"n": [2, 3]}]], "cup": ["chamber", {"w": 3, "d": [2, 3], "cup": "far"}]},
 		{"name": "Whirlpool", "at": [0.0, 1.0], "start": 1, "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover"], "decor": ["whirl"]}], ["ramp", {"up": false}], "bend", ["lead", {"n": 1, "turn": 0.0}]], "cup": ["chamber", {"w": 3, "d": 3, "cup": "far"}]},

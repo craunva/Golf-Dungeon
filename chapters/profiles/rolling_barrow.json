@@ -10,6 +10,8 @@
 	"pieces": {"weight": 1.0, "never": ["Bobsled Bend", "Slalom Fins"]},
 	"roster": {"slime": [0.0, 3.0], "shield_wall": [0.45, 1.6], "caster": [0.8, 0.8]},
 	"plans": [
+		{"name": "Twin Mounds", "at": [0.1, 0.7], "weight": 2.0, "steps": [["lead", {"n": [0, 1], "turn": 0.0}], ["piece", {"names": ["Twin Mounds"]}]], "cup": "lane"},
+		{"name": "Barrow Crown", "at": [0.35, 1.0], "weight": 2.0, "steps": [["lead", {"n": [0, 2], "turn": 0.6}]], "cup": ["piece", {"names": ["Barrow Crown"]}]},
 		{"name": "First Chamber", "at": [0.0, 0.3], "steps": [["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["chamber", {"w": [3, 4], "d": [3, 4], "decor": ["rolling"], "cup": "far"}]},
 		{"name": "Great Mound", "at": [0.0, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.3}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover"], "decor": ["knoll"], "cup": "far"}]},
 		{"name": "Stone Circle", "at": [0.0, 0.7], "steps": [["lead", {"n": [1, 2], "turn": 0.4}]], "cup": ["chamber", {"w": [3, 5], "d": [4, 5], "shape": ["rect", "clover"], "decor": ["stones"], "cup": "centre"}]},

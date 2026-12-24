@@ -1566,6 +1566,8 @@ class _Walk:
 		keyed.sort_custom(func(a, b): return a[0] > b[0])
 		picks = keyed.map(func(k): return k[1])
 		for pc in picks:
+			# A signature piece is asked for by a plan, which may climb higher.
+			var top: int = 4 if pc.get("one_way", false) else int(p.max_level)
 			var turns := [0, 1, 2, 3]
 			_shuffle(turns)
 			for k in turns:
@@ -1577,7 +1579,7 @@ class _Walk:
 						continue
 					var at: Vector2i = cell - port.cell
 					var dy: int = level - int(port.level)
-					if int(rot.lo) + dy < 0 or int(rot.hi) + dy > p.max_level + 1:
+					if int(rot.lo) + dy < 0 or int(rot.hi) + dy > top + 1:
 						continue
 					var cells := []
 					for c in rot.cells:
@@ -1591,7 +1593,7 @@ class _Walk:
 						for q in exits:
 							var ql: int = int(q.level) + dy
 							var nxt: Vector2i = q.cell + at + TileCatalog.DIR_VEC[q.d]
-							if ql < 0 or ql > p.max_level or used.has(nxt):
+							if ql < 0 or ql > top or used.has(nxt):
 								continue
 							out = {"cell": nxt, "from": q.cell + at, "heading": q.d, "level": ql, "cells": cells.size()}
 							break

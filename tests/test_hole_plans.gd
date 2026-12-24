@@ -28,6 +28,7 @@ func _run() -> void:
 	_test_plans(chapters)
 	_test_fallback(chapters)
 	_test_shapes()
+	_test_signature(chapters)
 	await _test_terrace_drop()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -119,6 +120,33 @@ func _test_fallback(chapters: Dictionary) -> void:
 	prof.plans = [{"name": "impossible", "at": [0.0, 1.0], "steps": [["cascade", {"n": 3}]]}]
 	var h := RunState.make_hole(3, 0, 1, 0.0, 9, {"profile": prof, "players": 1})
 	_check(h != null and String(h.get_meta("generator").plan) == "", "a plan that never fits gives way to a free walk")
+
+
+## The chapters' own drawn pieces: found by name, entered by their first lane
+## only, never in the ordinary random pool.
+func _test_signature(chapters: Dictionary) -> void:
+	var missing: Array = []
+	var turned := 0
+	var n := 0
+	for id in chapters:
+		for p in chapters[id].generator.plans:
+			for spec in (p.get("steps", []) as Array) + [p.get("cup", "lane")]:
+				if not (spec is Array and spec[0] == "piece"):
+					continue
+				for name in spec[1].names:
+					n += 1
+					for mirror in [false, true]:
+						var pc := HoleGenerator.signature_piece(name, mirror)
+						if pc.is_empty():
+							missing.append(name)
+							continue
+						for k in 4:
+							var port: Dictionary = pc.rots[k].ports[0]
+							turned += 0 if port.d == ["s", "e", "n", "w"][k] else 1
+						if HoleGenerator.piece_pool().any(func(q): return q.name == name):
+							missing.append(name + " is in the pool")
+	_check(n >= 8 and missing.is_empty(), "every signature piece the plans name is there (%d) %s" % [n, missing])
+	_check(turned == 0, "and is entered by its first lane, whichever way it is turned")
 
 
 func _test_shapes() -> void:
