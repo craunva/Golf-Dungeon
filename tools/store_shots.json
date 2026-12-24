@@ -1,0 +1,27 @@
+{
+	"1_mound_king": {"chapter": "chapter_1", "holes": "back", "hole": 18, "cam": [1.9, 1.5, -1.4], "look": [-7.4, 1.55, 4.6], "fov": 55,
+		"ball": [-0.8, 0, 0.7], "aim": [-3, 0, 2.9],
+		"friends": [
+			{"name": "Ann", "body": "drifter", "at": [-3.7, 0, -0.8], "ball": [-3.2, 0, -0.2], "face": [-1, 0, 1]},
+			{"name": "Bob", "body": "little_one", "at": [-1.0, 0, 4.0], "ball": [-1.7, 0, 4.2], "face": [-1.5, 0, -1]}]},
+	"2_barrow_coop": {"chapter": "chapter_1", "hole": 2, "cam": [-1.5, 1.2, 0.1], "look": [0.45, 0.5, 4], "fov": 64,
+		"ball": [-0.1, 0, 1.6], "aim": [0, 0, 4],
+		"friends": [{"name": "Ann", "body": "wanderer", "at": [0.72, 0, 3.0], "ball": [0.1, 0, 2.6], "face": [-1.2, 0, 0.8]}]},
+	"3_valkyrie_leap": {"chapter": "chapter_1", "holes": "back", "hole": 16, "cam": [-2.6, 1.0, 4.0], "look": [0.4, -0.1, 7.2], "fov": 65,
+		"putt": {"speed": 6.5, "past": 5.6},
+		"friends": [{"name": "Ann", "body": "drifter", "at": [1.0, -1.0, 11.0], "ball": [0.4, -1, 11.0], "face": [-1, 0, 6]}]},
+	"4_shield_wall_down": {"chapter": "chapter_1", "holes": "back", "hole": 17, "cam": [0.05, 0.85, 2.7], "look": [1.45, 0.42, 5.6], "fov": 58,
+		"ball": [0.9, 0, 3.2], "aim": [2, 0, 4.8], "putt": {"speed": 5, "hits": 4, "wait": 0.3},
+		"friends": [{"name": "Ann", "body": "wanderer", "at": [0.75, 0, 7.6], "ball": [0.1, 0, 7.3], "face": [-1.5, 0, 3]}]},
+	"5_longships": {"chapter": "chapter_2", "holes": "back", "hole": 10, "cam": [-7.6, 2.5, 5.0], "look": [0, 0.5, 9.4], "fov": 64,
+		"ball": [-1.2, 0, 8.4], "aim": [0, 0, 20],
+		"friends": [{"name": "Ann", "body": "drifter", "at": [0.6, 0, 11.6], "ball": [0.0, 0, 11.4], "face": [-6, 0, 6]}]},
+	"6_village_square": {"chapter": "bonus_longest_night", "holes": "back", "hole": 18, "cam": [1.9, 1.6, 0.6], "look": [-0.6, 1.5, 9], "fov": 66,
+		"ball": [-0.4, 0, 3.6], "aim": [-1.5, 0, 8],
+		"friends": [{"name": "Ann", "body": "little_one", "at": [2.3, 0, 7.2], "ball": [1.7, 0, 6.9], "face": [1.4, 0, 0]}]},
+	"7_beck_bridge": {"chapter": "chapter_1", "holes": "back", "hole": 12, "cam": [-5.6, 2.3, 6.4], "look": [0, 0.7, 10.6], "fov": 60,
+		"ball": [0, 1.0, 9.0], "aim": [0, 1, 14],
+		"friends": [{"name": "Ann", "body": "wanderer", "at": [0.55, 1.0, 12.4], "ball": [-0.1, 1.0, 12.2], "face": [-3, 1, 9]}]},
+	"8_workshop": {"workshop": "res://holes/dungeon/c1_17_last_cairn.json", "course": true, "page": "Objects", "brush": "slime",
+		"orbit": [-70, -40], "zoom": 2.3, "zoom_at": [0, -6.5], "pan": [0, 0], "hand": [0.8, -4.4]}
+}

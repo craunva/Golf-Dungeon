@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). **Keep it short**: a few bullets per system, the current state only, no dated change logs, no measurements past the one number you need. Detail, history and the reasons behind numbers live in `HANDOVER_HISTORY.md` (two frozen snapshots: 2026-12-11 and 2026-12-23, about 470 KB): Grep it for a system or constant name, don't read it whole. `README.md` is the player-facing guide, `CAPTURE.md` the capture kit's keys.
 
-Last updated: 2026-12-23 (tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
+Last updated: 2026-12-24 (Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
 
 ## State of the game
 
@@ -237,6 +237,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 
 ## Tools (`tools/`)
 - Pictures (most need a window, take `--out=<prefix>`): `hole_render`, `screenshot`, `vr_screenshot`, and per system `*_shots.gd` (chapter, run, combat, desktop, hud, course, forest, reef, mound, barrow_chain, ghost, replay, hub, tile_kit, flag, capture ...); `qa_shots` for a chapter as played (see Look and quality check).
+- Steam page (2026-12-24, draft, nothing posted): text, tags, AI disclosure and trailer shot list are in https://claude.ai/artifact/EEvgqLp8WfJUUrnfQmppyV. `tools/store_shots.gd -- --desktop --out=<prefix> [--only=a,b] [--size=1920x1080]` retakes the screenshot set from `tools/store_shots.json` (chapter, hole, camera, staged friends, optional putt frozen mid-roll). The friends are staged through the referee, not a second machine.
 - Content writers (overwrite hand edits): `make_chapter1` / `make_chapter1_back9` / `make_golfhalla`, `make_longest_night`, `make_chapter2_back9` / `make_eagles_field` / `make_sky_fleet`, `make_bonus_deep` / `make_aegir_reef`, `make_hub`, `make_barrow`, `make_ball_look`, test-hole writers (`make_*_test`, `make_*_sampler`, `make_wind_lab`, `make_combat_puzzle`).
 - Checks: `perf_probe`, `kept_holes_probe`, `piece_bot`, `profile_bot`, `walk_ground_probe`, `fit_course`, `eos_smoke`, timing tools.
 - Blender sources: `tools/blender/*.py` (palette export in `palette.py`).
