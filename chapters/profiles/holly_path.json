@@ -1,6 +1,6 @@
 {
 	"name": "holly_path",
-	"note": "Bonus chapter, The Longest Night: the forest path to Holly Haven. Fresh snow on every hole, lanterns beside the route, only the chapter's own four enemies by its own ramp. Gentle curves, banked bends and forks, some bumps; pits as chapter 1 but every side rail stays on (Casey, 2026-12-20: an open side beside a banked bend read as rails that did not join, and both players wiped out rolling off it); jumps land on snow.",
+	"note": "Bonus chapter, The Longest Night: the forest path to Holly Haven, and mostly downhill: toboggan runs from high tees, a swept path through deep snow, snowy terraces, crowds of the chapter's own four enemies. Lanterns beside the route; every side rail stays on (Casey, 2026-12-20: an open side beside a banked bend read as rails that did not join). Plans: see scripts/hole_plans.gd.",
 	"theme": "yule",
 	"snow": 1.0,
 	"lanterns": 0.8,
@@ -12,5 +12,17 @@
 	"room_decor": {"mound": 1.0, "dip": 0.8, "bowl": 0.5, "pillar": 0.5},
 	"bobsled_bank": 0.8,
 	"open_edges": 0.0,
-	"combat": {"focus": 1.0, "sealed": 0.5}
+	"combat": {"focus": 1.0, "sealed": 0.5},
+	"roster": {"snowman": [0.0, 2.0], "nutcracker": [0.33, 1.6]},
+	"plans": [
+		{"name": "Sledge Run", "at": [0.0, 1.0], "start": 3, "steps": [["lead", {"n": 1, "turn": 0.0}], ["slide", {"n": [2, 3]}]], "cup": "lane"},
+		{"name": "Swept Path", "at": [0.0, 0.8], "steps": [["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover", "zig"], "decor": ["field"], "cup": "far"}]},
+		{"name": "Snowball Alley", "at": [0.0, 0.6], "guards": [1, 3], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["chamber", {"w": 3, "d": [3, 4], "decor": ["drifts"]}]], "cup": "lane"},
+		{"name": "Snowy Steps", "at": [0.15, 1.0], "start": 2, "steps": [["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["terraces", {"n": [1, 2], "w": [3, 4], "up": false}]},
+		{"name": "Frozen Pond", "at": [0.35, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": [4, 5], "d": [4, 5], "solid": [2, 2], "decor": ["drifts"]}], ["lead", {"n": 1}], "bend"], "cup": "lane"},
+		{"name": "Hairpin Hill", "at": [0.3, 1.0], "start": 2, "steps": [["lead", {"n": 1, "turn": 0.0}], ["slide", {"n": 2, "bends": 1.0, "wide": 1.0}], ["lead", {"n": 1, "turn": 0.0}]], "cup": ["chamber", {"w": 3, "d": 3, "decor": ["drifts"], "cup": "far"}], "par": [3, 5]},
+		{"name": "Snow Hill", "at": [0.0, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.3}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover", "ell"], "decor": ["knoll", "drifts"], "cup": "far"}]},
+		{"name": "Snowman Square", "at": [0.35, 1.0], "weight": 2.0, "guards": [2, 4], "steps": [["lead", {"n": [1, 2], "turn": 0.5}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover"], "decor": ["drifts"], "cup": "far"}]},
+		{"name": "Nutcracker March", "at": [0.6, 1.0], "weight": 2.0, "guards": [3, 5], "start": 1, "steps": [["lead", {"n": 1, "turn": 0.0}], ["slide", {"n": 1}], ["chamber", {"w": 3, "d": 3}], ["lead", {"n": 1, "turn": 0.0}]], "cup": ["chamber", {"w": [3, 4], "d": [3, 4], "decor": ["drifts"], "cup": "far"}]}
+	]
 }

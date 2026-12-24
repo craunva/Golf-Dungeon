@@ -24,7 +24,7 @@ uniform float height_step = 0.06;   // a stripe every this much height (m)
 uniform float line_width = 0.025;   // stripe thickness (m)
 uniform float slope_start = 0.05;   // sin(slope) where stripes begin to show (0.03 until 2026-12-12: stray stripes on near-flat crests)
 uniform float slope_full = 0.10;    // and where they are at full strength
-uniform float fade_far = 10.0;      // stripes fade out by this distance (m)
+uniform float fade_far = 16.0;      // stripes fade out by this distance (m); 10 until 2026-12-24, when rooms grew great mounds
 uniform sampler2D grain : hint_default_white, repeat_enable, filter_linear_mipmap;
 uniform float blades = 0.0;         // how much the blades lighten and darken (0 = off)
 uniform float patches = 0.0;        // and the patches

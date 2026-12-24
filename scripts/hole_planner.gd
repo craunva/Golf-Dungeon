@@ -44,6 +44,13 @@ const SLOPE_SPARE := 1.08
 ## How far past its target a putt down a ramp may run (m).
 const DOWNHILL_SLACK := 2.0
 const SIM_DT := 1.0 / 90.0
+## Round shapes in a tile's floor: kind -> [height, radius, about the middle
+## of a 2 x 2 tile].
+const BUMPS := {
+	"mound": [TileCatalog.MOUND_HEIGHT, TileCatalog.MOUND_RADIUS, false], "dip": [-TileCatalog.DIP_DEPTH, TileCatalog.DIP_RADIUS, false],
+	"bowl": [-TileCatalog.BOWL_DEPTH, TileCatalog.BOWL_RADIUS, false],
+	"knoll": [TileCatalog.KNOLL_HEIGHT, TileCatalog.KNOLL_RADIUS, true], "basin": [-TileCatalog.BASIN_DEPTH, TileCatalog.KNOLL_RADIUS, true],
+}
 const FLAT_SLOPE := 0.035   # tan(2 degrees): flatter than this counts as flat
 
 var hole: HoleData
@@ -100,9 +107,6 @@ const WIND_DT := 1.0 / 45.0
 ## Floor points (x, floor height, z). Index 0 is the cup.
 var waypoints: Array[Vector3] = []
 var is_centre: Array[bool] = []
-## Directed shot edges: waypoint index -> [target indices]. Only built for
-## holes with pipes; plain holes find shots_to_cup without them.
-var edges := {}
 ## Fewest shots from each waypoint to hole out (-1 = cannot).
 var shots_to_cup := PackedInt32Array()
 var flat_reach := 0.0
@@ -130,6 +134,12 @@ var _EMPTY := PackedFloat32Array()
 var _flat_height := {}
 ## Vector2i cell -> plane (h0, dh/dx, dh/dz) for ramp cells.
 var _plane := {}
+## Vector2i cell -> [base height, middle, height, radius] of the round mound
+## or hollow a cell belongs to (the same sums as TileCatalog._bump).
+var _bump := {}
+## Squares (Sculpt.Q) under fresh snow: snow is laid on that grid, and a set
+## is much quicker to ask than twenty rectangles.
+var _snow_squares := {}
 ## Small floor: one Sculpt per layer (empty when the hole has none), the
 ## cells it touches, and its edges per cell: Vector2i -> [{a, b, kind}]
 ## where kind is "rail" (a placed rail on the side `inward` points to) or
@@ -169,6 +179,11 @@ func _init(h: HoleData) -> void:
 			var gx := (HoleLayout.floor_height(tile, o + Vector2(0.5, 0)) - HoleLayout.floor_height(tile, o - Vector2(0.5, 0)))
 			var gz := (HoleLayout.floor_height(tile, o + Vector2(0, 0.5)) - HoleLayout.floor_height(tile, o - Vector2(0, 0.5)))
 			_plane[cc] = Vector3(h0 - gx * o.x - gz * o.y, gx, gz)
+		elif BUMPS.has(kind):
+			var mid := Vector2(tile.x, tile.z) * TileCatalog.CELL
+			if BUMPS[kind][2]:
+				mid += TileCatalog.rotate_point(Vector2(TileCatalog.CELL, -TileCatalog.CELL) / 2, tile.r)
+			_bump[cc] = [tile.y * TileCatalog.STEP, mid, float(BUMPS[kind][0]), float(BUMPS[kind][1])]
 	for s in layout.sockets:
 		var key := Vector3i(s.cell.x, s.cell.z, TileCatalog.DIRS.find(s.d))
 		if s.wall:
@@ -181,6 +196,12 @@ func _init(h: HoleData) -> void:
 	_collect_posts()
 	_min_floor = h.min_floor_y()
 	_snow = SnowField.rects_of(h)
+	for q in _snow:
+		var q0 := (q.position / Sculpt.Q).round()
+		var q1 := (q.end / Sculpt.Q).round()
+		for x in range(int(q0.x), int(q1.x)):
+			for z in range(int(q0.y), int(q1.y)):
+				_snow_squares[Vector2i(x, z)] = true
 	_wind = WindField.from_hole(h)
 	_build_grids()
 	# A little short of the real roll-out, so planned putts never need the
@@ -204,6 +225,13 @@ func floor_y(p: Vector2) -> float:
 	var plane: Vector3 = _plane.get(c, Vector3.INF)
 	if plane != Vector3.INF:
 		return plane.x + plane.y * p.x + plane.z * p.y
+	if _bump.has(c):
+		var u: Array = _bump[c]
+		var d := p.distance_to(u[1])
+		if d >= u[3]:
+			return u[0]
+		var k := cos(PI * 0.5 * d / u[3])
+		return u[0] + u[2] * k * k
 	var t: int = cell_tile.get(c, -1)
 	var h := NAN if t < 0 else HoleLayout.floor_height(hole.tiles[t], p)
 	if _sculpt_cells.has(c):
@@ -646,7 +674,7 @@ func _stop_distance(a: Vector2, dir: Vector2, v0: float, flat := false, until :=
 			on_kicker = now_kicker
 		v -= pull * SIM_DT
 		var decel := BallPhysics.felt_decel(v)
-		if not _snow.is_empty() and SnowField.in_rects(_snow, p):
+		if not _snow.is_empty() and _snow_squares.has(Vector2i(floori(p.x / Sculpt.Q), floori(p.y / Sculpt.Q))):
 			decel *= BallPhysics.SNOW_DRAG
 		if absf(g) < FLAT_SLOPE:
 			decel = GolfBall.slow_decel(decel, absf(v))
@@ -690,7 +718,8 @@ func crosses_snow(a: Vector2, b: Vector2) -> bool:
 		return false
 	var n := maxi(1, ceili(a.distance_to(b) / 0.1))
 	for k in n + 1:
-		if SnowField.in_rects(_snow, a.lerp(b, float(k) / n)):
+		var p := a.lerp(b, float(k) / n)
+		if _snow_squares.has(Vector2i(floori(p.x / Sculpt.Q), floori(p.y / Sculpt.Q))):
 			return true
 	return false
 
@@ -1059,6 +1088,8 @@ func _collect_obstacles() -> void:
 					# Narrow kickers: planned putts go round them.
 					obstacles.append({"kind": "rect", "c": c, "half": Vector2(float(ks[0]) / 2, float(ks[2]) / 2 + 0.06), "rot": rot})
 			"sliding_wall", "piston":
+				if bool(params.get("timed", false)):
+					continue   # laid to be timed (HolePlans.waves): the plan goes through, as through a gate
 				# Moving parts: putts keep out of everywhere the part sweeps.
 				var sz: Array = params.get("size", [0.6, 0.15, 0.2])
 				var travel := float(params.get("travel", 0.6))
@@ -1261,53 +1292,33 @@ func _build_graph() -> void:
 	shots_to_cup.resize(n)
 	shots_to_cup.fill(-1)
 	shots_to_cup[0] = 0
-	if _pipe_landing.is_empty():
-		# Fewest shots to the cup, by breadth-first search backwards. Only the
-		# putts into the frontier are tried, and a point stops trying once one
-		# works: the same depths as building every edge first, in a fraction
-		# of the shot checks (the graph was most of the generator's time).
-		var frontier := [0]
-		var depth := 0
-		while not frontier.is_empty():
-			depth += 1
-			var next := []
-			for i in range(1, n):
-				if shots_to_cup[i] != -1:
-					continue
-				var a := Vector2(waypoints[i].x, waypoints[i].z)
-				for j in frontier:
-					if shot_ok(a, Vector2(waypoints[j].x, waypoints[j].z), _is_target_hole(j)):
-						shots_to_cup[i] = depth
-						next.append(i)
-						break
-			frontier = next
-		return
-	for i in range(1, n):
-		var a := Vector2(waypoints[i].x, waypoints[i].z)
-		var out := []
-		if not _pipe_landing.has(i):   # a mouth is not somewhere to putt from
-			for j in n:
-				if j == i:
-					continue
-				if shot_ok(a, Vector2(waypoints[j].x, waypoints[j].z), _is_target_hole(j)):
-					out.append(j)
-		edges[i] = out
-	# With pipes a mouth costs no shot of its own (it is worth what its
-	# landing is), so relax until nothing improves.
-	var changed := true
-	while changed:
-		changed = false
+	# Fewest shots to the cup, by breadth-first search backwards. Only the
+	# putts into the frontier are tried, and a point stops trying once one
+	# works: the same depths as building every edge first, in a fraction of
+	# the shot checks (the graph was most of the generator's time). A pipe's
+	# mouth costs no shot of its own: it is worth what its landing is, so it
+	# joins the frontier with its landing (and nothing is putted from it).
+	var mouth_of := {}
+	for m in _pipe_landing:
+		mouth_of[_pipe_landing[m]] = m
+	var frontier := [0]
+	var depth := 0
+	while not frontier.is_empty():
+		depth += 1
+		var next := []
 		for i in range(1, n):
-			var best := -1
-			if _pipe_landing.has(i):
-				best = shots_to_cup[_pipe_landing[i]]
-			else:
-				for j in edges[i]:
-					if shots_to_cup[j] >= 0 and (best < 0 or shots_to_cup[j] + 1 < best):
-						best = shots_to_cup[j] + 1
-			if best >= 0 and (shots_to_cup[i] < 0 or best < shots_to_cup[i]):
-				shots_to_cup[i] = best
-				changed = true
+			if shots_to_cup[i] != -1 or _pipe_landing.has(i):
+				continue
+			var a := Vector2(waypoints[i].x, waypoints[i].z)
+			for j in frontier:
+				if shot_ok(a, Vector2(waypoints[j].x, waypoints[j].z), _is_target_hole(j)):
+					shots_to_cup[i] = depth
+					next.append(i)
+					if mouth_of.has(i):
+						shots_to_cup[mouth_of[i]] = depth
+						next.append(mouth_of[i])
+					break
+		frontier = next
 
 
 ## Fewest shots to hole out from a floor point (-1 if it cannot be done).

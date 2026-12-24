@@ -283,6 +283,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		if theme.tile_kit and not s.wall and data.sculpt.is_empty() \
 				and not layout.cells2.has(Vector2i(s.cell.x, s.cell.z) + TileCatalog.DIR_VEC[s.d]):
 			_add_edge_base(root, data.tiles[s.tile], s, bottom)   # an open drop
+		elif theme.tile_kit and not s.wall and data.sculpt.is_empty():
+			_add_step_face(root, data, layout, s)
 		if not s.wall:
 			# Partly joined to small floor squares: rail only where they are missing.
 			for seg in HoleLayout.side_rails(s):
@@ -1816,6 +1818,24 @@ static func _add_edge_base(root: Node3D, tile: Dictionary, s: Dictionary, bottom
 	var b := _floor_point(tile, mid - tan)
 	if not is_nan(a.y) and not is_nan(b.y):
 		root.add_child(TileKit.base(a, b, Vector3(n.x, 0, n.y), bottom))
+
+
+## Stones on the face of a step down onto the next tile (a ledge, the edge of
+## a terrace), which was a bare dark slab.
+static func _add_step_face(root: Node3D, data: HoleData, layout: HoleLayout, s: Dictionary) -> void:
+	var n := Vector2(TileCatalog.DIR_VEC[s.d])
+	var half := TileCatalog.CELL / 2
+	var mid := Vector2(s.cell.x, s.cell.z) * TileCatalog.CELL + n * half
+	var below := layout.tile_at_point(mid + n * 0.05)
+	if below < 0 or below == s.tile:
+		return
+	var tan := Vector2(-n.y, n.x) * half
+	var a := _floor_point(data.tiles[s.tile], mid + tan)
+	var b := _floor_point(data.tiles[s.tile], mid - tan)
+	var foot := HoleLayout.floor_height(data.tiles[below], mid + n * 0.05)
+	if is_nan(a.y) or is_nan(b.y) or is_nan(foot) or minf(a.y, b.y) - foot < 0.2:
+		return
+	root.add_child(TileKit.base(a, b, Vector3(n.x, 0, n.y), foot))
 
 
 ## A rail from a to b (world XZ on its centre line), sitting on the tile's floor.

@@ -99,6 +99,11 @@ const ROLLER_HALF := 0.3
 ## Bowl: a wide shallow hollow filling a room cell.
 const BOWL_DEPTH := 0.1
 const BOWL_RADIUS := 0.95
+## Knoll and basin (2026-12-24): one great mound or hollow over 2 x 2 room
+## cells, big enough to see from the tee and to swing a putt round.
+const KNOLL_HEIGHT := 0.3
+const BASIN_DEPTH := 0.2
+const KNOLL_RADIUS := 1.8
 
 ## Holes in a tile's floor (def key `holes`): rectangles in local metres
 ## (x, z, width, depth) where there is no floor. Their edges must fall on the
@@ -157,6 +162,10 @@ static func local_floor_height(def: Dictionary, local: Vector2) -> float:
 			return maxf(_ridge(local.y - 0.45, ROLLER_HEIGHT, ROLLER_HALF), _ridge(local.y + 0.45, ROLLER_HEIGHT, ROLLER_HALF))
 		"bowl":
 			return _bump(local, -BOWL_DEPTH, BOWL_RADIUS)
+		"knoll":
+			return _bump(local - Vector2(CELL, -CELL) / 2, KNOLL_HEIGHT, KNOLL_RADIUS)
+		"basin":
+			return _bump(local - Vector2(CELL, -CELL) / 2, -BASIN_DEPTH, KNOLL_RADIUS)
 	return 0.0
 
 
@@ -287,6 +296,14 @@ static func _build_defs() -> Dictionary:
 			var open: bool = (c == Vector2i(0, 0) and d == "s") or (c == Vector2i(1, -1) and d == "e")
 			bend.sockets.append({"cell": c, "d": d, "type": "open" if open else "wall", "h": 0})
 	list.append(bend)
+	for big in [["knoll", "Great mound (2x2)"], ["basin", "Great hollow (2x2)"]]:
+		var def := {"id": big[0], "name": big[1], "floor": big[0], "rise": 0, "mesh": 10,
+				"cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(1, -1)], "sockets": []}
+		for c in def.cells:
+			for d in DIRS:
+				if not (def.cells as Array).has(c + DIR_VEC[d]):
+					def.sockets.append({"cell": c, "d": d, "type": "open", "h": 0})
+		list.append(def)
 	# Ramp: 1 x 2 cells, climbs one height step from its south edge to its north
 	# edge. The slope is all in the south cell (0.5 m over 2 m, 14 degrees) and
 	# the north cell is a flat landing. Spread over both cells (7 degrees) the

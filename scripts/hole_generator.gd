@@ -156,6 +156,12 @@ static func par_for(shots: int) -> int:
 ##   open_min    least share of side rails left off, whatever the
 ##               difficulty (open_edges only scales the difficulty's own
 ##               share, which is none below difficulty 4)
+##   plans       the chapter's own kinds of hole, one idea each (HolePlans):
+##               a run deals them out so its nine holes all differ. [] =
+##               every hole is a free walk, as before
+##   roster      the chapter's enemies in place of the campaign's
+##               (_enemy_kind): {kind: [joins at, weight]}, `joins at` 0 to
+##               1 through the nine random holes. {} = the campaign's
 ## All numbers are GUESSes to tune with Casey. Profiles in files live in
 ## PROFILE_DIR (a chapter names one, or writes its own inline).
 const PROFILE_DIR := "res://chapters/profiles"
@@ -183,6 +189,8 @@ const DEFAULT_PROFILE := {
 	"wind_strength": 1.0,
 	"wind_off_edge": 1.0,
 	"open_min": 0.0,
+	"plans": [],
+	"roster": {},
 }
 ## Co-op (Casey, 2026-12-13: a hole made for one golfer can be far too easy
 ## for two). Each golfer past the first adds this much: to the combat-hole
@@ -220,12 +228,32 @@ static func profile_from(src: Variant) -> Dictionary:
 		if not out.has(k):
 			continue
 		var v: Variant = src[k]
+		if k == "plans" or k == "roster":
+			if typeof(v) == typeof(out[k]):
+				out[k] = v.duplicate(true)
+			continue
 		if out[k] is Dictionary and v is Dictionary:
 			for kk in v:
 				var base: Variant = (out[k] as Dictionary).get(kk, 0.0)
 				(out[k] as Dictionary)[kk] = _clean(v[kk], base)
 		elif not (out[k] is Dictionary):
 			out[k] = _clean(v, out[k])
+	return out
+
+
+## `prof` with a plan's own changes over it, one level deep like profile_from.
+static func profile_with(prof: Dictionary, over: Dictionary) -> Dictionary:
+	var out := prof.duplicate(true)
+	for k in over:
+		if k == "plans" or not out.has(k):
+			continue
+		if out[k] is Dictionary and over[k] is Dictionary and k != "roster":
+			for kk in over[k]:
+				(out[k] as Dictionary)[kk] = _clean(over[k][kk], (out[k] as Dictionary).get(kk, 0.0))
+		elif k == "roster":
+			out[k] = over[k].duplicate(true)
+		else:
+			out[k] = _clean(over[k], out[k])
 	return out
 
 
@@ -275,10 +303,17 @@ static func r_for_open(id: String, open: Array) -> int:
 ## `pool`: set pieces to use instead of the library's (prepare_piece
 ## results); `force`: lay one of them in every hole (the workshop's Try).
 ## `opts`: {profile (see profile_from; a chapter's), players (golfers in
-## the party, 1 = solo)}.
+## the party, 1 = solo), plan (one of the profile's plans, HolePlans.deal;
+## none = a free walk), t (how far through the random holes, 0 to 1, for the
+## roster)}.
 static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, progress := -1.0, pool: Variant = null, force := false, opts := {}) -> HoleData:
 	var prof := profile_from(opts.get("profile", null))
-	var o2 := {"profile": prof, "players": int(opts.get("players", 1)), "ready": true}
+	var plan: Dictionary = opts.get("plan", {})
+	if not plan.is_empty():
+		prof = profile_with(prof, plan.get("profile", {}))
+	var o2 := {"profile": prof, "players": int(opts.get("players", 1)), "ready": true, "plan": plan, "t": float(opts.get("t", -1.0))}
+	if not plan.is_empty():
+		attempts = mini(attempts, HolePlans.ATTEMPTS)
 	for a in attempts:
 		var h := generate_attempt(difficulty, seed, a, progress, pool, force, o2)
 		if h:
@@ -307,6 +342,12 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	var prof: Dictionary = opts.profile if opts.get("ready", false) else profile_from(opts.get("profile", null))
 	var players := maxi(1, int(opts.get("players", 1)))
 	var g := _Walk.new(difficulty, hash([seed, attempt]), pool, progress, force, prof, players)
+	var idea: Dictionary = opts.get("plan", {})
+	g.plan = idea
+	if not idea.is_empty():
+		# A plan is one idea of its own size: a little more room in par, and
+		# short ones are fine.
+		g.p.par = idea.get("par", [2, mini(5, int(g.p.par[1]) + 1)])
 	# Whether this hole has a fork is decided once per seed, not per attempt:
 	# fork holes fail more attempts (they run longer), so left to chance per
 	# attempt they would hardly ever win.
@@ -316,7 +357,7 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	# 2026-12-20), so every seed that rolled one burned all FORK_TRIES
 	# attempts first, 5 to 10 s for one hole in about one seed in six.
 	g.need_fork = roll < g.p.fork_share * float(prof.moves.get("fork", 1.0)) and not force and attempt < FORK_TRIES \
-			and difficulty > MIN_DIFFICULTY
+			and difficulty > MIN_DIFFICULTY and idea.is_empty()
 	if not g.run():
 		return null
 	if g.need_fork and g.forks == 0:
@@ -335,7 +376,7 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	# past the difficulty's range (difficulty 1: 40 attempts a hole instead
 	# of 20). Thin the snow before giving the hole up: half the patches,
 	# then only the smallest. A snow hole always keeps one.
-	while shots >= 1 and (shots > MAX_PLANNED_SHOTS or par > p.par[1]) and h.snow.size() > 1:
+	while shots >= 1 and (shots > MAX_PLANNED_SHOTS or par > p.par[1]) and h.snow.size() > 1 and g.snow_rects.is_empty():
 		var by_size: Array = h.snow.duplicate()
 		by_size.sort_custom(func(x, y): return int(x.w) * int(x.d) < int(y.w) * int(y.d))
 		h.snow.assign(by_size.slice(0, by_size.size() / 2))
@@ -353,6 +394,10 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 		wrng.seed = hash([seed, attempt, "wind"])
 		if wrng.randf() < float(prof.wind):
 			var wplan := WindPlacer.lanes(h, g.wind_spots(), wrng, difficulty, prof)
+			if not g.wind_extra.is_empty():
+				# A plan's own wind (across a whole room) goes first.
+				wplan.lanes = g.wind_extra + wplan.lanes
+				wplan.want = maxi(int(wplan.want), g.wind_extra.size())
 			var tries := 0
 			for o: Dictionary in wplan.lanes:
 				if winds >= int(wplan.want) or tries >= WIND_TRIES:
@@ -376,6 +421,22 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	crng.seed = hash([seed, attempt, "combat"])
 	var yule := String(prof.get("enemy_set", "")) == "yule"
 	var plan := yule_plan(progress, crng, prof.combat, players) if yule else combat_plan(progress, crng, prof.combat, players)
+	var t := float(opts.get("t", -1.0))
+	if t < 0.0:
+		t = progress
+	var roster: Dictionary = prof.get("roster", {})
+	if not roster.is_empty():
+		plan.kinds = plan.kinds.map(func(k): return k if k in [CombatRules.DOOR_SLAMMER, CombatRules.PRESENT_LAD] else roster_kind(roster, t, crng))
+	var guards: Array = idea.get("guards", [])
+	if guards.size() == 2:
+		# A hole about its guards: this many of them, whatever the progress.
+		var n := roundi(lerpf(float(guards[0]), float(guards[1]), clampf(t + crng.randf_range(-0.2, 0.2), 0.0, 1.0)))
+		n = mini(MAX_ENEMIES, n + roundi(COOP_FOCUS_ENEMIES * (players - 1)))
+		var own: Array = plan.kinds.filter(func(k): return k in [CombatRules.DOOR_SLAMMER, CombatRules.PRESENT_LAD])
+		for i in n:
+			own.append(roster_kind(roster, t, crng) if not roster.is_empty() else _enemy_kind(progress, crng, true, prof.combat.get("kinds", {})))
+		plan.kinds = own
+		plan.focus = n >= 2
 	# The Door-Slammer and the Lad in the presents are placed by their own
 	# rules, after the cutouts (YulePlacer).
 	var special: Array = plan.kinds.filter(func(k): return k in [CombatRules.DOOR_SLAMMER, CombatRules.PRESENT_LAD])
@@ -416,8 +477,13 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	# par 4 difficulty 1 hole, about 1 seed in 30), so try other spots and
 	# leave the enemies out if none keeps par in range.
 	var base := h.objects.size()
-	for t in ENEMY_TRIES:
-		placed = CombatRules.place_enemies(h, crng.randi(), plan.kinds, planner)
+	for try_ in ENEMY_TRIES:
+		if guards.size() == 2 and try_ < ENEMY_TRIES - 1:
+			var grng := RandomNumberGenerator.new()
+			grng.seed = crng.randi()
+			placed = HolePlans.place_guards(g, h, plan.kinds, planner, grng)
+		else:
+			placed = CombatRules.place_enemies(h, crng.randi(), plan.kinds, planner)
 		if placed.is_empty():
 			break
 		for e in placed:
@@ -495,7 +561,7 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 			"branches": g.branches, "length": g.length, "progress": progress,
 			"pieces": g.placed_pieces.map(func(pp): return pp.name),
 			"enemies": enemy_count, "combat_focus": plan.focus and enemy_count > 0,
-			"profile": prof.get("name", ""), "players": players, "clear": h.clear,
+			"profile": prof.get("name", ""), "plan": idea.get("name", ""), "players": players, "clear": h.clear,
 			"extras": put.map(func(e): return e.kind), "lanterns": lamps, "snow": h.snow.size(), "wind": winds})
 	return h
 
@@ -556,6 +622,23 @@ static func piece_pool() -> Array:
 	return out
 
 
+## A chapter's signature piece by its name, ready for the walk ({} if there is
+## none); `mirror` gives its mirror image. Entered by its first lane tile only.
+static var _signature := {}
+static func signature_piece(name: String, mirror := false) -> Dictionary:
+	var key := name + ("/m" if mirror else "")
+	_pool_mutex.lock()
+	if not _signature.has(key):
+		var sp := SetPiece.load_file("%s/%s.json" % [HolePlans.PIECE_DIR, SetPiece._slug(name)])
+		var prep := prepare_piece(sp, mirror)
+		if not prep.is_empty():
+			prep["one_way"] = true
+		_signature[key] = prep
+	var out: Dictionary = _signature[key]
+	_pool_mutex.unlock()
+	return out
+
+
 static func reload_pieces() -> void:
 	_pool_mutex.lock()
 	_pool_loaded = false
@@ -570,12 +653,14 @@ static func set_pool(pieces: Variant) -> void:
 
 ## A set piece ready for the walk: per turn (0-3) its clip, the cells it
 ## covers, its tiles' cells and its ports. {} if the walk cannot use it.
-static func prepare_piece(sp: SetPiece) -> Dictionary:
+static func prepare_piece(sp: SetPiece, mirror := false) -> Dictionary:
 	if sp == null or sp.is_empty():
 		return {}
 	var base := sp.to_clip()
 	if base.tiles.is_empty():
 		return {}
+	if mirror:
+		base = HoleEdit.mirror_clip(base)
 	var has_cup := false
 	for t in base.tiles:
 		var feat: String = TileCatalog.get_def(t.t).get("feature", "")
@@ -754,6 +839,25 @@ static func _enemy_kind(progress: float, rng: RandomNumberGenerator, focus: bool
 	return CombatRules.SLIME
 
 
+## One enemy kind from a chapter's own roster ({kind: [joins at, weight]}) at
+## `t` through its random holes. A kind that has only just joined is likelier,
+## so each is met soon after it appears.
+static func roster_kind(roster: Dictionary, t: float, rng: RandomNumberGenerator) -> String:
+	var live := {}
+	var total := 0.0
+	for k in roster:
+		var e: Array = roster[k]
+		if t >= float(e[0]) - 0.001:
+			live[k] = maxf(0.0, float(e[1])) * (1.6 if float(e[0]) > 0.0 and t - float(e[0]) < 0.2 else 1.0)
+			total += live[k]
+	var x := rng.randf() * total
+	for k in live:
+		x -= live[k]
+		if x <= 0.0:
+			return String(k)
+	return CombatRules.SLIME
+
+
 ## The random walk and decoration for one attempt.
 class _Walk:
 	var p: Dictionary
@@ -790,6 +894,18 @@ class _Walk:
 	## Where a snow profile lays snow (see _lay_snow): {k: "landing" |
 	## "landing_wall" | "lane" | "cup_room" | "cup_end", cell or cells, h}.
 	var snow_hints: Array[Dictionary] = []
+
+	## A chapter's hole plan (HolePlans; {} = a free walk) and what its steps
+	## leave for later: level cells of its rooms (guards stand there), rails
+	## to leave off if the route did not go on that way, wind lanes across
+	## rooms, snow of its own (hole metres), hidden currents, the cup's cell.
+	var plan := {}
+	var guard_cells: Array[Vector2i] = []
+	var maybe_open: Array[Dictionary] = []
+	var wind_extra: Array = []
+	var snow_rects: Array[Rect2] = []
+	var currents: Array[Dictionary] = []
+	var cup_cell := Vector2i.ZERO
 
 	var force := false   # the workshop's Try: a piece in every hole
 	## The chapter's generator profile (HoleGenerator.profile_from) and the
@@ -883,6 +999,8 @@ class _Walk:
 		return nhi.x - nlo.x < MAX_SPAN and nhi.y - nlo.y < MAX_SPAN
 
 	func run() -> bool:
+		if not plan.is_empty():
+			return HolePlans.run(self, plan)
 		var cell := Vector2i.ZERO
 		var heading := "n"
 		var level := 0
@@ -1455,7 +1573,7 @@ class _Walk:
 				var ports: Array = (rot.ports as Array).duplicate()
 				_shuffle(ports)
 				for port in ports:
-					if port.d != TileCatalog.OPPOSITE[h]:
+					if port.d != TileCatalog.OPPOSITE[h] or (pc.get("one_way", false) and port != rot.ports[0]):
 						continue
 					var at: Vector2i = cell - port.cell
 					var dy: int = level - int(port.level)
@@ -1907,7 +2025,12 @@ class _Walk:
 			var ed := HoleEdit.new(h)
 			for pp in placed_pieces:
 				ed._put_clip(pp.rest, pp.at, pp.dy)
-		if float(prof.get("snow", 0.0)) > 0.0 and rng.randf() < float(prof.snow):
+		if not plan.is_empty():
+			HolePlans.lay_currents(self, h)
+		if not snow_rects.is_empty():
+			for q in snow_rects:
+				h.add_snow_rect(q)
+		elif float(prof.get("snow", 0.0)) > 0.0 and rng.randf() < float(prof.snow):
 			_lay_snow(h)
 		h.refresh()
 		return h

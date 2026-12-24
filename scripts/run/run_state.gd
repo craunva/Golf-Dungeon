@@ -135,7 +135,8 @@ func progress_for(i: int) -> float:
 static func make_hole(run_seed: int, i: int, difficulty: int, progress: float, run_length: int, opts := {}, again := 0) -> HoleData:
 	for k in 4 + difficulty:
 		var easier := maxi(HoleGenerator.MIN_DIFFICULTY, difficulty - maxi(0, k - 3))
-		var h := HoleGenerator.generate(easier, hash([run_seed, i, k + again * 100]), HoleGenerator.DEFAULT_ATTEMPTS, progress, null, false, opts)
+		var h := HoleGenerator.generate(easier, hash([run_seed, i, k + again * 100]), HoleGenerator.DEFAULT_ATTEMPTS, progress, null, false,
+				HolePlans.options(opts, run_seed, i, k + again))
 		if h:
 			h.hole_name = "Hole %d of %d" % [i + 1, run_length]
 			return h

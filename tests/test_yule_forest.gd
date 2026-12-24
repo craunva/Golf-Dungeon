@@ -125,18 +125,23 @@ func _test_generated() -> void:
 		var h := holes[i]
 		look += 1 if h.theme == "yule" and h.enclosure == "open_sky" else 0
 		bare += 1 if h.snow.is_empty() else 0
-		var tile_at := {}
-		for t in h.tiles:
-			tile_at[Vector2i(t.x, t.z)] = String(t.t)
+		# Snow is flat: every half-square corner of a patch, just inside its rim,
+		# has level floor under it at the patch's own height (so none lies over
+		# a rounded wall, a cut corner, a mound or a step).
+		var lay := HoleLayout.new(h)
 		for s in h.snow:
-			# In fine squares (Sculpt.PER_CELL a cell): the patch lies inside one
-			# cell, and that cell's tile is a flat square one.
-			var per := Sculpt.PER_CELL
-			var c := Vector2i(floori((int(s.x) + int(s.w) / 2.0 + per / 2.0) / per), floori((int(s.z) + int(s.d) / 2.0 + per / 2.0) / per))
-			var inside := int(s.x) >= c.x * per - per / 2 and int(s.x) + int(s.w) <= c.x * per + per / 2 \
-					and int(s.z) >= c.y * per - per / 2 and int(s.z) + int(s.d) <= c.y * per + per / 2
-			if not inside or not (tile_at.get(c, "") in HoleGenerator._Walk.SNOW_TILES):
-				off += 1
+			var a := Vector2(int(s.x), int(s.z)) * Sculpt.Q
+			var b := a + Vector2(int(s.w), int(s.d)) * Sculpt.Q
+			var nx := maxi(1, ceili((b.x - a.x) / 0.125))
+			var nz := maxi(1, ceili((b.y - a.y) / 0.125))
+			var level := lay.floor_at((a + b) / 2.0)
+			var ok := not is_nan(level)
+			for ix in nx + 1:
+				for iz in nz + 1:
+					var q := Vector2(lerpf(a.x + 0.02, b.x - 0.02, float(ix) / nx), lerpf(a.y + 0.02, b.y - 0.02, float(iz) / nz))
+					var f := lay.floor_at(q)
+					ok = ok and not is_nan(f) and absf(f - level) < 0.001
+			off += 0 if ok else 1
 		for o in h.objects:
 			if (o.type in HoleBuilder.ENEMY_TYPES and not (o.type in KINDS)) or o.type in ["heal_spot", "mead_horn"]:
 				wrong += 1
@@ -146,19 +151,25 @@ func _test_generated() -> void:
 		invalid += 0 if HoleValidator.check(h).ok and HolePlanner.new(h).tee_shots() >= 1 else 1
 	_check(look == 9, "all in the winter-night look, under the open sky")
 	_check(bare == 0, "fresh snow on every one")
-	_check(off == 0, "snow only on flat square tiles, never over a curve or a cut corner (%d patches off)" % off)
+	_check(off == 0, "snow only on level floor, never over a rounded wall, a cut corner or a step (%d patches off)" % off)
 	_check(wrong == 0, "only the chapter's own enemies, and no healing but lanterns")
 	_check(lamps >= 5, "lanterns beside the route on most (%d on nine holes)" % lamps)
 	_check(par_out == 0 and invalid == 0, "every hole passes the builder's check, plays, and keeps a par in range")
 	# Every side rail stays on: an open side by a banked bend read as rails
 	# that did not join (Casey), so the hardest holes are checked too.
-	var open := 0
+	# (The lip between two terraces is no side rail: it has floor on both sides.)
+	var all := holes.duplicate()
 	for seed in [3, 17, 41]:
 		for i in [6, 7, 8]:
-			var hard := RunState.make_hole(seed, i, HoleGenerator.MAX_DIFFICULTY, 1.0, 9, {"profile": prof, "players": 2})
-			open += hard.open_edges.size() if hard != null else 1
-	for h in holes:
-		open += h.open_edges.size()
+			all.append(RunState.make_hole(seed, i, HoleGenerator.MAX_DIFFICULTY, 1.0, 9, {"profile": prof, "players": 2}))
+	var open := 0
+	for h in all:
+		if h == null:
+			open += 1
+			continue
+		var lay := HoleLayout.new(h)
+		for e in h.open_edges:
+			open += 0 if lay.cells2.has(Vector2i(int(e.x), int(e.z)) + TileCatalog.DIR_VEC[String(e.d)]) else 1
 	_check(open == 0, "no side rail is left off, even on the hardest holes (%d open sides)" % open)
 
 

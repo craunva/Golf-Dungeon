@@ -1,6 +1,6 @@
 {
 	"name": "sea_currents",
-	"note": "Bonus chapter, The Drowned Hall: currents and wreckage. Sweeping curves and bobsled turns like the swell, rollers and humps like sand ripples, split lanes through kelp, open edges over the deep and a few crumbled decks.",
+	"note": "Bonus chapter, The Drowned Hall: the sea moves. Tide gates and sliding walls to time, whirlpool bowls whose current carries the ball on, undertows that take it back, wide banked bends like a swell, sinking a step now and then. Plans: see scripts/hole_plans.gd.",
 	"moves": {"turn": 1.2, "feature": 1.2},
 	"turns": {"curve": 2.0, "corner": 0.6, "diagonal": 0.6},
 	"features": {"bumpy": 1.4, "lane_walls": 1.4, "hazard": 0.8, "chicane": 1.2},
@@ -9,5 +9,17 @@
 	"room_decor": {"pillar": 1.2, "mound": 0.6, "dip": 0.8},
 	"open_edges": 1.4,
 	"bobsled_bank": 0.8,
-	"combat": {"focus": 1.2, "sealed": 0.5}
+	"combat": {"focus": 1.2, "sealed": 0.5, "enemies": 1.2},
+	"roster": {"slime": [0.0, 1.5], "patroller": [0.0, 1.6], "shield_wall": [0.5, 1.0], "troll_bowler": [0.7, 1.2]},
+	"plans": [
+		{"name": "Swell", "at": [0.0, 0.6], "steps": [["lead", {"n": 1, "turn": 0.0}], ["feature", {"kinds": ["bumpy"]}], "bend"], "cup": "lane"},
+		{"name": "Tide Walls", "at": [0.0, 0.8], "steps": [["lead", {"n": 1, "turn": 0.0}], ["waves", {"n": [2, 3]}]], "cup": ["chamber", {"w": 3, "d": [2, 3], "cup": "far"}]},
+		{"name": "Whirlpool", "at": [0.0, 1.0], "start": 1, "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover"], "decor": ["whirl"]}], ["ramp", {"up": false}], "bend", ["lead", {"n": 1, "turn": 0.0}]], "cup": ["chamber", {"w": 3, "d": 3, "cup": "far"}]},
+		{"name": "Undertow", "at": [0.1, 1.0], "steps": [["lead", {"n": 2, "turn": 0.0}], ["chamber", {"w": [3, 4], "d": [3, 4], "decor": ["undertow", "rolling"], "shapes": {"room_dip": 1.0, "bowl": 1.0}}], ["lead", {"n": 1, "turn": 0.0}]], "cup": "lane"},
+		{"name": "Kelp Beds", "at": [0.1, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.5}]], "cup": ["chamber", {"w": [3, 5], "d": [4, 5], "shape": ["rect", "zig", "clover"], "decor": ["posts"], "cup": "far"}]},
+		{"name": "Tide Gates", "at": [0.35, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["waves", {"n": 1, "gate": 1.0}], "bend", ["waves", {"n": [1, 2]}]], "cup": "lane"},
+		{"name": "Serpent", "at": [0.35, 1.0], "start": 1, "steps": [["lead", {"n": 1, "turn": 0.0}], ["bend", {"side": "l"}], ["ramp", {"up": false, "gentle": true}], ["bend", {"side": "r"}]], "cup": "lane"},
+		{"name": "Two Currents", "at": [0.5, 1.0], "start": 1, "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": 5, "d": [4, 5], "decor": ["whirl", "undertow"]}], ["cascade", {"n": 1}], "bend", ["lead", {"n": 1, "turn": 0.0}]], "cup": ["chamber", {"w": 3, "d": 3, "cup": "far"}]},
+		{"name": "Drowned Crew", "at": [0.6, 1.0], "weight": 2.0, "guards": [3, 4], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["waves", {"n": [1, 2]}]], "cup": ["chamber", {"w": [4, 5], "d": 4, "shape": ["rect", "clover"], "cup": "far"}]}
+	]
 }

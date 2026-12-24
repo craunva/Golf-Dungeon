@@ -1,10 +1,25 @@
 {
 	"name": "rolling_barrow",
-	"note": "Chapter 1: rolling earth floors and round walls. Bumpy greens, curves, curved and banked walls.",
+	"note": "Chapter 1: burial chambers. Round rooms, rolling earth, graves to fall in, stone circles, halls of guards; hardly any height. Plans: see scripts/hole_plans.gd.",
 	"moves": {"feature": 1.2},
 	"turns": {"curve": 2.0, "corner": 0.5, "diagonal": 0.0},
 	"features": {"bumpy": 2.0, "bump": 1.5, "hill": 1.3, "rock": 0.6},
 	"rooms": {"curve": 1.5, "bobsled": 1.5, "bumpy": 1.5, "pit": 0.6},
 	"room_decor": {"mound": 1.0, "dip": 1.0, "bowl": 0.6, "pillar": 0.4},
-	"combat": {"focus": 1.5}
+	"combat": {"focus": 1.5, "enemies": 1.3},
+	"pieces": {"weight": 1.0, "never": ["Bobsled Bend", "Slalom Fins"]},
+	"roster": {"slime": [0.0, 3.0], "shield_wall": [0.45, 1.6], "caster": [0.8, 0.8]},
+	"plans": [
+		{"name": "First Chamber", "at": [0.0, 0.3], "steps": [["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["chamber", {"w": [3, 4], "d": [3, 4], "decor": ["rolling"], "cup": "far"}]},
+		{"name": "Great Mound", "at": [0.0, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.3}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover"], "decor": ["knoll"], "cup": "far"}]},
+		{"name": "Stone Circle", "at": [0.0, 0.7], "steps": [["lead", {"n": [1, 2], "turn": 0.4}]], "cup": ["chamber", {"w": [3, 5], "d": [4, 5], "shape": ["rect", "clover"], "decor": ["stones"], "cup": "centre"}]},
+		{"name": "Passage Grave", "at": [0.1, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": 3, "d": 3, "decor": [["rolling", "stones"]]}], ["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["chamber", {"w": 3, "d": 3, "decor": [["arc", "v", "rolling"]], "cup": "centre"}]},
+		{"name": "Open Graves", "at": [0.25, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.4}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover", "ell", "zig"], "decor": ["graves"], "cup": "far"}]},
+		{"name": "Sunken Tomb", "at": [0.25, 1.0], "start": 1, "steps": [["lead", {"n": [1, 2]}], ["cascade", {"n": 1}]], "cup": ["chamber", {"w": [4, 5], "d": [3, 4], "shape": ["rect", "ell"], "decor": [["stones", "rolling", "graves"]], "cup": "far"}]},
+		{"name": "Ring Barrow", "at": [0.35, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": [4, 5], "d": [4, 5], "solid": [2, 2], "decor": [["rolling", "stones"]]}], ["lead", {"n": 1}], "bend"], "cup": "lane"},
+		{"name": "Snail Shell", "at": [0.35, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}]], "cup": "snail"},
+		{"name": "Crooked Chamber", "at": [0.2, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["ell", "zig"], "decor": [["basin", "knoll", "rolling"]]}], ["lead", {"n": 1, "turn": 0.0}]], "cup": "lane"},
+		{"name": "Hall of Guards", "at": [0.45, 1.0], "weight": 2.0, "guards": [3, 4], "steps": [["lead", {"n": [1, 2], "turn": 0.5}]], "cup": ["chamber", {"w": [4, 5], "d": [4, 5], "shape": ["rect", "clover"], "cup": "far"}]},
+		{"name": "Chieftain", "at": [0.8, 1.0], "weight": 2.0, "guards": [3, 5], "steps": [["lead", {"n": 1, "turn": 0.0}], ["chamber", {"w": [3, 4], "d": 3, "decor": ["graves"]}], ["lead", {"n": 1, "turn": 0.0}]], "cup": ["chamber", {"w": [4, 5], "d": 4, "decor": ["arc"], "cup": "far"}]}
+	]
 }

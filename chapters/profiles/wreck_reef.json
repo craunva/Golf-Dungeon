@@ -1,15 +1,27 @@
 {
 	"name": "wreck_reef",
-	"note": "Chapter 2, The Ascent: wrecked ships snagged on floating rocks. Wind on every hole (cross bands, tail and head lanes), decks with some rails missing at every difficulty, broken planking and gaps between hulls, straight runs and square corners more than curves, open rooms with a mast.",
+	"note": "Chapter 2, The Ascent: wrecked ships snagged on floating rocks, and every hole climbs. Ramps doubling back, terraces of broken deck to roll off, leaps between hulls, bare planks, wind across whole decks. Square corners, rails missing. Enemies that reach you from afar. Plans: see scripts/hole_plans.gd.",
 	"theme": "reef",
 	"wind": 1.0,
 	"wind_off_edge": 1.0,
 	"open_edges": 1.3,
 	"open_min": 0.15,
 	"moves": {"straight": 1.6, "turn": 1.0, "feature": 0.9, "fork": 0.8},
-	"turns": {"corner": 1.2, "curve": 0.8, "diagonal": 0.6},
+	"turns": {"corner": 1.4, "curve": 0.3, "diagonal": 0.6},
 	"features": {"hazard": 1.5, "gap": 1.3, "lane_walls": 0.8, "hill": 0.5, "bump": 0.5, "rock": 0.5},
 	"rooms": {"open": 1.5, "pit": 1.2, "divider": 1.0, "small": 1.0},
 	"room_decor": {"pillar": 2.0, "mound": 0.3},
-	"combat": {"focus": 1.2, "sealed": 0.5}
+	"combat": {"focus": 1.2, "sealed": 0.5, "enemies": 1.3},
+	"roster": {"slime": [0.0, 1.2], "caster": [0.0, 1.2], "patroller": [0.35, 1.6], "troll_bowler": [0.6, 1.4]},
+	"plans": [
+		{"name": "First Rung", "at": [0.0, 0.3], "steps": [["lead", {"n": 1, "turn": 0.0}], ["climb", {"n": 2, "style": ["stairs", "switchback"]}]], "cup": ["chamber", {"round": false, "w": 3, "d": [2, 3], "open": 0.5, "cup": "far"}]},
+		{"name": "Switchback", "at": [0.1, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["climb", {"n": 2, "style": "switchback"}]], "cup": "lane"},
+		{"name": "Broken Decks", "at": [0.0, 0.9], "steps": [["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["terraces", {"n": [1, 2], "w": 3}]},
+		{"name": "Crow's Nest", "at": [0.35, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["climb", {"n": [2, 3], "style": ["tower", "stairs"]}]], "cup": ["chamber", {"round": false, "w": 3, "d": 3, "open": 0.6, "decor": ["gale"], "cup": "far"}], "par": [3, 5]},
+		{"name": "Windswept Deck", "at": [0.0, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["ramp", {}]], "cup": ["chamber", {"round": false, "w": [3, 4], "d": [4, 5], "shape": ["rect", "zig", "ell"], "open": 0.5, "decor": ["gale", ["posts", ""]], "cup": "far"}]},
+		{"name": "Walk the Plank", "at": [0.2, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["ramp", {}], ["plank", {"n": [2, 4]}], ["ramp", {}]], "cup": ["chamber", {"round": false, "w": 3, "d": 2, "open": 0.4, "cup": "far"}]},
+		{"name": "Hull to Hull", "at": [0.25, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["leap", {"n": 1}], ["ramp", {}], ["leap", {"n": 1}]], "cup": ["chamber", {"round": false, "w": 3, "d": [2, 3], "open": 0.5, "cup": "far"}], "par": [3, 5]},
+		{"name": "Over the Falls", "at": [0.3, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["climb", {"n": [2, 3], "style": ["stairs", "tower"]}], "turn", ["cascade", {"n": [1, 2]}]], "cup": "lane"},
+		{"name": "Boarding Party", "at": [0.6, 1.0], "weight": 2.0, "guards": [2, 4], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["terraces", {"n": 1, "w": 3}], ["ramp", {}]], "cup": ["chamber", {"round": false, "w": [3, 4], "d": 3, "open": 0.3, "cup": "far"}]}
+	]
 }
