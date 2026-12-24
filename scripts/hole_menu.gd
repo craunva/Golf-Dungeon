@@ -254,7 +254,7 @@ func _build_list_panel() -> PanelContainer:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
-	col.add_child(UIStyle.label("Golf Dungeon", 34, UIStyle.GOLD))
+	col.add_child(UIStyle.heading("Golf Dungeon", 34))
 	col.add_child(UIStyle.label("Pick a hole", 18, UIStyle.MUTED))
 	col.add_child(_build_generator_row())
 	col.add_child(_build_run_row())
@@ -390,7 +390,7 @@ func _build_generator_row() -> Control:
 	plus.custom_minimum_size = Vector2(36, 0)
 	plus.pressed.connect(func(): set_difficulty(difficulty + 1))
 	row.add_child(plus)
-	_generate_button = UIStyle.button("Generate hole")
+	_generate_button = UIStyle.button("Generate hole", 20, 44, true)
 	_generate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_generate_button.pressed.connect(generate_hole, CONNECT_DEFERRED)
 	row.add_child(_generate_button)
@@ -413,7 +413,7 @@ func _build_run_row() -> Control:
 	row.add_child(prev)
 	_run_label = UIStyle.label("", 16, UIStyle.TEXT)
 	_run_label.name = "RunKind"
-	_run_label.custom_minimum_size = Vector2(120, 0)
+	_run_label.custom_minimum_size = Vector2(84 if is_vr else 120, 0)
 	_run_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_run_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(_run_label)
@@ -422,7 +422,7 @@ func _build_run_row() -> Control:
 	next.pressed.connect(step_run_kind.bind(1), CONNECT_DEFERRED)
 	row.add_child(next)
 	for mode in RunState.MODES:
-		var b := UIStyle.button("%s %d%s" % [RunState.MODE_NAMES[mode], RunState.MODES[mode], CombatPlay.HEART], 17)
+		var b := UIStyle.button("%s %d%s" % [RunState.MODE_NAMES[mode], RunState.MODES[mode], CombatPlay.HEART], 14 if is_vr else 17)
 		b.name = "Run_" + mode
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER

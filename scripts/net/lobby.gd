@@ -85,10 +85,7 @@ func _build() -> void:
 		add_child(room)
 		room.panel.set_ui(panel)
 	else:
-		var bg := ColorRect.new()
-		bg.color = UIStyle.BG.darkened(0.4)
-		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-		add_child(bg)
+		add_child(MenuBackdrop.new())
 		panel.set_anchors_preset(Control.PRESET_CENTER)
 		panel.custom_minimum_size = Vector2(560, 0)
 		panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -97,7 +94,7 @@ func _build() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
-	col.add_child(UIStyle.label("Multiplayer", 34, UIStyle.GOLD))
+	col.add_child(UIStyle.heading("Multiplayer", 34))
 	col.add_child(UIStyle.label("Play together: everyone putts at once, then the hole's enemies act. A 9-hole run carries your hearts from hole to hole. Same network, or online in a named room.", 15, UIStyle.MUTED, true))
 
 	var cfg := ConfigFile.new()
@@ -155,7 +152,7 @@ func _build() -> void:
 	rbox.add_theme_constant_override("separation", 8)
 	_room_box = rbox
 	col.add_child(rbox)
-	rbox.add_child(UIStyle.label("Players", 20, UIStyle.GOLD))
+	rbox.add_child(UIStyle.title("Players", 20))
 	_players_label = UIStyle.label("", 18)
 	rbox.add_child(_players_label)
 	_code_label = UIStyle.label("", 20, UIStyle.GOLD)
@@ -179,7 +176,7 @@ func _build() -> void:
 	else:
 		hbox.add_child(_row("Hole", _hole_pick))
 
-	_start_button = UIStyle.button("Start")
+	_start_button = UIStyle.button("Start", 20, 44, true)
 	_start_button.name = "StartButton"
 	_start_button.pressed.connect(start_game)
 	hbox.add_child(_start_button)

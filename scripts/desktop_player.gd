@@ -287,9 +287,7 @@ func _ready() -> void:
 	_meter.offset_right = 160
 	_meter.offset_top = -56
 	_meter.offset_bottom = -34
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.95, 0.75, 0.2)
-	_meter.add_theme_stylebox_override("fill", fill)
+	_meter.theme = UIStyle.theme()
 	_meter.visible = false
 	layer.add_child(_meter)
 	# One quiet line when a walk starts (Casey likes minimal text; the full
@@ -307,7 +305,7 @@ func _ready() -> void:
 	_walk_hint.visible = false
 	_walk_hint.add_to_group(CaptureKit.GROUP_DEV)   # clean capture mode fades it out
 	layer.add_child(_walk_hint)
-	_alert = UIStyle.label("", 28, Color(1.0, 0.85, 0.35))
+	_alert = UIStyle.title("", 30, Color(1.0, 0.85, 0.35))
 	_alert.anchor_left = 0.5
 	_alert.anchor_right = 0.5
 	_alert.offset_left = -420
@@ -1298,7 +1296,7 @@ func _build_options(layer: CanvasLayer) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)   # 4, not 10: the volume row has to fit a 648 px window
 	options.add_child(box)
-	box.add_child(UIStyle.label("Putting options", 26, UIStyle.GOLD))
+	box.add_child(UIStyle.heading("Putting options", 26))
 	_opt_stroke = UIStyle.button("")
 	_opt_stroke.pressed.connect(func(): set_stroke_mode(((stroke_mode + 1) % 2) as Stroke))
 	box.add_child(_opt_stroke)
@@ -1324,10 +1322,15 @@ func _build_options(layer: CanvasLayer) -> void:
 	box.add_child(_opt_kick)
 	_opt_aim = UIStyle.button("")
 	_opt_aim.pressed.connect(func(): set_aim_line(not show_aim_line))
-	box.add_child(_opt_aim)
+	var line_row := HBoxContainer.new()
+	line_row.add_theme_constant_override("separation", 8)
+	box.add_child(line_row)
+	_opt_aim.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line_row.add_child(_opt_aim)
 	_opt_trail = UIStyle.button("")
 	_opt_trail.pressed.connect(func(): set_ball_trail(not BallTrail.enabled))
-	box.add_child(_opt_trail)
+	_opt_trail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line_row.add_child(_opt_trail)
 	var look_row := HBoxContainer.new()
 	look_row.add_theme_constant_override("separation", 8)
 	box.add_child(look_row)

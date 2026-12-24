@@ -337,7 +337,7 @@ func _test_solo_wipe() -> void:
 	game.combat.referee.shot_done(1, 1, Vector3.ZERO, false, 1)   # the ball fell off
 	await process_frame
 	_check(d.state.over and d.state.wiped and d.next_in < 0.0, "falling on the last heart ends the run, no next hole")
-	_check(game.run_panel != null and (game.run_panel.get_child(0).get_child(0) as Label).text == "Wiped out on hole 1",
+	_check(game.run_panel != null and (game.run_panel.find_child("Title", true, false) as Label).text == "Wiped out on hole 1",
 			"the scoreboard says where the run ended")
 	game.combat._unhandled_input(_enter())   # Casey's grey screen: Enter after falling on the last hole
 	await process_frame

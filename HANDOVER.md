@@ -201,6 +201,13 @@ Each section says where the code lives and what you need to know before changing
 
 ### HUD (`scripts/hole_card.gd`, `scripts/player/wrist_card.gd`)
 - `HoleCard` (desktop top left, VR wrist card): HOLE / PAR / STROKES, hearts, a coloured clear line, status lines. Help (H) and the VR pause menu hold the rest.
+- It is drawn as a paper scorecard, like the end-of-run `RunScoreboard` (green ring = under par, red box = over).
+
+### Menu look (`scripts/ui_style.gd`, `scripts/ui/*`, 2026-12-24)
+- Casey: "more stylized across the board, lightly viking in some places and medium mini-golf". Panels are a mown green in timber rails (`UIStyle.frame`), buttons painted boards (`button`, flag red with `primary`), scores on paper (`paper`, `cell`), titles in carved lettering with a golf flag (`heading`, `title`). Build new menus only from these.
+- `UIBox` is the StyleBox that draws the felt, planks, paper and grooves as shapes (sharp in VR), each box in one draw call; `UIStyle.theme()` covers sliders, fields, lists and scroll bars; `KeyList` is the key-cap controls list; `MenuBackdrop` is behind the desktop lobby.
+- The lettering is our own font, `assets/ui/golfhalla.ttf`, built from the hall signs' strokes by `python -I tools/make_font.py`. Body text is still Godot's default font.
+- Pictures of every menu: `tools/ui_shots.gd -- --desktop --out=<prefix> [--only=hub,menu,lobby,game,score,edit,vr]`, in two or more runs (one process with every group runs out of D3D12 descriptors). `test_ui` checks that panels fit the screen and the VR boards. Not yet seen in a headset.
 
 ### Ghost bodies (`scripts/player/ghost_*.gd`, `see_through.gd`, `tools/blender/ghosts.py`)
 - Four Blender bodies with a cloth-sway vertex shader; looks in `GhostLook` (only `LISTED_*` are offered). Other golfers' ghosts follow their avatar pose; your own desktop ghost shows only from far cameras. `SeeThrough.apply` fades through materials (the Mobile renderer ignores `transparency`).

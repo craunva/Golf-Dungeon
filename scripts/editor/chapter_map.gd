@@ -748,7 +748,7 @@ func _build_ui() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
 	panel.add_child(col)
-	col.add_child(UIStyle.label("Chapter map", 22, UIStyle.GOLD))
+	col.add_child(UIStyle.heading("Chapter map", 22))
 	var crow := HBoxContainer.new()
 	crow.add_child(_button("<", func(): _step_chapter(-1), 20, 40))
 	_title = UIStyle.label("", 18)

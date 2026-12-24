@@ -4,17 +4,17 @@ extends PanelContainer
 ## number, par and strokes as a small scorecard row, the hearts, what clears
 ## the hole, and a few status lines (whose turn, the timer, the result).
 ## Desktop shows it top left; VR shows it on the off-hand wrist (WristCard).
+## It is drawn as a paper mini-golf scorecard (2026-12-24, UIStyle).
 ## main.gd `hud_info()` fills it.
 
-## Colours of the clear line by kind.
+## Colours of the clear line by kind, on paper.
 const CLEAR_COLORS := {
-	"sealed": Color("#B58CFF"),   # the purple rune seal
-	"open": Color("#8FE3A0"),
-	"either": Color("#F0B45A"),
-	"hole_out": Color("#B9B2A6"),
-	"boss": UIStyle.GOLD,
+	"sealed": Color("#6a3aa6"),   # the purple rune seal
+	"open": Color("#1f7a45"),
+	"either": Color("#a4550f"),
+	"hole_out": UIStyle.INK_MUTED,
+	"boss": Color("#9c2f22"),
 }
-const HEART_COLOR := Color(1.0, 0.45, 0.42)
 
 var _stats: HBoxContainer
 var _hearts: Label
@@ -25,38 +25,29 @@ var _info := {}
 
 func _init() -> void:
 	name = "HoleCard"
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(UIStyle.BG, 0.72)
-	style.border_color = Color(UIStyle.GOLD, 0.7)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(10)
-	style.content_margin_left = 16
-	style.content_margin_right = 16
-	style.content_margin_top = 8
-	style.content_margin_bottom = 10
-	add_theme_stylebox_override("panel", style)
+	var box := UIBox.make(UIBox.Kind.PAPER, Vector2(14, 10), "card")
+	box.content_margin_bottom = 14
+	add_theme_stylebox_override("panel", box)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Wide enough that the clear line wraps to two lines at most.
-	custom_minimum_size = Vector2(330, 0)
+	custom_minimum_size = Vector2(300, 0)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 4)
+	col.add_theme_constant_override("separation", 3)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(col)
 	_stats = HBoxContainer.new()
-	_stats.add_theme_constant_override("separation", 22)
+	_stats.add_theme_constant_override("separation", 0)
 	col.add_child(_stats)
-	_hearts = _label(24, HEART_COLOR)
+	_hearts = _label(27, UIStyle.RED)
 	col.add_child(_hearts)
 	_clear = _label(17, CLEAR_COLORS.either, true)
 	col.add_child(_clear)
-	_lines = _label(17, UIStyle.TEXT, true)
+	_lines = _label(16, UIStyle.INK, true)
 	col.add_child(_lines)
 
 
 func _label(size: int, color: Color, wrap := false) -> Label:
 	var l := UIStyle.label("", size, color, wrap)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	l.add_theme_constant_override("outline_size", 4)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
@@ -80,7 +71,7 @@ func show_info(info: Dictionary) -> void:
 	_hearts.visible = not _hearts.text.is_empty()
 	_clear.text = String(info.get("clear", ""))
 	_clear.visible = not _clear.text.is_empty()
-	_clear.add_theme_color_override("font_color", CLEAR_COLORS.get(String(info.get("clear_kind", "")), UIStyle.TEXT))
+	_clear.add_theme_color_override("font_color", CLEAR_COLORS.get(String(info.get("clear_kind", "")), UIStyle.INK))
 	var lines: Array = info.get("lines", [])
 	_lines.text = "\n".join(PackedStringArray(lines))
 	_lines.visible = not _lines.text.is_empty()
@@ -89,24 +80,36 @@ func show_info(info: Dictionary) -> void:
 	reset_size.call_deferred()
 
 
+## One column of the scorecard: the green strip with its name, the number
+## under it.
 func _stat(title: String, value: String, sub := "") -> void:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", -6)
+	box.add_theme_constant_override("separation", 0)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(_label(12, UIStyle.MUTED))
-	(box.get_child(0) as Label).text = title
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var strip := UIStyle.title(title, 14, UIStyle.TEXT)
+	strip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	strip.add_theme_stylebox_override("normal", UIStyle.cell(UIStyle.GREEN, Vector2(8, 1)))
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(strip)
+	var under := PanelContainer.new()
+	under.add_theme_stylebox_override("panel", UIStyle.cell(Color(1, 1, 1, 0.25), Vector2(8, 0)))
+	under.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	under.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 5)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var big := _label(34, Color.WHITE)
-	big.text = value
+	var big := UIStyle.title(value, 36, UIStyle.INK)
+	big.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(big)
 	if sub != "":
-		var small := _label(14, UIStyle.MUTED)
+		var small := _label(14, UIStyle.INK_MUTED)
 		small.text = sub
 		small.size_flags_vertical = Control.SIZE_SHRINK_END
 		row.add_child(small)
-	box.add_child(row)
+	under.add_child(row)
+	box.add_child(under)
 	_stats.add_child(box)
 
 

@@ -14,12 +14,13 @@ const TAB_NAMES := {"ghost": "Ghost", "ball": "Ball"}
 const GHOST_CARD := Vector2i(200, 170)
 const BALL_CARD := Vector2i(96, 84)
 ## A picked card's frame.
-const PICKED := Color("#D4AF37")
+const PICKED := UIStyle.GOLD
 
 
 ## Fills `col` with the tab row and the open tab's grid. `reopen` rebuilds the
 ## panel on `tab` (after a pick, so the frame moves).
 static func build(col: VBoxContainer, tab: String, reopen: Callable, colour: Color) -> void:
+	col.add_child(UIStyle.heading("Cosmetics", 28))
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 6)
 	for t in TABS:
@@ -62,12 +63,12 @@ static func _card(card_name: String, title: String, world: Node3D, size: Vector2
 	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = title
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.1, 0.09, 0.15, 0.9)
-	normal.set_corner_radius_all(6)
+	normal.bg_color = UIBox.FELT_DARK.darkened(0.35)
+	normal.set_corner_radius_all(3)
 	normal.set_border_width_all(3 if picked else 1)
-	normal.border_color = PICKED if picked else Color(0.35, 0.32, 0.3)
+	normal.border_color = PICKED if picked else UIBox.RAIL
 	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.18, 0.16, 0.24, 0.95)
+	hover.bg_color = UIBox.FELT_LINE
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", hover)

@@ -73,8 +73,10 @@ var spawn_dir := Vector3.FORWARD
 var hud_card: HoleCard
 var help_button: Button
 var help_panel: PanelContainer
-var _help_label: Label
+var _help_label: KeyList
 var _help_details: Label
+var _help_scroll: ScrollContainer
+const HELP_ROOM := 580.0   # px the open help may take under its button
 ## The end-of-run scoreboard (desktop), shown once a run is over.
 var run_panel: Control
 
@@ -635,20 +637,24 @@ func _build_hud() -> void:
 	help_panel = UIStyle.frame(0.9)
 	help_panel.anchor_left = 1.0
 	help_panel.anchor_right = 1.0
-	help_panel.offset_left = -520
+	help_panel.offset_left = -580
 	help_panel.offset_right = -12
 	help_panel.offset_top = 58
+	help_panel.custom_minimum_size = Vector2(568, 0)
 	help_panel.visible = false
 	help_panel.add_to_group(CaptureKit.GROUP_DEV)
 	layer.add_child(help_panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	help_panel.add_child(box)
-	_help_details = UIStyle.label("", 17, UIStyle.TEXT, true)
+	_help_details = UIStyle.label("", 16, UIStyle.TEXT, true)
 	box.add_child(_help_details)
-	box.add_child(UIStyle.label("Controls", 20, UIStyle.GOLD))
-	_help_label = UIStyle.label("", 17, UIStyle.TEXT, true)
-	box.add_child(_help_label)
+	box.add_child(UIStyle.heading("Controls", 22))
+	_help_label = KeyList.new()
+	_help_scroll = ScrollContainer.new()   # the hall has more controls than fit
+	_help_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_help_scroll.add_child(_help_label)
+	box.add_child(_help_scroll)
 	if player and player.has_method("show_options"):
 		var opts := UIStyle.button("Putting options (O)", 17, 36)
 		opts.focus_mode = Control.FOCUS_NONE
@@ -698,3 +704,16 @@ func _refresh_hud() -> void:
 		_help_details.text = help_details()
 		_help_details.visible = not _help_details.text.is_empty()
 		_help_label.text = controls_text()
+		_fit_help()
+
+
+## Give the list of controls the height it needs, up to HELP_ROOM for the
+## whole panel. Twice: wrapped text only knows its height once it has a width.
+func _fit_help() -> void:
+	for i in 2:
+		await get_tree().process_frame
+		if not is_inside_tree() or not help_panel.visible:
+			return
+		var other := help_panel.get_combined_minimum_size().y - _help_scroll.get_combined_minimum_size().y
+		_help_scroll.custom_minimum_size.y = minf(_help_label.get_combined_minimum_size().y, HELP_ROOM - other)
+		help_panel.reset_size()

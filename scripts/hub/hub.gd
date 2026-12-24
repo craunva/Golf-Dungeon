@@ -672,6 +672,7 @@ func hub_text() -> String:
 ## The hall keeps a plain text line (no hole card) and the practice cup's
 ## words over its cup, which show only while you are at the green.
 var _hud_label: Label
+var _hud_board: PanelContainer
 var _cup_label: Label3D
 var _faced: Node3D      # the station looked at from afar (desktop)
 
@@ -690,12 +691,13 @@ func _build_hud() -> void:
 		var layer := hud_card.get_parent()
 		hud_card.queue_free()
 		hud_card = null
-		_hud_label = Label.new()
-		_hud_label.position = Vector2(16, 12)
-		_hud_label.add_theme_font_size_override("font_size", 22)
-		_hud_label.add_theme_color_override("font_outline_color", Color.BLACK)
-		_hud_label.add_theme_constant_override("outline_size", 6)
-		layer.add_child(_hud_label)
+		_hud_board = PanelContainer.new()
+		_hud_board.add_theme_stylebox_override("panel", UIBox.make(UIBox.Kind.PLANK, Vector2(14, 7), "hall"))
+		_hud_board.position = Vector2(16, 12)
+		_hud_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hud_label = UIStyle.label("", 15)
+		_hud_board.add_child(_hud_label)
+		layer.add_child(_hud_board)
 
 
 func _refresh_hud() -> void:
@@ -704,6 +706,8 @@ func _refresh_hud() -> void:
 		_cup_label.text = _plain_glance()
 	if _hud_label:
 		_hud_label.text = hub_text()
+		_hud_board.reset_size()
+		_hud_board.visible = panel_id == ""   # not behind an open panel
 
 
 func controls_text() -> String:
@@ -867,6 +871,8 @@ func close_panel() -> void:
 			_vr_panel.queue_free()
 	_vr_panel = null
 	panel_id = ""
+	if _hud_board:
+		_hud_board.visible = true
 
 
 ## The panel's buttons, found by name (tests press them).
@@ -896,19 +902,48 @@ func _panel_ui(id: String) -> Control:
 ## Every chapter (locked ones greyed), then a quick 9-hole run, each with
 ## its three modes.
 func _map_panel(col: VBoxContainer) -> void:
-	col.add_child(UIStyle.label("Campaign map", 28, UIStyle.GOLD))
+	col.add_child(UIStyle.heading("Campaign map", 28))
+	# Two chapters side by side on the desktop; one column to scroll in VR.
+	var grid := GridContainer.new()
+	grid.columns = 1 if is_vr else 2
+	grid.add_theme_constant_override("h_separation", 22)
+	grid.add_theme_constant_override("v_separation", 14)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if is_vr:
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.add_child(grid)
+		col.add_child(scroll)
+	else:
+		col.add_child(grid)
+	var place := func() -> VBoxContainer:
+		var box := VBoxContainer.new()
+		box.custom_minimum_size = Vector2(0 if is_vr else 372, 0)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.add_theme_constant_override("separation", 5)
+		grid.add_child(box)
+		return box
 	var list := ChapterDef.all()
 	for i in list.size():
 		var c := list[i]
+		var box: VBoxContainer = place.call()
 		if not ChapterDef.is_unlocked(list, i):
-			col.add_child(UIStyle.label("Chapter %d: cleanse the one before to open it" % (i + 1), 15, UIStyle.MUTED, true))
+			box.add_child(UIStyle.title("Chapter %d" % (i + 1), 18, UIStyle.MUTED))
+			box.add_child(UIStyle.label("Cleanse the chapter before it to open this one.", 15, UIStyle.MUTED, true))
 			continue
 		var cleared := ChapterDef.is_cleared(c.id)
-		col.add_child(UIStyle.label(c.label(i + 1) + ("  (cleansed: fresh random holes)" if cleared else ""), 17, UIStyle.TEXT, true))
-		col.add_child(_mode_row("Chapter_" + c.id, c))
-		col.add_child(_practice_row(c, i + 1))
-	col.add_child(UIStyle.label("Quick play: 9 random holes", 17, UIStyle.TEXT, true))
-	col.add_child(_mode_row("QuickRun", null))
+		var name_row := HBoxContainer.new()
+		name_row.add_theme_constant_override("separation", 10)
+		name_row.add_child(UIStyle.title(c.label(i + 1), 18))
+		if cleared:
+			name_row.add_child(UIStyle.label("cleansed", 14, UIStyle.MUTED))
+		box.add_child(name_row)
+		box.add_child(_mode_row("Chapter_" + c.id, c))
+		box.add_child(_practice_row(c, i + 1))
+	var quick: VBoxContainer = place.call()
+	quick.add_child(UIStyle.title("Quick play: 9 random holes", 18))
+	quick.add_child(_mode_row("QuickRun", null))
 	# Every hole, the generator and the workshop: the flat menu's hole list
 	# (Casey, 2026-12-14: so nothing is out of reach from the hall).
 	var fp := UIStyle.button("Free play: any hole, generator, workshop", 17)
@@ -945,7 +980,7 @@ func _mode_row(prefix: String, c: ChapterDef) -> HBoxContainer:
 
 
 func _options_panel(col: VBoxContainer) -> void:
-	col.add_child(UIStyle.label("Options", 28, UIStyle.GOLD))
+	col.add_child(UIStyle.heading("Options", 28))
 	var items := [
 		["Trail", "Ball trail: %s" % ("on" if BallTrail.enabled else "off"), func(): BallTrail.set_enabled(not BallTrail.enabled)],
 		["Ball", "Ball: %s" % BallLook.style_name(), func(): BallLook.next_style()],

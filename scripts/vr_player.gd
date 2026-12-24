@@ -964,6 +964,7 @@ func _update_vignette(delta: float) -> void:
 
 func _build_toast() -> void:
 	_toast = Label3D.new()
+	_toast.font = UIStyle.title_font()
 	_toast.font_size = 32
 	_toast.pixel_size = 0.001
 	_toast.outline_size = 8
@@ -993,7 +994,7 @@ func _build_menu() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	frame.add_child(col)
-	col.add_child(UIStyle.label("Paused", 30, UIStyle.GOLD))
+	col.add_child(UIStyle.heading("Paused", 28))
 	_menu_score = UIStyle.label("", 16, UIStyle.TEXT, true)
 	col.add_child(_menu_score)
 	var items := [
