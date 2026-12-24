@@ -174,7 +174,7 @@ func _shots(h: HoleData, out: String) -> void:
 		var m := b.boss_mark()
 		var zone: Node3D = null
 		if not m.is_empty():
-			zone = CombatPlay.make_area(m, CombatPlay.zone_color(m.color), space)
+			zone = ZonePatch.make_area(m, CombatPlay.zone_color(m.color), space)
 			main.add_child(zone)
 		await _wait(0.6)
 		await _shot("%s%s.png" % [out, key])

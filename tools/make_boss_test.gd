@@ -120,13 +120,13 @@ func _shots(h: HoleData, out: String) -> void:
 		marks[st] = b.boss_mark()
 	for st in [1, 2, 3]:
 		var m: Dictionary = marks[st]
-		var z := CombatPlay.make_area(m, CombatPlay.zone_color(m.color), space)
+		var z := ZonePatch.make_area(m, CombatPlay.zone_color(m.color), space)
 		main.add_child(z)
 		await _wait(0.3)
 		await _shot("%sphase%d.png" % [out, st])
 		z.queue_free()
 	cam.look_at_from_position(Vector3(5.5, 3.2, -1.5), Vector3(0, 0, -9.0), Vector3.UP)
-	var gale := CombatPlay.make_area(marks[2], CombatPlay.zone_color("purple"), space)
+	var gale := ZonePatch.make_area(marks[2], CombatPlay.zone_color("purple"), space)
 	main.add_child(gale)
 	await _wait(0.3)
 	await _shot(out + "gale_low.png")

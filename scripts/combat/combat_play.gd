@@ -1190,8 +1190,8 @@ func _color(id: int) -> Color:
 
 # ---------------------------------------------------------------- visuals
 
-## Marked attacks: a see-through red patch with a bright rim, lying on the
-## floor and stopping where the zone does (rails, walls, drops).
+## Marked attacks, chalked on the floor (ZonePatch) and stopping where the
+## zone does (rails, walls, drops). A new one is drawn in over ZONE_DRAW.
 func _show_marks() -> void:
 	# Each patch traces the floor with a few hundred raycasts, and this runs
 	# on every state change (each shot report): keep patches whose mark is
@@ -1207,27 +1207,29 @@ func _show_marks() -> void:
 		if _mark_protos.has(key):
 			node = _copy_patch(_mark_protos[key])
 			_marks_root.add_child(node)
+			_draw_in(node)
 			keep[key] = node
 			continue
 		var col := zone_color(String(m.get("color", "red")))
 		var kind := String(m.get("kind", "circle"))
 		if kind == "wedge" or kind == "field":
-			node = make_area(m, col, space)
+			node = ZonePatch.make_area(m, col, space)
 		elif kind == "strip":
 			var arrow := Vector3.ZERO
 			if m.has("push_dir"):
 				arrow = m.push_dir
 			elif m.has("to"):
 				arrow = (m.b as Vector3) - (m.a as Vector3)   # the way the patroller slides
-			node = make_strip(m.a, m.b, float(m.width), col, arrow, space)
+			node = ZonePatch.make_strip(m.a, m.b, float(m.width), col, arrow, space)
 		else:
-			node = make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space)
+			node = ZonePatch.make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space, String(m.get("effect", "")) == "heal")
 		if _mark_protos.size() >= 32:
 			for k in _mark_protos:
 				(_mark_protos[k] as Node).free()
 			_mark_protos.clear()
 		_mark_protos[key] = _copy_patch(node)
 		_marks_root.add_child(node)
+		_draw_in(node)
 		keep[key] = node
 	for key in _mark_nodes:
 		if not keep.has(key) or keep[key] != _mark_nodes[key]:
@@ -1242,10 +1244,18 @@ func _show_marks() -> void:
 ## A patch with the same meshes and its own materials.
 static func _copy_patch(src: Node3D) -> Node3D:
 	var n := src.duplicate() as Node3D
-	for part in n.get_children():
-		if part is MeshInstance3D and (part as MeshInstance3D).material_override:
-			(part as MeshInstance3D).material_override = (part as MeshInstance3D).material_override.duplicate()
+	for part: MeshInstance3D in ZonePatch.parts(n):
+		part.material_override = part.material_override.duplicate()
 	return n
+
+
+const ZONE_DRAW := 0.55
+
+
+func _draw_in(zone: Node3D) -> void:
+	for part: MeshInstance3D in ZonePatch.parts(zone):
+		part.material_override.set_shader_parameter("shown", 0.0)
+		zone.create_tween().tween_property(part.material_override, "shader_parameter/shown", 1.0, ZONE_DRAW)
 
 
 func _exit_tree() -> void:
@@ -1284,7 +1294,7 @@ static func _mark_key(m: Dictionary) -> String:
 		arrow = (m.b as Vector3) - (m.a as Vector3)
 	return var_to_str([m.get("kind", "circle"), m.get("color", "red"), m.get("center"), m.get("radius"),
 			int(m.get("target", 0)) != 0, m.get("reach", []), m.get("a"), m.get("b"), m.get("width"), arrow,
-			m.get("dir"), m.get("half"), m.get("cut")])
+			m.get("dir"), m.get("half"), m.get("cut"), m.get("push_from"), m.get("eye"), m.get("turn")])
 
 
 func mark_count() -> int:
@@ -1429,416 +1439,6 @@ static func floor_at(space: PhysicsDirectSpaceState3D, x: float, z: float, near_
 	return NAN if hit.is_empty() else float(hit.position.y)
 
 
-## A zone patch: a fan of rings and spokes out to the zone's reach, each point
-## set on the floor (a few mm up) when `space` is given, plus a bright rim
-## along its edge. The node sits at `center`. `reach` empty = full circle.
-static func make_zone(center: Vector3, radius: float, color: Color, rune := false, reach: Array = [],
-		space: PhysicsDirectSpaceState3D = null) -> Node3D:
-	var n := CombatRules.ZONE_SPOKES
-	var rings := 6
-	var lift := 0.012
-	var root := Node3D.new()
-	root.name = "Zone"
-	root.position = center
-	var spoke := func(i: int) -> float:
-		return float(reach[i % n]) if reach.size() == n else radius
-	var at := func(i: int, dist: float) -> Vector3:
-		var a := TAU * (i % n) / n
-		var p := Vector3(cos(a) * dist, 0, sin(a) * dist)
-		var y := center.y
-		if space:
-			var f := floor_at(space, center.x + p.x, center.z + p.z, center.y)
-			if not is_nan(f):
-				y = f
-		return Vector3(p.x, y - center.y + lift, p.z)
-	# Fill: a centre point, then rings out to each spoke's reach.
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)   # the runes are mapped from above (_carve)
-	var grid := []
-	for i in n:
-		var col := []
-		for k in range(1, rings + 1):
-			col.append(at.call(i, spoke.call(i) * k / rings))
-		grid.append(col)
-	var mid: Vector3 = at.call(0, 0.0)
-	for i in n:
-		var j := (i + 1) % n
-		st.add_vertex(mid)
-		st.add_vertex(grid[j][0])
-		st.add_vertex(grid[i][0])
-		for k in range(rings - 1):
-			st.add_vertex(grid[i][k])
-			st.add_vertex(grid[j][k])
-			st.add_vertex(grid[j][k + 1])
-			st.add_vertex(grid[i][k])
-			st.add_vertex(grid[j][k + 1])
-			st.add_vertex(grid[i][k + 1])
-	var fill := MeshInstance3D.new()
-	fill.name = "Fill"
-	fill.mesh = st.commit()
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fm.albedo_color = Color(color, ZONE_FILL)
-	_carve(fm)
-	fill.material_override = fm
-	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(fill)
-	# Rim: a 3.5 cm ribbon just inside the edge.
-	var rs := SurfaceTool.new()
-	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var outer := []
-	var inner := []
-	for i in n:
-		var r: float = spoke.call(i)
-		outer.append((grid[i][rings - 1] as Vector3) + Vector3(0, 0.002, 0))   # the fill's outer ring: at(i, r)
-		inner.append((at.call(i, maxf(0.0, r - 0.035)) as Vector3) + Vector3(0, 0.002, 0))
-	for i in n:
-		var j := (i + 1) % n
-		rs.add_vertex(outer[i])
-		rs.add_vertex(outer[j])
-		rs.add_vertex(inner[j])
-		rs.add_vertex(outer[i])
-		rs.add_vertex(inner[j])
-		rs.add_vertex(inner[i])
-	var rim := MeshInstance3D.new()
-	rim.name = "Rim"
-	rim.mesh = rs.commit()
-	var rm := StandardMaterial3D.new()
-	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	rm.albedo_color = color.lightened(0.2)
-	rim.material_override = rm
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(rim)
-	if rune:
-		var l := Label3D.new()
-		l.text = "!"
-		l.font_size = 64
-		l.pixel_size = 0.004
-		l.outline_size = 10
-		l.modulate = color.lightened(0.3)
-		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		l.position = Vector3(0, 0.3, 0)
-		root.add_child(l)
-	return root
-
-
-## A strip zone (patroller path, shield push, bowler lane) from floor point
-## `a` to `b`, `width` across, lying on the floor with a bright rim, and
-## chevrons pointing along `arrow` when it pushes or slides.
-static func make_strip(a: Vector3, b: Vector3, width: float, color: Color, arrow := Vector3.ZERO,
-		space: PhysicsDirectSpaceState3D = null) -> Node3D:
-	var root := Node3D.new()
-	root.name = "Zone"
-	root.position = a
-	var u := Vector3(b.x - a.x, 0, b.z - a.z)
-	var length := u.length()
-	u = u.normalized() if length > 1e-4 else Vector3.FORWARD
-	var n := Vector3(-u.z, 0, u.x)
-	var lift := 0.012
-	var at := func(along: float, across: float) -> Vector3:
-		var p := u * along + n * across
-		var y := a.y
-		if space:
-			var f := floor_at(space, a.x + p.x, a.z + p.z, a.y)
-			if not is_nan(f):
-				y = f
-		return Vector3(p.x, y - a.y + lift, p.z)
-	var segs := maxi(1, ceili(length / 0.1))
-	var cols := 4
-	var grid := []
-	for i in segs + 1:
-		var row := []
-		for k in cols + 1:
-			row.append(at.call(length * i / segs, -width / 2 + width * k / cols))
-		grid.append(row)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)   # the runes are mapped from above (_carve)
-	for i in segs:
-		for k in cols:
-			st.add_vertex(grid[i][k])
-			st.add_vertex(grid[i + 1][k])
-			st.add_vertex(grid[i + 1][k + 1])
-			st.add_vertex(grid[i][k])
-			st.add_vertex(grid[i + 1][k + 1])
-			st.add_vertex(grid[i][k + 1])
-	var fill := MeshInstance3D.new()
-	fill.name = "Fill"
-	fill.mesh = st.commit()
-	fill.material_override = _carve(_zone_mat(Color(color, ZONE_FILL)))
-	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(fill)
-	# Rim: a 3.5 cm ribbon round the edge, plus chevrons along `arrow`.
-	var rs := SurfaceTool.new()
-	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var quad := func(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
-		for v in [p0, p1, p2, p0, p2, p3]:
-			rs.add_vertex(v + Vector3(0, 0.002, 0))
-	var r := 0.035
-	for i in segs:
-		var a0 := length * i / segs
-		var a1 := length * (i + 1) / segs
-		for side in [-1.0, 1.0]:
-			quad.call(at.call(a0, side * width / 2), at.call(a1, side * width / 2),
-					at.call(a1, side * (width / 2 - r)), at.call(a0, side * (width / 2 - r)))
-	for end in [0.0, length]:
-		var inward := r if end == 0.0 else -r
-		quad.call(at.call(end, -width / 2), at.call(end, width / 2), at.call(end + inward, width / 2), at.call(end + inward, -width / 2))
-	arrow.y = 0
-	if arrow.length() > 1e-4:
-		var ad := arrow.normalized()
-		var along_u := ad.dot(u)
-		var along_n := ad.dot(n)
-		var count := maxi(1, floori(length / 0.4))
-		for c in count:
-			var mid := length * (c + 0.5) / count
-			var tip := Vector2(along_u, along_n) * 0.09
-			var back := Vector2(-tip.y, tip.x) * 0.9
-			var base := Vector2(mid, 0) - Vector2(along_u, along_n) * 0.05
-			for sgn: float in [-1.0, 1.0]:
-				var p0: Vector2 = base + back * sgn
-				var p1 := Vector2(mid, 0) + tip
-				var off := Vector2(along_u, along_n) * -0.035
-				quad.call(at.call(p0.x, p0.y), at.call(p1.x, p1.y), at.call(p1.x + off.x, p1.y + off.y), at.call(p0.x + off.x, p0.y + off.y))
-	var rim := MeshInstance3D.new()
-	rim.name = "Rim"
-	rim.mesh = rs.commit()
-	rim.material_override = _zone_mat(color.lightened(0.2))
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(rim)
-	return root
-
-
-## The boss's big zones ("wedge", "field", CombatRules.in_mark): a grid of
-## floor-hugging cells over the arena, kept where the mark covers them and
-## there is floor (cells across a ledge are left out), with a bright rim
-## round the wedge and round each cut-out (cover shadows); a gold gather
-## ring is drawn as its own gold patch.
-const AREA_CELL := 0.35
-
-
-static func make_area(m: Dictionary, color: Color, space: PhysicsDirectSpaceState3D = null) -> Node3D:
-	var center: Vector3 = m.center
-	var radius := float(m.radius)
-	var root := Node3D.new()
-	root.name = "Zone"
-	root.position = center
-	var lift := 0.012
-	var height := func(x: float, z: float) -> float:
-		if space == null:
-			return center.y
-		return _floor_wide(space, x, z, center.y)
-	var n := ceili(radius / AREA_CELL)
-	var ys := {}
-	for i in range(-n, n + 2):
-		for k in range(-n, n + 2):
-			var x := center.x + (i - 0.5) * AREA_CELL
-			var z := center.z + (k - 0.5) * AREA_CELL
-			if Vector2(x - center.x, z - center.z).length() <= radius + AREA_CELL * 1.5:
-				ys[Vector2i(i, k)] = height.call(x, z)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)   # the runes are mapped from above (_carve)
-	var cells := 0
-	for i in range(-n, n + 1):
-		for k in range(-n, n + 1):
-			var mid := Vector3(center.x + i * AREA_CELL, center.y, center.z + k * AREA_CELL)
-			# Corners and middle: all in = the whole cell, none = skip, else
-			# split it 4 x 4 so cut-out edges don't show big steps.
-			var ins := 0
-			for o: Vector2 in [Vector2.ZERO, Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
-				if CombatRules.in_mark(m, mid + Vector3(o.x, 0, o.y) * AREA_CELL):
-					ins += 1
-			if ins == 0:
-				continue
-			var q: Array[Vector3] = []
-			var lo := INF
-			var hi := -INF
-			for c in [Vector2i(i, k), Vector2i(i + 1, k), Vector2i(i + 1, k + 1), Vector2i(i, k + 1)]:
-				var y: float = ys.get(c, NAN)
-				if is_nan(y):
-					break
-				lo = minf(lo, y)
-				hi = maxf(hi, y)
-				q.append(Vector3((c.x - 0.5) * AREA_CELL, y - center.y + lift, (c.y - 0.5) * AREA_CELL))
-			if q.size() < 4 or hi - lo > 0.2:
-				continue
-			if ins == 5:
-				for v in [q[0], q[2], q[1], q[0], q[3], q[2]]:
-					st.add_vertex(v)
-				cells += 1
-				continue
-			const SUB := 4
-			for si in SUB:
-				for sk in SUB:
-					var u0 := float(si) / SUB
-					var v0 := float(sk) / SUB
-					var u1 := u0 + 1.0 / SUB
-					var v1 := v0 + 1.0 / SUB
-					var sm := mid + Vector3(u0 + 0.5 / SUB - 0.5, 0, v0 + 0.5 / SUB - 0.5) * AREA_CELL
-					if not CombatRules.in_mark(m, sm):
-						continue
-					var bl := func(u: float, v: float) -> Vector3:   # q: (0,0) (1,0) (1,1) (0,1)
-						return q[0].lerp(q[1], u).lerp(q[3].lerp(q[2], u), v)
-					var s00: Vector3 = bl.call(u0, v0)
-					var s10: Vector3 = bl.call(u1, v0)
-					var s11: Vector3 = bl.call(u1, v1)
-					var s01: Vector3 = bl.call(u0, v1)
-					for v in [s00, s11, s10, s00, s01, s11]:
-						st.add_vertex(v)
-			cells += 1
-	var fill := MeshInstance3D.new()
-	fill.name = "Fill"
-	if cells > 0:
-		fill.mesh = st.commit()
-	fill.material_override = _carve(_zone_mat(Color(color, ZONE_FILL)))
-	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(fill)
-	# Rims: outlines on the floor.
-	var lines: Array = []
-	if String(m.kind) == "wedge":
-		var dir: Vector3 = m.dir
-		var half := deg_to_rad(float(m.half))
-		var arc: Array[Vector2] = [Vector2.ZERO]
-		var steps := 24
-		for s in steps + 1:
-			var a := -half + 2 * half * s / steps
-			arc.append(Vector2(dir.x, dir.z).rotated(a) * radius)
-		arc.append(Vector2.ZERO)
-		lines.append(arc)
-	for c in m.get("cut", []):
-		if String(c.get("kind", "")) == "strip":
-			var a: Vector3 = c.a
-			var b: Vector3 = c.b
-			var u := Vector2(b.x - a.x, b.z - a.z).normalized()
-			var w := Vector2(-u.y, u.x) * float(c.width) / 2
-			var a2 := Vector2(a.x - center.x, a.z - center.z)
-			var b2 := Vector2(b.x - center.x, b.z - center.z)
-			lines.append([a2 + w, b2 + w, b2 - w, a2 - w, a2 + w])
-	var rs := SurfaceTool.new()
-	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var ribbon := 0
-	for line in lines:
-		for j in (line as Array).size() - 1:
-			var p0: Vector2 = line[j]
-			var p1: Vector2 = line[j + 1]
-			var seg := maxi(1, ceili(p0.distance_to(p1) / 0.3))
-			var side := (p1 - p0).normalized().orthogonal() * 0.025
-			for t in seg:
-				var s0 := p0.lerp(p1, float(t) / seg)
-				var s1 := p0.lerp(p1, float(t + 1) / seg)
-				var pts: Array[Vector3] = []
-				for pp: Vector2 in [s0 + side, s1 + side, s1 - side, s0 - side]:
-					var y: float = height.call(center.x + pp.x, center.z + pp.y)
-					if is_nan(y):
-						break
-					pts.append(Vector3(pp.x, y - center.y + lift + 0.002, pp.y))
-				if pts.size() < 4:
-					continue
-				for v in [pts[0], pts[1], pts[2], pts[0], pts[2], pts[3]]:
-					rs.add_vertex(v)
-				ribbon += 1
-	if ribbon > 0:
-		var rim := MeshInstance3D.new()
-		rim.name = "Rim"
-		rim.mesh = rs.commit()
-		rim.material_override = _zone_mat(color.lightened(0.2))
-		rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(rim)
-	for c in m.get("cut", []):
-		if String(c.get("color", "")) == "gold":
-			var ring := make_zone(c.center, float(c.radius), zone_color("gold"), false, [], space)
-			ring.name = "GatherRing"
-			ring.position = (c.center as Vector3) - center
-			var gf := ring.get_node("Fill") as MeshInstance3D
-			(gf.material_override as StandardMaterial3D).albedo_color.a = 0.3
-			root.add_child(ring)
-	root.set_meta("cells", cells)
-	return root
-
-
-## The floor under (x, z) within 1.5 m of `near_y` (boss arenas have steps
-## and slopes), NAN when there is none.
-static func _floor_wide(space: PhysicsDirectSpaceState3D, x: float, z: float, near_y: float) -> float:
-	var q := PhysicsRayQueryParameters3D.create(Vector3(x, near_y + 1.5, z), Vector3(x, near_y - 1.5, z), HoleBuilder.FLOOR_LAYER)
-	var hit := space.intersect_ray(q)
-	return NAN if hit.is_empty() else float(hit.position.y)
-
-
-## A danger zone's fill is a thin wash with rows of worn runes chalked in
-## it, not a flat sheet of colour. The runes carry the fill's full strength.
-const ZONE_FILL := 0.42
-const ZONE_WASH := 0.2      # of ZONE_FILL, between the runes
-const RUNE_TILE := 1.6       # metres one picture of 4 x 4 runes covers
-static var _rune_tex: ImageTexture
-
-
-## World-mapped, so runes run on from zone to zone and never stretch.
-static func _carve(m: StandardMaterial3D) -> StandardMaterial3D:
-	m.albedo_texture = rune_texture()
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_triplanar_sharpness = 8.0
-	m.uv1_scale = Vector3.ONE / RUNE_TILE
-	return m
-
-
-## Runes as strokes on a 4 wide, 6 tall grid.
-const RUNES := [
-	[[1, 0, 1, 6], [1, 0, 3, 2], [1, 2, 3, 4]],
-	[[1, 0, 1, 6], [1, 1, 3, 3], [3, 3, 1, 5]],
-	[[1, 0, 1, 6], [3, 0, 3, 6], [1, 2, 3, 4]],
-	[[2, 0, 2, 6], [2, 0, 0, 2], [2, 0, 4, 2]],
-	[[1, 0, 1, 6], [1, 0, 3, 1], [3, 1, 1, 3], [1, 3, 3, 6]],
-	[[0, 1, 4, 5], [4, 1, 0, 5]],
-	[[3, 0, 1, 2], [1, 2, 3, 4], [3, 4, 1, 6]],
-	[[2, 0, 2, 6], [0, 2, 2, 4], [4, 2, 2, 4]],
-]
-
-
-static func rune_texture() -> ImageTexture:
-	if _rune_tex:
-		return _rune_tex
-	const N := 256
-	const CELL := 64
-	var wear := FastNoiseLite.new()
-	wear.seed = 7
-	wear.frequency = 0.09
-	var img := Image.create(N, N, true, Image.FORMAT_RGBA8)
-	img.fill(Color(1, 1, 1, ZONE_WASH))
-	for cy in 4:
-		for cx in 4:
-			var strokes: Array = RUNES[(cx * 3 + cy * 5) % RUNES.size()]
-			for y in CELL:
-				for x in CELL:
-					var p := Vector2(x - 20, y - 14) / 6.0
-					var d := INF
-					for s: Array in strokes:
-						d = minf(d, p.distance_to(Geometry2D.get_closest_point_to_segment(p, Vector2(s[0], s[1]), Vector2(s[2], s[3]))))
-					var ink := smoothstep(0.55, 0.3, d)
-					if ink <= 0.0:
-						continue
-					ink *= smoothstep(-0.45, 0.05, wear.get_noise_2d(cx * CELL + x, cy * CELL + y))
-					img.set_pixel(cx * CELL + x, cy * CELL + y, Color(1, 1, 1, lerpf(ZONE_WASH, 1.0, ink)))
-	img.generate_mipmaps()
-	_rune_tex = ImageTexture.create_from_image(img)
-	return _rune_tex
-
-
-static func _zone_mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.albedo_color = c
-	return m
-
-
 ## Recovery items taken and heal spots used up since the last state.
 func _sync_pickups(prev: CombatRules) -> void:
 	for it in rules.items:
@@ -1872,17 +1472,15 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 		(c as Cutout).attack()
 	_mark_nodes = {}   # these patches flash and go; the next marks get new ones
 	for z in _marks_root.get_children():
-		var tw := z.create_tween()
-		tw.tween_property(z, "scale", Vector3(1.08, 1, 1.08), 0.12)
-		tw.tween_property(z, "scale", Vector3(1, 1, 1), 0.25)
-		for part in z.get_children():
-			if part is MeshInstance3D:
-				var mat: StandardMaterial3D = part.material_override
-				var t2 := z.create_tween()
-				t2.tween_property(mat, "albedo_color:a", 0.75, 0.15)
-				t2.tween_property(mat, "albedo_color:a", 0.0, 0.9)
-		tw.tween_interval(0.8)
-		tw.tween_callback(z.queue_free)
+		# The blow lands: the patch flares, then burns away.
+		for part: MeshInstance3D in ZonePatch.parts(z):
+			var mat := part.material_override as ShaderMaterial
+			mat.set_shader_parameter("shown", 1.0)
+			var tw := z.create_tween()
+			tw.tween_property(mat, "shader_parameter/strike", 1.0, 0.1)
+			tw.tween_property(mat, "shader_parameter/strike", 0.0, 0.45)
+			tw.parallel().tween_property(mat, "shader_parameter/shown", 0.0, 0.8).set_delay(0.15)
+		z.create_tween().tween_callback(z.queue_free).set_delay(1.15)
 	for h in rules.hits:
 		var where: Vector3
 		if h.player == my_id():
@@ -2090,7 +1688,7 @@ static func make_cairn(who: String, at := Vector3.ZERO, reach: Array = [], space
 	flame.material_override = fmat
 	flame.position = Vector3(0, 0.19, 0)
 	root.add_child(flame)
-	var ring := make_zone(at, CombatRules.REVIVE_RADIUS, Color(0.95, 0.95, 1.0), false, reach, space)
+	var ring := ZonePatch.make_zone(at, CombatRules.REVIVE_RADIUS, Color(0.95, 0.95, 1.0), false, reach, space, true)
 	ring.name = "ReviveRing"
 	ring.position = Vector3.ZERO   # the cairn node sits at `at`
 	root.add_child(ring)

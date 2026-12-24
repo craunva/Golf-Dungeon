@@ -322,7 +322,7 @@ func boss_mark() -> Dictionary:
 			if n % GALE_EVERY != 0:
 				return {}
 			return {"enemy": BOSS_ID, "kind": "field", "effect": "push_damage", "color": "purple", "center": at,
-					"radius": arena, "cut": lee_strips() + _tee_cut(), "whirl": true, "target": 0, "reach": []}
+					"radius": arena, "cut": lee_strips() + _tee_cut(), "whirl": true, "eye": _eye_point(at), "turn": ring_turn(), "target": 0, "reach": []}
 		OUT:
 			if n % SLAM_EVERY != 0:
 				return {}
@@ -331,6 +331,12 @@ func boss_mark() -> Dictionary:
 			return {"enemy": BOSS_ID, "kind": "field", "effect": "damage", "color": "red", "center": at,
 					"radius": arena, "cut": cut, "moor": true, "target": 0, "reach": []}
 	return {}
+
+
+## The middle of the ring wind as a floor point (the arrows drawn on the gale).
+func _eye_point(at: Vector3) -> Vector3:
+	var e: Vector2 = (plan.get("eagle", {}) as Dictionary).get("eye", Vector2.ZERO)
+	return Vector3(e.x, at.y, e.y)
 
 
 ## The lee of each standing stone in this round's ring: a strip from the

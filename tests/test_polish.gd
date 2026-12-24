@@ -3,7 +3,7 @@ extends SceneTree
 ## godot --headless --path . -s res://tests/test_polish.gd
 ## The outdoors of a run shows the dusk sky and depth haze whatever hole the
 ## run began on, the ground goes on under a green's half-covered cells but
-## never over a cup, danger zones carry runes mapped from above, and a
+## never over a cup, attack warnings carry runes and arrows, and a
 ## walkway's flagstones lie at the walked height.
 
 var failures := 0
@@ -62,13 +62,39 @@ func _test_half_covered() -> void:
 	_check(not fill.has(Vector2i(0, 0)) and not fill.has(Vector2i(0, -2)), "not under whole tiles, never over the cup")
 
 
+## Attack warnings (ZonePatch): one mesh each, runes round the edge, arrows the
+## way a push goes, and nothing floating over them.
 func _test_zone() -> void:
-	var z := CombatPlay.make_zone(Vector3.ZERO, 0.6, Color.RED)
-	var fill := z.get_node("Fill") as MeshInstance3D
-	var m := fill.material_override as StandardMaterial3D
-	var normals = (fill.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
-	_check(m.albedo_texture != null and m.uv1_world_triplanar, "a danger zone carries the runes, mapped by the world")
-	_check(normals != null and (normals as PackedVector3Array)[0].y > 0.99, "seen from above (without normals they smear)")
+	var glyphs := func(z: Node3D) -> Array:   # [centre, top] of each glyph on the patch
+		var a := ((z.get_node("Fill") as MeshInstance3D).mesh as ArrayMesh).surface_get_arrays(0)
+		var out := []
+		for i in range(0, a[Mesh.ARRAY_VERTEX].size(), 3):
+			if a[Mesh.ARRAY_TEX_UV2][i].x > 0.5 and (i / 3) % 2 == 0:
+				var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX].slice(i, i + 3)   # left top, right top, right bottom
+				out.append([(v[0] + v[2]) / 2, (v[1] - v[2]).normalized()])
+		return out
+	var z := ZonePatch.make_zone(Vector3.ZERO, 0.6, Color.RED, true)
+	var found: Array = glyphs.call(z)
+	_check(ZonePatch.parts(z).size() == 1 and z.find_children("*", "Label3D", true, false).is_empty(), "a zone is one mesh, no floating mark")
+	_check(found.size() >= 14 and found.all(func(g): return (g[0] as Vector3).length() < 0.6), "runes stand inside its edge (%d)" % found.size())
+	_check(found.slice(-4).all(func(g): return (g[1] as Vector3).dot((g[0] as Vector3).normalized() * Vector3(1, 0, 1)) < -0.9),
+			"an aimed one has four arrows closing in")
+	z.free()
+	# A cone (the nutcracker's): every rune inside it, none on the empty side.
+	z = ZonePatch.make_zone(Vector3.ZERO, 1.1, Color.RED, false, CombatRules.cone_reach([], 1.1, Vector3.BACK, 40.0))
+	_check(glyphs.call(z).all(func(g): return (g[0] as Vector3).z > 0.0), "a cone's runes stay in the cone")
+	z.free()
+	z = ZonePatch.make_strip(Vector3.ZERO, Vector3(0, 0, 1), 0.9, Color.YELLOW, Vector3.BACK)
+	found = glyphs.call(z)
+	_check(found.size() >= 4 and found.all(func(g): return (g[1] as Vector3).z > 0.95), "a push's arrows point the way it shoves")
+	z.free()
+	var m := {"kind": "field", "center": Vector3.ZERO, "radius": 6.0, "push_from": Vector3.ZERO,
+			"cut": [{"kind": "strip", "a": Vector3(2, 0, 0), "b": Vector3(5, 0, 0), "width": 0.8}]}
+	z = ZonePatch.make_area(m, Color.PURPLE)
+	found = glyphs.call(z)
+	_check(found.size() > 20 and found.all(func(g): return (g[1] as Vector3).dot((g[0] as Vector3).normalized()) > 0.9),
+			"the grave-wind's arrows blow away from the throne (%d)" % found.size())
+	_check(found.all(func(g): return CombatRules.in_mark(m, g[0])), "and none lies in the cover behind a stone")
 	z.free()
 
 
