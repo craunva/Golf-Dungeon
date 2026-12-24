@@ -141,7 +141,7 @@ Each section says where the code lives and what you need to know before changing
 - Chapter 1, the Mound-King (`MoundKing` boards, hole 18 by `tools/make_golfhalla.gd`): wedge, gale with cover shadows, slam with gold rings. Topples forward.
 - Longest Night, the Pile of Prank Presents (`PrankFight`, `prank_present.gd`, `prank_pile.gd`, hole 18 "The Village Square"): waves of presents popped by the ball, holding enemies, pits, snow, lanterns or the cup.
 - Chapter 2, the Wind-Eagle (`EagleFight`, `WindEagle` boards, hole 18 by `tools/make_eagles_field.gd`): turns four wind lanes each round (across, round, out as a storm, calm when freed); gust, gale, wingbeat; great horns still their lanes from the next round. Hole 18's arrangement offset is set by hand: put it back after a `fit_course` refit.
-- Only the current phase's flag shows. Boss sounds: recorded for the king (`audio/sfx/boss_*`), code-made stand-ins for the rest.
+- Only the current phase's flag shows. Boss sounds are recorded (`audio/sfx/boss_*`, `combat_*`).
 
 ### Wind lanes (`scripts/wind_field.gd`, `scripts/wind_lane.gd`)
 - `wind` object: a steady push (`strength`, default `WIND_ACCEL` 1.0) toward local -Z inside its box, on the felt and in the air; a resting ball is never moved; above `SLOW_DECEL` the slow-stop brake is skipped. Shown only by gust ribbons and a horn or weather vane (the floor stays plain felt, Casey 2026-12-22). `set_wind` turns a lane in play.
@@ -205,7 +205,7 @@ Each section says where the code lives and what you need to know before changing
 - Four Blender bodies with a cloth-sway vertex shader; looks in `GhostLook` (only `LISTED_*` are offered). Other golfers' ghosts follow their avatar pose; your own desktop ghost shows only from far cameras. `SeeThrough.apply` fades through materials (the Mobile renderer ignores `transparency`).
 
 ### Sound (`scripts/game_sound.gd`, `putt_sound.gd`, `combat/combat_sound.gd`, `audio/`)
-- Recorded effects from the Sonniss bundles (`tools/make_sfx.py`, `audio/CREDITS.md`), Casey's own cup recordings; combat cues code-made. Buses made in code; volumes saved. No rolling sound yet.
+- Recorded effects from the Sonniss bundles (`tools/make_sfx.py`, `audio/CREDITS.md`), Casey's own cup recordings. Combat cues are all recorded since 2026-12-24 (`CombatSound`, `combat_*.wav`; no code-made sounds left there), picked by Claude by name and shape: Casey still to judge them by ear. `make_sfx.py --only <prefix>` recuts some; extras `speed`, `lowcut`, `drive`. Buses made in code; volumes saved. No rolling sound yet.
 
 ### Putt replay and capture kit (`putt_replay.gd`, `scripts/capture/capture_kit.gd`)
 - Replay: ball only, V on desktop, a floating screen in VR. Capture kit: F9-F12 (see CAPTURE.md), off until a key is pressed, never in the H help.

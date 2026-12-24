@@ -682,29 +682,14 @@ func _test_builder() -> void:
 	_check(edit.hole.clear == "hole_out", "and undo")
 
 
-## The cues are short, made in code, and low (not glassy, like the putt sound).
+## Every cue is a recorded sound, short enough not to run into the next.
 func _test_sounds() -> void:
-	for which in CombatSound.RECORDED:
-		var rec := CombatSound.stream(which)
-		_check(rec != null and rec.resource_path.ends_with("boss_%s.wav" % which) and rec.get_length() > 0.3 and rec.get_length() < 7.0,
-				"%s cue: the recorded sound (%.1f s)" % [which, rec.get_length() if rec else 0.0])
 	for which in CombatSound.NAMES:
-		if which in CombatSound.RECORDED:
-			continue
-		var st := CombatSound.stream(which) as AudioStreamWAV
-		var n := st.data.size() / 2
-		var e := 0.0
-		var ed := 0.0
-		var prev := 0.0
-		for i in n:
-			var v := float(st.data.decode_s16(i * 2))
-			e += v * v
-			ed += (v - prev) * (v - prev)
-			prev = v
-		var bright := sqrt(ed / maxf(e, 1.0))
-		_check(n > 0 and n / float(CombatSound.MIX_RATE) < 0.5 and bright < 0.15,
-				"%s cue: %.2f s, soft (brightness %.3f)" % [which, n / float(CombatSound.MIX_RATE), bright])
-	_check(CombatSound.stream("hit") == CombatSound.stream("hit"), "cues are made once and kept")
+		var st := CombatSound.stream(which)
+		var most := 7.0 if which in CombatSound.BOSS else 2.7
+		_check(st != null and st.resource_path.ends_with("_%s.wav" % which) and st.get_length() > 0.2 and st.get_length() < most,
+				"%s cue: a recorded sound (%.1f s)" % [which, st.get_length() if st else 0.0])
+	_check(CombatSound.stream("hit") == CombatSound.stream("hit"), "cues are loaded once and kept")
 
 
 ## VR: the hearts sit on the club shaft (design doc), kept up to date.
