@@ -5,7 +5,8 @@
 combat_anvil  the Forge-Master's blow: iron on the great anvil, ringing away
 combat_pour   molten metal poured: a low roar with a hiss over it
 combat_hammer a trip hammer landing: a dull iron thump, short, heard often
-Plain Python; rerunning overwrites those three WAVs in audio/sfx.
+combat_puff   the bellows dwarf: a short wheezy breath of air
+Plain Python; rerunning overwrites those four WAVs in audio/sfx.
 """
 import array, math, os, random, struct
 
@@ -74,3 +75,9 @@ n = int(0.42 * RATE)
 a = ring(n, [(236, 0.34, 0.07), (571, 0.2, 0.05), (1310, 0.08, 0.03)])
 t, c = thump(n, 62, 0.07), noise(n, 300, 2200)
 save("combat_hammer", [a[i] + t[i] + c[i] * 0.35 * math.exp(-i / RATE / 0.01) for i in range(n)], -3.0)
+
+n = int(0.75 * RATE)
+low, air = noise(n, 90, 420), noise(n, 500, 2600)
+env = [min(1.0, i / RATE / 0.07) * math.exp(-max(0.0, i / RATE - 0.16) / 0.13) for i in range(n)]
+t = thump(n, 95, 0.03)
+save("combat_puff", [(low[i] * 0.8 + air[i] * 0.6) * env[i] + t[i] * 0.25 for i in range(n)], -5.0)

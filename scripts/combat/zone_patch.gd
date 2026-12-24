@@ -139,8 +139,9 @@ static func _rng(at: Vector3) -> RandomNumberGenerator:
 ## A round zone: a fan of rings and spokes out to the zone's reach (rails,
 ## walls and drops cut it short), each point on the floor. `aimed`: it follows
 ## a golfer, so four arrows close in on them. `friendly`: heal, revive, safe.
+## `blows`: it pushes, so arrows fan out from the middle in place of runes.
 static func make_zone(center: Vector3, radius: float, color: Color, aimed := false, reach: Array = [],
-		space: PhysicsDirectSpaceState3D = null, friendly := false) -> Node3D:
+		space: PhysicsDirectSpaceState3D = null, friendly := false, blows := false) -> Node3D:
 	var n := CombatRules.ZONE_SPOKES
 	var rings := 6
 	var root := Node3D.new()
@@ -197,7 +198,17 @@ static func make_zone(center: Vector3, radius: float, color: Color, aimed := fal
 				_ground(st, grid[v[0]][v[1]], ins[v[0]][v[1]])
 	var mat := material(color, friendly)
 	var rng := _rng(center)
-	if _runes(st, line, height, rng) > 0:
+	if blows:
+		var step := 0.42
+		for k in range(1, int(radius / step) + 1):
+			var r := step * k
+			var files := maxi(1, floori(TAU * r / 0.36))
+			for f in files:
+				var out := Vector2.from_angle(TAU * f / files + rng.randf_range(-0.03, 0.03))
+				# Its whole width inside: also a little to either side.
+				if [-0.16, 0.0, 0.16].all(func(s): return CombatRules.reach_at(far, (out * r + out.orthogonal() * s).angle()) > r + 0.14):
+					_stamp(st, ARROW, out * r, out.rotated(rng.randf_range(-0.07, 0.07)), 0.24, k * 0.18, height)
+	elif _runes(st, line, height, rng) > 0:
 		mat.set_shader_parameter("inner_line", RUNE_BAND + 0.02)
 	if aimed:
 		for k in 4:

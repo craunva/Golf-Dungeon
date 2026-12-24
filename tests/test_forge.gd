@@ -3,7 +3,8 @@ extends SceneTree
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_forge.gd
 ## Conveyor belts carry a ball along (up a ramp too) and the planner aims
 ## over them; trip hammers block the lane while down, let a ball through
-## while up and bat one out from under them; bellows puff on a rhythm.
+## while up and bat one out from under them; bellows puff on a rhythm; the
+## bellows dwarf blows a resting ball off its line, and a belt takes it on.
 
 var failures := 0
 
@@ -16,9 +17,11 @@ func _run() -> void:
 	_test_belt_data()
 	_test_hammer_cycle()
 	_test_puff()
+	_test_dwarf_rules()
 	_test_plans()
 	_test_fight()
 	_test_floor()
+	await _test_dwarf_live()
 	await _test_fight_live()
 	await _test_hammer_on_ball()   # at the real pace: the parts' clock counts physics frames
 	var old := HoleBot.speed_up(4)
@@ -152,6 +155,73 @@ func _test_hammer_on_ball() -> void:
 
 
 ## The generator's own machine steps (ForgeSteps), on a profile made here.
+## The bellows dwarf at (0, 0, -6), facing the tee.
+func _dwarf(ball: Vector3) -> CombatRules:
+	var r := CombatRules.new()
+	r.setup([{"id": 1, "name": "A"}], Vector3.ZERO, Vector3(0, 0, -12), 3,
+			[{"id": 2, "kind": CombatRules.BELLOWS_DWARF, "pos": Vector3(0, 0, -6), "r": 0}])
+	r.start()
+	r.shot_done(1, r.round, ball, false)
+	r.enemy_phase()
+	return r
+
+
+func _test_dwarf_rules() -> void:
+	print("The bellows dwarf")
+	var r := _dwarf(Vector3(0.4, 0, -4.4))
+	var p: Dictionary = r.player(1)
+	var out := Vector2(0.4, 1.6).normalized() * CombatRules.PUFF_PUSH
+	_check(Vector2(p.pos.x - 0.4, p.pos.z + 4.4).distance_to(out) < 0.01 and p.hearts == CombatRules.DEFAULT_HEARTS,
+			"a ball resting in his cone is blown straight away from him, and it costs no heart")
+	for spot: Vector3 in [Vector3(0, 0, -7), Vector3(1.6, 0, -4.8), Vector3(0, 0, -6 + CombatRules.PUFF_RADIUS + 0.2)]:
+		_check(_dwarf(spot).player(1).pos == spot, "behind him, beside the cone and past its end a ball lies still (%s)" % spot)
+	var near := CombatRules.new()
+	near.setup([{"id": 1, "name": "A"}], Vector3.ZERO, Vector3(0, 0, -12), 3,
+			[{"id": 2, "kind": CombatRules.BELLOWS_DWARF, "pos": Vector3(0, 0, -2), "r": 0}])
+	near.start()
+	_check(near.marks.size() == 1 and not CombatRules.in_mark(near.marks[0], Vector3.ZERO), "his puff never reaches the tee")
+	var edge := _dwarf(Vector3(0, 0, -20))
+	edge.next_round()
+	edge.slide_fn = func(from: Vector3, dir: Vector3, _d: float) -> Dictionary: return {"pos": from + dir * 0.3, "dist": 0.3, "fell": true}
+	edge.shot_done(1, edge.round, Vector3(0, 0, -4.5), false)
+	edge.enemy_phase()
+	_check(edge.player(1).hearts == CombatRules.DEFAULT_HEARTS - 1 and edge.player(1).pos == Vector3(0, 0, -4.5), "blown over an edge: a heart, and the ball is put back")
+
+
+## In the game: the puff rolls the ball onto a belt, which takes it to its end.
+func _test_dwarf_live() -> void:
+	print("The bellows dwarf in play")
+	var h := _green(6)
+	h.add_tile("cup", 0, 0, -7)
+	h.objects.append(CombatRules.enemy_object({"kind": CombatRules.BELLOWS_DWARF, "pos": Vector3(-1.2, 0, -4 * TileCatalog.CELL), "r": 90}))
+	h.add_object("belt", 1, 0, -4, 180, {"size": [0.8, 2.0], "speed": 0.8})
+	h.refresh()
+	var game: Node = load("res://main.tscn").instantiate()
+	game.hole_data = h
+	root.add_child(game)
+	current_scene = game
+	for i in 8:
+		await physics_frame
+	var cp: CombatPlay = game.combat
+	var z := -4 * TileCatalog.CELL
+	var at := Vector3(0.2, 0, z)
+	var belt: Dictionary = game.ball.wind.belts[0]
+	_check(cp.cutouts.size() == 1 and cp.mark_count() == 1, "he stands on the hole with his cone marked")
+	var c := cp.carry(Vector3(belt.c.x, 0, z))
+	_check(not c.fell and c.pos.z > z + 0.9 and game.ball.wind.belt_at(Vector2(c.pos.x, c.pos.z), 0.0).is_empty(), "a ball left on a belt rides to its end (%s)" % c.pos)
+	game.ball.place(at)
+	cp.referee.shot_done(cp.my_id(), cp.rules.round, at, false)
+	for i in 200:
+		await physics_frame
+		if cp.rules.round > 1:
+			break
+	var me := cp.rules.player(cp.my_id())
+	_check(me.pos.x > 0.9 and me.pos.z > z + 0.9, "his puff rolls the ball onto the belt and it is carried on (%s)" % me.pos)
+	_check((game.ball.global_position - me.pos).length() < 0.05 and me.hearts == CombatRules.DEFAULT_HEARTS, "the ball lies where the rules have it, no heart lost")
+	game.queue_free()
+	await process_frame
+
+
 func _test_plans() -> void:
 	print("Generated machines")
 	var plan := {"name": "t", "guards": [3, 3], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": 2, "kinds": ["hammer"]}], ["machines", {"n": 1, "kinds": ["bellows"]}]],

@@ -33,11 +33,12 @@ extends RefCounted
 ##   anvil:    his blow lands: iron on the great anvil, ringing away
 ##   pour:     molten metal is poured: a low roar and a hiss
 ##   hammer:   a trip hammer lands: a dull thump of iron (the forge's holes)
+##   puff:     a bellows dwarf's puff: a short breath of air
 ## Each is loaded once and shared.
 
 const BOSS := ["sweep", "gale", "slam", "crumble", "lift", "grind", "catch"]
 const NAMES := ["mark", "hit", "knock", "heal", "turn", "sweep", "gale", "slam", "crumble", "lift", "grind", "catch",
-		"bell", "snowball", "clack", "door", "pop", "gust", "wingbeat", "screech", "veer", "horn", "anvil", "pour", "hammer"]
+		"bell", "snowball", "clack", "door", "pop", "gust", "wingbeat", "screech", "veer", "horn", "anvil", "pour", "hammer", "puff"]
 
 static var _streams := {}
 ## The last cue played, and every cue so far (tests).

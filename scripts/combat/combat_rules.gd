@@ -74,7 +74,17 @@ const SNOWMAN := "snowman"
 const NUTCRACKER := "nutcracker"
 const DOOR_SLAMMER := "door_slammer"
 const PRESENT_LAD := "present_lad"
-const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER, RUNE_STONE, SNOWMAN, NUTCRACKER, DOOR_SLAMMER, PRESENT_LAD]
+## The Club Forge (chapter 5, Casey 2026-12-24): the bellows dwarf puffs a
+## yellow cone of air along the floor in front of him every round. It never
+## wounds: a ball resting in it rolls straight away from him, off its line,
+## onto a belt or over an open edge.
+const BELLOWS_DWARF := "bellows_dwarf"
+const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER, RUNE_STONE, SNOWMAN, NUTCRACKER, DOOR_SLAMMER, PRESENT_LAD, BELLOWS_DWARF]
+## His cone: this far out, this many degrees either side of his facing, and
+## how far it blows a ball. GUESSes.
+const PUFF_RADIUS := 2.6
+const PUFF_HALF := 24.0
+const PUFF_PUSH := 1.5
 const SNOWBALL_RADIUS := 0.5
 const SNOWBALL_MIN := 3.0
 const SNOWBALL_MAX := 5.0
@@ -170,6 +180,9 @@ var reach_fn: Callable
 ## the bowler's lane and the patroller's track use it. Not set: a straight
 ## free slide.
 var slide_fn: Callable
+## And this: func(pos: Vector3) -> {pos, fell}: where a ball left at `pos`
+## ends up when that is on a running conveyor belt. Not set: it stays.
+var carry_fn: Callable
 
 
 func setup(entries: Array, tee_pos: Vector3, cup_pos: Vector3, hole_par: int, enemy_list: Array,
@@ -451,12 +464,14 @@ func enemy_phase() -> void:
 			var hit := {"player": p.id, "enemy": m.enemy, "damage": 0, "fell": false}
 			var dmg := 1 if eff == "damage" or eff == "push_damage" else 0
 			if eff == "push" or eff == "push_damage":
-				var sl := _push(m, p.pos)
+				var sl := _carried(_push(m, p.pos))
 				if sl.fell:
 					dmg = 1   # shoved off an edge: a heart, and the ball is put back where it was
 				elif float(sl.dist) > 0.02:
 					p.pos = sl.pos
 					hit["to"] = sl.pos
+					if sl.has("via"):
+						hit["via"] = sl.via
 			if dmg > 0:
 				hit.damage = dmg
 				hit.fell = _hurt(p, dmg)
@@ -611,6 +626,13 @@ func _mark() -> void:
 			NUTCRACKER:
 				marks.append({"enemy": e.id, "kind": "circle", "effect": "damage", "color": "red", "center": e.pos,
 						"radius": NUT_RADIUS, "target": 0, "reach": cone_reach(_reach(e.pos, NUT_RADIUS), NUT_RADIUS, f, NUT_HALF)})
+			BELLOWS_DWARF:
+				var far := PUFF_RADIUS
+				if tee != Vector3.INF and in_wedge(e.pos, PUFF_RADIUS + 0.4, f, PUFF_HALF + 8.0, tee):
+					far = maxf(0.3, _flat(tee, e.pos) - 0.4)   # never over the tee
+				marks.append({"enemy": e.id, "kind": "circle", "effect": "push", "color": "yellow", "center": e.pos,
+						"radius": far, "target": 0, "reach": cone_reach(_reach(e.pos, far), far, f, PUFF_HALF),
+						"push_from": e.pos, "push_dist": PUFF_PUSH, "puff": f})
 	# A heal spot only lights up while someone playing could use it, and a
 	# lantern's ring only once the lantern is lit.
 	if _anyone_hurt():
@@ -760,12 +782,28 @@ func _slide(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
 	return {"pos": from + dir * dist, "dist": dist, "fell": false}
 
 
+## Where a pushed ball comes to rest: a belt it was pushed onto carries it on.
+func _carried(sl: Dictionary) -> Dictionary:
+	if sl.fell or not carry_fn.is_valid():
+		return sl
+	var c: Dictionary = carry_fn.call(sl.pos)
+	if c.fell:
+		return {"pos": sl.pos, "dist": sl.dist, "fell": true}
+	var more := _flat(c.pos, sl.pos)
+	if more < 0.02:
+		return sl
+	return {"pos": c.pos, "dist": float(sl.dist) + more, "fell": false, "via": sl.pos}
+
+
 ## Where push mark `m` sends a ball resting at `pos`: the shield shoves it
-## straight on; the patroller nudges it sideways off its path (the nearer
+## straight on; the bellows dwarf blows it straight away from him; the patroller nudges it sideways off its path (the nearer
 ## side, else the other one if a rail is in the way).
 func _push(m: Dictionary, pos: Vector3) -> Dictionary:
 	if m.has("push_dir"):
 		return _slide(pos, m.push_dir, PUSH_DIST)
+	if m.has("push_from"):
+		var out := Vector3(pos.x - m.push_from.x, 0, pos.z - m.push_from.z)
+		return _slide(pos, out.normalized() if out.length() > 0.01 else m.puff, float(m.push_dist))
 	var u: Vector3 = (m.b as Vector3) - (m.a as Vector3)
 	u.y = 0
 	u = u.normalized()
@@ -949,7 +987,7 @@ static func _flat(a: Vector3, b: Vector3) -> float:
 static func _kind_name(kind: String) -> String:
 	return {SLIME: "slime", CASTER: "rune caster", PATROLLER: "patroller", SHIELD: "shield wall",
 			BOWLER: "troll bowler", RUNE_STONE: "rune stone", SNOWMAN: "snowman", NUTCRACKER: "nutcracker",
-			DOOR_SLAMMER: "Door-Slammer", PRESENT_LAD: "Lad in the presents"}.get(kind, kind)
+			DOOR_SLAMMER: "Door-Slammer", BELLOWS_DWARF: "bellows dwarf", PRESENT_LAD: "Lad in the presents"}.get(kind, kind)
 
 
 # ---------------------------------------------------------------- enemies in holes

@@ -1019,7 +1019,7 @@ static func _object_height(o: Dictionary) -> float:
 			return 1.0
 		"gate":
 			return MovingPart.GATE_HEIGHT + float(params.get("lift", 0.35))
-		"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker":
+		"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker", "bellows_dwarf":
 			return Cutout.height_of(o.type)
 		"door_slammer":
 			return Door.HEIGHT
@@ -1129,7 +1129,7 @@ func _collect_obstacles() -> void:
 				var gw := float(params.get("width", 1.6))
 				for sx in [-1.0, 1.0]:
 					obstacles.append({"kind": "rect", "c": c + TileCatalog.rotate_point(Vector2(sx * (gw / 2 + 0.05), 0), o.r), "half": Vector2(0.05, 0.06), "rot": rot})
-			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker":
+			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker", "bellows_dwarf":
 				# A cardboard cutout is a thin board until someone knocks it over
 				# (a patroller is planned where it starts; it moves between shots).
 				obstacles.append({"kind": "rect", "c": c, "half": Vector2(Cutout.body_width(o.type), Cutout.THICKNESS) / 2, "rot": rot})

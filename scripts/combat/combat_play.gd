@@ -201,6 +201,7 @@ func _start_solo() -> void:
 func _hook(r: CombatRules) -> void:
 	r.reach_fn = zone_reach
 	r.slide_fn = slide
+	r.carry_fn = carry
 
 
 ## Solo: the hole starts over (R): hearts full, enemies back on their stands.
@@ -1299,7 +1300,7 @@ func _show_marks() -> void:
 				arrow = (m.b as Vector3) - (m.a as Vector3)   # the way the patroller slides
 			node = ZonePatch.make_strip(m.a, m.b, float(m.width), col, arrow, space)
 		else:
-			node = ZonePatch.make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space, String(m.get("effect", "")) == "heal")
+			node = ZonePatch.make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space, String(m.get("effect", "")) == "heal", m.has("push_from"))
 		if _mark_protos.size() >= 32:
 			for k in _mark_protos:
 				(_mark_protos[k] as Node).free()
@@ -1438,6 +1439,25 @@ func slide(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
 	return {"pos": prev, "dist": d, "fell": false}
 
 
+## Where a ball left at `pos` ends up (CombatRules.carry_fn): on a running belt
+## it rides to the belt's end, a rail or an edge, and on over the next belt.
+func carry(pos: Vector3) -> Dictionary:
+	var field: WindField = game.ball.wind
+	if field == null:
+		return {"pos": pos, "fell": false}
+	for i in 80:
+		var b := field.belt_at(Vector2(pos.x, pos.z), pos.y)
+		if b.is_empty():
+			break
+		var sl := slide(pos, Vector3((b.dir as Vector2).x, 0, (b.dir as Vector2).y), 0.1)
+		if sl.fell:
+			return {"pos": pos, "fell": true}
+		if float(sl.dist) < 0.02:
+			break
+		pos = sl.pos
+	return {"pos": pos, "fell": false}
+
+
 ## How far a zone at `center` reaches along each of CombatRules.ZONE_SPOKES
 ## directions (Casey, 2026-12-01: zones should hug the ground and stop at
 ## rails). Walks out in 5 cm steps; a spoke ends at a rail, wall or other
@@ -1573,13 +1593,19 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 		elif int(h.damage) > 0:
 			_float_text(where + Vector3(0, 0.15, 0), "-1 " + HEART, Color(1, 0.3, 0.25))
 		if h.has("to") and h.player == my_id():
-			game.ball.place(h.to)   # shoved by a shield wall or a patroller
+			var was := game.ball.global_position as Vector3
+			game.ball.place(h.to)   # shoved by a shield wall or a patroller, blown by bellows
+			game.ball.roll_in(_shove_path(was, h))
+		elif h.has("to"):
+			_roll_ghost(_remote[h.player].node, _shove_path(where, h))
 	if prev != null:
 		for m in prev.marks:
 			if m.get("boulder", false):
 				_roll_boulder(m.a, m.b)
 			elif m.get("snow", false):
 				_throw_snowball(m.from, m.center, float(m.radius))
+			elif m.has("puff"):
+				_blow(m.center, m.puff, float(m.radius))
 	if rules.hits.any(func(h): return int(h.get("heal", 0)) > 0):
 		CombatSound.play(game, game.ball.global_position, "heal", -6.0)
 	for h in rules.hits:
@@ -1588,6 +1614,64 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 					else (_remote[h.player].node as Node3D).global_position
 			CombatSound.play(game, at, "hit")
 			break
+
+
+## The way a shoved ball rolls (ball centres): from where it lay, by where a
+## belt took it on, to where it rests.
+static func _shove_path(was: Vector3, h: Dictionary) -> PackedVector3Array:
+	var up := Vector3(0, GolfBall.RADIUS, 0)
+	var path := PackedVector3Array([was])
+	if h.has("via"):
+		path.append(h.via + up)
+	path.append(h.to + up)
+	return path
+
+
+## Another golfer's ball rolling the same way.
+func _roll_ghost(node: Node3D, path: PackedVector3Array) -> void:
+	node.create_tween().tween_method(func(u: float): node.global_position = GolfBall.along(path, u), 0.0, 1.0,
+			GolfBall.ROLL_IN_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## The bellows dwarf's puff: a breath of dusty air along the floor.
+func _blow(from: Vector3, dir: Vector3, far: float) -> void:
+	CombatSound.play(game, from + Vector3(0, 0.1, 0), "puff", -4.0)
+	var p := CPUParticles3D.new()
+	p.name = "Puff"
+	p.one_shot = true
+	p.explosiveness = 0.7
+	p.amount = 60
+	p.lifetime = 0.55
+	var m := SphereMesh.new()
+	m.radius = 0.05
+	m.height = 0.07
+	m.radial_segments = 6
+	m.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.8, 0.76, 0.69, 0.5)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 1.0
+	m.material = mat
+	p.mesh = m
+	p.direction = dir
+	p.spread = CombatRules.PUFF_HALF * 0.8
+	p.flatness = 0.9
+	p.initial_velocity_min = far / p.lifetime * 0.5
+	p.initial_velocity_max = far / p.lifetime * 1.2
+	p.damping_min = 1.0
+	p.damping_max = 3.0
+	p.gravity = Vector3(0, 0.3, 0)
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, 0.4))
+	grow.add_point(Vector2(0.6, 1.0))
+	grow.add_point(Vector2(1, 0.0))
+	p.scale_amount_curve = grow
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 2.0
+	game.add_child(p)
+	p.global_position = from + dir * 0.12 + Vector3(0, 0.07, 0)
+	p.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(p.queue_free)
 
 
 ## The snowman's snowball: a white ball lobbed in a high arc that bursts

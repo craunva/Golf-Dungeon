@@ -631,7 +631,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				lamp.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(o.r)), Vector3(xz.x, base_y, xz.y))
 				root.add_child(lamp)
 				pickups[oi] = lamp
-			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker":
+			"slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone", "snowman", "nutcracker", "bellows_dwarf":
 				# Cardboard cutout enemies: fixed where they stand, facing the
 				# way they were turned (the picture faces local +Z).
 				var c := Cutout.make(oi, o.type, String(theme.enemy_looks.get(o.type, "")))
@@ -1106,7 +1106,7 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 ## Enemy object types (CombatRules kinds): cardboard cutouts, and the Lad
 ## hiding in a present (Present).
 const ENEMY_TYPES := ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "rune_stone",
-		"snowman", "nutcracker", "door_slammer", "present_lad"]
+		"snowman", "nutcracker", "door_slammer", "present_lad", "bellows_dwarf"]
 ## Recovery items, heal spots and lanterns (Pickup): no collision.
 const PICKUP_TYPES := ["mead_horn", "brazier", "heal_spot", "lantern"]
 ## Presents (Present): "present_lad" is also an enemy, "present" a decoy.

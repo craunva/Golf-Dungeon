@@ -152,6 +152,7 @@ func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void
 	var dir := Vector3(direction.x, 0, direction.z)
 	if dir.length_squared() < 1e-6:
 		return
+	_stop_roll_in()
 	_last_safe_position = global_position - Vector3(0, RADIUS, 0)
 	at_rest = false
 	_slow_time = 0.0
@@ -200,6 +201,7 @@ func knock(velocity: Vector3) -> void:
 
 
 func place(pos: Vector3) -> void:
+	_stop_roll_in()
 	freeze = true
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
@@ -222,6 +224,48 @@ func place(pos: Vector3) -> void:
 	_slow_time = 0.0
 	_stuck_time = 0.0
 	_stuck_anchor = _place_transform.origin
+
+
+## Seconds a shoved ball takes to roll to where it was put (roll_in).
+const ROLL_IN_TIME := 0.5
+var _roll_tween: Tween
+
+
+## The point a share `u` (0 to 1) of the way along `path`.
+static func along(path: PackedVector3Array, u: float) -> Vector3:
+	var total := 0.0
+	for i in range(1, path.size()):
+		total += path[i].distance_to(path[i - 1])
+	var d := total * u
+	for i in range(1, path.size()):
+		var leg := path[i].distance_to(path[i - 1])
+		if d <= leg and leg > 0.0:
+			return path[i - 1].lerp(path[i], d / leg)
+		d -= leg
+	return path[path.size() - 1]
+
+
+## The ball has just been placed at the end of `path` (its centres) by
+## something that shoves a resting ball: show it rolling there. Only the
+## picture moves; the ball itself already lies where the rules put it.
+func roll_in(path: PackedVector3Array) -> void:
+	_stop_roll_in()
+	var way := path[path.size() - 1] - path[0]
+	var axis := Vector3.UP.cross(way).normalized()
+	var show := func(u: float) -> void:
+		_look.position = along(path, u) - path[path.size() - 1]
+		if axis.is_normalized():
+			_look.basis = Basis(axis, (u - 1.0) * way.length() / RADIUS)
+	show.call(0.0)
+	_roll_tween = create_tween()
+	_roll_tween.tween_method(show, 0.0, 1.0, ROLL_IN_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _stop_roll_in() -> void:
+	if _roll_tween:
+		_roll_tween.kill()
+		_roll_tween = null
+		_look.transform = Transform3D.IDENTITY
 
 
 func _apply_place() -> void:

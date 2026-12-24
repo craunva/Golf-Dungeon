@@ -33,8 +33,8 @@ extends Resource
 ##               boss, rune_step and gather_ring objects and the stage, cover
 ##               and min_players params are described in BossFight). Enemies are
 ##               objects ("slime", "caster", "patroller" (params.travel: its
-##               track length), "shield_wall", "troll_bowler": cardboard
-##               cutouts, see Cutout). Recovery items and heal spots are
+##               track length), "shield_wall", "troll_bowler",
+##               "bellows_dwarf": cardboard cutouts, see Cutout). Recovery items and heal spots are
 ##               objects too ("mead_horn", "brazier", "heal_spot", see Pickup).
 ##               The Longest Night (2026-12-20) adds the enemies "snowman",
 ##               "nutcracker", "door_slammer" (the object is the doorway, see

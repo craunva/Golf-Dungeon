@@ -289,8 +289,9 @@ static func two_fires() -> HoleData:
 
 
 # --- 16. The Smithy Floor (par 5, sealed): the smiths at work ----------------------------
-## A round shop with the smiths still at it: two behind their shields, a
-## spark-thrower on the far side, a slag-roller on the right. Anvils stand
+## A round shop with the smiths still at it: one behind a shield, a
+## spark-thrower on the far side, a slag-roller on the right, and a bellows
+## dwarf by the middle who blows a resting ball towards the open tapping side. Anvils stand
 ## about to bank off and hide behind. The cup is sealed until they are down.
 static func smithy_floor() -> HoleData:
 	var ed := _new("c5-16-smithy-floor", "The Smithy Floor", 5)
@@ -306,7 +307,7 @@ static func smithy_floor() -> HoleData:
 	_obj(ed, "tee_spot", Vector2.ZERO)
 	LN._cup(ed, Vector2(0.4, -11.2))
 	_obj(ed, "shield_wall", Vector2(-1.7, -7.0), LN._face(Vector2(0.25, 1)))
-	_obj(ed, "shield_wall", Vector2(1.6, -7.6), LN._face(Vector2(-0.25, 1)))
+	_obj(ed, "bellows_dwarf", Vector2(1.5, -8.0), LN._face(Vector2(-0.85, 1)))
 	_obj(ed, "caster", Vector2(-2.6, -11.0), LN._face(Vector2(0.5, 1)))
 	_obj(ed, "troll_bowler", Vector2(4.0, -9.6), LN._face(Vector2(-1, 0.35)))
 	for a in [[Vector2(0.0, -5.4), 20], [Vector2(-3.3, -5.6), 100], [Vector2(3.2, -5.4), -60], [Vector2(-0.4, -9.3), 170], [Vector2(2.4, -10.6), 40]]:

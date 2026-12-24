@@ -458,7 +458,7 @@ func cover_shadows() -> Array:
 
 ## The grave-wind shoves a ball straight away from the boss.
 func _push(m: Dictionary, pos: Vector3) -> Dictionary:
-	if m.has("push_from"):
+	if m.has("push_from") and not m.has("puff"):   # a bellows dwarf on his floor puffs as ever
 		var from: Vector3 = m.push_from
 		var d := Vector3(pos.x - from.x, 0, pos.z - from.z)
 		return _slide(pos, d.normalized() if d.length() > 0.01 else boss_facing(), GALE_PUSH)

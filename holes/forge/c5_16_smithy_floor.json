@@ -16,7 +16,7 @@
     {"type":"tee_spot","x":0,"y":0,"z":0,"r":0,"params":{"offset":[0.0,0.0]}},
     {"type":"cup","x":0,"y":0,"z":-6,"r":0,"params":{"offset":[0.4,0.8]}},
     {"type":"shield_wall","x":-1,"y":0,"z":-4,"r":14,"params":{"offset":[0.049,1.043]}},
-    {"type":"shield_wall","x":1,"y":0,"z":-4,"r":346,"params":{"offset":[-0.291,0.485]}},
+    {"type":"bellows_dwarf","x":1,"y":0,"z":-4,"r":320,"params":{"offset":[-0.383,0.321]}},
     {"type":"caster","x":-1,"y":0,"z":-6,"r":27,"params":{"offset":[-0.989,0.619]}},
     {"type":"troll_bowler","x":2,"y":0,"z":-5,"r":289,"params":{"offset":[0.378,0.13]}},
     {"type":"anvil","x":0,"y":0,"z":-3,"r":20,"params":{"size":[0.42,0.45,0.36],"offset":[-0.205,0.564]}},

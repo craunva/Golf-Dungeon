@@ -33,13 +33,15 @@ const FOOT_HEIGHT := 0.04
 ## Foot width per kind (the picture's silhouette near the floor).
 const BODY_WIDTH := {CombatRules.SLIME: 0.44, CombatRules.CASTER: 0.42, CombatRules.PATROLLER: 0.4,
 		CombatRules.SHIELD: 0.9, CombatRules.BOWLER: 0.5, CombatRules.RUNE_STONE: 0.42,
-		CombatRules.SNOWMAN: 0.42, CombatRules.NUTCRACKER: 0.32, CombatRules.DOOR_SLAMMER: 0.32, CombatRules.PRESENT_LAD: 0.3}
+		CombatRules.SNOWMAN: 0.42, CombatRules.NUTCRACKER: 0.32, CombatRules.DOOR_SLAMMER: 0.32, CombatRules.PRESENT_LAD: 0.3,
+		CombatRules.BELLOWS_DWARF: 0.42}
 ## Picture width in metres (0.5 unless listed); height follows the picture's aspect.
 const WIDTH := 0.5
 const WIDTHS := {CombatRules.SHIELD: 0.95, CombatRules.BOWLER: 0.6}
 ## Picture height on the 128-wide paint grid (128 unless listed).
 const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, CombatRules.SHIELD: 80, CombatRules.BOWLER: 160,
-		CombatRules.RUNE_STONE: 160, CombatRules.SNOWMAN: 160, CombatRules.NUTCRACKER: 176, CombatRules.DOOR_SLAMMER: 176}
+		CombatRules.RUNE_STONE: 160, CombatRules.SNOWMAN: 160, CombatRules.NUTCRACKER: 176, CombatRules.DOOR_SLAMMER: 176,
+		CombatRules.BELLOWS_DWARF: 152}
 ## How long after the touch the collision goes, so the ball still bounces off.
 ## Looks: another picture for a kind, for a chapter whose enemies are the
 ## same enemies in other clothes (chapter 2's reef, 2026-12-21: the shield
@@ -375,6 +377,11 @@ func attack() -> void:
 	if knocked:
 		return
 	var tw := create_tween()
+	if kind == CombatRules.BELLOWS_DWARF:
+		# He leans on the bellows: down hard, slowly up again.
+		tw.tween_property(_tipper, "scale", Vector3(1.06, 0.84, 1.0), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(_tipper, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_SINE)
+		return
 	tw.tween_property(_tipper, "position:y", 0.12, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_tipper, "position:y", 0.0, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
@@ -958,6 +965,56 @@ static func _shapes(enemy_kind: String) -> Array:
 			for q: Vector2 in [Vector2(-15, 41), Vector2(15, 41), Vector2(-15, 73), Vector2(15, 73)]:
 				out.append({"t": "ellipse", "c": Vector2(x + q.x, q.y), "r": Vector2(2.4, 2.4), "col": iron.lightened(0.25)})
 			out.append({"t": "line", "a": Vector2(x - 11, 65), "b": Vector2(x + 4, 69), "w": 1.8, "col": plate.darkened(0.25)})
+		return out
+	if enemy_kind == CombatRules.BELLOWS_DWARF:
+		# The bellows dwarf: broad and red-cheeked, leaning on the handles of
+		# a great pair of bellows with its nozzle to the floor.
+		var skin := Color(0.72, 0.5, 0.4)
+		var shirt := Color(0.4, 0.42, 0.36)
+		var beard := Color(0.6, 0.27, 0.12)
+		var iron := Color(0.36, 0.36, 0.4)
+		var wood := Color(0.74, 0.55, 0.33)
+		var hide := Color(0.3, 0.18, 0.13)
+		var out := [
+			{"t": "rect", "a": Vector2(24, 116), "b": Vector2(50, 150), "col": hide.darkened(0.2), "body": true},
+			{"t": "rect", "a": Vector2(78, 116), "b": Vector2(104, 150), "col": hide.darkened(0.2), "body": true},
+			{"t": "ellipse", "c": Vector2(64, 88), "r": Vector2(46, 40), "col": shirt, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 34), "r": Vector2(27, 26), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 17), "r": Vector2(28, 13), "col": hide, "body": true},
+			{"t": "rect", "a": Vector2(35, 18), "b": Vector2(93, 25), "col": hide.darkened(0.35)},
+			{"t": "ellipse", "c": Vector2(53, 33), "r": Vector2(4, 3.6), "col": Color(0.12, 0.09, 0.08)},
+			{"t": "ellipse", "c": Vector2(75, 33), "r": Vector2(4, 3.6), "col": Color(0.12, 0.09, 0.08)},
+			{"t": "line", "a": Vector2(46, 26), "b": Vector2(58, 29), "w": 4.0, "col": beard.darkened(0.25)},
+			{"t": "line", "a": Vector2(82, 27), "b": Vector2(70, 29), "w": 4.0, "col": beard.darkened(0.25)},
+			# Cheeks blown out with the effort.
+			{"t": "ellipse", "c": Vector2(44, 43), "r": Vector2(9, 8), "col": Color(0.8, 0.44, 0.34)},
+			{"t": "ellipse", "c": Vector2(84, 43), "r": Vector2(9, 8), "col": Color(0.8, 0.44, 0.34)},
+			{"t": "trap", "y0": 44.0, "y1": 74.0, "cx": 64.0, "w0": 27.0, "w1": 17.0, "col": beard, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 41), "r": Vector2(8, 6), "col": skin.darkened(0.12)},
+			{"t": "ellipse", "c": Vector2(64, 52), "r": Vector2(5, 4), "col": Color(0.2, 0.1, 0.08)},
+			{"t": "line", "a": Vector2(50, 54), "b": Vector2(56, 70), "w": 2.0, "col": beard.darkened(0.25)},
+			{"t": "line", "a": Vector2(77, 55), "b": Vector2(71, 70), "w": 2.0, "col": beard.darkened(0.25)},
+			# The bellows: two handles, a studded board with leather folds
+			# showing on both sides, an iron nozzle.
+			{"t": "line", "a": Vector2(46, 66), "b": Vector2(54, 88), "w": 8.0, "col": wood.darkened(0.2), "body": true},
+			{"t": "line", "a": Vector2(82, 66), "b": Vector2(74, 88), "w": 8.0, "col": wood.darkened(0.2), "body": true},
+			{"t": "trap", "y0": 82.0, "y1": 134.0, "cx": 64.0, "w0": 37.0, "w1": 9.0, "col": hide, "body": true},
+			{"t": "trap", "y0": 82.0, "y1": 132.0, "cx": 64.0, "w0": 27.0, "w1": 7.0, "col": wood, "body": true},
+			{"t": "line", "a": Vector2(64, 86), "b": Vector2(64, 128), "w": 1.8, "col": wood.darkened(0.3)},
+			{"t": "ellipse", "c": Vector2(64, 97), "r": Vector2(7, 6), "col": wood.darkened(0.45)},
+			{"t": "trap", "y0": 130.0, "y1": 151.0, "cx": 64.0, "w0": 9.0, "w1": 6.0, "col": iron, "body": true},
+			{"t": "rect", "a": Vector2(54, 128), "b": Vector2(74, 133), "col": iron.lightened(0.15)},
+			{"t": "line", "a": Vector2(20, 78), "b": Vector2(42, 70), "w": 15.0, "col": skin, "body": true},
+			{"t": "line", "a": Vector2(108, 78), "b": Vector2(86, 70), "w": 15.0, "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(46, 69), "r": Vector2(9, 8), "col": hide.lightened(0.08), "body": true},
+			{"t": "ellipse", "c": Vector2(82, 69), "r": Vector2(9, 8), "col": hide.lightened(0.08), "body": true},
+		]
+		for q: Vector2 in [Vector2(43, 88), Vector2(85, 88), Vector2(50, 107), Vector2(78, 107)]:
+			out.append({"t": "ellipse", "c": q, "r": Vector2(2.2, 2.2), "col": iron.lightened(0.3)})
+		for y: float in [92.0, 102.0, 112.0]:
+			for sx: float in [-1.0, 1.0]:
+				var x := lerpf(33.0, 12.0, (y - 82.0) / 52.0)
+				out.append({"t": "line", "a": Vector2(64 + sx * x, y), "b": Vector2(64 + sx * (x - 6), y - 1), "w": 1.6, "col": hide.darkened(0.45)})
 		return out
 	if enemy_kind == "stoker":
 		# The stoker (the forge's caster): a hooded dwarf in a leather coat, a

@@ -609,7 +609,7 @@ const TILE_GROUPS := {
 const OBJECT_GROUPS := {
 	"Props": ["block", "pillar", "rock", "low_wall", "kicker", "cup", "tee_spot", "pipe", "plank", "barrel", "crate", "anvil", "urn", "coffin"],
 	"Moving": ["gate", "sliding_wall", "piston", "hammer", "belt", "wind"],
-	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "snowman", "nutcracker", "door_slammer", "present_lad", "present"],
+	"Enemies": ["slime", "caster", "patroller", "shield_wall", "troll_bowler", "bellows_dwarf", "snowman", "nutcracker", "door_slammer", "present_lad", "present"],
 	"Items": ["heal_spot", "mead_horn", "brazier", "lantern"],
 	"Decor": ["torch", "candles", "skull", "bones", "skeleton", "crypt_niche", "bridge"],
 }

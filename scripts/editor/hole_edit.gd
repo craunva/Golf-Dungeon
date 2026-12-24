@@ -70,6 +70,7 @@ const OBJECTS := {
 	"patroller": {"travel": 1.5},   # slides along its track (across its facing), never turns
 	"shield_wall": {},
 	"troll_bowler": {},
+	"bellows_dwarf": {},   # the Club Forge: puffs a cone of air that rolls a resting ball away
 	# Healing only (Casey: no upgrades). The brazier heals everyone: handcrafted holes only.
 	"heal_spot": {"charges": 2},
 	"mead_horn": {},
