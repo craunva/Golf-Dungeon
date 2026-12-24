@@ -499,10 +499,6 @@ func _open_spectator() -> void:
 		_spectator_view.add_child(label)
 
 
-func spectator_window() -> Window:
-	return _spectator_view as Window
-
-
 func _head() -> Node3D:
 	if head_override:
 		return head_override

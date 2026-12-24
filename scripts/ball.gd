@@ -85,8 +85,6 @@ var _wake_spot := Vector3.ZERO
 ## Multiplayer: someone else is putting this ball. It runs no physics or rules
 ## of its own and only shows where the shooter's stream puts it (CombatPlay).
 var puppet := false
-## A puppet's speed as worked out from the stream (it has no physics speed).
-var puppet_velocity := Vector3.ZERO
 var _look: MeshInstance3D
 ## What the style puts inside the ball (BallLook.extra), if anything.
 var _look_extra: Node3D
@@ -226,7 +224,6 @@ func _apply_place() -> void:
 ## cup sensors and moving parts ignore it.
 func set_puppet(on: bool) -> void:
 	puppet = on
-	puppet_velocity = Vector3.ZERO
 	freeze = true
 	collision_layer = 0 if on else 2
 	linear_velocity = Vector3.ZERO
@@ -236,16 +233,9 @@ func set_puppet(on: bool) -> void:
 	collision_mask = SOLID_MASK
 
 
-## Multiplayer: show the ball where the shooter's stream says it is.
-func show_at(pos: Vector3, rot: Quaternion, velocity := Vector3.ZERO) -> void:
-	global_transform = Transform3D(Basis(rot), pos)
-	puppet_velocity = velocity
-
-
-## How fast the ball is going, for cameras: the physics speed, or a puppet's
-## streamed speed.
+## How fast the ball is going, for cameras (a frozen puppet stands still).
 func travel_velocity() -> Vector3:
-	return puppet_velocity if puppet else linear_velocity
+	return Vector3.ZERO if puppet else linear_velocity
 
 
 func _physics_process(delta: float) -> void:

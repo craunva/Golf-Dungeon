@@ -204,12 +204,6 @@ const SNOW_DRAG := 2.5
 const SNOW_TRACK_RADIUS := 0.05
 
 
-## Felt drag in snow: `fresh` is how much of the ball's front is pushing into
-## fresh snow (0..1, SnowField.fresh_ahead).
-static func snow_decel(v: float, fresh: float) -> float:
-	return felt_decel(v) * (1.0 + (SNOW_DRAG - 1.0) * fresh)
-
-
 # --- Wind lanes (chapter 2 "The Ascent", 2026-12-21) ---------------------------
 ## Inside a wind lane (a `wind` object, see WindField) the ball is pushed
 ## with a steady acceleration along the wind, on the felt and in the air
