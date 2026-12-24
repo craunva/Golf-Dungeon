@@ -472,10 +472,15 @@ func _test_stage(lay: ChapterLayout) -> void:
 	st.show_hole(1)
 	st.drop_behind()
 	await process_frame
-	_check(casts.call(1) > 0 and casts.call(2) == 0 and not st.built.has(0), "on hole 2 its shadows come back")
+	_check(casts.call(1) > 0 and casts.call(2) == 0 and casts.call(0) == 0 and st.built.has(0), "on hole 2 its shadows come back, hole 1 stays without any")
 	var own0 := st.scenery_nodes["forest0"].get_node_or_null("LidOwn") as Node3D
 	var own1 := st.scenery_nodes["forest1"].get_node_or_null("LidOwn") as Node3D
-	_check(own0 != null and own0.visible and own1 != null and not own1.visible, "and snow lies where hole 1 stood, not a pit in its shape")
+	_check(own0 != null and not own0.visible and own1 != null and not own1.visible, "no snow lies over a hole that stands")
+	(st.built[0].holder as Node3D).visible = false
+	st._sync_lids()
+	_check(own0.visible, "and it does where hole 1 isn't drawn, not a pit in its shape")
+	# From here as on Quest without the kept holes: what goes when it is far off.
+	ChapterStage.keep_all = false
 	_check(st.scenery_nodes.has("forest0") and st.scenery_nodes.has("forest2"), "the ground the path came over stays")
 	st.show_hole(6)
 	st.drop_behind()
@@ -520,6 +525,7 @@ func _test_stage(lay: ChapterLayout) -> void:
 			far_wrong += 1
 	_check(far_wrong == 0 and far_seen > 0, "where a forest was taken away flat snow stays, so no pit shows behind the golfers (%d on hole 9)" % far_seen)
 	_check(wrong == 0 and gone > 0, "earlier holes' snow stands while it is within %d cells of the green being played (%d times in this run), and is dropped when far (%d times)" % [ChapterStage.FOREST_KEEP, kept, gone])
+	ChapterStage.keep_all = true
 	root.free()
 	await process_frame
 

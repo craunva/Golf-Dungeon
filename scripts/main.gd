@@ -91,6 +91,7 @@ func _ready() -> void:
 		stage.name = "Chapter"
 		stage.layout = chapter
 		stage.theme = theme
+		stage.quiet = _between_holes
 		add_child(stage)
 		built = stage.show_hole(hole_index)
 	else:
@@ -364,6 +365,12 @@ func take_putt(direction: Vector3, speed: float, max_speed := BallPhysics.MAX_PU
 ## The player (desktop camera or walker, VR headset) is within this of the
 ## ball: they have reached it (connected runs' walk-over timer).
 const ARRIVE_RADIUS := 3.0
+
+
+## Holed out, or still walking over to the tee: the stage may build a hole
+## further on now (a few tens of ms), never while the player lines up a putt.
+func _between_holes() -> bool:
+	return is_holed or (strokes == 0 and hole_index > 0 and not player_near_ball())
 
 
 func player_near_ball() -> bool:

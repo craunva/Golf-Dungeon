@@ -43,6 +43,8 @@ enabled=PackedStringArray("res://addons/epic-online-services-godot/plugin.cfg", 
 
 quality/shadow_splits=4
 quality/shadow_splits.android=2
+quality/kept_hole_view=0.0
+quality/kept_hole_view.android=20.0
 
 [physics]
 

@@ -72,6 +72,14 @@ var niche_spots: Array = []   # [wall point on the floor, direction out of the r
 ## Set pieces placed: [kind, floor point, direction into the room] (shots).
 var piece_spots: Array = []
 var niche_edges := {}     # [cell, dir] -> true
+## A mound's outside (dome, kerb stones, door passages) as its own arrays, so
+## ChapterStage can draw only the side of the barrow the player sees. While
+## `_to_outer` runs a function its faces go here instead of the room's mesh.
+var _outer_main := SurfaceTool.new()
+var _outer_glow := SurfaceTool.new()
+var _is_outer := false
+var _outer_tris := 0
+var _outer_glow_tris := 0
 
 
 ## Plan entry in, {main, glow, tris, glow_tris, boxes, kind, id, room, ceil_y,
@@ -95,6 +103,10 @@ static func build(p: Dictionary) -> Dictionary:
 	else:
 		b._surface()
 	var out := b.commit()
+	if p.kind == "mound":
+		out.outer = b.commit_outer()
+	if p.has("rev"):
+		out.rev = int(p.rev)
 	if p.kind == "forest":
 		out.boards = (b as ForestBuilder).boards
 		out.lid = (b as ForestBuilder).lid
@@ -134,6 +146,14 @@ static func make_node(built: Dictionary) -> Node3D:
 	mi.mesh = built.mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
+	if built.has("outer"):
+		if not built.has("outer_mesh"):
+			built.outer_mesh = make_mesh(built.outer)
+		var o := MeshInstance3D.new()
+		o.name = "Outer"
+		o.mesh = built.outer_mesh
+		o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(o)
 	var floors := StaticBody3D.new()
 	floors.name = "SceneryFloor"
 	floors.collision_layer = ChapterStage.WALK_LAYER
@@ -240,17 +260,51 @@ func _mound() -> void:
 	_pillars()
 	_ceiling()
 	_terraces()
-	_door()
+	_outer_main.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_outer_glow.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_to_outer(_door)
 	if _open_entrance():
-		_as_passage(entrance, _door)
+		_to_outer(func(): _as_passage(entrance, _door))
 	else:
 		_entrance()
 	_tee_torches()
 	_props()
 	_floor()
 	ao = Callable()
-	_dome()
+	_to_outer(_dome)
 	_mound_colliders()
+
+
+## Swap the mesh being written between the room and the mound's outside.
+func _swap_part() -> void:
+	var m := main_st
+	var g := glow_st
+	main_st = _outer_main
+	glow_st = _outer_glow
+	_outer_main = m
+	_outer_glow = g
+	_is_outer = not _is_outer
+
+
+## Run `f` with its faces going to the mound's outside.
+func _to_outer(f: Callable) -> void:
+	var t := tris
+	var g := glow_tris
+	_swap_part()
+	f.call()
+	_swap_part()
+	_outer_tris += tris - t
+	_outer_glow_tris += glow_tris - g
+
+
+## The mound's outside like `commit` (whose tris count both parts).
+func commit_outer() -> Dictionary:
+	var out := {"tris": _outer_tris, "glow_tris": _outer_glow_tris, "main": [], "glow": []}
+	if _outer_tris > 0:
+		out.main = _outer_main.commit_to_arrays()
+	if _outer_glow_tris > 0:
+		out.glow = _outer_glow.commit_to_arrays()
+	return out
 
 
 static func tri_cap(rank_of: int) -> int:
@@ -703,10 +757,20 @@ func _door() -> void:
 		box(Transform3D(Basis(along, Vector3.UP, out), p + Vector3(0, r + 0.25, 0)), Vector3(3.4, 0.45, 0.7), "stone", 1)
 	# Cool light spilling in, warm torches inside.
 	halo(e + out * (length - 0.6) + Vector3(0, ground_y + 1.4, 0), 2.6, Color(0.45, 0.55, 0.95, 0.3))
+	# In the room itself: part of the room's mesh.
+	var in_room := _is_outer
+	var t_room := tris
+	var g_room := glow_tris
+	if in_room:
+		_swap_part()
 	var fd := _door_floor(0.0)
 	pool(e - out * 0.9 + Vector3(0, fd, 0), 2.4, Color(0.5, 0.6, 1.0, 0.25))
 	for s: float in [-1.0, 1.0]:
 		_torch_pole(e - out * 0.7 + along * s * 1.65 + Vector3(0, fd, 0), 1.35)
+	if in_room:
+		_swap_part()
+		_outer_tris -= tris - t_room
+		_outer_glow_tris -= glow_tris - g_room
 
 
 ## The way in: a sealed portal (the party starts inside).
@@ -1469,6 +1533,10 @@ func _mound_colliders() -> void:
 var _hole3 := {}
 var _mcells := {}
 var _flat_dist := {}
+## The whole chain's ground (plan.land, ChapterLayout.build_input): the cells
+## this entry draws when every outdoor stretch stands at once. Empty: all.
+var _owned := {}
+var _land_play := {}
 
 
 func _surface() -> void:
@@ -1483,6 +1551,8 @@ func _surface() -> void:
 			walk_cells[w.cells[i]] = float(w.ys[i])
 	for c: Vector2i in plan.door_cells:
 		door_cells[c] = true
+	if plan.has("land"):
+		_share_land()
 	var mroom := {}
 	for c: Vector2i in plan.mound_room:
 		mroom[c] = true
@@ -1500,6 +1570,59 @@ func _surface() -> void:
 	ao = Callable()
 	if String(plan.get("next_mound", "")) == "":
 		_far_barrow()   # a hint of the next barrow (a real one stands there otherwise)
+
+
+## All of a chain's outdoor ground stands together (Casey, 2026-12-23): each
+## entry draws the cells nearest its own hole and walks, and all of them take
+## their heights from every hole, walk and mound with one noise, so they
+## meet without a seam.
+func _share_land() -> void:
+	var land: Dictionary = plan.land
+	noise.seed = int(land.seed)
+	var lo := Vector2i(1 << 20, 1 << 20)
+	var hi := -lo
+	for p in land.parts:
+		lo = Vector2i(mini(lo.x, p.lo.x), mini(lo.y, p.lo.y))
+		hi = Vector2i(maxi(hi.x, p.hi.x), maxi(hi.y, p.hi.y))
+	lo -= Vector2i(14, 14)
+	hi += Vector2i(14, 14)
+	var dists: Array = []
+	var mine := -1
+	for i in (land.parts as Array).size():
+		var p: Dictionary = land.parts[i]
+		var own := {}
+		for c: Vector2i in p.play:
+			own[c] = true
+			_land_play[c] = true
+		dists.append(_distance_out(own, lo, hi))
+		if String(p.id) == String(plan.id):
+			mine = i
+		for c: Vector2i in p.hole_cells:
+			_hole3[c] = true
+	for c: Vector2i in land.mounds:
+		_mcells[c] = true
+		_land_play[c] = true
+	var box := func(p: Dictionary, c: Vector2i) -> bool:
+		return c.x >= p.lo.x - 14 and c.y >= p.lo.y - 14 and c.x <= p.hi.x + 14 and c.y <= p.hi.y + 14
+	var me: Dictionary = land.parts[mine]
+	for x in range(me.lo.x - 14, me.hi.x + 15):
+		for z in range(me.lo.y - 14, me.hi.y + 15):
+			var c := Vector2i(x, z)
+			var d := int(dists[mine].get(c, 999))
+			var ok := true
+			for i in dists.size():
+				if i == mine or not box.call(land.parts[i], c):
+					continue
+				var o := int(dists[i].get(c, 999))
+				if o < d or (o == d and i < mine):
+					ok = false
+			if ok:
+				_owned[c] = true
+	_flat_dist = _distance_out(_land_play, lo, hi)
+
+
+func _my_cell(c: Vector2i) -> bool:
+	return _owned.is_empty() or _owned.has(c)
 
 
 func _ao_surface(p: Vector3, n: Vector3) -> float:
@@ -1524,7 +1647,8 @@ func _ground() -> void:
 		play[c] = true
 	for c: Vector2i in walk_cells:
 		play[c] = true
-	_flat_dist = _distance_out(play, lo, hi)
+	if _owned.is_empty():
+		_flat_dist = _distance_out(play, lo, hi)
 	var flat: Array = []
 	var vh := func(v: Vector2) -> float:
 		var d := 0.0
@@ -1540,7 +1664,7 @@ func _ground() -> void:
 	for x in range(lo.x, hi.x + 1):
 		for z in range(lo.y, hi.y + 1):
 			var c := Vector2i(x, z)
-			if _mcells.has(c) or _hole3.has(c):
+			if _mcells.has(c) or _hole3.has(c) or not _my_cell(c):
 				continue
 			var pts := []
 			for v in [Vector2(x - 0.5, z - 0.5), Vector2(x + 0.5, z - 0.5), Vector2(x + 0.5, z + 0.5), Vector2(x - 0.5, z + 0.5)]:
@@ -1563,7 +1687,7 @@ func _ground() -> void:
 		for z in range(lo.y, hi.y + 1):
 			var c := Vector2i(x, z)
 			var d := int(_flat_dist.get(c, 30))
-			if d < 1 or d > 4 or _mcells.has(c) or _hole3.has(c) or walk_cells.has(c):
+			if d < 1 or d > 4 or _mcells.has(c) or _hole3.has(c) or walk_cells.has(c) or not _my_cell(c):
 				continue
 			var near := 1.0 - (d - 1) / 4.0
 			if rng.randf() < 0.45 * near:
@@ -1620,7 +1744,7 @@ func _trees_and_stones() -> void:
 	for i in 70:
 		var c := Vector2i(rng.randi_range(lo.x, hi.x), rng.randi_range(lo.y, hi.y))
 		var d := int(_flat_dist.get(c, 30))
-		if d < 5:
+		if d < 5 or not _my_cell(c):
 			continue
 		var p := Vector3(c.x * 2.0 + rng.randf_range(-0.8, 0.8), 0, c.y * 2.0 + rng.randf_range(-0.8, 0.8))
 		p.y = _ground_at(p.x, p.z)
@@ -1631,7 +1755,7 @@ func _trees_and_stones() -> void:
 	# A ring of standing stones on open ground.
 	for tries in 30:
 		var c := Vector2i(rng.randi_range(lo.x + 4, hi.x - 4), rng.randi_range(lo.y + 4, hi.y - 4))
-		if int(_flat_dist.get(c, 0)) < 6:
+		if int(_flat_dist.get(c, 0)) < 6 or not _my_cell(c):
 			continue
 		var centre := Vector3(c.x * 2.0, 0, c.y * 2.0)
 		for k in 7:

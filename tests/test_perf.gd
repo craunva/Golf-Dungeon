@@ -71,6 +71,7 @@ func _test_shadow_quality() -> void:
 	_check(int(ProjectSettings.get_setting(HoleTheme.SHADOW_SPLITS_SETTING, 0)) == 4
 			and HoleTheme.shadow_mode() == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "4 shadow splits on PC")
 	var text := FileAccess.get_file_as_string("res://project.godot")
+	_check(text.contains("quality/kept_hole_view.android="), "and how far off kept holes are drawn on Quest")
 	_check(text.contains("quality/shadow_splits.android=2"), "project.godot keeps the Android override to 2 splits (the open editor can drop it on save)")
 	var holder := Node3D.new()
 	root.add_child(holder)

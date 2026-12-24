@@ -730,6 +730,7 @@ static func merge_static(root: Node3D) -> int:
 		var mi := MeshInstance3D.new()
 		mi.name = "Merged%d" % k
 		mi.mesh = _merge_parts(g.parts)
+		_note_flag(mi, g.parts)
 		mi.material_override = g.mat
 		mi.cast_shadow = g.shadow
 		root.add_child(mi)
@@ -739,8 +740,85 @@ static func merge_static(root: Node3D) -> int:
 	return taken.size()
 
 
-static func _collect_static(n: Node, xf: Transform3D, groups: Dictionary, taken: Array[MeshInstance3D]) -> void:
+## Meta on a merged mesh node holding (part of) a hole's flag: its arrays
+## and where the flag's indices are, so `lower_flag` can take it out.
+const FLAG_META := &"flag_part"
+
+
+static func _note_flag(mi: MeshInstance3D, parts: Array) -> void:
+	if not parts.any(func(p): return p[3]):
+		return
+	var keep := PackedInt32Array()
+	var idx: PackedInt32Array = PackedInt32Array()
+	var arrays: Array = mi.mesh.get_meta(ARRAYS_META)
+	idx = arrays[0][Mesh.ARRAY_INDEX]
+	var at := 0
+	for p in parts:
+		var a := _surface_arrays(p[0], p[1])
+		var ix = a[Mesh.ARRAY_INDEX]
+		var n: int = (ix as PackedInt32Array).size() if ix != null and (ix as PackedInt32Array).size() > 0 else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		if not p[3]:
+			keep.append_array(idx.slice(at, at + n))
+		at += n
+	var rest: Array = (arrays[0] as Array).duplicate()
+	rest[Mesh.ARRAY_INDEX] = keep
+	mi.set_meta(FLAG_META, rest)
+
+
+## A finished hole that stays standing (ChapterStage): its flag comes out of
+## the cup and lies on the green beside it. The flag is merged into the
+## hole's meshes, so those are drawn without it from now on.
+static func lower_flag(root: Node3D, data: HoleData, theme: HoleTheme) -> void:
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if not mi.has_meta(FLAG_META):
+			continue
+		var rest: Array = mi.get_meta(FLAG_META)
+		mi.remove_meta(FLAG_META)
+		if (rest[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
+			mi.visible = false
+			continue
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, rest)
+		mi.mesh = m
+	var layout := HoleLayout.new(data)
+	for cup in _cup_spots(data, layout):
+		var spot: Variant = _flag_rest(layout, cup)
+		if spot == null:
+			continue   # no level floor beside the cup: it is just gone
+		var flag := build_flag(Vector3.ZERO, theme)
+		flag.name = "FlagDown"
+		merge_static(flag)
+		for c in flag.get_children():
+			(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flag.transform = spot
+		root.add_child(flag)
+
+
+## How a flag lies beside `cup`: along the first direction with level floor
+## under all of it, or null.
+static func _flag_rest(layout: HoleLayout, cup: Vector3) -> Variant:
+	const FROM := 0.16   # clear of the rim
+	for i in 16:
+		var d := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0)
+		var side := d.cross(Vector3.UP)
+		var ok := true
+		for s in 8:
+			for w in [-0.06, 0.34]:
+				var p: Vector3 = cup + d * (FROM - 0.05 + s * (FLAG_POLE_HEIGHT + 0.25) / 7.0) + side * w
+				var y := layout.floor_at(Vector2(p.x, p.z))
+				if is_nan(y) or absf(y - cup.y) > 0.005:
+					ok = false
+			if not ok:
+				break
+		if ok:
+			return Transform3D(Basis(side, d, Vector3.UP), cup + d * (FROM + CUP_DEPTH) + Vector3(0, 0.026, 0))
+	return null
+
+
+static func _collect_static(n: Node, xf: Transform3D, groups: Dictionary, taken: Array[MeshInstance3D], in_flag := false) -> void:
 	for c in n.get_children():
+		var flag_part: bool = in_flag or c.has_meta("flag")
 		if c is AnimatableBody3D:
 			merge_static(c)   # a moving part's own pieces move together: merge them in its space
 			continue
@@ -754,9 +832,9 @@ static func _collect_static(n: Node, xf: Transform3D, groups: Dictionary, taken:
 				var key := "%d:%d" % [mat.get_instance_id() if mat else 0, mi.cast_shadow]
 				if not groups.has(key):
 					groups[key] = {"mat": mat, "shadow": mi.cast_shadow, "parts": []}
-				(groups[key].parts as Array).append([mi.mesh, i, cxf])
+				(groups[key].parts as Array).append([mi.mesh, i, cxf, flag_part])
 			taken.append(mi)
-		_collect_static(c, cxf, groups, taken)
+		_collect_static(c, cxf, groups, taken, flag_part)
 
 
 ## Rotation and translation only (normals are moved by the plain basis,
@@ -946,6 +1024,8 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if parts.any(func(p): return p.size() > 3 and p[3]):
+		m.set_meta(ARRAYS_META, [arrays])   # the flag comes out later (lower_flag)
 	return m
 
 
@@ -1820,6 +1900,7 @@ static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys:
 	root.add_child(rim)
 
 	var flag := build_flag(cup, theme, tee)
+	flag.set_meta("flag", true)
 	root.add_child(flag)
 	sensor.set_meta("flag", flag)
 	return sensor

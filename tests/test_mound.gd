@@ -201,6 +201,18 @@ func _test_stage(layout: ChapterLayout) -> void:
 	st.show_hole(3)
 	st.drop_behind()
 	await process_frame
-	_check(not st.scenery_nodes.has("mound0") and st.scenery_nodes.has("surface3"), "once out on hole 4 the mound goes")
+	_check(st.scenery_nodes.has("mound0") and st.scenery_nodes.has("surface3") and st.built.has(2), "once out on hole 4 the mound and its holes stay")
+	# A teleport out of the mound: the ground is there on the next frame.
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.make_current()
+	cam.global_position = layout.scenery[0].mids[0]
+	st.look()
+	var hidden: bool = not (st.scenery_nodes["surface3"] as Node3D).visible
+	st._next_look = 60.0
+	cam.global_position = layout.hole(3).tee + Vector3.UP * 1.6
+	await process_frame
+	await process_frame
+	_check(hidden and (st.scenery_nodes["surface3"] as Node3D).visible, "a jump out of the mound shows the ground at once")
 	root.queue_free()
 	await process_frame

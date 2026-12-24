@@ -26,6 +26,8 @@ func _run() -> void:
 			failures += 1
 			continue
 		await _test_chain(layout)
+		if s == SEEDS[0]:
+			await _test_walk_back(layout)
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -62,7 +64,58 @@ func _chain(run_seed: int) -> ChapterLayout:
 	return layout
 
 
+## The outdoor stretches stand together: no cell drawn by two, and one height
+## wherever they meet. Each barrow hides the others' rooms from its first tee.
+func _test_joined(layout: ChapterLayout) -> void:
+	var parts: Array = []
+	for e in layout.scenery:
+		if e.kind == "surface" and int(e.get("rev", 0)) > 0:
+			var b := MoundBuilder.new(int(e.seed))
+			b.plan = layout.build_input(e)
+			b._share_land()
+			parts.append(b)
+	_check(parts.size() == 2, "both outdoor stretches are planned to join")
+	if parts.size() == 2:
+		var twice := 0
+		for c in parts[0]._owned:
+			twice += 1 if parts[1]._owned.has(c) else 0
+		_check(twice == 0 and parts[0]._flat_dist == parts[1]._flat_dist and parts[0].noise.seed == parts[1].noise.seed,
+				"no ground is drawn twice, and both take their heights from the same land")
+	var v := StageView.new()
+	var alone := true
+	for e in layout.scenery:
+		if e.kind == "mound":
+			v.look(layout, layout.hole(int(e.holes[0])).tee + Vector3.UP * 1.6)
+			alone = alone and v.inside == e.id and v.sees_room(e.id)
+	_check(alone, "the first tee of each barrow is seen to be inside it")
+
+
+## Before the land is joined: playing hole 4, a walk back out to hole 3 still
+## finds it and its ground there.
+func _test_walk_back(layout: ChapterLayout) -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var st := ChapterStage.new()
+	st.layout = layout
+	st.theme = HoleTheme.get_theme("dungeon")
+	root.add_child(st)
+	st.show_hole(2)
+	st.show_hole(3)
+	st.drop_behind()
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.make_current()
+	cam.global_position = layout.hole(2).cup + Vector3.UP * 1.6
+	st.look()
+	var ground := st.scenery_nodes.keys().filter(func(id): return String(st.scenery_nodes[id].get_meta("entry").kind) == "surface")
+	_check(not st._land_joined() and ground.size() == 1 and (st.scenery_nodes[ground[0]] as Node3D).visible and (st.built[2].holder as Node3D).visible,
+			"walking back out to a finished hole finds it and its ground, joined land or not")
+	root.queue_free()
+	await process_frame
+
+
 func _test_chain(layout: ChapterLayout) -> void:
+	_test_joined(layout)
 	var mounds: Array = []
 	var surfaces := {}
 	for e in layout.scenery:

@@ -600,6 +600,8 @@ func _plan_scenery(i: int) -> void:
 		var before := _mound_ending(k - 1)
 		if k >= 0 and not before.is_empty():
 			scenery.append(MoundPlan.plan_surface(self, before, k, hash([before.seed, k]), m))
+		if gi > 0 and gi == mound_groups.size() - 1:
+			_join_land()
 		return
 	var m := _mound_ending(i - 1)
 	if m.is_empty():
@@ -638,6 +640,52 @@ func _plan_forest(i: int) -> void:
 			near_extra[c] = true
 		for c in ForestPlan.blocked(e):
 			blocked_extra[c] = true
+
+
+## Holes 0 .. this - 1 are the chapter's random half (every hole when there is
+## no handcrafted half): ChapterStage keeps them all standing.
+func random_count() -> int:
+	if block_from >= 0:
+		return block_from
+	return village_from if village_from >= 0 else 1 << 20
+
+
+## The last barrow of a chain stands, so everything on the chain's outdoor
+## ground is known: its stretches are built once more (`rev` 1) to stand all
+## at once, each drawing its own share of one ground (MoundBuilder._share_land).
+## Until then only the stretch near the party is shown, as planned alone.
+func _join_land() -> void:
+	for e in scenery:
+		if e.kind == "surface":
+			e.rev = 1
+
+
+## What MoundBuilder.build is given for entry `e`: a copy, with the whole
+## chain's cells for a stretch of joined ground. Not kept in the entry, which
+## goes to co-op guests; they have all of it in `scenery` too.
+func build_input(e: Dictionary) -> Dictionary:
+	var out := e.duplicate(true)
+	if int(e.get("rev", 0)) < 1:
+		return out
+	var parts: Array = []
+	var mounds: Array = []
+	var seed_value := 0
+	for s in scenery:
+		if s.kind == "mound":
+			mounds.append_array(s.room + s.shell)
+		elif s.kind == "surface" and int(s.get("rev", 0)) > 0:
+			seed_value = seed_value if seed_value else int(s.seed)
+			var play: Array = (s.hole_cells as Array).duplicate()
+			for w in s.walks:
+				play.append_array(w.cells)
+			parts.append({"id": s.id, "play": play, "hole_cells": s.hole_cells, "lo": s.lo, "hi": s.hi})
+	out.land = {"seed": seed_value, "parts": parts, "mounds": mounds}
+	return out
+
+
+## Is entry `e` built as it is planned now?
+func scenery_fresh(e: Dictionary) -> bool:
+	return scenery_built.has(e.id) and int((scenery_built[e.id] as Dictionary).get("rev", 0)) == int(e.get("rev", 0))
 
 
 func _mound_ending(i: int) -> Dictionary:
@@ -835,7 +883,7 @@ func to_dict() -> Dictionary:
 		if c.has("ys"):
 			cd.ys = c.ys
 		cs.append(cd)
-	return {"theme": theme, "placements": ps, "connectors": cs, "scenery": MoundPlan.to_plain(scenery),
+	return {"theme": theme, "village_from": village_from, "placements": ps, "connectors": cs, "scenery": MoundPlan.to_plain(scenery),
 			"forest": forest, "forest_level": forest_level, "reef": reef, "block_theme": block_theme, "block_from": block_from}
 
 
@@ -846,6 +894,7 @@ func merge_dict(d: Dictionary) -> void:
 	forest_level = int(d.get("forest_level", 0))
 	reef = bool(d.get("reef", false))
 	block_theme = String(d.get("block_theme", ""))
+	village_from = int(d.get("village_from", -1))
 	block_from = int(d.get("block_from", -1))
 	placements.clear()
 	for p in d.get("placements", []):

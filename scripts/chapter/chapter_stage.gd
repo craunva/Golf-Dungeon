@@ -1,10 +1,15 @@
 class_name ChapterStage
 extends Node3D
-## The part of a chapter (ChapterLayout) that is built: the hole being played,
-## the next one (seen across the gap, and where the walkway leads), and the
-## one just left until the party putts on the new hole. Everything else is
-## not in the tree, so a 9-hole chapter costs about two holes of draw calls
-## and nodes (Quest 2). main.gd owns one in a connected run.
+## The part of a chapter (ChapterLayout) that is built. Near the party: the
+## hole being played, the next one (seen across the gap, and where the
+## walkway leads), and the one just left until the party putts on the new
+## hole (`_near`). The random half's other holes stand too (Casey,
+## 2026-12-23): ones further on are built between holes as they are made,
+## finished ones stay with their flag laid down. They are only drawn when
+## the player could see them (StageView: barrow walls hide most of them, and
+## on Quest a distance does), so the nine cost little more than two. They
+## don't move, cast shadows or touch the ball. The handcrafted half keeps only
+## the holes near the party. main.gd owns one stage in a connected run.
 ##
 ## Holes are built by HoleBuilder exactly as single holes are, each under its
 ## own root; their data is already in world space (ChapterLayout.shifted).
@@ -32,6 +37,21 @@ var built := {}
 var walks := {}
 ## Generated scenery in the tree (MoundBuilder nodes), by plan id.
 var scenery_nodes := {}
+## Keep the random half standing (false: only the holes near the party, as
+## before 2026-12-23; the perf probe's --window compares the two).
+static var keep_all := true
+## func() -> bool: may a hole further on be built now? (main: between holes)
+var quiet: Callable
+## The hole just left still counts as near (until the first putt).
+var _behind := true
+var _view := StageView.new()
+var _asleep := {}   # index -> nodes whose processing is paused
+var _lowered := {}  # index -> true: its flag lies on the green
+var _next_job := 0.0
+var _next_look := 0.0
+## A co-op guest builds scenery further on itself (the host's RunDirector does it there).
+var _thread: Thread
+var _thread_entry := ""
 ## Inside (0) or outside (1) a mound, eased (the room mood blends).
 var _outside := -1.0
 
@@ -41,30 +61,277 @@ var _outside := -1.0
 ## anything older. Returns hole i's build result.
 func show_hole(i: int) -> Dictionary:
 	active = i
+	_behind = true
 	# A chapter in two places (ChapterLayout.block_theme): only the side
 	# being played is shown, and no walkway joins the two.
 	for k in built.keys():
-		if k < i - 1 or k > i + 1 or not layout.same_side(k, i):
+		if not _near(k) and not keeps(k):
 			_free_hole(k)
 	for k in walks.keys():
-		if k < i or k > i + 1 or not layout.same_side(k, i):
+		if (k < i or k > i + 1 or not layout.same_side(k, i)) and not keeps(k):
 			_free_walk(k)
 	for k in [i, i + 1]:
 		if not layout.same_side(k, i):
 			continue
 		if not built.has(k) and layout.hole(k) != null:
 			_build_hole(k)
-		if not walks.has(k) and needs_walkway(k) and (k > i or built.has(k - 1)):
-			var w := build_walkway(layout.connector_to(k), theme_for(k))
-			w.name = "Walk%d" % k
-			add_child(w)
-			walks[k] = w
+		_build_walk(k)
 	_sync_scenery(i - 1)
-	_sync_lids()
-	_sync_shadows()
+	_settle()
 	_sync_glimpse()
 	_set_lights()
+	look()
 	return built.get(i, {})
+
+
+## The holes round the one being played, whatever else is kept.
+func _near(k: int) -> bool:
+	return k >= (active - 1 if _behind else active) and k <= active + 1 and layout.same_side(k, active)
+
+
+## Does hole `k` stay standing the whole random half through?
+func keeps(k: int) -> bool:
+	return keep_all and k < layout.random_count() and layout.same_side(k, active)
+
+
+func _build_walk(k: int) -> void:
+	if walks.has(k) or not needs_walkway(k) or not (k > active or built.has(k - 1)):
+		return
+	var w := build_walkway(layout.connector_to(k), theme_for(k))
+	w.name = "Walk%d" % k
+	add_child(w)
+	walks[k] = w
+
+
+# ------------------------------------------------------- the holes kept
+
+## Holes that are only kept: out of the ball's way (it goes through them, as
+## when they were not there), no shadows, finished ones with the flag down.
+func _settle() -> void:
+	for k in built:
+		var near := _near(k)
+		_solid_to_ball(k, near)
+		if k < active and not near and not _lowered.has(k):
+			_lowered[k] = true
+			HoleBuilder.lower_flag(built[k].root, layout.hole(k), theme_for(k))
+		_small_parts(k, near)
+	_sync_shadows()
+
+
+## On Quest (StageView.far_view) a kept hole's small parts, the cup's rim, the
+## flag, trims and gusts, are only drawn close by: each costs a draw call.
+const SMALL_TRIS := 400
+
+func _small_parts(k: int, near: bool) -> void:
+	var holder := built[k].holder as Node
+	if not is_instance_valid(holder) or bool(holder.get_meta("small", true)) == near:
+		return
+	holder.set_meta("small", near)
+	var reach := 0.0 if near else StageView.far_setting() * 0.5
+	for n in holder.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var tris := 0
+		if mi.mesh is ArrayMesh:
+			for s in mi.mesh.get_surface_count():
+				tris += (mi.mesh as ArrayMesh).surface_get_array_index_len(s) / 3
+		if tris < SMALL_TRIS:
+			mi.visibility_range_end = reach
+
+
+func _solid_to_ball(k: int, on: bool) -> void:
+	var holder := built[k].holder as Node
+	if not is_instance_valid(holder) or bool(holder.get_meta("solid", true)) == on:
+		return
+	holder.set_meta("solid", on)
+	for n in holder.find_children("*", "CollisionObject3D", true, false):
+		var c := n as CollisionObject3D
+		if not on:
+			c.set_meta("layer0", c.collision_layer)
+			c.collision_layer &= ~GolfBall.SOLID_MASK | HoleBuilder.FLOOR_LAYER   # feet still find the floor
+		elif c.has_meta("layer0"):
+			c.collision_layer = int(c.get_meta("layer0"))
+
+
+## Show what the player could see from where they stand and hide the rest
+## (StageView). The hole being played is never hidden.
+func look() -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var h := layout.hole(active)
+	var eye := cam.global_position if cam else (h.tee + Vector3.UP if h else Vector3.ZERO)
+	_view.look(layout, eye)
+	_swap_land()
+	var course_near := layout.random_count() <= active + 1 and layout.block_from >= 0
+	# Far outdoor holes need the joined ground; the course has its own.
+	var open := not course_near and _land_joined()
+	var alone := "" if open or course_near else _stretch_by()
+	var shown := {}
+	for k in built:
+		var on: bool = k == active or _view.sees_hole(k, _near(k), open)
+		if alone != "" and k != active and not _view._mound_of.has(k):
+			on = _view.outdoors and (scenery_nodes[alone].get_meta("entry").holes as Array).any(func(q): return int(q) == k)
+		shown[k] = on
+		(built[k].holder as Node3D).visible = on
+		_sleep(k, not on and not _near(k))
+	for k in walks:
+		(walks[k] as Node3D).visible = shown.get(k, false) or shown.get(k - 1, false)
+	var shows := {}
+	for id in scenery_nodes:
+		var n := scenery_nodes[id] as Node3D
+		var e: Dictionary = n.get_meta("entry")
+		var near := _entry_near(e)
+		match String(e.kind):
+			"mound":
+				(n.get_node("Mesh") as Node3D).visible = _view.sees_room(id)
+				(n.get_node("Outer") as Node3D).visible = _view.sees_outside_of(id) and (near or not course_near or _last_mound(id))
+				continue
+			"surface":
+				n.visible = _view.outdoors and (open or (id == alone if alone != "" else near))
+			"course":
+				n.visible = _view.outdoors
+			_:
+				n.visible = near or (e.holes as Array).any(func(q): return shown.get(int(q), false)) \
+						or (layout.forest and int(e.index) < active and _forest_near(e, active))
+		if n.visible:
+			shows[id] = true
+	_sync_far(shows)
+	_sync_lids()
+
+
+## Until the land is joined only one outdoor stretch can stand at a time: the
+## one the player is out on (walked back to a finished hole, say), or from
+## inside a barrow the next one to play. "" when there is no such ground.
+func _stretch_by() -> String:
+	var best := ""
+	var least := INF
+	for id in scenery_nodes:
+		var e: Dictionary = scenery_nodes[id].get_meta("entry")
+		if String(e.kind) != "surface":
+			continue
+		var d := INF
+		for k in e.holes:
+			d = minf(d, _view.distance_to(int(k)))
+		if _view.in_room and _entry_near(e):
+			d -= 10000.0
+		if d < least:
+			least = d
+			best = id
+	return best
+
+
+## The barrow the party came out of last stays in view from the course.
+func _last_mound(id: String) -> bool:
+	var last := ""
+	for e in layout.scenery:
+		if e.kind == "mound":
+			last = e.id
+	return id == last
+
+
+func _entry_near(e: Dictionary) -> bool:
+	return (e.holes as Array).any(func(k): return _near(int(k)))
+
+
+## Pause (or wake) what moves by itself on a hole nobody sees.
+func _sleep(k: int, on: bool) -> void:
+	if on == _asleep.has(k):
+		return
+	if on:
+		var list: Array = []
+		for n in (built[k].holder as Node).find_children("*", "", true, false):
+			if n.is_processing() or n.is_physics_processing():
+				list.append([n, n.is_processing(), n.is_physics_processing()])
+				n.set_process(false)
+				n.set_physics_process(false)
+		_asleep[k] = list
+		return
+	for s in _asleep[k]:
+		if is_instance_valid(s[0]):
+			(s[0] as Node).set_process(s[1])
+			(s[0] as Node).set_physics_process(s[2])
+	_asleep.erase(k)
+
+
+## Has every outdoor stretch been built to stand with the others? (True when
+## the chapter has no barrow chain.)
+func _land_joined() -> bool:
+	for e in layout.scenery:
+		if _kept_ground(e):
+			if int(e.get("rev", 0)) < 1 or not scenery_nodes.has(e.id) or int(scenery_nodes[e.id].get_meta("rev")) < 1:
+				return false
+	return layout.mound_groups.size() < 2 or layout.scenery.any(_kept_ground)
+
+
+## An outdoor stretch of the random half (not the one round the first
+## handcrafted hole, which the course takes over).
+func _kept_ground(e: Dictionary) -> bool:
+	return e.kind == "surface" and keeps(int(e.holes[0]))
+
+
+## The joined ground replaces the stretch built alone, all of it at once and
+## only while the player is inside a barrow and sees none of it.
+func _swap_land() -> void:
+	if _view.outdoors or not keep_all:
+		return
+	var todo: Array = []
+	for e in layout.scenery:
+		if _kept_ground(e):
+			if int(e.get("rev", 0)) < 1 or not layout.scenery_fresh(e):
+				return
+			if not scenery_nodes.has(e.id) or int(scenery_nodes[e.id].get_meta("rev")) < 1:
+				todo.append(e)
+	for e in todo:
+		if scenery_nodes.has(e.id):
+			(scenery_nodes[e.id] as Node).queue_free()
+			scenery_nodes.erase(e.id)
+		_add_scenery(e)
+
+
+## Build one thing further on (a hole, its walkway or a barrow), the nearest
+## first. True if there was one.
+func _build_ahead() -> bool:
+	for k in range(mini(layout.random_count(), layout.size())):
+		if not keeps(k) or layout.hole(k) == null:
+			continue
+		if not built.has(k):
+			_build_hole(k)
+			_build_walk(k)
+			_settle()
+			_set_lights()
+			return true
+	for e in layout.scenery:
+		if String(e.kind) in ["course", "surface"] or scenery_nodes.has(e.id) or not layout.scenery_fresh(e):
+			continue   # surfaces: _swap_land
+		if (e.holes as Array).any(func(k): return keeps(int(k)) and built.has(int(k))):
+			_add_scenery(e)
+			_set_lights()
+			return true
+	return false
+
+
+## A co-op guest has no RunDirector building scenery ahead: do it here.
+func _pump_scenery() -> void:
+	if _thread:
+		if not _thread.is_alive():
+			_take_thread()
+		return
+	if RunDirector.current(get_tree()):
+		return
+	for e in layout.scenery:
+		if e.kind != "course" and not layout.scenery_fresh(e) and keeps(int(e.holes[0])):
+			_thread_entry = e.id
+			_thread = Thread.new()
+			_thread.start(MoundBuilder.build.bind(layout.build_input(e)))
+			return
+
+
+func _take_thread() -> void:
+	if _thread:
+		layout.scenery_built[_thread_entry] = _thread.wait_to_finish()
+		_thread = null
+
+
+func _exit_tree() -> void:
+	_take_thread()
 
 
 ## Is a stone walkway laid to hole `k`? Only where nothing else is underfoot:
@@ -88,31 +355,34 @@ func _in_scenery(k: int) -> bool:
 	return false
 
 
-## The party has started the new hole: the one behind and its walkway go.
+## The party has started the new hole: the one behind is done with (kept in
+## the random half, its flag down; else it and its walkway go).
 func drop_behind() -> void:
+	if not _behind:
+		return   # called for every putt
+	_behind = false
 	for k in built.keys():
-		if k < active:
+		if k < active and not keeps(k):
 			_free_hole(k)
 	for k in walks.keys():
-		if k <= active:
+		if k <= active and not keeps(k):
 			_free_walk(k)
 	_sync_scenery(active)
-	_sync_lids()
-	_sync_shadows()
+	_settle()
+	look()
 
 
 ## A forest chapter shows three greens at once under the open sky, and every
 ## shadow caster is drawn again in each shadow pass: only the green being
 ## played casts shadows (measured 2026-12-20: up to 180 draws a view with
 ## all three casting). The others' shadows are too far off to miss.
+## Holes that are only kept never cast any.
 func _sync_shadows() -> void:
-	if not layout.forest:
-		return
 	for k in built:
 		var holder := built[k].holder as Node
 		if not is_instance_valid(holder):
 			continue
-		var on: bool = k == active
+		var on: bool = k == active if layout.forest else _near(k)
 		if bool(holder.get_meta("shadows", true)) == on:
 			continue
 		holder.set_meta("shadows", on)
@@ -170,7 +440,8 @@ func _sync_lids() -> void:
 		for lid_name in ["Lid", "LidOwn"]:
 			var lid := (scenery_nodes[id] as Node).get_node_or_null(lid_name) as Node3D
 			if lid:
-				lid.visible = not built.has(int(lid.get_meta("hole", -1)))
+				var k := int(lid.get_meta("hole", -1))
+				lid.visible = not built.has(k) or not (built[k].holder as Node3D).visible
 
 
 ## Holly Haven far off through the trees, from the sixth hole of a forest
@@ -264,6 +535,8 @@ func _free_hole(k: int) -> void:
 	if is_instance_valid(b.holder):
 		(b.holder as Node).queue_free()
 	built.erase(k)
+	_asleep.erase(k)
+	_lowered.erase(k)
 
 
 func _free_walk(k: int) -> void:
@@ -305,29 +578,36 @@ func _sync_scenery(from: int) -> void:
 		for e in layout.scenery:
 			if not want.has(e.id) and String(e.kind) == "forest" and int(e.index) < active and _forest_near(e, active):
 				want[e.id] = e
-	_sync_far(want)
 	for id in scenery_nodes.keys():
-		if not want.has(id):
+		var e: Dictionary = scenery_nodes[id].get_meta("entry")
+		if not want.has(id) and (String(e.kind) == "course" or not (e.holes as Array).any(func(k): return keeps(int(k)))):
 			if is_instance_valid(scenery_nodes[id]):
 				(scenery_nodes[id] as Node).queue_free()
 			scenery_nodes.erase(id)
 	for id in want:
-		if scenery_nodes.has(id):
-			continue
-		if not layout.scenery_built.has(id):
-			layout.scenery_built[id] = MoundBuilder.build(want[id])   # not built ahead (co-op guest, tests)
-		var n: Node3D
-		if String(want[id].kind) == "course":
-			n = make_course(want[id], layout)
-			if n == null:
-				continue
-		else:
-			n = MoundBuilder.make_node(layout.scenery_built[id])
-		add_child(n)
-		scenery_nodes[id] = n
+		if not scenery_nodes.has(id):
+			_add_scenery(want[id])
 	if _outside < 0.0 and not scenery_nodes.is_empty():
 		_outside = 1.0 if _camera_outside() else 0.0
 		_apply_mood()
+
+
+func _add_scenery(e: Dictionary) -> void:
+	if _thread and _thread_entry == e.id:
+		_take_thread()
+	if not layout.scenery_built.has(e.id):
+		layout.scenery_built[e.id] = MoundBuilder.build(layout.build_input(e))   # not built ahead (co-op guest, tests)
+	var n: Node3D
+	if String(e.kind) == "course":
+		n = make_course(e, layout)
+		if n == null:
+			return
+	else:
+		n = MoundBuilder.make_node(layout.scenery_built[e.id])
+	n.set_meta("entry", e)
+	n.set_meta("rev", int(layout.scenery_built[e.id].get("rev", 0)))
+	add_child(n)
+	scenery_nodes[e.id] = n
 
 
 ## The course backdrop (Course) for a "course" scenery entry, placed at the
@@ -368,7 +648,24 @@ func scenery_floor_y(i: int) -> float:
 	return NAN
 
 
+## Seconds between two looks round (`look`), and between two things built ahead.
+const LOOK_EVERY := 0.1
+const JOB_EVERY := 0.25
+
+
 func _process(delta: float) -> void:
+	if active >= 0:
+		_next_look -= delta
+		if _next_look <= 0.0 or _jumped():
+			_next_look = LOOK_EVERY
+			look()
+		_next_job -= delta
+		if keep_all and _next_job <= 0.0 and quiet.is_valid() and quiet.call():
+			_next_job = JOB_EVERY
+			if _build_ahead():
+				look()
+		if keep_all:
+			_pump_scenery()
 	if scenery_nodes.is_empty() or _outside < 0.0:
 		return
 	var target := 1.0 if _camera_outside() else 0.0
@@ -377,6 +674,18 @@ func _process(delta: float) -> void:
 	_outside = move_toward(_outside, target, delta * 0.8)
 	_apply_mood()
 
+
+## Has the viewer jumped since the last look (a teleport, back to the ball)?
+## Then look at once, or the ground out there is missing for a moment.
+const JUMP := 1.0
+
+func _jumped() -> bool:
+	var cam := get_viewport().get_camera_3d()
+	return cam != null and cam.global_position.distance_to(_view.eye) > JUMP
+
+
+## The mound the viewer was last inside ("" before the first).
+var _room_id := ""
 
 ## Is the viewer outside every built mound?
 func _camera_outside() -> bool:
@@ -387,8 +696,9 @@ func _camera_outside() -> bool:
 	for id in scenery_nodes:
 		var b: Dictionary = layout.scenery_built.get(id, {})
 		if b.get("kind", "") in ["surface", "course", "forest"]:
-			any_surface = true
+			any_surface = any_surface or _entry_near(scenery_nodes[id].get_meta("entry"))
 		elif (b.get("room", {}) as Dictionary).has(c) and p.y < float(b.ceil_y) + 0.5:
+			_room_id = id
 			return false
 	return any_surface
 
@@ -403,7 +713,7 @@ func _apply_mood() -> void:
 		var b: Dictionary = layout.scenery_built.get(id, {})
 		if b.get("kind", "") != "mound":
 			continue
-		var here := (b.holes as Array).any(func(k): return int(k) == active)
+		var here: bool = id == _room_id if _room_id != "" else (b.holes as Array).any(func(k): return int(k) == active)
 		if theme_id == "" or here:
 			theme_id = b.theme
 			dark = float(MoundPlan.RANK_LIGHT[clampi(int(b.get("rank", 0)), 0, 2)])

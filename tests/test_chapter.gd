@@ -3,11 +3,12 @@ extends SceneTree
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_chapter.gd
 ## Layout (holes placed apart in world space, walkways from each cup to the
 ## next tee at the cup's height, shifted copies keep the hole, the copy a
-## client rebuilds matches the host's), the stage (only the holes near the
-## party are built, lights on the hole being played, walkway floor only on
-## its own layer), then a solo 3-hole run in main.tscn that switches holes
+## client rebuilds matches the host's), the stage (finished holes stay with
+## the flag down and out of the ball's way, later ones are built between
+## holes, only what can be seen is drawn, lights on the hole being played,
+## walkway floor only on its own layer), then a solo 3-hole run in main.tscn that switches holes
 ## in place: same scene, ball on the next tee, hearts carried, the desktop
-## camera walks over, the hole behind goes once the party putts. The co-op
+## camera walks over, the hole behind stays. The co-op
 ## version is test_net's combat run.
 
 var failures := 0
@@ -22,6 +23,7 @@ func _run() -> void:
 	var layout := _test_layout()
 	_test_routes()
 	_test_walk_timer()
+	_test_view()
 	await _test_stage(layout)
 	await _test_arrangement()
 	await _test_solo_run()
@@ -170,6 +172,40 @@ func _test_walk_timer() -> void:
 	plain.queue_free()
 
 
+## StageView on a small made-up barrow: a 5 x 5 room with one door north, hole
+## 0 inside, hole 1 out of doors to the north, hole 2 to the south.
+func _test_view() -> void:
+	var lay := ChapterLayout.new()
+	var h := HoleData.load_json("res://holes/test_hole.json")
+	var cells := ChapterLayout.footprint(h)
+	for z in [0, -40, 40]:
+		lay.holes[lay.holes.size()] = ChapterLayout.shifted(h, Vector3i(-cells[0].x, 0, z - cells[0].y))
+	var room: Array = []
+	var shell: Array = []
+	for x in range(-4, 5):
+		for z in range(-4, 5):
+			(room if maxi(absi(x), absi(z)) <= 2 else shell).append(Vector2i(x, z))
+	lay.scenery.append({"kind": "mound", "id": "m", "holes": [0], "room": room, "shell": shell, "ceil_y": 3.0, "floor_y": 0.0,
+			"door": {"cell": Vector2i(0, -2), "dir": Vector2i(0, -1), "cells": [Vector2i(0, -3), Vector2i(0, -4)]}, "entrance": {}})
+	var v := StageView.new()
+	v.look(lay, Vector3(4, 1.6, -4))
+	_check(v.inside == "m" and v.sees_room("m") and v.sees_hole(0, false, true) and not v.outdoors and not v.sees_hole(1, true, true),
+			"in a corner of a barrow its own holes are drawn, nothing outside")
+	v.look(lay, Vector3(0, 1.6, 2))
+	_check(v.outdoors and v.sees_outside_of("m") and v.sees_hole(1, false, true), "facing its door the world outside is")
+	v.look(lay, Vector3(0, 1.6, 30))
+	_check(v.inside == "" and v.sees_outside_of("m") and not v.sees_room("m") and not v.sees_hole(0, true, true),
+			"from behind the barrow only its outside is drawn")
+	v.look(lay, Vector3(0, 1.6, -20))
+	_check(v.sees_room("m"), "through the open door the room is")
+	var was: float = StageView.far_setting()
+	ProjectSettings.set_setting(StageView.FAR_SETTING, 20.0)
+	v.look(lay, Vector3(0, 1.6, 75))
+	_check(v.sees_hole(2, false, true) and not v.sees_hole(1, false, true) and v.sees_hole(1, true, true),
+			"on Quest a kept hole far off is not drawn, one near the party always is")
+	ProjectSettings.set_setting(StageView.FAR_SETTING, was)
+
+
 func _test_stage(layout: ChapterLayout) -> void:
 	var world := Node3D.new()
 	root.add_child(world)
@@ -184,8 +220,30 @@ func _test_stage(layout: ChapterLayout) -> void:
 	_check(stage.built_indices() == [0, 1, 2] and stage.walks.size() == 2, "moving on keeps the hole just left and builds the next")
 	stage.drop_behind()
 	await process_frame
-	_check(stage.built_indices() == [1, 2] and stage.walks.keys() == [2] and stage.get_child_count() == 3,
-			"putting on the new hole frees the one behind and its walkway")
+	_check(stage.built_indices() == [0, 1, 2] and stage.walks.keys() == [1, 2], "putting on the new hole leaves the one behind standing, and its walkway")
+	var solid := func(k: int) -> bool:
+		return (stage.built[k].holder as Node).find_children("*", "CollisionObject3D", true, false).any(
+				func(c): return (c.collision_layer & GolfBall.SOLID_MASK) != 0)
+	var feet: bool = (stage.built[0].holder as Node).find_children("*", "CollisionObject3D", true, false).any(
+			func(c): return (c.collision_layer & HoleBuilder.FLOOR_LAYER) != 0)
+	_check(not solid.call(0) and feet and solid.call(1) and solid.call(2), "a finished hole is out of the ball's way but can still be walked on")
+	_check((stage.built[0].root as Node).has_node("FlagDown") and not (stage.built[1].root as Node).has_node("FlagDown"),
+			"and its flag lies on the green")
+	var left := 0
+	for n in (stage.built[0].root as Node).get_children():
+		if n is MeshInstance3D and n.visible and n.mesh is ArrayMesh:
+			left += 1 if n.has_meta(HoleBuilder.FLAG_META) else 0
+	_check(left == 0, "nothing of it is left standing in the cup")
+	while stage._build_ahead():
+		pass
+	_check(stage.built_indices() == range(layout.size()) and not solid.call(4), "the pause between holes builds every hole made so far")
+	# Without keeping (as in the handcrafted half) only the holes near the party stand.
+	ChapterStage.keep_all = false
+	stage.show_hole(1)
+	stage.drop_behind()
+	await process_frame
+	_check(stage.built_indices() == [1, 2] and stage.walks.keys() == [2], "where holes are not kept the one behind goes, and its walkway")
+	ChapterStage.keep_all = true
 	var lit := []
 	for k in stage.built_indices():
 		for l in (stage.built[k].holder as Node).find_children("*", "OmniLight3D", true, false):
@@ -387,11 +445,11 @@ func _test_solo_run() -> void:
 			"Tab goes back to the ball, the player counts as arrived and the ball can be putted")
 	game.take_putt(game.hole.cup - game.ball.global_position, BallPhysics.speed_for_distance(6.90))
 	await process_frame
-	_check(game.stage.built_indices() == [1, 2], "putting on the new hole frees the one behind")
+	_check(game.stage.built_indices() == [0, 1, 2] and (game.stage.built[0].root as Node).has_node("FlagDown"), "putting on the new hole leaves the one behind, flag down")
 	await _wait(func(): return game.hole_index == 2)
 	game.player.end_walk()
 	await _wait(func(): return game.combat.rules != null and game.combat.rules.phase == CombatRules.PHASE_PLAYER and game.can_putt())
-	_check(game.stage.built_indices() == [1, 2] and game.glance_text().contains("hole 3 of 3"), "the last hole has nothing after it")
+	_check(game.stage.built_indices() == [0, 1, 2] and game.glance_text().contains("hole 3 of 3"), "the last hole has nothing after it")
 	for i in 4:
 		await physics_frame
 	game.take_putt(game.hole.cup - game.ball.global_position, BallPhysics.speed_for_distance(6.90))

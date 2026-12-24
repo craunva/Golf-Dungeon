@@ -258,10 +258,10 @@ func _pump_scenery() -> void:
 	if _scenery_thread or chapter == null:
 		return
 	for e in chapter.scenery:
-		if not chapter.scenery_built.has(e.id):
+		if not chapter.scenery_fresh(e):
 			_scenery_id = e.id
 			_scenery_thread = Thread.new()
-			_scenery_thread.start(MoundBuilder.build.bind(e.duplicate(true)))
+			_scenery_thread.start(MoundBuilder.build.bind(chapter.build_input(e)))
 			return
 
 

@@ -129,7 +129,10 @@ func _run() -> void:
 			only = Array(a.trim_prefix("--only=").split(","))
 		elif a == "--grey-box":   # the tiles without their stonework, to compare
 			HoleTheme.grey_box = true
+		elif a == "--window":   # only the holes near the party, to compare
+			ChapterStage.keep_all = false
 		elif a == "--quest":
+			ProjectSettings.set_setting(StageView.FAR_SETTING, 20.0)
 			# Quest (Android) quality settings on this PC: what project.godot's
 			# `.android` overrides give a Quest build.
 			ProjectSettings.set_setting(HoleTheme.SHADOW_SPLITS_SETTING, 2)
