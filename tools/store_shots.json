@@ -13,7 +13,7 @@
 	"4_shield_wall_down": {"chapter": "chapter_1", "holes": "back", "hole": 17, "cam": [0.05, 0.85, 2.7], "look": [1.45, 0.42, 5.6], "fov": 58,
 		"ball": [0.9, 0, 3.2], "aim": [2, 0, 4.8], "putt": {"speed": 5, "hits": 4, "wait": 0.3},
 		"friends": [{"name": "Ann", "body": "wanderer", "at": [0.75, 0, 7.6], "ball": [0.1, 0, 7.3], "face": [-1.5, 0, 3]}]},
-	"5_longships": {"chapter": "chapter_2", "holes": "back", "hole": 10, "cam": [-7.6, 2.5, 5.0], "look": [0, 0.5, 9.4], "fov": 64,
+	"5_longships": {"chapter": "chapter_2", "holes": "back", "hole": 10, "cam": [-3.6, 2.0, 4.6], "look": [-2.2, 1.9, 12], "fov": 64,
 		"ball": [-1.2, 0, 8.4], "aim": [0, 0, 20],
 		"friends": [{"name": "Ann", "body": "drifter", "at": [0.6, 0, 11.6], "ball": [0.0, 0, 11.4], "face": [-6, 0, 6]}]},
 	"6_village_square": {"chapter": "bonus_longest_night", "holes": "back", "hole": 18, "cam": [1.9, 1.6, 0.6], "look": [-0.6, 1.5, 9], "fov": 66,
