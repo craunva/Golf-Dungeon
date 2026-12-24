@@ -385,6 +385,13 @@ func _process(delta: float) -> void:
 	if cam:
 		for s in stations:
 			s.face(cam.global_position)
+		# The desktop HUD names the station you look at from across the hall.
+		var look: Node3D = pick_station(cam.global_position, -cam.global_basis.z) if near == null and not is_vr else null
+		if look != _faced:
+			_faced = look
+			_refresh_hud()
+	if _cup_label:
+		_cup_label.visible = (near != null and near == station("green")) or p.distance_to(_cup_label.global_position) < 3.0
 	_step_glide(delta)
 	if _message_time > 0.0:
 		_message_time -= delta
@@ -413,28 +420,11 @@ func _build_title() -> void:
 		for k in 7:
 			var turned := Basis(Vector3.UP, PI / 2.0 * (k % 2))
 			pm.box(Transform3D(turned, Vector3(sx, 0.42 + k * 0.15, 0)), Vector3(0.07, 0.17, 0.022), "iron", 1)
+	CarvedText.write(pm, Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.036)), "GOLFHALLA", 0.36)
 	var board := MeshInstance3D.new()
 	board.name = "Board"
 	board.mesh = PaletteMesher.make_mesh(pm.commit())
 	title_label.add_child(board)
-	var tm := TextMesh.new()
-	tm.text = "GOLFHALLA"
-	tm.font_size = 64
-	tm.pixel_size = 0.0062
-	tm.depth = 0.03
-	tm.curve_step = 2.0
-	var gilt := StandardMaterial3D.new()
-	gilt.albedo_color = Color("#D9B04A")
-	gilt.roughness = 0.6
-	# A little light of its own: the board hangs above the hearth's reach.
-	gilt.emission_enabled = true
-	gilt.emission = Color("#6B4F1C")
-	tm.material = gilt
-	var letters := MeshInstance3D.new()
-	letters.name = "Letters"
-	letters.mesh = tm
-	letters.position = Vector3(0, 0, 0.05)
-	title_label.add_child(letters)
 
 
 ## What you see through the open door: dusk over the fjord. A pane just
@@ -672,15 +662,18 @@ func hub_text() -> String:
 		var p := station_prompt(near)
 		if p != "" and not is_vr:
 			text += "\nE: " + p
+	elif _faced and is_instance_valid(_faced):
+		text += "\n%s\nE or %d: walk there" % [_faced.plain_title(), _faced.number]
 	if _message != "":
 		text += "\n" + _message
 	return text
 
 
 ## The hall keeps a plain text line (no hole card) and the practice cup's
-## sign over its cup.
+## words over its cup, which show only while you are at the green.
 var _hud_label: Label
 var _cup_label: Label3D
+var _faced: Node3D      # the station looked at from afar (desktop)
 
 
 func _build_hud() -> void:
@@ -982,7 +975,7 @@ func _options_panel(col: VBoxContainer) -> void:
 func sight(eye: Vector3, s: Node3D) -> float:
 	var space := get_world_3d().direct_space_state
 	var c: Vector3 = s.sign_point()
-	var half: Vector2 = s.sign_half_size(eye)
+	var half: Vector2 = s.sign_half_size()
 	var side := (c - eye).cross(Vector3.UP).normalized() * half.x
 	var clear := 0
 	var rays := [-1.0, -0.5, 0.0, 0.5, 1.0]
@@ -1000,7 +993,7 @@ func sign_in_view(eye: Vector3, s: Node3D) -> Dictionary:
 	var d: Vector3 = s.sign_point() - eye
 	var flat := Vector3(d.x, 0, d.z)
 	var dist := maxf(d.length(), 0.01)
-	var half: Vector2 = s.sign_half_size(eye)
+	var half: Vector2 = s.sign_half_size()
 	return {
 		"turn": -rad_to_deg(spawn_dir.signed_angle_to(flat.normalized(), Vector3.UP)) if flat.length() > 0.01 else 0.0,
 		"rise": rad_to_deg(atan2(d.y, flat.length())),

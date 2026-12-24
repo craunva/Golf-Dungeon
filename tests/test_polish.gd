@@ -18,6 +18,7 @@ func _run() -> void:
 	_test_half_covered()
 	_test_zone()
 	_test_flags()
+	_test_props()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
 
@@ -81,3 +82,31 @@ func _test_flags() -> void:
 	var y := ChapterLayout.level_y(0)
 	_check(absf(top - y) < 0.01, "a walkway's paving lies at the walked height (%.3f m off)" % (top - y))
 	walk.free()
+
+
+## Props are named in code and modelled in Blender: a name without a model
+## would only leave a gap. And nothing glows but flames (Casey, 2026-12-24).
+func _test_props() -> void:
+	var names := {}
+	for kind in ["rack", "chest", "seat", "grave", "log"]:   # "barrow_" + kind in MoundBuilder._set_piece
+		names["barrow_" + kind] = true
+	var re := RegEx.create_from_string("\"((?:barrow|mound|sign)_[a-z_]*[a-z])\"")
+	for path in ["res://scripts/scenery/mound_builder.gd", "res://scripts/hub/hub_station.gd"]:
+		for m in re.search_all(FileAccess.get_file_as_string(path)):
+			names[m.get_string(1)] = true
+	names.erase("barrow_")
+	var missing := []
+	var glowing := []
+	for n: String in names:
+		var a := PaletteModels.arrays(n) if PaletteModels.has(n) else {}
+		if a.is_empty():
+			missing.append(n)
+		elif not n.contains("candle") and Array(a.col).any(func(col: Color) -> bool: return col.a < 0.5):
+			glowing.append(n)
+	_check(names.size() > 25 and missing.is_empty(), "all %d barrow props, stones and signs have a model %s" % [names.size(), missing])
+	_check(glowing.is_empty(), "none but the candles glows %s" % [glowing])
+	var kinds := {}
+	for t in MoundBuilder.CLUTTER.values():
+		for k in t:
+			kinds[k] = true
+	_check(not kinds.has("skull") and not kinds.has("bones"), "no bone piles lie about in the barrows")

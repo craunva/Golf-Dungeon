@@ -576,21 +576,36 @@ func _ruined_roof() -> void:
 		rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p - Vector3(0, 0.03, 0)), rng.randf_range(0.1, 0.2), rng.randf_range(0.12, 0.2), "stone", 1.0, 0.5, 6, 2)
 
 
-## A low drift of snow: an irregular flat heap.
+## Old thatch come down through the hole: a low ragged heap with loose straws
+## (it was a flat sheet of snow until 2026-12-24, with green fields outside).
 func _snow(c: Vector3, r: float) -> void:
-	var n := 9
-	var ring := []
+	var n := 11
+	var rings := []
+	for q: Array in [[1.0, 0.004], [0.66, 0.07], [0.3, 0.13]]:
+		var ring := []
+		for k in n:
+			var a := TAU * k / n
+			ring.append(c + Vector3(cos(a) * r * float(q[0]) * rng.randf_range(0.8, 1.15), float(q[1]) * rng.randf_range(0.7, 1.3), sin(a) * r * float(q[0]) * rng.randf_range(0.7, 1.0)))
+		rings.append(ring)
+	for i in 2:
+		for k in n:
+			var m := (k + 1) % n
+			for tri: Array in [[rings[i][k], rings[i][m], rings[i + 1][m]], [rings[i][k], rings[i + 1][m], rings[i + 1][k]]]:
+				var nn := ((tri[1] - tri[0]) as Vector3).cross(tri[2] - tri[0]).normalized()
+				face(tri, nn if nn.y > 0.0 else -nn, "sack", rng.randi_range(2, 3))
 	for k in n:
-		var a := TAU * k / n + rng.randf_range(-0.2, 0.2)
-		ring.append(c + Vector3(cos(a) * r * rng.randf_range(0.75, 1.1), 0.015, sin(a) * r * rng.randf_range(0.6, 1.0)))
-	var top := c + Vector3(rng.randf_range(-0.1, 0.1), 0.12, rng.randf_range(-0.1, 0.1))
-	for k in n:
-		var a: Vector3 = ring[k]
-		var b: Vector3 = ring[(k + 1) % n]
-		var nn := (b - a).cross(top - a).normalized()
-		if nn.y < 0:
-			nn = -nn
-		face([a, b, top], nn, "paint_cream", k % 2)
+		face([rings[2][k], rings[2][(k + 1) % n], c + Vector3(0, 0.15, 0)], Vector3.UP, "sack", 2)
+	for i in 46:
+		var a := rng.randf_range(0, TAU)
+		var d := r * sqrt(rng.randf()) * 1.25
+		var p := c + Vector3(cos(a) * d, 0.02 + maxf(0.0, 0.14 * (1.0 - d / r)), sin(a) * d * 0.85)
+		var b := Basis(Vector3.UP, rng.randf_range(0, TAU)) * Basis(Vector3.RIGHT, rng.randf_range(-0.25, 0.25))
+		box(Transform3D(b, p), Vector3(0.018, 0.012, rng.randf_range(0.2, 0.5)), "sack", rng.randi_range(0, 2), ["-y"])
+
+
+## Plain brown mushrooms (Casey, 2026-12-24: no glow), a small troop.
+func _mushroom(p: Vector3, s: float) -> void:
+	_model(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * s * 12.0), p), "barrow_mushrooms_b")
 
 
 ## Two chapters cleansed: the roof is whole, banners and shields hang on the

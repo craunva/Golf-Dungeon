@@ -220,8 +220,8 @@ static func mood(theme: String) -> Dictionary:
 			return {"ambient_color": Color("#7e6a5e"), "ambient_energy": 0.8, "background_color": Color("#0e0a08"),
 					"fog_color": Color("#22180e"), "fog_density": 0.026, "moon_energy": 0.3, "light": Color("#ffc860")}
 		"roots":
-			return {"ambient_color": Color("#66786a"), "ambient_energy": 0.8, "background_color": Color("#080c0a"),
-					"fog_color": Color("#14201a"), "fog_density": 0.032, "moon_energy": 0.25, "light": Color("#b8e888")}
+			return {"ambient_color": Color("#6e7470"), "ambient_energy": 0.8, "background_color": Color("#0b0c0b"),
+					"fog_color": Color("#181c18"), "fog_density": 0.032, "moon_energy": 0.25, "light": Color("#ffc07a")}
 	return {"ambient_color": Color("#7a6874"), "ambient_energy": 0.8, "background_color": Color("#0e0a0c"),
 			"fog_color": Color("#1d1418"), "fog_density": 0.03, "moon_energy": 0.3, "light": Color("#ffa04a")}
 
@@ -605,7 +605,7 @@ func _pillars() -> void:
 		if ds.size() == 2 and ds[0] == ds[1]:
 			continue   # a straight run
 		var p := Vector3(v.x, floor_y, v.y)
-		rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), hgt, 0.42, "stone", 1.0, 0.85, 7, 4)
+		model(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled_local(Vector3(1.05, hgt, 1.05)), p), "mound_pillar_a" if rng.randf() < 0.5 else "mound_pillar_b")
 		_shadow_round(p, 0.45, 0.4)
 	_wall_torches()
 
@@ -770,9 +770,8 @@ func _door() -> void:
 		var fy := _door_floor(t)
 		var r := _door_roof(t)
 		for s: float in [-1.0, 1.0]:
-			rock(Transform3D(Basis(Vector3.UP, PI / 2.0 if d.x != 0 else 0.0), p + along * s * 1.25 + Vector3(0, fy - 0.1, 0)),
-					r - fy + 0.25, 0.42, "stone", 0.7, 0.85, 6)
-		box(Transform3D(Basis(along, Vector3.UP, out), p + Vector3(0, r + 0.25, 0)), Vector3(3.4, 0.45, 0.7), "stone", 1)
+			_upright(p + along * s * 1.27 + Vector3(0, fy - 0.1, 0), along * s, r - fy + 0.25)
+		_lintel(p + Vector3(0, r + 0.25, 0), along, out)
 	# Dusk light spilling in on the floor, warm torches inside. No halo in the
 	# doorway (2026-12-23): from outside it read as a glowing blue portal.
 	# In the room itself: part of the room's mesh.
@@ -791,6 +790,18 @@ func _door() -> void:
 		_outer_glow_tris -= glow_tris - g_room
 
 
+## A door's standing stone (tools/blender/mound_stones.py), `side` pointing
+## away from the way through.
+func _upright(p: Vector3, side: Vector3, h: float) -> void:
+	var b := Basis(side, Vector3.UP, side.cross(Vector3.UP)).rotated(Vector3.UP, rng.randf_range(-0.05, 0.05))
+	model(Transform3D(b.scaled_local(Vector3(1.0, h, 1.05)), p), "mound_upright_a" if rng.randf() < 0.5 else "mound_upright_b")
+
+
+func _lintel(p: Vector3, along: Vector3, out: Vector3) -> void:
+	var b := Basis(along, Vector3.UP, out).rotated(out, rng.randf_range(-0.015, 0.015))
+	model(Transform3D(b, p), "mound_lintel_a" if rng.randf() < 0.5 else "mound_lintel_b")
+
+
 ## The way in: a sealed portal (the party starts inside).
 func _entrance() -> void:
 	if entrance.is_empty():
@@ -801,8 +812,8 @@ func _entrance() -> void:
 	var along := Vector3(d.y, 0, -d.x)
 	var e := Vector3(c.x * 2.0 + d.x, float(fh[c]), c.y * 2.0 + d.y)
 	for s: float in [-1.0, 1.0]:
-		rock(Transform3D(Basis(Vector3.UP, PI / 2.0 if d.x != 0 else 0.0), e + along * s * 1.25), 2.45, 0.42, "stone", 0.7, 0.85, 6)
-	box(Transform3D(Basis(along, Vector3.UP, out), e + Vector3(0, 2.6, 0)), Vector3(3.4, 0.45, 0.7), "stone", 1)
+		_upright(e + along * s * 1.27, along * s, 2.45)
+	_lintel(e + Vector3(0, 2.6, 0), along, out)
 	face([e + out * 0.35 - along * 1.0, e + out * 0.35 + along * 1.0, e + out * 0.35 + along * 1.0 + Vector3(0, 2.4, 0),
 			e + out * 0.35 - along * 1.0 + Vector3(0, 2.4, 0)], -out, "dark", 2)
 	# Rubble and fallen stones seal it.
@@ -890,13 +901,13 @@ const SETS := {
 			["grave", Vector2(0.85, 0.8)], ["runestone", Vector2(0.55, 0.35)], ["ship", Vector2(2.4, 0.95)]],
 	"hoard": [["gold", Vector2(0.95, 0.9)], ["chest", Vector2(0.55, 0.4)], ["seat", Vector2(0.75, 0.55)],
 			["urns", Vector2(0.7, 0.6)], ["gold", Vector2(0.95, 0.9)], ["runestone", Vector2(0.55, 0.35)]],
-	"roots": [["fallen", Vector2(1.3, 0.55)], ["mushrooms", Vector2(0.8, 0.8)], ["runestone", Vector2(0.55, 0.35)],
-			["mushrooms", Vector2(0.8, 0.8)], ["grave", Vector2(0.85, 0.8)], ["fallen", Vector2(1.3, 0.55)]],
+	"roots": [["fallen", Vector2(1.3, 0.55)], ["log", Vector2(1.15, 0.45)], ["runestone", Vector2(0.55, 0.35)],
+			["mushrooms", Vector2(0.6, 0.5)], ["grave", Vector2(0.95, 0.7)], ["fallen", Vector2(1.3, 0.55)]],
 }
 const CLUTTER := {
 	"warrior": ["barrel", "sacks", "crate", "spears", "rocks"],
-	"hoard": ["urn", "coins", "candles", "crate", "urn"],
-	"roots": ["mushroom", "skull", "rocks", "bones", "mushroom"],
+	"hoard": ["urn", "coins", "candles", "crate", "urn", "sacks"],
+	"roots": ["mushroom", "rocks", "urn", "mushroom", "rocks"],
 }
 
 
@@ -1026,30 +1037,28 @@ func _set_piece(kind: String, p: Vector3, along: Vector3, out: Vector3) -> void:
 	match kind:
 		"ship":
 			_ship(xf)
-		"rack":
-			_rack(xf)
+		"rack", "chest", "seat", "grave", "log":
+			model(xf, "barrow_" + kind)
+		"gold":
+			model(xf, "barrow_hoard")
+		"fallen":
+			model(xf, "barrow_fallen_stone")
 		"shields":
-			_shield_wall(xf)
-		"grave":
-			_grave(xf)
+			model(xf, "barrow_shield_rail")
+			var kinds := ["fleet_shield_b", "fleet_shield_a", "fleet_shield_c"]
+			for i in 3:
+				# Each hangs from its peg at its own angle.
+				_shield(xf * Transform3D(Basis(Vector3.RIGHT, 0.08 + 0.05 * i), Vector3([-0.66, 0.02, 0.67][i], 1.52 + 0.03 * (i % 2), -0.06)), 0.72, kinds[i])
 		"runestone":
 			_runestone(xf)
-		"gold":
-			_gold_heap(xf)
-		"chest":
-			_chest(xf)
-		"seat":
-			_seat(xf)
 		"urns":
-			for i in 3:
-				_urn(xf * Transform3D(Basis.IDENTITY, Vector3(-0.35 + i * 0.35, 0, rng.randf_range(-0.15, 0.15))), rng.randf_range(0.8, 1.2))
-		"fallen":
-			_fallen_stone(xf)
+			_prop(xf * Transform3D(Basis.IDENTITY, Vector3(-0.36, 0, 0.1)), "barrow_urn_a", 1.05)
+			_prop(xf * Transform3D(Basis.IDENTITY, Vector3(0.12, 0, 0.16)), "barrow_urn_a", 0.8)
+			_prop(xf * Transform3D(Basis(Vector3.UP, 0.4), Vector3(0.42, 0, -0.1)), "barrow_urn_b", 1.0, false)
 		"mushrooms":
-			for i in 7:
-				var a := rng.randf_range(0, TAU)
-				_mushroom(xf * Vector3(cos(a) * rng.randf_range(0, 0.6), 0, sin(a) * rng.randf_range(0, 0.6)), rng.randf_range(0.7, 1.6))
-			halo(xf * Vector3(0, 0.4, 0), 1.4, Color(0.6, 1.0, 0.4, 0.35))
+			_prop(xf * Transform3D(Basis.IDENTITY, Vector3(-0.2, 0, 0.1)), "barrow_mushrooms_a", 1.1)
+			_prop(xf * Transform3D(Basis.IDENTITY, Vector3(0.36, 0, -0.05)), "barrow_mushrooms_b", 1.0)
+			_prop(xf * Transform3D(Basis.IDENTITY, Vector3(0.3, 0, 0.32)), "barrow_rocks_a", 0.8)
 	_box_col(xf, kind)
 
 
@@ -1057,7 +1066,7 @@ func _set_piece(kind: String, p: Vector3, along: Vector3, out: Vector3) -> void:
 func _box_col(xf: Transform3D, kind: String) -> void:
 	var size := {"ship": Vector3(4.6, 1.2, 1.8), "rack": Vector3(1.7, 1.6, 0.6), "grave": Vector3(1.6, 0.8, 1.5),
 			"runestone": Vector3(1.0, 1.8, 0.6), "gold": Vector3(1.8, 0.8, 1.6), "chest": Vector3(1.0, 0.7, 0.7),
-			"seat": Vector3(1.3, 1.5, 1.0), "fallen": Vector3(2.4, 0.8, 1.0)}.get(kind, Vector3.ZERO) as Vector3
+			"seat": Vector3(1.3, 1.5, 1.0), "fallen": Vector3(2.4, 0.5, 1.0), "log": Vector3(2.1, 0.6, 0.7)}.get(kind, Vector3.ZERO) as Vector3
 	if size == Vector3.ZERO:
 		return
 	var w := Vector3(absf((xf.basis.x * size.x).x) + absf((xf.basis.z * size.z).x), size.y,
@@ -1066,81 +1075,29 @@ func _box_col(xf: Transform3D, kind: String) -> void:
 	_shadow_box(xf.origin, Vector2(w.x, w.z) * 0.5, 0.45)
 
 
+## A Blender-made prop (tools/blender/barrow_props.py) turned and sized a
+## little differently each time it is used.
+func _prop(xf: Transform3D, name: String, s := 1.0, spin := true) -> void:
+	var b := Basis(Vector3.UP, rng.randf_range(0, TAU)) if spin else Basis.IDENTITY
+	model(xf * Transform3D(b.scaled(Vector3.ONE * s * rng.randf_range(0.93, 1.08)), Vector3.ZERO), name)
+
+
+## A shield `s` of its full 0.9 m, its face toward -z, hung a little turned.
+func _shield(xf: Transform3D, s: float, name: String) -> void:
+	var b := Basis(Vector3.BACK, rng.randf_range(-0.5, 0.5)) * Basis(Vector3.UP, PI / 2.0)
+	model(xf * Transform3D(b.scaled(Vector3.ONE * s), Vector3.ZERO), name)
+
+
+## The burial boat with shields along the side that faces the room; one has
+## come down and leans on the hull.
 func _ship(xf: Transform3D) -> void:
-	# A clinker hull along x, on chocks, shields on the gunwale.
-	var n := 9
-	var length := 4.4
-	var rings := []
-	for i in n + 1:
-		var t := float(i) / n
-		var x := -length / 2.0 + length * t
-		var w := sin(PI * t) * 0.8 + 0.05
-		var depth := 0.35 + sin(PI * t) * 0.35
-		var rise := pow(absf(t - 0.5) * 2.0, 3.0) * 0.5
-		rings.append([Vector3(x, 0.75 + rise, -w), Vector3(x, 0.75 + rise - depth * 0.6, -w * 0.75), Vector3(x, 0.75 + rise - depth, 0),
-				Vector3(x, 0.75 + rise - depth * 0.6, w * 0.75), Vector3(x, 0.75 + rise, w)])
-	for i in n:
-		for k in 4:
-			var a: Vector3 = rings[i][k]
-			var b: Vector3 = rings[i + 1][k]
-			var c: Vector3 = rings[i + 1][k + 1]
-			var d: Vector3 = rings[i][k + 1]
-			var nn := (c - a).cross(b - a).normalized()
-			var mid := (a + c) / 2.0
-			if nn.dot(Vector3(0, mid.y - 1.0, mid.z).normalized()) < 0:
-				nn = -nn
-			face([xf * a, xf * b, xf * c, xf * d], (xf.basis * nn).normalized(), "wood", 1 + (k % 2))
-			face([xf * a, xf * b, xf * c, xf * d], (xf.basis * -nn).normalized(), "wood_dark", 2)
-	# Stem and stern posts.
-	for s: float in [-1.0, 1.0]:
-		var p := Vector3(s * length / 2.0, 1.25, 0)
-		box(xf * Transform3D(Basis(Vector3.BACK, -s * 0.5), p), Vector3(0.12, 1.0, 0.1), "wood_dark", 1)
-	# Shields along the side facing the room.
-	var cols := [["paint_red", "paint_cream"], ["paint_blue", "paint_cream"], ["paint_black", "paint_red"], ["paint_cream", "paint_blue"]]
-	for i in 5:
-		var x := -1.4 + i * 0.7
-		var ks: Array = cols[i % cols.size()]
-		var sxf := xf * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(x, 0.78, -0.75))
-		lathe(sxf, [Vector2(0.0, 0.0), Vector2(0.28, 0.0), Vector2(0.28, 0.03), Vector2(0.0, 0.05)], ks[0], 8, ["", ks[1], ""])
-	for x in [-1.2, 0.0, 1.2]:
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(x, 0.15, 0)), Vector3(0.25, 0.3, 1.0), "wood_dark", 2)
-	halo(xf * Vector3(0, 1.3, 0), 1.2, Color(0.7, 0.35, 1.0, 0.25))
-
-
-func _rack(xf: Transform3D) -> void:
-	for dx in [-0.7, 0.7]:
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(dx, 0.8, 0.1)), Vector3(0.1, 1.6, 0.1), "wood_dark", 1)
-	for y in [0.4, 1.45]:
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(0, y, 0.1)), Vector3(1.6, 0.08, 0.1), "wood_dark", 1)
+	model(xf, "barrow_ship")
+	var kinds := ["fleet_shield_a", "fleet_shield_c", "fleet_shield_b", "fleet_shield_d"]
 	for i in 4:
-		var sxf := xf * Transform3D(Basis(Vector3.RIGHT, 0.12), Vector3(-0.5 + i * 0.33, 1.0, -0.12))
-		box(sxf, Vector3(0.04, 2.0, 0.04), "wood", 1)
-		rock(sxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.98, 0)), 0.26, 0.05, "iron", 0.3, 0.05, 4, 1)
-
-
-func _shield(xf: Transform3D, r: float, a: String, b: String) -> void:
-	lathe(xf, [Vector2(0.0, 0.0), Vector2(r, 0.0), Vector2(r, 0.03), Vector2(r * 0.25, 0.05), Vector2(0.0, 0.07)], a, 10, ["", b, a])
-	blob(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.07, 0)), r * 0.18, "iron", 0.6, 6)
-
-
-func _shield_wall(xf: Transform3D) -> void:
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.9, 0.05)), Vector3(2.0, 0.1, 0.1), "wood_dark", 1)
-	var cols := [["paint_blue", "paint_cream"], ["paint_red", "paint_black"], ["paint_cream", "paint_red"]]
-	for i in 3:
-		var ks: Array = cols[i]
-		_shield(xf * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0 + 0.12), Vector3(-0.65 + i * 0.65, 1.55, -0.05)), 0.32, ks[0], ks[1])
-	box(xf * Transform3D(Basis(Vector3.FORWARD, 0.3), Vector3(0.8, 0.6, -0.1)), Vector3(0.05, 1.3, 0.05), "wood", 0)
-
-
-func _grave(xf: Transform3D) -> void:
-	rock(xf * Transform3D(Basis(Vector3.UP, 0.4), Vector3.ZERO), 0.4, 0.8, "earth", 0.75, 0.5, 8, 2)
-	var sw := xf * Transform3D(Basis(Vector3.FORWARD, 0.08), Vector3(0.1, 0.6, 0))
-	box(sw, Vector3(0.07, 0.9, 0.015), "iron", 0)
-	box(sw * Transform3D(Basis.IDENTITY, Vector3(0, 0.5, 0)), Vector3(0.3, 0.05, 0.05), "gold", 1)
-	box(sw * Transform3D(Basis.IDENTITY, Vector3(0, 0.63, 0)), Vector3(0.04, 0.22, 0.04), "wood_dark", 1)
-	for i in 6:
-		var a := TAU * i / 6.0
-		rock(xf * Transform3D(Basis.IDENTITY, Vector3(cos(a) * 0.85, 0, sin(a) * 0.7)), 0.18, 0.14, "stone", 1.0, 0.6, 5, 1)
+		var x: float = [-1.12, -0.5, 0.14, 0.78][i]
+		var u := absf(x) / 2.15
+		_shield(xf * Transform3D(Basis(Vector3.UP, x * 0.16) * Basis(Vector3.RIGHT, -0.1), Vector3(x, 0.7 + 0.4 * pow(u, 2.6), -0.7 * (1.0 - pow(u, 2.3)) - 0.09)), 0.6, kinds[i])
+	_shield(xf * Transform3D(Basis(Vector3.RIGHT, 0.42), Vector3(1.42, 0.27, -0.68)), 0.62, "fleet_shield_a")
 
 
 ## The Blender-made runestone (tools/blender/runestone.py) when its model is
@@ -1160,107 +1117,35 @@ func _runestone(xf: Transform3D, blender := true) -> void:
 	halo(xf * Vector3(0, 1.0, -0.3), 1.0, Color(0.5, 1.0, 0.45, 0.3))
 
 
-func _gold_heap(xf: Transform3D) -> void:
-	blob(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.0, 0)), 0.8, "gold", 0.45, 9)
-	for i in 14:
-		var a := rng.randf_range(0, TAU)
-		var r := rng.randf_range(0.5, 1.1)
-		lathe(xf * Transform3D(Basis(Vector3(rng.randf(), 1, rng.randf()).normalized(), rng.randf()), Vector3(cos(a) * r, 0.02, sin(a) * r * 0.8)),
-				[Vector2(0.06, 0.0), Vector2(0.06, 0.015), Vector2(0.0, 0.016)], "gold", 6)
-	_chest(xf * Transform3D(Basis(Vector3.UP, 0.4), Vector3(0.6, 0, 0.3)))
-	halo(xf * Vector3(0, 0.4, 0), 1.5, Color(1.0, 0.8, 0.35, 0.3))
-
-
-func _chest(xf: Transform3D) -> void:
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.22, 0)), Vector3(0.8, 0.44, 0.5), "wood", 1)
-	lathe(xf * Transform3D(Basis(Vector3.FORWARD, PI / 2.0), Vector3(0.4, 0.44, 0)), [Vector2(0.25, 0.0), Vector2(0.25, 0.8), Vector2(0.0, 0.8)], "wood_dark", 6, [], false)
-	for x in [-0.3, 0.3]:
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(x, 0.3, 0)), Vector3(0.06, 0.62, 0.53), "iron", 1)
-	blob(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.5, -0.05)), 0.2, "gold", 0.5, 6)
-
-
-func _seat(xf: Transform3D) -> void:
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.12, 0)), Vector3(1.2, 0.24, 0.9), "stone", 1)
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0.45, 0.05)), Vector3(0.8, 0.12, 0.6), "wood", 1)
-	box(xf * Transform3D(Basis.IDENTITY, Vector3(0, 1.0, 0.33)), Vector3(0.8, 1.2, 0.1), "wood_dark", 1)
-	for x in [-0.42, 0.42]:
-		box(xf * Transform3D(Basis.IDENTITY, Vector3(x, 0.7, 0.05)), Vector3(0.1, 0.5, 0.6), "wood_dark", 1)
-		blob(xf * Transform3D(Basis.IDENTITY, Vector3(x, 1.65, 0.33)), 0.08, "gold", 1.0, 5)
-	box(xf * Transform3D(Basis(Vector3.RIGHT, -0.2), Vector3(0, 0.55, -0.1)), Vector3(0.7, 0.05, 0.7), "fur", 1)
-
-
-func _urn(xf: Transform3D, s := 1.0) -> void:
-	lathe(xf, [Vector2(0.12 * s, 0.0), Vector2(0.22 * s, 0.18 * s), Vector2(0.2 * s, 0.36 * s), Vector2(0.1 * s, 0.46 * s),
-			Vector2(0.13 * s, 0.52 * s), Vector2(0.0, 0.52 * s)], "clay", 7, ["", "paint_black", "", ""])
-	_shadow_round(xf.origin, 0.25 * s, 0.4)
-
-
-func _fallen_stone(xf: Transform3D) -> void:
-	rock(xf * Transform3D(Basis(Vector3.BACK, PI / 2.0 - 0.12).rotated(Vector3.UP, 0.1), Vector3(-1.0, 0.25, 0)), 2.0, 0.42, "rune", 0.5, 0.75, 6, 3)
-	for i in 3:
-		var p := xf * Vector3(-0.4 + i * 0.5, 0.55, -0.15)
-		halo(p, 0.45, Color(0.5, 1.0, 0.4, 0.35))
-	for i in 8:
-		var a := rng.randf_range(0, TAU)
-		_mushroom(xf * Vector3(cos(a) * 1.1, 0, sin(a) * 0.5), rng.randf_range(0.6, 1.1))
-
-
-func _mushroom(p: Vector3, s: float) -> void:
-	lathe(Transform3D(Basis.IDENTITY, p), [Vector2(0.025 * s, 0.0), Vector2(0.02 * s, 0.12 * s), Vector2(0.0, 0.13 * s)], "stem", 5, [], false)
-	blob(Transform3D(Basis.IDENTITY, p + Vector3(0, 0.13 * s, 0)), 0.06 * s, "cap_glow", 0.45, 6)
-
-
+## One bit of clutter by a wall (`out` points at the wall).
 func _clutter(kind: String, p: Vector3, out: Vector3) -> void:
-	var b := Basis(Vector3.UP, rng.randf_range(0, TAU))
+	var at := Transform3D(Basis.IDENTITY, p)
+	var wall := Transform3D(Basis(Vector3(out.z, 0, -out.x), Vector3.UP, out), p)
+	var second := rng.randf() < 0.4
 	match kind:
 		"barrel":
-			lathe(Transform3D(b, p), [Vector2(0.27, 0.0), Vector2(0.32, 0.2), Vector2(0.34, 0.42), Vector2(0.32, 0.64), Vector2(0.27, 0.84)],
-					"wood", 8, ["iron", "wood", "wood", "iron"])
-			_shadow_round(p, 0.36, 0.5)
+			_prop(at, "barrow_barrel_b" if second else "barrow_barrel_a")
+			_shadow_round(p, 0.45 if second else 0.36, 0.5)
 		"sacks":
-			for i in rng.randi_range(1, 3):
-				var q := p + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.2, 0.2))
-				lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), q), [Vector2(0.24, 0.0), Vector2(0.3, 0.12), Vector2(0.27, 0.36),
-						Vector2(0.12, 0.5), Vector2(0.06, 0.56), Vector2(0.1, 0.62)], "sack", 7)
+			_prop(at, "barrow_sacks_b" if second else "barrow_sacks_a")
 			_shadow_round(p, 0.4, 0.45)
 		"crate":
-			var s := rng.randf_range(0.45, 0.6)
-			box(Transform3D(b, p + Vector3(0, s / 2.0, 0)), Vector3(s, s, s), "wood", 1)
-			box(Transform3D(b, p + Vector3(0, s / 2.0, 0)), Vector3(s + 0.02, 0.06, s + 0.02), "wood_dark", 1)
-			_shadow_box(p, Vector2(s, s) * 0.55, 0.5)
+			_prop(wall * Transform3D(Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)), Vector3.ZERO), "barrow_crate_a", 1.0, false)
+			_shadow_box(p, Vector2(0.33, 0.33), 0.5)
 		"spears":
-			for i in 3:
-				var sxf := Transform3D(Basis(Vector3.RIGHT, -0.15).rotated(Vector3.UP, rng.randf_range(0, TAU)), p + Vector3(rng.randf_range(-0.1, 0.1), 0.9, 0))
-				box(sxf, Vector3(0.04, 1.8, 0.04), "wood", 1)
-				rock(sxf * Transform3D(Basis.IDENTITY, Vector3(0, 0.88, 0)), 0.22, 0.04, "iron", 0.3, 0.05, 4, 1)
+			_prop(wall, "barrow_spears", 1.0, false)
 		"rocks":
-			for i in 3:
-				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p + Vector3(rng.randf_range(-0.3, 0.3), -0.02, rng.randf_range(-0.3, 0.3))),
-						rng.randf_range(0.1, 0.3), rng.randf_range(0.12, 0.3), "stone", 1.0, 0.6, 5, 1)
+			_prop(at, "barrow_rocks_b" if second else "barrow_rocks_a")
 		"urn":
-			_urn(Transform3D(b, p), rng.randf_range(0.8, 1.3))
+			_prop(at, "barrow_urn_b" if second else "barrow_urn_a", 1.0)
+			_shadow_round(p, 0.25, 0.4)
 		"coins":
-			for i in 8:
-				lathe(Transform3D(Basis(Vector3(rng.randf(), 1, rng.randf()).normalized(), rng.randf()), p + Vector3(rng.randf_range(-0.3, 0.3), 0.01, rng.randf_range(-0.3, 0.3))),
-						[Vector2(0.05, 0.0), Vector2(0.05, 0.012), Vector2(0.0, 0.013)], "gold", 6)
-			blob(Transform3D(b, p), 0.22, "gold", 0.5, 6)
+			_prop(at, "barrow_coins")
 		"candles":
-			for i in rng.randi_range(3, 5):
-				var q := p + Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))
-				var h := rng.randf_range(0.1, 0.28)
-				lathe(Transform3D(Basis.IDENTITY, q), [Vector2(0.03, 0.0), Vector2(0.03, h), Vector2(0.0, h + 0.005)], "wax", 5)
-				flame(q + Vector3(0, h, 0), 0.06, 0.03)
-			halo(p + Vector3(0, 0.25, 0), 0.7, Color(1.0, 0.6, 0.25, 0.4))
+			_prop(at, "barrow_candles")
+			halo(p + Vector3(0, 0.25, 0), 0.6, Color(1.0, 0.6, 0.25, 0.22))
 		"mushroom":
-			for i in rng.randi_range(3, 6):
-				_mushroom(p + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), rng.randf_range(0.6, 1.3))
-		"skull":
-			CryptProps.floor_skull(self, Transform3D(b, p), rng.randf_range(0.17, 0.21))
-			CryptProps.floor_bone(self, Transform3D(b.rotated(Vector3.UP, rng.randf_range(1.0, 2.0)), p + b * Vector3(0.22, 0, 0.05)), rng.randf_range(0.3, 0.4))
-			_shadow_round(p, 0.2, 0.35)
-		"bones":
-			CryptProps.bone_pile(self, Transform3D(b, p), rng.randf_range(0.45, 0.65), rng.randi_range(0, 1))
-			_shadow_round(p, 0.3, 0.35)
+			_prop(at, "barrow_mushrooms_b" if second else "barrow_mushrooms_a")
 
 
 ## Earth floor on a 0.5 m grid (not under holes), moss along the walls.
@@ -1486,8 +1371,10 @@ func _dome() -> void:
 				if kerbs.any(func(o: Vector2) -> bool: return o.distance_squared_to(flat_q) < 0.64):
 					continue
 				kerbs.append(flat_q)
-				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), q), rng.randf_range(0.35, 0.65), rng.randf_range(0.3, 0.45),
-						"stone", 0.8, 0.7, 6, 2)
+				# Long side to the mound, each a little turned.
+				var kb := Basis(Vector3(d.y, 0, -d.x), Vector3.UP, Vector3(d.x, 0, d.y)).rotated(Vector3.UP, rng.randf_range(-0.35, 0.35) + (PI if rng.randf() < 0.5 else 0.0))
+				model(Transform3D(kb.scaled_local(Vector3(rng.randf_range(0.8, 1.1), rng.randf_range(0.75, 1.15), rng.randf_range(0.85, 1.1))), q + Vector3(0, 0.05, 0)),
+						["mound_kerb_a", "mound_kerb_b", "mound_kerb_c", "mound_kerb_d"][rng.randi() % 4])
 	var foot := apron.keys().filter(func(c: Vector2i) -> bool: return dist.get(c, 0) == 1)
 	for k in mini(10, foot.size()):
 		var c: Vector2i = foot[rng.randi() % foot.size()]

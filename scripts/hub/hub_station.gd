@@ -25,16 +25,12 @@ extends Node3D
 ## A station you stand round rather than in front of (the hearth's ready
 ## ring): its radius in metres. Being inside it counts as being there.
 @export var ring := 0.0
-## Height of the sign over the floor (m).
+## Not used since the names are cut into boards (BOARDS); kept so hub.tscn loads.
 @export var sign_height := 2.1
-## Where the sign hangs, as a floor point in this node's space: over the
-## station itself unless set (the practice green's hangs over its middle).
+## Where a station without a place in BOARDS puts its signpost (floor point).
 @export var sign_at := Vector3.ZERO
 ## The station's number on the desktop (keys 1-9 glide to it); set by the hub.
-var number := 0:
-	set(v):
-		number = v
-		_refresh()
+var number := 0
 var active := false
 ## Show the blurb over the station once a visitor is at it (VR; the desktop
 ## HUD carries it instead).
@@ -45,69 +41,86 @@ var prompt := "":
 		prompt = v
 		if is_node_ready():
 			_refresh()
-var label: Label3D
+var sign_board: MeshInstance3D
 var _blurb: Label3D
 
-const GOLD := Color("#E8C55A")
 const DIM := Color(0.86, 0.84, 0.8)
-## Signs are sized for this distance (m) and grow or shrink with the viewer's,
-## between the two limits, so one across the hall is still read and one at
-## arm's length does not fill the view.
-const SIGN_REF := 6.0
-const SIGN_NEAR := 1.2
-const SIGN_FAR := 10.0
-const SIGN_FONT := 72
-const SIGN_CLEAR := 0.75     # how far (m) the words come toward the viewer
-const SIGN_PIXEL := 0.0028
-## A letter's width as a share of the font size, near enough for sight lines.
-const SIGN_LETTER := 0.5
+## The station's name is cut into boards (Casey, 2026-12-24: no floating text
+## all over the hall). Where they hang, in the station's space, per station:
+## [the boards' middle, turn about y (rad), on a post?, letter height (m)].
+## Any other station gets a post beside it.
+const BOARDS := {
+	"continue": [Vector3(0.0, 1.38, -0.25), 0.0, true, 0.085],
+	"hearth": [Vector3(-1.95, 1.3, 1.45), 0.18, true, 0.11],
+	"map": [Vector3(0.0, 0.6, 0.1), 0.0, false, 0.075],
+	"green": [Vector3(1.3, 1.3, -2.4), -0.6, true, 0.11],
+	"challenges": [Vector3(0.0, 2.42, 0.1), 0.0, false, 0.12],
+	"cosmetics": [Vector3(0.0, 2.05, 0.25), 0.0, false, 0.1],
+	"guests": [Vector3(0.78, 1.1, 0.0), -0.15, true, 0.085],
+	"options": [Vector3(0.0, 1.62, 0.12), 0.0, false, 0.08],
+}
+const BOARD_H := 0.22      # sign_board_a's height at scale 1, for letters 0.11 m high
 
 
 func _ready() -> void:
-	label = Label3D.new()
-	label.name = "Sign"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = SIGN_FONT
-	label.pixel_size = SIGN_PIXEL
-	label.outline_size = 16
-	label.modulate = GOLD
-	label.position = sign_at + Vector3(0, sign_height, 0)
-	add_child(label)
+	_build_sign()
 	_blurb = Label3D.new()
 	_blurb.name = "Blurb"
 	_blurb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_blurb.font_size = 40
-	_blurb.pixel_size = 0.0022
+	_blurb.pixel_size = 0.0018
 	_blurb.outline_size = 10
 	_blurb.modulate = DIM
 	_blurb.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	_blurb.position = sign_at + Vector3(0, sign_height - 0.16, 0)
 	_blurb.visible = false
 	add_child(_blurb)
 	_refresh()
 
 
+func _board() -> Array:
+	return BOARDS.get(id, [sign_at + Vector3(-0.75, 1.1, 0.1), 0.1, true, 0.09])
+
+
+## One board per line of the title, hung a little crooked, on a post or on
+## the station's own woodwork, all one mesh.
+func _build_sign() -> void:
+	var b := _board()
+	var h: float = b[3]
+	var lines := title.to_upper().split("\n")
+	var pm := PaletteMesher.new(hash(id) & 0xffff)
+	var k := h / 0.11
+	var step := BOARD_H * k + 0.012
+	for i in lines.size():
+		var tilt: float = [0.018, -0.026][i % 2] * (1.0 if hash(id) % 2 else -1.0)
+		var xf := Transform3D(Basis(Vector3.BACK, tilt), Vector3(0.02 * (i % 2), ((lines.size() - 1) / 2.0 - i) * step, 0.0))
+		var w := CarvedText.width(lines[i], h) + h * 1.9
+		pm.model(xf * Transform3D(Basis.from_scale(Vector3(w, k, 1.0)), Vector3.ZERO), "sign_board_a" if i % 2 == 0 else "sign_board_b")
+		CarvedText.write(pm, xf, lines[i], h, "paint_cream", 1)
+	if b[2]:
+		var top: float = (b[0] as Vector3).y + lines.size() * step / 2.0 + 0.06
+		pm.model(Transform3D(Basis.from_scale(Vector3(1.0, top, 1.0)), Vector3(0, -(b[0] as Vector3).y, -0.075)), "sign_post")
+	sign_board = MeshInstance3D.new()
+	sign_board.name = "Sign"
+	sign_board.mesh = PaletteMesher.make_mesh(pm.commit())
+	sign_board.transform = Transform3D(Basis(Vector3.UP, float(b[1])), b[0])
+	add_child(sign_board)
+
+
 func _refresh() -> void:
-	if label == null:
+	if _blurb == null:
 		return
-	label.text = title if number <= 0 else "%s  [%d]" % [title, number]
 	_blurb.text = blurb + ("\n" + prompt if prompt != "" else "")
 	_blurb.visible = active and show_blurb and not _blurb.text.is_empty()
 
 
-## How much the sign is scaled for a viewer whose eyes are at `eye`.
-func sign_scale(eye: Vector3) -> float:
-	return clampf(sign_point().distance_to(eye), SIGN_NEAR, SIGN_FAR) / SIGN_REF
-
-
-## Half the sign's width and height (m) as that viewer sees it.
-func sign_half_size(eye: Vector3) -> Vector2:
-	var em := SIGN_FONT * SIGN_PIXEL * sign_scale(eye)
+## Half the sign's width and height (m).
+func sign_half_size() -> Vector2:
+	var h: float = _board()[3]
 	var lines := title.split("\n")
-	var longest := 0
+	var w := 0.0
 	for l in lines:
-		longest = maxi(longest, l.length())
-	return Vector2(longest * SIGN_LETTER * em * 0.5, lines.size() * em * 0.5)
+		w = maxf(w, CarvedText.width(l, h) + h * 1.9)
+	return Vector2(w, lines.size() * (BOARD_H * h / 0.11 + 0.012)) * 0.5
 
 
 ## The title on one line (HUD text, reports).
@@ -115,21 +128,15 @@ func plain_title() -> String:
 	return title.replace("\n", " ")
 
 
-## Size the sign for a viewer whose eyes are at `eye` (world space).
+## Keep the words a visitor at the station reads (VR) under its sign, a
+## little toward eyes at `eye` (world space).
 func face(eye: Vector3) -> void:
-	if label == null:
+	if _blurb == null or not _blurb.visible:
 		return
-	var k := sign_scale(eye)
-	label.scale = Vector3.ONE * k
-	# The words stand a little toward the viewer: they turn to face you, and
-	# one half used to sink into the shelf or board they hang over.
-	var home := sign_at + Vector3(0, sign_height, 0)
+	var home: Vector3 = _board()[0]
 	var to_eye := to_local(eye) - home
 	to_eye.y = 0.0
-	var lift := to_eye.normalized() * minf(SIGN_CLEAR, to_eye.length() * 0.35)
-	label.position = home + lift
-	_blurb.scale = Vector3.ONE * minf(k, 1.0)
-	_blurb.position = sign_at + Vector3(0, sign_height - (0.06 + 0.1 * title.split("\n").size()) * k, 0) + lift
+	_blurb.position = home + to_eye.normalized() * minf(0.3, to_eye.length() * 0.35) - Vector3(0, sign_half_size().y + 0.05, 0)
 
 
 ## Where a visitor stands (world space, on the floor).
@@ -139,7 +146,7 @@ func stand_point() -> Vector3:
 
 ## The middle of the sign (world space): what you look for from across the hall.
 func sign_point() -> Vector3:
-	return global_transform * (sign_at + Vector3(0, sign_height, 0))
+	return global_transform * (_board()[0] as Vector3)
 
 
 ## Is a visitor at floor point `p` at this station?

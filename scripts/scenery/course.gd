@@ -885,8 +885,7 @@ class _Builder extends PaletteMesher:
 		for k in 9:
 			var a := TAU * k / 9 + rng.randf_range(-0.2, 0.2)
 			var q := head + Vector2(cos(a), sin(a)) * rng.randf_range(2.4, 3.2)
-			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.y) - 0.2, q.y)),
-					rng.randf_range(0.4, 0.8), rng.randf_range(0.4, 0.7), "stone", 1.0, 0.6, 6, 1)
+			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.y) - 0.2, q.y)), rng.randf_range(0.4, 0.8), rng.randf_range(0.4, 0.7), "stone", 1.0, 0.6, 6, 1)
 		# Bank stones.
 		for i in range(0, _stream.size(), 3):
 			var p := _stream[i]
@@ -896,8 +895,19 @@ class _Builder extends PaletteMesher:
 				var dir := (_stream[mini(i + 1, _stream.size() - 1)] - _stream[maxi(i - 1, 0)]).normalized()
 				var o := Vector2(-dir.y, dir.x) * s * rng.randf_range(2.5, 3.4)
 				var q := p + o
-				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(q.x, _g(q.x, q.y) - 0.1, q.y)),
-						rng.randf_range(0.2, 0.5), rng.randf_range(0.3, 0.6), "stone", 1.0, 0.6, 6, 1)
+				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(q.x, _g(q.x, q.y) - 0.1, q.y)), rng.randf_range(0.2, 0.5), rng.randf_range(0.3, 0.6), "stone", 1.0, 0.6, 6, 1)
+
+	## A rough stone (tools/blender/mound_stones.py) `h` m high and about `r` m
+	## in radius: a standing stone when tall, a kerb stone when squat. For stones
+	## seen up close; the many small ones along the stream and up the hills stay
+	## rock()s, half the triangles (the course has a budget of 70k).
+	func _stone(xf: Transform3D, h: float, r: float) -> void:
+		var pick := absi(int(xf.origin.x * 37.0) + int(xf.origin.z * 53.0))
+		if h > r * 2.4:
+			model(xf * Transform3D(Basis.from_scale(Vector3(r / 0.42, h, r / 0.42)), Vector3.ZERO), ["mound_upright_a", "mound_upright_b"][pick % 2])
+		else:
+			model(xf * Transform3D(Basis.from_scale(Vector3(r / 0.42, h / 0.5, r / 0.36)), Vector3.ZERO),
+					["mound_kerb_a", "mound_kerb_b", "mound_kerb_c", "mound_kerb_d"][pick % 4])
 
 	func _sea_and_backdrop() -> void:
 		var a: Rect2 = plan.area
@@ -1106,8 +1116,7 @@ class _Builder extends PaletteMesher:
 			var y := float(_pad_cells[c])
 			if not inside or y - low < 0.9:
 				continue
-			rock(Transform3D(Basis(Vector3.UP, own.randf_range(0, TAU)), Vector3(p.x, low - 0.3, p.z)), y - 0.2 - (low - 0.3),
-					own.randf_range(1.15, 1.4), "stone", 1.0, 0.8, 7, 3)
+			_stone(Transform3D(Basis(Vector3.UP, own.randf_range(0, TAU)), Vector3(p.x, low - 0.3, p.z)), y - 0.2 - (low - 0.3), own.randf_range(1.15, 1.4))
 			footings += 1
 		rng = was
 
@@ -1144,7 +1153,7 @@ class _Builder extends PaletteMesher:
 		for k in n:
 			var a := TAU * k / n
 			var q := p + Vector3(cos(a), 0, sin(a)) * (r - 0.3)
-			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
+			_stone(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45)
 		_door(s, r)
 
 	const LOOP_DOOR_W := 2.6      # the single doorway: a 2 m hole lane and its rails (m)
@@ -1308,7 +1317,7 @@ class _Builder extends PaletteMesher:
 			if absf(rr * sin(a)) < ph + 1.0 and cos(a) > 0.0:
 				continue
 			var q := p + (f * cos(a) + side * sin(a)) * rr
-			rock(Transform3D(Basis(Vector3.UP, a + front), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45, "stone", 0.7, 0.8, 5, 1)
+			_stone(Transform3D(Basis(Vector3.UP, a + front), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.55, 0.45)
 		_clear.append([Vector2(p.x, p.z) + Vector2(f.x, f.z) * (r + 4.0), 5.0])
 
 	## Height of the built shell (grid points `o` over lines `us`, `vs`, split
@@ -1391,7 +1400,7 @@ class _Builder extends PaletteMesher:
 		for k in n:
 			var a := TAU * k / n
 			var q := p + Vector3(cos(a), 0, sin(a)) * (r - 0.3)
-			rock(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.7, 0.5, "stone", 0.7, 0.8, 5, 1)
+			_stone(Transform3D(Basis(Vector3.UP, a), Vector3(q.x, _g(q.x, q.z) - 0.15, q.z)), 0.7, 0.5)
 		_door(m, r * 0.98)
 		_clear.append([Vector2((s.pos as Vector3).x, (s.pos as Vector3).z), 6.0])
 
@@ -1439,7 +1448,7 @@ class _Builder extends PaletteMesher:
 		for c in [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(-half.x, half.y), Vector2(half.x, half.y)]:
 			var p := xf * Vector3(c.x, 0, -c.y)
 			p.y = y
-			rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), 3.0, 0.6, "stone", 0.6, 0.8, 6, 2)
+			_stone(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), 3.0, 0.6)
 		var seat := xf * Vector3(0, 0, half.y - 1.6)
 		seat.y = y
 		var sb := Basis(Vector3.UP, float(s.yaw))
@@ -1536,7 +1545,7 @@ class _Builder extends PaletteMesher:
 			var q := Vector2(ro.x + (rh.x if c[1] == "e" else -rh.x), ro.y + (rh.y if c[0] == "s" else -rh.y))
 			var p := xf * Vector3(q.x, 0, q.y)
 			p.y = y
-			rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), 1.6, 0.6, "stone", 0.6, 0.8, 6, 2)
+			_stone(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), 1.6, 0.6)
 
 	func _jetty(s: Dictionary) -> void:
 		var xf := _shape_xf(s)
@@ -1655,7 +1664,7 @@ class _Builder extends PaletteMesher:
 					var l := Vector2(cos(a) * (half.y + 3.0), sin(a) * (half.x + 2.0) * (1.0 - 0.55 * pow(absf(cos(a)), 6)))
 					var p := xf * Vector3(l.y, 0, -l.x)
 					var tall := 2.6 if absf(cos(a)) > 0.97 else 1.1 + 0.5 * (1.0 - absf(cos(a)))
-					rock(Transform3D(Basis(Vector3.UP, a), Vector3(p.x, _g(p.x, p.z) - 0.1, p.z)), tall, 0.38, "stone", 0.55, 0.75, 5, 1)
+					_stone(Transform3D(Basis(Vector3.UP, a), Vector3(p.x, _g(p.x, p.z) - 0.1, p.z)), tall, 0.38)
 			"palisade":
 				for k in range(-int(half.x) - 4, int(half.x) + 5):
 					if absf(k) < 1.6:
