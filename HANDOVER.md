@@ -125,6 +125,7 @@ Each section says where the code lives and what you need to know before changing
 - Bridges over streams: layer-1 deck plus a `bridge` decor object (Blender timber).
 
 ### Themes (`scripts/themes/hole_theme.gd`)
+- The green has a faint turf texture (Casey, 2026-12-24: "just a tiny bit"): `felt_grain.gdshader` lays `assets/felt/grain.png` (`python -I tools/make_felt_grain.py`) over the felt colour of every theme, blades up close and soft patches further off. Strengths are `HoleBuilder.FELT_BLADES` and `FELT_PATCHES` (GUESSes); no measurable GPU cost on the PC, not measured on a Quest.
 - dungeon, deep (sea), yule (night, snow, timber rails), reef (night over cloud), fleet (dawn), plus the style tests. A theme gives materials, `mood()`, `build_environment`, `enemy_looks`, `kit_material()` (recolours the palette for themes with `kit_stone`), and may lay its own set of tile kit pieces (`kit_set`: the fleet's `ship_*` timber from `tools/blender/ship_kit.py`; `TileKit.piece` falls back to the stonework for a piece the set lacks). Key lights call `HoleTheme.apply_shadow_quality`.
 
 ### Combat (`scripts/combat/*`)

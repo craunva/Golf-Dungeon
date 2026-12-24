@@ -1676,6 +1676,11 @@ static func _shaped_slab_mesh(tile: Dictionary, wc: Vector3i, n: int, bottom_y: 
 ## these were tinted lighter on rises and darker in dips; Casey chose lines.
 const GRAIN_SHADER := preload("res://scripts/themes/felt_grain.gdshader")
 static var _grain_mats := {}
+## The green's faint turf texture and its strengths (Casey, 2026-12-24: a tiny
+## bit). GUESSes; 0 is the old flat colour.
+const FELT_GRAIN := preload("res://assets/felt/grain.png")
+const FELT_BLADES := 0.22
+const FELT_PATCHES := 0.16
 
 
 ## The shared slope grain material for a felt colour.
@@ -1687,6 +1692,9 @@ static func grain_material(felt: Color) -> ShaderMaterial:
 	m.shader = GRAIN_SHADER
 	m.set_shader_parameter("felt_color", felt)
 	m.set_shader_parameter("line_color", felt.lightened(0.45))
+	m.set_shader_parameter("grain", FELT_GRAIN)
+	m.set_shader_parameter("blades", FELT_BLADES)
+	m.set_shader_parameter("patches", FELT_PATCHES)
 	_grain_mats[key] = m
 	return m
 

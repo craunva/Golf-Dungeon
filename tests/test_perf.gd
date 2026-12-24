@@ -212,6 +212,13 @@ func _test_one_felt(h: HoleData) -> void:
 		if mat != felt:
 			odd.append(nm)
 	_check(seen > 0 and odd.is_empty(), "%s: all %d felt surfaces share one material %s" % [h.hole_name, seen, odd])
+	# Its turf texture averages to no change, so the green keeps its colour, and
+	# has mipmaps, so it does not shimmer.
+	var im := HoleBuilder.FELT_GRAIN.get_image()
+	var smooth := im.has_mipmaps()
+	var last := im.get_data().slice(-3 if im.get_format() == Image.FORMAT_RGB8 else -4)   # the 1 x 1 mipmap
+	var c := Color8(last[0], last[1], last[2])
+	_check(smooth and absf(c.r - 0.5) < 0.03 and absf(c.g - 0.5) < 0.03, "the turf texture averages to middle grey (%.3f, %.3f)" % [c.r, c.g])
 	_check(felt is ShaderMaterial and (felt as ShaderMaterial).get_shader_parameter("level_light") != false, "%s: the felt is lit as if level (slopes keep its colour)" % h.hole_name)
 	holder.free()
 

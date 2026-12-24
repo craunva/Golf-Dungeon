@@ -10,6 +10,10 @@
 // flat slabs included, and it is lit as if level everywhere (Casey: every
 // tile the same colour, only the stripes show a slope). Lit by the real
 // normal, each 2 m tile's slope gave it its own shade and the grid showed.
+// Since 2026-12-24 it has a faint turf texture (Casey: "just a tiny bit",
+// "the completely flat green could be improved"): short blades up close and
+// soft patches further off, both from grain.png (tools/make_felt_grain.py),
+// laid from above in the hole's space, so it runs on across tiles.
 shader_type spatial;
 render_mode cull_back;
 
@@ -21,6 +25,11 @@ uniform float line_width = 0.025;   // stripe thickness (m)
 uniform float slope_start = 0.05;   // sin(slope) where stripes begin to show (0.03 until 2026-12-12: stray stripes on near-flat crests)
 uniform float slope_full = 0.10;    // and where they are at full strength
 uniform float fade_far = 10.0;      // stripes fade out by this distance (m)
+uniform sampler2D grain : hint_default_white, repeat_enable, filter_linear_mipmap;
+uniform float blades = 0.0;         // how much the blades lighten and darken (0 = off)
+uniform float patches = 0.0;        // and the patches
+uniform float blade_tile = 0.7;     // metres one picture of blades covers
+uniform float patch_tile = 5.3;     // and of patches
 uniform bool level_light = true;    // light as if level, so slopes keep the felt colour
 
 varying vec3 local_pos;
@@ -66,7 +75,11 @@ void fragment() {
 		a *= smoothstep(slope_start, slope_full, s);
 		a *= 1.0 - smoothstep(fade_far * 0.6, fade_far, length(VERTEX));
 	}
-	ALBEDO = mix(felt_color.rgb, line_color.rgb, a * line_strength);
+	// Middle grey is no change; the mipmaps fade the blades out with distance.
+	float blade = (texture(grain, local_pos.xz / blade_tile).r - 0.5) * 2.0;
+	float patchy = (texture(grain, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * local_pos.xz / patch_tile).g - 0.5) * 2.0;
+	vec3 felt = felt_color.rgb * (1.0 + blade * blades + patchy * patches * vec3(1.25, 0.95, 0.6));
+	ALBEDO = mix(felt, line_color.rgb, a * line_strength);
 	if (level_light) {
 		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	}
