@@ -343,7 +343,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			var key := Vector2i(roundi(p.x * 100), roundi(p.y * 100))
 			if not posts.has(key):
 				posts[key] = true
-				_add_post(root, p, HoleLayout.floor_height(tile, p), theme)
+				_add_post(root, p, HoleLayout.floor_height(tile, p), theme, tan)
 	for tile in data.tiles:
 		var bank: String = TileCatalog.get_def(tile.t).get("bank", "")
 		if bank.is_empty() or not inc.call(Vector2i(tile.x, tile.z)):
@@ -357,8 +357,8 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		var origin := Vector2(tile.x, tile.z) * TileCatalog.CELL
 		_add_wall(walls, tile, origin + TileCatalog.rotate_point(la, tile.r), origin + TileCatalog.rotate_point(lb, tile.r), theme, 1)
 
-	# Rails inside tiles (def `walls`), with a post on each end that stands
-	# clear of the tile's edge.
+	# Rails inside tiles (def `walls`), with a post at each end that stands
+	# clear of the tile's edge, just inside it: the ball hits what you see.
 	for tile in data.tiles:
 		var tw: Array = TileCatalog.get_def(tile.t).get("walls", [])
 		if tw.is_empty() or not inc.call(Vector2i(tile.x, tile.z)):
@@ -368,7 +368,9 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 			_add_wall(walls, tile, origin + TileCatalog.rotate_point(w[0], tile.r), origin + TileCatalog.rotate_point(w[1], tile.r), theme, 1)
 			for e in wall_posts(w):
 				var pp := origin + TileCatalog.rotate_point(e, tile.r)
-				_add_post(root, pp, HoleLayout.floor_height(tile, pp), theme)
+				var along := (origin + TileCatalog.rotate_point(w[1] if e == w[0] else w[0], tile.r) - pp).normalized()
+				pp += along * t / 2
+				_add_post(root, pp, HoleLayout.floor_height(tile, pp), theme, along)
 
 	for sculpt in sculpt_layers:
 		for r in (sculpt.rails(layout) if only.is_empty() else sculpt.rails_in(layout, only)):
@@ -486,8 +488,10 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				var thick := float(params.get("thickness", WALL_THICKNESS))
 				_add_wall(walls, flat_tile, ra, rb, theme, 0, thick, base_y - o.y * TileCatalog.STEP)
 				if thick >= WALL_THICKNESS:
-					for end in [ra, rb]:
-						_add_post(root, end, base_y, theme)
+					var run := rb - ra
+					var inset := run.normalized() * minf(WALL_THICKNESS, run.length()) / 2
+					for end: Vector2 in [ra + inset, rb - inset]:
+						_add_post(root, end, base_y, theme, run)
 			"curve_wall":
 				# A freely drawn curved wall (CurveWall): one smooth trimesh
 				# on the rails' body, following the floor.
@@ -1863,6 +1867,7 @@ static func _add_wall(body: StaticBody3D, tile: Dictionary, a: Vector2, b: Vecto
 ## A thin rail along a sculpted square edge, from a to b (floor points on the
 ## edge line), set inside the square by its thickness and following the slope.
 static func _add_thin_rail(body: StaticBody3D, a: Vector3, b: Vector3, inward: Vector2, theme: HoleTheme) -> void:
+		mi.set_meta("piece", "RailBlock")
 	var t := Sculpt.RAIL_THICKNESS
 	var inn := Vector3(inward.x, 0, inward.y) * t
 	var sink := 0.03
@@ -1897,18 +1902,24 @@ static func _add_thin_rail(body: StaticBody3D, a: Vector3, b: Vector3, inward: V
 	body.add_child(mi)
 
 
-## Square stone post where rails end or meet. Visual only: the rails carry the collision.
-static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleTheme) -> void:
+## Square stone post where rails end or meet, turned `along` its rail. Visual
+## only: the rails carry the collision, so it is as wide as the rail (a hair
+## more, to cover its stones) and only stands a little higher (Casey,
+## 2026-12-24: a wider one hid where the ball hits).
+const POST_PROUD := 0.003
+
+static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleTheme, along := Vector2.RIGHT) -> void:
+	var turn := Basis(Vector3.UP, -along.angle())
 	if theme.tile_kit:
-		parent.add_child(TileKit.post(Vector3(p.x, floor_y, p.y)))
-		parent.add_child(TileKit.shadow_box(Vector3(0.23, 0.24, 0.23), Transform3D(Basis.IDENTITY, Vector3(p.x, floor_y + 0.09, p.y))))
+		parent.add_child(TileKit.post(Vector3(p.x, floor_y, p.y), turn))
+		parent.add_child(TileKit.shadow_box(Vector3(WALL_THICKNESS, 0.23, WALL_THICKNESS), Transform3D(turn, Vector3(p.x, floor_y + 0.075, p.y))))
 		return
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	var s := WALL_THICKNESS + 0.03
-	bm.size = Vector3(s, WALL_HEIGHT + 0.09, s)
+	var s := WALL_THICKNESS + POST_PROUD
+	bm.size = Vector3(s, WALL_HEIGHT + 0.07, s)
 	mi.mesh = bm
-	mi.position = Vector3(p.x, floor_y + (WALL_HEIGHT + 0.09) / 2 - 0.03, p.y)
+	mi.transform = Transform3D(turn, Vector3(p.x, floor_y + (WALL_HEIGHT + 0.07) / 2 - 0.03, p.y))
 	mi.material_override = theme.post_material()
 	parent.add_child(mi)
 
@@ -1916,6 +1927,7 @@ static func _add_post(parent: Node3D, p: Vector2, floor_y: float, theme: HoleThe
 static func _build_cup(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys: PhysicsMaterial, tee := Vector3.INF) -> Area3D:
 	# Cup bottom.
 	var cup_body := StaticBody3D.new()
+	mi.set_meta("piece", "Post")
 	cup_body.name = "Cup"
 	cup_body.physics_material_override = floor_phys
 	cup_body.position = cup + Vector3(0, -CUP_DEPTH, 0)
@@ -2309,6 +2321,7 @@ static func _add_curved_rail(body: StaticBody3D, tile: Dictionary, corner: Strin
 
 ## Wedge jump ramp. `pos` is the middle of its footprint on the floor; it
 ## climbs `height` over `run` towards local -Z, `width` across.
+	mi.set_meta("piece", "RailBlock")
 static func _add_kicker(body: StaticBody3D, pos: Vector3, r: int, width: float, height: float, run: float, theme: HoleTheme) -> void:
 	var w := width / 2
 	var l := run / 2

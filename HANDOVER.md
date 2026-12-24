@@ -119,7 +119,7 @@ Each section says where the code lives and what you need to know before changing
 ### Tile kit and hole files (`scripts/hole_data.gd`, `scripts/tiles/*`, `scripts/hole_builder.gd`)
 - Format `golfdungeon.hole` v7: tiles, objects, `rails`, `open_edges`, `sculpt`, `sculpt_rails`, `clear` (hole_out, either, sealed, boss), `scenery`, `snow`. Grid: 2 m cells, 0.5 m height steps, n = -Z, `r` = degrees around +Y.
 - `HoleBuilder.build(data, parent, theme, opts)` builds everything and returns a dict (enemies, cups, cup_sensors, flags, seals, snow, wind, boss/eagle boards, prank, held_gates, beacons); finishes with `merge_static` (moving, transparent or `no_merge` stays separate). `opts.preview` is the workshop model. `bake_floor` / `release_bake` for threads.
-- Tile meshes: `HoleTheme.tile_kit` lays Blender stonework (`TileKit`, `assets/blender/tile_*.glb`, `tools/blender/tile_kit.py`) in dungeon, deep and reef themes; looks only (`test_tile_kit` compares collision). New piece: add at the END of `MAKE`. `HoleTheme.grey_box` turns it off.
+- Tile meshes: `HoleTheme.tile_kit` lays Blender stonework (`TileKit`, `assets/blender/tile_*.glb`, `tools/blender/tile_kit.py`) in dungeon, deep and reef themes; looks only (`test_tile_kit` compares collision, and that no rail or post in any theme shows past what the ball hits: posts are the rail's own width, set just inside its end, only a little higher; Casey, 2026-12-24). New piece: add at the END of `MAKE`. `HoleTheme.grey_box` turns it off.
 - One felt colour everywhere (`felt_material`, lit level; only slope stripes show a slope).
 - The flag: ash stick, crimson swallow-tailed pennant facing the tee (`build_flag`).
 - Bridges over streams: layer-1 deck plus a `bridge` decor object (Blender timber).

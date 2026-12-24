@@ -10,7 +10,8 @@ Writes into assets/blender/ (Godot coordinates, metres):
         under the felt (y -0.05) to about 0.15. Their sides are exactly at
         z = +-0.1 up to CONTACT, well above a ball's middle; only the shoulder leans in.
   tile_short_a / _b   the same for 0.25 m: arcs and short rails.
-  tile_post_a / _b    the standing stone where rails meet (0.23 square).
+  tile_post_a / _b    the standing stone where rails meet: the rail's own width (what
+                        you see is what the ball hits), a cap above it.
   tile_base_a .. _c   a foundation block 0.65 long, 0.3 high (y 0 to 0.3), its
         back at z = 0 and its face about 2 cm out (+z).
   tile_stake_a / _b   a sharpened stake for the spike pits, 0.26 m.
@@ -93,18 +94,18 @@ def post(name, cut):
     """A squat standing stone, its cap dressed to a low hip; `cut` bands it
     with one dark chiselled line."""
     p = Piece(name)
-    s = 0.115
-    c = [0.026 * rng.uniform(0.7, 1.3) for _ in range(4)]
+    s = 0.1015
+    c = [0.01 * rng.uniform(0.7, 1.3) for _ in range(4)]
 
     def ring(y, k, wob=0.0):
         return [(x * k + rng.uniform(-wob, wob), y + rng.uniform(-wob, wob), z * k + rng.uniform(-wob, wob))
                 for x, z in outline(-s, s, -s, s, c)]
-    rings = [ring(-0.03, 1.0), ring(0.145, 0.98)]
+    rings = [ring(-0.03, 1.0), ring(0.148, 1.0)]
     mats = [("stone", 1)]
     if cut:
-        rings += [ring(0.149, 0.92), ring(0.159, 0.92), ring(0.163, 0.98)]
+        rings += [ring(0.151, 0.92), ring(0.159, 0.92), ring(0.162, 1.0)]
         mats += [("dark", 1), ("dark", 1), ("dark", 1)]
-    rings += [ring(0.192, 0.97, 0.003), ring(0.225, 0.62, 0.004)]
+    rings += [ring(0.182, 0.98, 0.002), ring(0.205, 0.66, 0.003)]
     mats += [("stone", 1), ("stone", 0)]
     p.loft(rings, mats, caps=False)
     p.face(rings[-1], "stone", 0, (0, 1, 0))

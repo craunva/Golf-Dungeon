@@ -131,6 +131,7 @@ class Bag:
 		m.set_meta(HoleBuilder.ARRAYS_META, [arrays])
 		var mi := MeshInstance3D.new()
 		mi.name = name
+		mi.set_meta("piece", name)   # (Godot renames the second of a name)
 		mi.mesh = m
 		mi.material_override = TileKit.material()
 		mi.cast_shadow = shadow
@@ -243,10 +244,10 @@ static func arc_rail(centre: Vector2, radius: float, a0: float, a1: float, floor
 	return bag.node("RailStones")
 
 
-static func post(at: Vector3) -> MeshInstance3D:
+static func post(at: Vector3, along := Basis.IDENTITY) -> MeshInstance3D:
 	var bag := Bag.new()
 	var s := _seed(at)
-	var turn := Transform3D(Basis(Vector3.UP, (s % 4) * PI / 2), at)
+	var turn := Transform3D(along * Basis(Vector3.UP, (s % 4) * PI / 2), at)
 	bag.add_at(POSTS[(s / 5) % POSTS.size()], turn)
 	return bag.node("PostStone")
 

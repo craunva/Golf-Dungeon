@@ -11,7 +11,7 @@ Writes into assets/blender/ (Godot coordinates, metres):
         piece ends in the same section, so a run reads as one long timber;
         _b is worn, _c has an iron strap, _d a rope lashing.
   ship_short_a / _b   the same for 0.25 m: curves and short rails.
-  ship_post_a / _b    the bollard where rails meet (0.23 square): an iron
+  ship_post_a / _b    the bollard where rails meet, the rail's own width: an iron
         band, a turn of rope.
   ship_base_a .. _c   planking 0.65 long, 0.3 high (y 0 to 0.3) for the side
         of a raised floor, its back at z = 0, its face 2 cm out (+z).
@@ -123,28 +123,28 @@ def square(s, y, c):
 
 def post(name, rope):
     p = Piece(name)
-    s, c = 0.115, 0.024
+    s, c = 0.1012, 0.005   # (a wider chamfer shows the rail inside)
     rings = [square(s, -0.05, c), square(s, 0.11, c)]
     mats = [("wood_dark", 1)]
     if rope:
         for k in range(3):
             y = 0.112 + k * 0.020
-            rings += [square(s + 0.004, y, c), square(s + 0.004, y + 0.017, c)]
+            rings += [square(s + 0.002, y, c), square(s + 0.002, y + 0.017, c)]
             mats += [(ROPE, 3), (ROPE, 1 + k % 2)]
         rings += [square(s, 0.174, c)]
         mats += [("dark", 1)]
     else:
-        rings += [square(s + 0.004, 0.115, c), square(s + 0.004, 0.15, c), square(s, 0.153, c)]
+        rings += [square(s + 0.002, 0.115, c), square(s + 0.002, 0.15, c), square(s, 0.153, c)]
         mats += [("iron", 1), ("iron", 1), ("iron", 2)]
-    rings += [square(s, 0.196, c), square(s * 0.86, 0.222, c * 0.8)]
+    rings += [square(s, 0.186, c), square(s * 0.86, 0.206, c * 0.8)]
     mats += [("wood_dark", 1), ("wood", 1)]
     p.loft(rings, mats, caps=False)
     # The sawn end: rings of growth, a check across it.
     top = rings[-1]
     p.face(top, "wood", 0, (0, 1, 0))
-    p.face([(x * 0.62, 0.2226, z * 0.62) for x, _, z in top], "wood", 1, (0, 1, 0))
-    p.face([(x * 0.28, 0.2232, z * 0.28) for x, _, z in top], "wood", 0, (0, 1, 0))
-    p.face([(0.0, 0.2238, 0.004), (0.085, 0.2238, 0.03), (0.0, 0.2238, -0.006)], "wood_dark", 2, (0, 1, 0))
+    p.face([(x * 0.62, 0.2066, z * 0.62) for x, _, z in top], "wood", 1, (0, 1, 0))
+    p.face([(x * 0.28, 0.2072, z * 0.28) for x, _, z in top], "wood", 0, (0, 1, 0))
+    p.face([(0.0, 0.2078, 0.004), (0.075, 0.2078, 0.03), (0.0, 0.2078, -0.006)], "wood_dark", 2, (0, 1, 0))
     return p.finish()
 
 
