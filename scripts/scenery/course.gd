@@ -295,6 +295,13 @@ static func make_nodes(built: Dictionary, label_range := 60.0, collide := true) 
 	mi.mesh = PaletteMesher.make_mesh(built)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
+	if not (built.get("far", {}) as Dictionary).is_empty():
+		var far := MeshInstance3D.new()
+		far.name = "Far"
+		far.mesh = PaletteMesher.make_mesh(built.far)
+		far.material_override = FleetCourse.haze_material()
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(far)
 	var floors := StaticBody3D.new()
 	floors.name = "CourseFloor"
 	floors.collision_layer = ChapterStage.WALK_LAYER

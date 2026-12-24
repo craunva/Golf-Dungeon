@@ -183,7 +183,9 @@ def hull_mid(name, seed):
     p = Piece(name)
     # Above the deck a vertex every metre (the bulwark is pressed flat where a
     # gangplank lands); the straight planks under it in one run.
-    a = plank_tones(seed) if seed else list(PLANKS)
+    a = list(PLANKS)
+    if seed:    # one mended strake, down where the hull is in shade (two in the topsides read as painted squares)
+        a[seed] = 3 - a[seed]
     st = [[(x, y, z) for x, y in profile(HALF_BEAM, BULWARK)] for z in (-1.0, 0.0, 1.0)]
     skin(p, st, lambda i: a, only=range(ABOVE))
     skin(p, [st[0], st[2]], lambda i: a, only=range(ABOVE, ABOVE + 2 * STRAKES))

@@ -125,7 +125,7 @@ Each section says where the code lives and what you need to know before changing
 - Bridges over streams: layer-1 deck plus a `bridge` decor object (Blender timber).
 
 ### Themes (`scripts/themes/hole_theme.gd`)
-- dungeon, deep (sea), yule (night, snow, timber rails), reef (night over cloud), fleet (dawn), plus the style tests. A theme gives materials, `mood()`, `build_environment`, `enemy_looks`, `kit_material()` (recolours the palette for themes with `kit_stone`). Key lights call `HoleTheme.apply_shadow_quality`.
+- dungeon, deep (sea), yule (night, snow, timber rails), reef (night over cloud), fleet (dawn), plus the style tests. A theme gives materials, `mood()`, `build_environment`, `enemy_looks`, `kit_material()` (recolours the palette for themes with `kit_stone`), and may lay its own set of tile kit pieces (`kit_set`: the fleet's `ship_*` timber from `tools/blender/ship_kit.py`; `TileKit.piece` falls back to the stonework for a piece the set lacks). Key lights call `HoleTheme.apply_shadow_quality`.
 
 ### Combat (`scripts/combat/*`)
 - `CombatRules` (plain data, host-only changes, `to_dict`): player phase (everyone putts at once), enemy phase (marked zones fire on resting balls), new marks. Hearts 3 on Normal; lose one for resting in a zone, each fall (plus a stroke), reaching par + 3. At 0 you fall and leave a cairn; a teammate's ball in its ring revives. Clear: hole out, either, sealed (rune seal on the cup until all enemies are down), boss.
@@ -166,8 +166,8 @@ Each section says where the code lives and what you need to know before changing
 - Backdrop rooms by id (`Scenery.add`: walk collision, at most 2 lights, merged meshes): `barrow`, `crypt_hall`.
 - Barrow chain (chapter 1 and the Drowned Hall's random half, `MoundPlan`, `MoundBuilder`, `PaletteMesher`): mound of 2 / outdoor hole / mound of 2 / outdoor hole / chieftain's barrow of 3. Holes built into the floor; cups cut through any ground (`cut_quad`). Mounds build on threads; `RANK_TRI_CAP` limits each.
 - Forest (Longest Night, `ForestPlan`, `ForestBuilder`): one entry per hole on one level, ridge, pines, village houses from hole 10, the square round hole 18.
-- Wreck Reef (chapter 2, `ReefPlan`, `ReefBuilder`, `ReefFar`): a floating rock shell round each hole (no shoulder past an open edge, no collision), wrecks, far rocks in seeded squares.
-- Courses for the back nine (`Course`, `CourseShape` markers in `scenery/courses/*.tscn`): `barrow_valley` (chapter 1), `aegir_reef` (seabed), `sky_fleet` (style `fleet`: longships, pier, Eagle's Field and harbour gate, `FleetCourse`). Move markers in the editor and it rebuilds. Ground is forced under every green (`pads_from`).
+- Wreck Reef (chapter 2, `ReefPlan`, `ReefBuilder`, `ReefFar`): a floating rock shell round each hole (no shoulder past an open edge, no collision), in ledges with grass, crags, wrecks and wreckage from Blender (`tools/blender/reef_props.py`), far rocks in seeded squares. About 7,000 triangles an entry.
+- Courses for the back nine (`Course`, `CourseShape` markers in `scenery/courses/*.tscn`): `barrow_valley` (chapter 1), `aegir_reef` (seabed), `sky_fleet` (style `fleet`: longships, pier, Eagle's Field and harbour gate, `FleetCourse`; decks planked and flagged by `_lay`, stone edges by `_masonry`; far ships and Golfhalla on its floating mountain from `tools/blender/fleet_far.py`, the mountain in a mesh of its own with `haze_material`, because the dawn's fog turned it into a cream cut-out). Move markers in the editor and it rebuilds. Ground is forced under every green (`pads_from`).
 - Blender props via `tools/blender/*.py` into `assets/blender/`, read by `PaletteModels` into the palette surface (no extra draw). Every prop keeps its code-made stand-in when its glb is missing.
 - Crypt bone props (`CryptProps`): skull, bones, sleeping skeleton, wall niche.
 
@@ -179,6 +179,7 @@ Each section says where the code lives and what you need to know before changing
 - Attack warnings (2026-12-24, Casey: they "still look like a WIP"): `ZonePatch` (`scripts/combat/zone_patch.gd`, shader `attack_zone.gdshader`) draws every zone as one mesh: dark burnt ground, a worn chalk line, runes round the edge, moving arrows the way a push goes, four closing arrows (no floating "!") on one aimed at a golfer; heal, revive and gold rings are light, not burnt. `shown` draws it in and burns it away, `strike` flares it. A boss's field is trimmed in the shader (at most 16 cut-outs). Pictures: `tools/make_zone_art.gd` bakes, `tools/zone_shots.gd -- --desktop --out=<prefix> [--theme=]` shows every kind. `make_boss_test` and `make_eagle_test` rewrite their hole file: check it out again.
 - Walkways are uneven flagstones (`ChapterStage._flags`, collision unchanged). Hall: carved title board on chains, a dusk fjord shader pane in the door (`OUTSIDE`), station names are on boards (see Hub).
 - Second pass (Casey, 2026-12-24: "less AI built", "a little less perfectly geometric"): barrow props (`tools/blender/barrow_props.py`, `barrow_*`) and the big stones (`mound_stones.py`, `mound_*`: kerbs, door uprights, lintels, pillars; also `Course._stone`) are Blender models, uneven on purpose. `tools/barrow_props.gd -- --out=<png>` draws them all on one sheet.
+- Third pass, chapter 2 (2026-12-24): looks, seams and draw calls only, no change to how its holes or boss play. Before and after are compared with `qa_shots` (`--chapter=chapter_2`, with `--random=0` for holes 10-18).
 - Casey's calls: no bone piles in the barrows (skeletons lie only in the wall niches), no glowing mushrooms (plain brown), only flames glow. The "roots" barrow has warm light now, not green. `test_polish` checks every named prop has a model and none but candles is emissive.
 
 ### Hub mead hall (`scripts/hub/*`, `hub.tscn`, `tools/make_hub.gd`)
@@ -218,7 +219,9 @@ Each section says where the code lives and what you need to know before changing
 
 ### Performance (`tools/perf_probe.gd`, `tests/test_perf.gd`)
 - Probe (needs a window): `godot --path . -s res://tools/perf_probe.gd -- --desktop [--only=busy,moving,vr,run,coop,chapter,barrow] [--quest] [--grey-box] [--from=N]`. Compare draws, primitives, script and physics step times; GPU times on Casey's PC are noisy.
-- Budget about 100 draws. Most holes measure 60-100 on PC settings; the worst views (Longest Night village holes, the barrow chain from outside, chapter 2's hole 18) reach 120-270 draws or 200-370k primitives and have not been probed with `--quest` or on a device.
+- Budget about 100 draws. Most holes measure 60-100 on PC settings; the worst views (Longest Night village holes, the barrow chain from outside) reach 120-270 draws or 200-370k primitives and have not been probed with `--quest` or on a device. Chapter 2 on Quest settings: at most 93 draws (was 188) and 224k triangles, all 18 holes.
+- Hole parts whose material is only a dull colour share one mesh, the colour in its vertices (`HoleBuilder._plain_colour`, `plain_material`). `ChapterStage._hush_boss` hides a boss's later flags, guards and pickups until the fight starts.
+- `kept_holes_probe` takes `--random=0` (the handcrafted half) and `--list` (what is drawn in each hole's worst view).
 - Quest shadow splits: `golf/quality/shadow_splits` = 4 with `.android=2`. The open editor can drop the `[golf]` lines; `test_perf` and the export script catch it.
 
 ### Quest build (`export_presets.cfg`, `tools/export_quest.ps1`)
@@ -245,7 +248,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 ## Known issues and open questions
 
 Almost everything built since 2026-11-28 waits on Casey's playtest or a headset check; the constants marked GUESS in each script are the ones to tune from his feedback. Open items:
-- Left from the quality check: the harbour rock under chapter 2's holes 17-18 is plain grey from the side; the Longest Night's raised snow walks are plain blocks; station words overlap seen from the hall's far end; the new look hasn't been seen in a headset or on a Quest.
+- Left from the quality check: the Longest Night's raised snow walks are plain blocks; station words overlap seen from the hall's far end; the new look hasn't been seen in a headset or on a Quest.
 - Kept holes: worst views went up outdoors (chapter 1 hole 6 128k to 191k triangles on Quest settings); not measured on a Quest.
 - Exporting: `tools/export_quest.ps1` leaves out godot_ai (its autoload `_mcp_game_helper` runs in every launch), tests, tools and docs and checks the shadow override; a Steam export will need the same.
 - Quest: never probed on a Quest 2; the heavy views above are unmeasured with Quest settings. A chapter's start keeps one worker thread busy for 10-20 s making holes.
@@ -254,7 +257,7 @@ Almost everything built since 2026-11-28 waits on Casey's playtest or a headset 
 - Chapters: hearts carry straight from hole 9 into 10. A co-op guest's PC doesn't mark the chapter cleared. A ball falling off an upper hole can land on a lower one when both are built. Late join into a later chapter hole on two machines is untried.
 - Chapter 1: the boss ends at the jetty cup (Casey's question about a walk to a boat is unanswered). Hole 18's banked back corners still have floor behind them. A golfer down when the others land a hit stays down into the next phase.
 - Longest Night: everything past step 1 is first GUESSes; open rims have no marking; raised holes stand on plain snow skirts; VR swings at 12 m/s beat the Door-Slammer; the Door-Slammer's hold rule is Claude's addition (tell Casey if it changes); step 7 (polish, sound, music) not started.
-- Chapter 2: wind strengths untested by a person; the reef-to-fleet change is a cut; open rails on the decks drop the ball into the deck, not over the side; wrecks and far ships still plain; hole 15 the bot can't play; the feel pass of the Wind-Eagle in a headset is all that's left of its build.
+- Chapter 2: wind strengths untested by a person; the reef-to-fleet change is a cut; open rails on the decks drop the ball into the deck, not over the side; hole 15 the bot can't play; the feel pass of the Wind-Eagle in a headset is all that's left of its build.
 - Drowned Hall: the figurehead reads as a log; gold under the sea wash looks olive.
 - VR: hard swings over about 1.65 m/s launch the ball slower than the head (the club can visibly pass through). The VR name can't be typed in the headset.
 - Multiplayer: no Steam; online tried on one PC and PC-to-Quest; the shooter is trusted; bandwidth unmeasured.

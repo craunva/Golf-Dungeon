@@ -113,6 +113,7 @@ func _build(h: HoleData, merge: bool) -> Node3D:
 func _census(holder: Node3D) -> Dictionary:
 	var out := {"meshes": 0, "surfaces": 0, "tris": {}, "shapes": 0, "transparent_merged": 0, "box": AABB()}
 	var first := true
+	var corners := {}
 	for n in holder.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
@@ -124,15 +125,29 @@ func _census(holder: Node3D) -> Dictionary:
 			var a: Array = mi.mesh.surface_get_arrays(i)
 			var idx = a[Mesh.ARRAY_INDEX]
 			var count: int = (idx as PackedInt32Array).size() if idx != null and (idx as PackedInt32Array).size() > 0 else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
-			var key := "%s:%d" % [_mat_key(mat), mi.cast_shadow]
-			out.tris[key] = out.tris.get(key, 0) + count / 3
+			if mat == HoleBuilder.plain_material():
+				# Plain colours share one mesh, each part's colour in its corners.
+				var cols: PackedColorArray = a[Mesh.ARRAY_COLOR]
+				for k in count:
+					var ck := "plain %s:%d" % [cols[idx[k] if count != cols.size() else k].to_html(false), mi.cast_shadow]
+					corners[ck] = corners.get(ck, 0) + 1
+			else:
+				var key := "%s:%d" % ["plain " + _stored((mat as StandardMaterial3D).albedo_color) if HoleBuilder._plain_colour(mat) else _mat_key(mat), mi.cast_shadow]
+				out.tris[key] = out.tris.get(key, 0) + count / 3
 			if mi.name.begins_with("Merged") and mat is BaseMaterial3D and (mat as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 				out.transparent_merged += 1
 		var box := mi.global_transform * mi.get_aabb()
 		out.box = box if first else (out.box as AABB).merge(box)
 		first = false
+	for ck in corners:
+		out.tris[ck] = out.tris.get(ck, 0) + corners[ck] / 3
 	out.shapes = holder.find_children("*", "CollisionShape3D", true, false).size()
 	return out
+
+
+## A colour as a mesh keeps it in its corners: 8 bits, cut off, not rounded.
+func _stored(c: Color) -> String:
+	return Color8(int(c.r * 255.0), int(c.g * 255.0), int(c.b * 255.0)).to_html(false)
 
 
 ## Materials made fresh per build (a moving part's iron) differ by instance

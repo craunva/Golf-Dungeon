@@ -50,8 +50,20 @@ const MODEL_PARTS := ["fleet_hull_mid_a", "fleet_hull_mid_b", "fleet_hull_bow", 
 ## and how far past it the bulwark climbs back to its height.
 const GANGWAY := 1.35
 const GANGWAY_EASE := 0.5
-const RING_IN := [1.0, 0.9, 0.66, 0.36]
-const RING_DEEP := [0.0, 0.3, 0.66, 0.9]
+## The rock under a stone deck, in ledges from the masonry down: how far in
+## each ring is drawn and how deep it lies (as ReefBuilder's).
+const RING_IN := [0.99, 0.96, 0.84, 0.9, 0.6, 0.66, 0.36, 0.15]
+const RING_DEEP := [0.0, 0.05, 0.11, 0.32, 0.43, 0.64, 0.75, 1.0]
+## The dressed stone round a stone deck (m).
+const MASONRY := 1.4
+const HANG_PARTS := ["reef_hang_a", "reef_hang_b"]
+const FAR_PARTS := ["fleet_far_a", "fleet_far_b", "fleet_far_c"]
+const CLOUD_FOOT := Color(0.52, 0.54, 0.68)
+const CLOUD_CROWN := Color(0.86, 0.78, 0.74)
+const GOLFHALLA := "fleet_golfhalla"
+## Deck planks (wide, shortest, longest, m) and the harbour's flagstones.
+const PLANKS := [0.4, 2.4, 5.2]
+const FLAGS := [0.92, 0.7, 1.7]
 const SHIELDS := [["paint_red", "paint_cream"], ["paint_blue", "paint_cream"], ["paint_cream", "paint_red"],
 		["paint_black", "paint_cream"], ["paint_cream", "paint_blue"]]
 
@@ -63,6 +75,7 @@ var labels: Array = []
 var _pad := {}           # cell -> the lowest floor of the green on it
 var _cuts: Array = []    # cup and pipe mouths (Vector3) the deck stays open round
 var _decks: Array = []   # [{kind, s, y, outline, inner, xf, hx, half, bow, ...}] in hole order
+var _far: PaletteMesher = null   # Golfhalla and the bridge's upper half: a mesh of their own (`haze_material`)
 var _planks: Array = []  # [[from: Vector3, to: Vector3]]
 
 
@@ -77,6 +90,9 @@ static func build(p: Dictionary, o: Dictionary) -> Dictionary:
 	out.labels = b.labels
 	out.water = []
 	out.planks = b._planks
+	if b._far != null:
+		out.far = b._far.commit()
+		out.tris = int(out.tris) + int(out.far.tris)
 	# Course.ground_at's grid: a deck's height where one is, else far below.
 	var a: Rect2 = p.area
 	var nx := int(a.size.x / 2.0) + 1
@@ -98,6 +114,22 @@ static func build(p: Dictionary, o: Dictionary) -> Dictionary:
 	out.heights = heights
 	out.grid = {"x0": a.position.x, "z0": a.position.y, "nx": nx, "nz": nz}
 	return out
+
+
+static var _haze: StandardMaterial3D
+
+## Golfhalla's: the palette, washed into the dark bank of cloud it stands
+## before. (The dawn's own fog is the horizon's pale gold: at 500 m it made
+## the mountain a cream cut-out against that dark.) Main thread.
+static func haze_material() -> StandardMaterial3D:
+	if _haze == null:
+		_haze = (load(PaletteMesher.MAT_PATH) as StandardMaterial3D).duplicate()
+		_haze.disable_fog = true
+		_haze.albedo_color = Color(0.46, 0.42, 0.4)
+		_haze.emission_texture = null
+		_haze.emission = Color("#8E8088")
+		_haze.emission_energy_multiplier = 0.7
+	return _haze
 
 
 func run() -> void:
@@ -246,8 +278,8 @@ func _touch(a: Dictionary, b: Dictionary) -> bool:
 	return not Geometry2D.intersect_polygons(a.outline, b.outline).is_empty()
 
 
-## The deck's top: planks 1 m wide along the ship (flags on stone), cut to
-## the outline, left out under greens; walk floor everywhere.
+## The deck's top: walk floor everywhere (in 2 m cells, on a green its own
+## lowest floor), and what is seen (`_lay`), left open round a cup.
 func _surface(d: Dictionary, key: String) -> void:
 	var outline: PackedVector2Array = d.outline
 	if Geometry2D.is_polygon_clockwise(outline):
@@ -276,27 +308,60 @@ func _surface(d: Dictionary, key: String) -> void:
 				for i in range(1, poly.size() - 1):
 					floor_faces.append_array(PackedVector3Array([Vector3(poly[0].x, fy, poly[0].y), Vector3(poly[i + 1].x, fy, poly[i + 1].y),
 							Vector3(poly[i].x, fy, poly[i].y)]))
-			# The deck runs on under a green (only two holes of a run are built
-			# at a time: the other ships must not show holes in their decks),
-			# left open round a cup that sinks into it.
-			for k in 2:
-				var r := Rect2(x0, z0 + k, 2.0, 1.0) if along_x else Rect2(x0 + k, z0, 1.0, 2.0)
-				var strips: Array = []
-				var quad := [Vector3(r.position.x, y, r.position.y), Vector3(r.end.x, y, r.position.y), Vector3(r.end.x, y, r.end.y), Vector3(r.position.x, y, r.end.y)]
-				for q: Array in (cut_quad(quad, _cuts) if green else [quad]):
-					var strip := PackedVector2Array([Vector2(q[0].x, q[0].z), Vector2(q[3].x, q[3].z), Vector2(q[2].x, q[2].z), Vector2(q[1].x, q[1].z)])
-					if Geometry2D.is_polygon_clockwise(strip):
-						strip.reverse()
-					strips.append(strip)
-				var row := (cz * 2 + k) if along_x else (cx * 2 + k)
-				# Planks run the length of the ship, a darker one now and then; so do the
-				# harbour's flags (a checkerboard of the two tones shouted).
-				var tone: int = [1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1][posmod(row, 11)] if key == "wood" else (2 if posmod(cx * 7 + cz * 13 + k * 5, 6) == 0 else 1)
-				for strip: PackedVector2Array in strips:
-					for poly: PackedVector2Array in Geometry2D.intersect_polygons(strip, outline):
-						for i in range(1, poly.size() - 1):
-							face([Vector3(poly[0].x, y, poly[0].y), Vector3(poly[i].x, y, poly[i].y), Vector3(poly[i + 1].x, y, poly[i + 1].y)],
-									Vector3.UP, key, tone)
+	_lay([outline], y, along_x, key)
+
+
+## What is seen of a deck: planks the length of the ship (or courses of
+## flagstones), each its own length and shade, butted end to end. They run on
+## under a green (only two holes of a run are built at a time: the other
+## ships must not show holes in their decks), left open round a cup that
+## sinks into them.
+func _lay(outlines: Array, y: float, along_x: bool, key: String) -> void:
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for o: PackedVector2Array in outlines:
+		for q in o:
+			lo = lo.min(q)
+			hi = hi.max(q)
+	var cut: Array = PLANKS if key == "wood" else FLAGS
+	var wide := float(cut[0])
+	var across := Vector2(lo.y, hi.y) if along_x else Vector2(lo.x, hi.x)
+	var along := Vector2(lo.x, hi.x) if along_x else Vector2(lo.y, hi.y)
+	var dice := RandomNumberGenerator.new()
+	var last := -1
+	for row in range(floori(across.x / wide), ceili(across.y / wide)):
+		dice.seed = hash(Vector3i(row, roundi(lo.x * 4.0), roundi(lo.y * 4.0)))
+		var at := along.x - dice.randf_range(0.0, float(cut[1]))
+		while at < along.y:
+			var to := at + dice.randf_range(float(cut[1]), float(cut[2]))
+			var r := Rect2(at, row * wide, to - at, wide) if along_x else Rect2(row * wide, at, wide, to - at)
+			at = to
+			var tone := 1 if dice.randf() < (0.35 if key == "wood" else 0.66) else 2
+			dim = dice.randf_range(0.86, 1.0) if tone != last else dice.randf_range(0.8, 0.9)
+			last = tone
+			for o: PackedVector2Array in outlines:
+				for poly: PackedVector2Array in Geometry2D.intersect_polygons(_rect_points(r), o):
+					var box_ := Rect2(poly[0], Vector2.ZERO)
+					for q in poly:
+						box_ = box_.expand(q)
+					if poly.size() == 4 and is_equal_approx(box_.get_area(), r.get_area()):
+						var quad := [Vector3(r.position.x, y, r.position.y), Vector3(r.end.x, y, r.position.y), Vector3(r.end.x, y, r.end.y), Vector3(r.position.x, y, r.end.y)]
+						for q: Array in cut_quad(quad, _cuts):
+							face(q, Vector3.UP, key, tone)
+						continue
+					var idx := Geometry2D.triangulate_polygon(poly)
+					for i in range(0, idx.size(), 3):
+						face([Vector3(poly[idx[i]].x, y, poly[idx[i]].y), Vector3(poly[idx[i + 1]].x, y, poly[idx[i + 1]].y), Vector3(poly[idx[i + 2]].x, y, poly[idx[i + 2]].y)],
+								Vector3.UP, key, tone)
+	dim = 1.0
+
+
+## A rectangle's corners, turned the way Geometry2D takes for an outline.
+static func _rect_points(r: Rect2) -> PackedVector2Array:
+	var out := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+	if Geometry2D.is_polygon_clockwise(out):
+		out.reverse()
+	return out
 
 
 # ------------------------------------------------------------------ ships
@@ -511,7 +576,7 @@ func _mast(d: Dictionary, number: int, modelled := false) -> void:
 				if g.distance_to(Vector2(sx * beam, at + dz)) < GANGWAY + GANGWAY_EASE:
 					clear = false
 			if clear:
-				_timber(hx, foot + Vector3(0, tall - 0.6, 0), Vector3(sx * (beam - 0.06), BULWARK, at + dz), 0.06, "wood_dark", 3)
+				_timber(hx, foot + Vector3(0, tall - 0.6, 0), Vector3(sx * (beam - 0.06), BULWARK, at + dz), 0.035, "sack", 3)
 	# A pennant at the masthead, streaming aft.
 	var top := foot + Vector3(0, tall - 0.2, 0)
 	var flag := [hx * top, hx * (top + Vector3(0, -0.9, 0)), hx * (top + Vector3(0.3, -0.45, -3.2))]
@@ -599,41 +664,104 @@ func _gangplank(a: Vector3, b: Vector3) -> void:
 
 # ----------------------------------------------------------------- harbour
 
-## Rock hanging under a stone deck: a short wall, then flanks drawing in to
-## points far below.
+## Under a stone deck: courses of dressed stone round its edge, then rock in
+## ledges, drawing in to points far below.
 func _rock_under(d: Dictionary, depth: float) -> void:
-	var outline: PackedVector2Array = d.outline
 	var y := float(d.y)
+	var others: Array = []
+	for o in _decks:
+		if o != d and absf(float(o.y) - y) < 0.1:
+			others.append(o.outline)
+	_masonry(d.outline, y, others)
+	# The outline again in even steps, so the rock is not cut in slabs.
+	var outline: PackedVector2Array = d.outline
+	var pts := PackedVector2Array()
+	var mid := Vector2.ZERO
+	for i in outline.size():
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		var parts := maxi(1, roundi(a.distance_to(b) / 1.7))
+		for k in parts:
+			pts.append(a.lerp(b, float(k) / parts))
+			mid += pts[-1]
+	mid /= pts.size()
+	var n := pts.size()
+	var top := y - MASONRY
+	var ring := func(i: int, j: int) -> Vector3:
+		var q: Vector2 = pts[i % n]
+		if j == 0:
+			var e := mid + (q - mid) * float(RING_IN[0])
+			return Vector3(e.x, top + 0.02, e.y)
+		var wob := noise.get_noise_3d(q.x * 1.6, j * 4.0, q.y * 1.6)
+		var r := mid + (q - mid) * minf(0.97, float(RING_IN[j]) * (1.0 + wob * 0.3))
+		return Vector3(r.x, top - depth * float(RING_DEEP[j]) * (1.0 + noise.get_noise_3d(q.x * 1.3 + 30.0, j * 4.0, q.y * 1.3) * 0.3), r.y)
+	var tip := Vector3(mid.x, top - depth * 1.15, mid.y)
+	var turn := 1.0 if Geometry2D.is_polygon_clockwise(outline) else -1.0
+	var rings := RING_IN.size()
+	for i in n:
+		for j in rings:
+			var quad: Array = [ring.call(i, j), ring.call(i + 1, j), tip] if j == rings - 1 else \
+					[ring.call(i, j), ring.call(i + 1, j), ring.call(i + 1, j + 1), ring.call(i, j + 1)]
+			for t: Array in ([[0, 1, 2]] if quad.size() == 3 else [[0, 1, 2], [0, 2, 3]] if (i + j) % 2 else [[0, 1, 3], [1, 2, 3]]):
+				var a: Vector3 = quad[t[0]]
+				var b: Vector3 = quad[t[1]]
+				var c: Vector3 = quad[t[2]]
+				var nn := (c - a).cross(b - a)
+				if nn.length_squared() < 1e-8:
+					continue
+				var m := (a + b + c) / 3.0
+				face([a, b, c], nn.normalized() * turn, "stone", clampi(1 + j / 3 + (1 if noise.get_noise_3d(m.x, m.y, m.z) > 0.12 else 0), 1, 3), 0.12)
+		if i % 6 == 3 and _have(HANG_PARTS):
+			var at: Vector3 = ring.call(i, 4)
+			at = at.lerp(Vector3(mid.x, at.y, mid.y), 0.08)
+			model(Transform3D(Basis(Vector3.UP, i * 1.7).scaled(Vector3.ONE * (0.8 + 0.5 * absf(noise.get_noise_2d(i * 9.0, 4.0)) + depth * 0.03)), at), HANG_PARTS[(i / 6) % 2])
+
+
+## Three courses of dressed stone down from a deck's edge, the top one a
+## coping that stands out a little; none where another deck joins on.
+func _masonry(outline: PackedVector2Array, y: float, others: Array) -> void:
 	var mid := Vector2.ZERO
 	for q in outline:
 		mid += q
 	mid /= outline.size()
-	var n := outline.size()
-	var ring := func(i: int, j: int) -> Vector3:
-		var q: Vector2 = outline[i % n]
-		if j == 0:
-			return Vector3(q.x, y, q.y)
-		if j == 1:
-			return Vector3(q.x, y - 1.4, q.y)
-		var k := j - 1
-		var wob := noise.get_noise_3d(q.x * 0.6, k * 4.0, q.y * 0.6)
-		var r := mid + (q - mid) * float(RING_IN[k]) * (1.0 + wob * 0.16)
-		return Vector3(r.x, y - 1.4 - depth * float(RING_DEEP[k]) * (1.0 + noise.get_noise_3d(q.x * 0.6 + 30.0, k * 4.0, q.y * 0.6) * 0.3), r.y)
-	var tip := Vector3(mid.x, y - 1.4 - depth * 1.15, mid.y)
-	for i in n:
-		for j in RING_IN.size():
-			var quad := [ring.call(i, j), ring.call(i + 1, j), ring.call(i + 1, j + 1), ring.call(i, j + 1)]
-			var nn := ((quad[2] as Vector3) - (quad[0] as Vector3)).cross((quad[1] as Vector3) - (quad[0] as Vector3)).normalized()
-			var out := Vector3(quad[0].x - mid.x, -1.0 - j, quad[0].z - mid.y)
-			if nn.dot(out) < 0.0:
-				nn = -nn
-			face(quad, nn, "flag" if j == 0 else "stone", 2 if j == 0 else 1 + (i + j) % 3, 0.12)
-		var last := RING_IN.size()
-		var tri := [ring.call(i, last), ring.call(i + 1, last), tip]
-		var tn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
-		if tn.dot(Vector3(tri[0].x - mid.x, -3.0, tri[0].z - mid.y)) < 0.0:
-			tn = -tn
-		face(tri, tn, "stone", 3, 0.12)
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(Vector2i((mid * 4.0).round()))
+	var down := [0.0, 0.3, 0.86, MASONRY]
+	var corner := tan(PI / outline.size())
+	for i in outline.size():
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		var long := a.distance_to(b)
+		if long < 0.05:
+			continue
+		var out := Vector2(b.y - a.y, a.x - b.x) / long
+		if out.dot((a + b) / 2.0 - mid) < 0.0:
+			out = -out
+		var on := Vector3(out.x, 0, out.y)
+		for k in 3:
+			var stones := maxi(1, roundi(long / (1.3 if k == 0 else 1.0)))
+			var from := 0.0
+			for m in stones:
+				var to := 1.0 if m == stones - 1 else (m + 1.0 + dice.randf_range(-0.22, 0.22) + (0.3 if k == 1 else 0.0)) / (stones + (0.3 if k == 1 else 0.0))
+				var p := a.lerp(b, from)
+				var q := a.lerp(b, to)
+				from = to
+				if others.any(func(o): return Geometry2D.is_point_in_polygon((p + q) / 2.0, o)):
+					continue
+				var jut: float = [0.07, 0.0, 0.035][k]
+				# (The end stones reach round the corner, to meet the next side's.)
+				var past := (b - a) / long * jut * corner
+				var p3 := Vector3(p.x, y, p.y) - (Vector3(past.x, 0, past.y) if m == 0 else Vector3.ZERO)
+				var q3 := Vector3(q.x, y, q.y) + (Vector3(past.x, 0, past.y) if m == stones - 1 else Vector3.ZERO)
+				var hi := Vector3.DOWN * float(down[k])
+				var lo := Vector3.DOWN * float(down[k + 1])
+				dim = dice.randf_range(0.82, 1.0)
+				var tone := 1 if k == 0 else dice.randi_range(1, 2)
+				face([p3 + hi + on * jut, q3 + hi + on * jut, q3 + lo + on * jut, p3 + lo + on * jut], on, "flag" if k == 0 else "stone", tone)
+				face([p3 + hi, q3 + hi, q3 + hi + on * jut, p3 + hi + on * jut], Vector3.UP, "flag", tone)
+				if k == 0:
+					face([p3 + lo, q3 + lo, q3 + lo + on * jut, p3 + lo + on * jut], Vector3.DOWN, "stone", 3)
+	dim = 1.0
 
 
 ## The Eagle's Field is this much smaller in radius than half its terrace,
@@ -697,10 +825,24 @@ func _harbour(d: Dictionary) -> void:
 	_slab(xf, Vector3(0, -0.6, gz - 3.9), Vector3(19.0, 1.2, 10.2), not modelled)
 	if modelled:
 		model(xf * Transform3D(Basis.IDENTITY, Vector3(0, 0, gz - 3.9)), "harbour_apron")
-	_slab(xf, Vector3(0, -0.6, r - 0.8 + LANDING.y / 2.0), Vector3(LANDING.x, 1.2, LANDING.y))
+	_slab(xf, Vector3(0, -0.6, r - 0.8 + LANDING.y / 2.0), Vector3(LANDING.x, 1.2, LANDING.y), not modelled)
+	if modelled:   # flagged like the decks it lies between
+		var bare: Array = [d.landing]
+		var joins: Array = []
+		for o in _decks:
+			if absf(float(o.y) - float(d.y)) < 0.1:
+				joins.append(o.outline)
+				var left: Array = []
+				for q: PackedVector2Array in bare:
+					left.append_array(Geometry2D.clip_polygons(q, o.outline))
+				bare = left
+		_lay(bare, float(d.y), false, "flag")
+		_masonry(d.landing, float(d.y), joins)
 	var from := Vector3(0, 0, gz - 8.0)
 	var spans := 9
 	var last := from
+	if _have([GOLFHALLA]):
+		_far = PaletteMesher.new(1)
 	for i in range(1, spans + 1):
 		var t := float(i) / spans
 		var q := from + Vector3(sin(t * 1.3) * 60.0, 80.0 * t + sin(t * PI) * 10.0, -300.0 * t)
@@ -713,7 +855,9 @@ func _harbour(d: Dictionary) -> void:
 			# 6 m sections near the foot, stretched to 12 m further up (far off).
 			var n := maxi(1, roundi(long / (6.0 if i <= 3 else 12.0)))
 			for m in n:
-				model(xf * Transform3D(Basis(bx, by, dir * (long / n / 6.0)), last + dir * (long * (m + 0.5) / n) + by * 0.45), "harbour_span")
+				# (Its upper half stands in the same haze as the mountain.)
+				var into: PaletteMesher = _far if _far != null and i > 4 else self
+				into.model(xf * Transform3D(Basis(bx, by, dir * (long / n / 6.0)), last + dir * (long * (m + 0.5) / n) + by * 0.45), "harbour_span")
 		else:
 			box(xf * Transform3D(Basis(bx, by, dir), mid), Vector3(7.0, 0.9, long + 0.3), "flag", 0)
 		if i % 2 == 0 and i < spans:
@@ -722,7 +866,11 @@ func _harbour(d: Dictionary) -> void:
 			else:
 				box(xf * Transform3D(Basis.IDENTITY, q + Vector3(0, -14.0, 0)), Vector3(3.4, 28.0, 3.4), "stone", 2)
 		last = q
-	# Golfhalla: the wall, its gate and towers, the hall's long roof of shields.
+	# Golfhalla on its floating mountain (tools/blender/fleet_far.py), else
+	# the wall, its gate and towers, the hall's long roof of shields in boxes.
+	if _have([GOLFHALLA]):
+		_far.model(xf * Transform3D(Basis.IDENTITY, last), GOLFHALLA)
+		return
 	var g := last + Vector3(0, 0, -30.0)
 	box(xf * Transform3D(Basis.IDENTITY, g + Vector3(0, 2.0, 0)), Vector3(300.0, 56.0, 14.0), "stone", 3)
 	box(xf * Transform3D(Basis.IDENTITY, g + Vector3(0, -8.0, 7.5)), Vector3(16.0, 30.0, 2.0), "dark", 2)
@@ -777,9 +925,12 @@ func _far_fleet() -> void:
 		made += 1
 
 
-## A longship of a few boxes, its sail set (nobody stands on these). Bow to -Z.
+## A longship far off (tools/blender/fleet_far.py), or a few boxes, its sail set (nobody stands on these). Bow to -Z.
 func _far_ship(xf: Transform3D, s: float, number: int) -> void:
 	var k := xf * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3.ZERO)
+	if _have(FAR_PARTS):
+		model(k, FAR_PARTS[number % FAR_PARTS.size()])
+		return
 	box(k * Transform3D(Basis.IDENTITY, Vector3(0, 0.0, 0)), Vector3(2.6, 1.1, 9.0), "wood_dark", 1)
 	box(k * Transform3D(Basis.IDENTITY, Vector3(0, -0.5, 0)), Vector3(1.5, 0.7, 11.0), "wood_dark", 2)
 	box(k * Transform3D(Basis.IDENTITY, Vector3(0, 0.1, -5.4)), Vector3(1.5, 0.9, 2.2), "wood_dark", 1)
@@ -801,11 +952,38 @@ func _cloud_tops() -> void:
 	var lo := INF
 	for d in _decks:
 		lo = minf(lo, float(d.y))
-	for i in 26:
-		var r := rng.randf_range(10.0, 22.0)
-		var x := rng.randf_range(a.position.x - 120.0, a.end.x + 120.0)
-		var z := rng.randf_range(a.position.y - 60.0, a.end.y + 120.0)
-		var y := lo - rng.randf_range(12.0, 30.0) - r * 0.6
+	# Far off only: close by the sky's own sea of cloud is softer than any mesh.
+	var mid := a.get_center()
+	for i in 18:
+		var turn := TAU * (i + rng.randf_range(-0.35, 0.35)) / 18.0
+		var out := maxf(a.size.x, a.size.y) / 2.0 + rng.randf_range(120.0, 260.0)
+		var r := rng.randf_range(16.0, 34.0)
+		var at := Vector3(mid.x + cos(turn) * out, lo - rng.randf_range(22.0, 40.0), mid.y + sin(turn) * out)
 		for part in 5:
-			var o := Vector3(rng.randf_range(-r, r) * 0.8, rng.randf_range(0.0, 0.3) * r, rng.randf_range(-r, r) * 0.8) if part > 0 else Vector3.ZERO
-			blob(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(x, y, z) + o), r * (1.0 if part == 0 else rng.randf_range(0.45, 0.75)), "snow", 0.62, 8)
+			var o := Vector3(rng.randf_range(-r, r) * 1.4, rng.randf_range(-0.2, 0.1) * r, rng.randf_range(-r, r) * 1.4) if part > 0 else Vector3.ZERO
+			_puff(at + o, r * (1.0 if part == 0 else rng.randf_range(0.45, 0.8)))
+
+
+## The upper half of a heap of cloud: smooth, its crown in the light, fading
+## to the colour of the sea of cloud it stands in.
+func _puff(at: Vector3, r: float) -> void:
+	const SIDES := 12
+	const ROWS := 4
+	var uv := Vector2((KEYS.find("snow") + 0.5) / 32.0, 0.125)
+	var point := func(i: int, j: int) -> Array:
+		var up := PI / 2.0 * j / ROWS
+		var a := TAU * (i % SIDES) / SIDES
+		var n := Vector3(cos(a) * cos(up), sin(up), sin(a) * cos(up))
+		var lump := 1.0 + 0.5 * noise.get_noise_3d(n.x * 3.0 + at.x, n.y * 3.0, n.z * 3.0 + at.z)
+		return [at + Vector3(n.x, n.y * 0.55, n.z) * r * lump, Vector3(n.x * 0.6, n.y + 0.45, n.z * 0.6).normalized(),
+				CLOUD_FOOT.lerp(CLOUD_CROWN, smoothstep(0.0, 0.9, n.y))]
+	for i in SIDES:
+		for j in ROWS:
+			var q := [point.call(i, j), point.call(i + 1, j), point.call(i + 1, j + 1), point.call(i, j + 1)]
+			for k: int in ([0, 1, 2] if j == ROWS - 1 else [0, 1, 2, 0, 2, 3]):
+				main_st.set_color(q[k][2])
+				main_st.set_normal(q[k][1])
+				main_st.set_uv(uv)
+				main_st.set_uv2(Vector2.ZERO)
+				main_st.add_vertex(q[k][0])
+			tris += 1 if j == ROWS - 1 else 2

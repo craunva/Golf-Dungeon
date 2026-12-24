@@ -829,20 +829,47 @@ static func _collect_static(n: Node, xf: Transform3D, groups: Dictionary, taken:
 			var mi := c as MeshInstance3D
 			for i in mi.mesh.get_surface_count():
 				var mat := mi.get_active_material(i)
-				var key := "%d:%d" % [mat.get_instance_id() if mat else 0, mi.cast_shadow]
+				var plain := _plain_colour(mat)
+				var key := "plain:%d" % mi.cast_shadow if plain else "%d:%d" % [mat.get_instance_id() if mat else 0, mi.cast_shadow]
 				if not groups.has(key):
-					groups[key] = {"mat": mat, "shadow": mi.cast_shadow, "parts": []}
-				(groups[key].parts as Array).append([mi.mesh, i, cxf, flag_part])
+					groups[key] = {"mat": plain_material() if plain else mat, "shadow": mi.cast_shadow, "parts": []}
+				(groups[key].parts as Array).append([mi.mesh, i, cxf, flag_part, (mat as BaseMaterial3D).albedo_color if plain else null])
 			taken.append(mi)
 		_collect_static(c, cxf, groups, taken, flag_part)
 
 
-## Rotation and translation only (normals are moved by the plain basis,
-## which is only right without scaling or mirroring). The cup rim is
-## squashed, so it stays its own node.
+## A material that is nothing but a dull colour: every such part of a hole
+## goes into one mesh, its colour in the vertices (2026-12-24; the timber
+## holes of chapter 2 had ten of them, so ten draws, and ten more in every
+## shadow pass). Their roughness is 0.7 to 1, which nobody can tell apart.
+static func _plain_colour(mat: Material) -> bool:
+	var m := mat as StandardMaterial3D
+	return m != null and m.albedo_texture == null and not m.vertex_color_use_as_albedo and not m.emission_enabled \
+			and m.metallic == 0.0 and m.roughness >= 0.7 and m.cull_mode == BaseMaterial3D.CULL_BACK \
+			and m.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED \
+			and not m.normal_enabled and not m.rim_enabled and not m.clearcoat_enabled and m.next_pass == null and not m.no_depth_test
+
+
+static var _plain_mat: StandardMaterial3D
+
+
+static func plain_material() -> StandardMaterial3D:
+	if _plain_mat == null:
+		_plain_mat = StandardMaterial3D.new()
+		_plain_mat.vertex_color_use_as_albedo = true
+		_plain_mat.vertex_color_is_srgb = true
+		_plain_mat.roughness = 0.8
+	return _plain_mat
+
+
+## No mirroring (it would turn the faces inside out). Squashed parts, like
+## the cup's rim, are fine: `_merge_parts` leans their normals to match.
 static func _rigid(xf: Transform3D) -> bool:
-	var b := xf.basis
-	return absf(b.x.length() - 1.0) < 1e-4 and absf(b.y.length() - 1.0) < 1e-4 and absf(b.z.length() - 1.0) < 1e-4 and b.determinant() > 0.0
+	return xf.basis.determinant() > 1e-6
+
+
+static func _unscaled(b: Basis) -> bool:
+	return absf(b.x.length() - 1.0) < 1e-4 and absf(b.y.length() - 1.0) < 1e-4 and absf(b.z.length() - 1.0) < 1e-4
 
 
 static func _mergeable(mi: MeshInstance3D) -> bool:
@@ -945,6 +972,11 @@ static func _primitive_key(m: PrimitiveMesh) -> String:
 	return "|".join(parts)
 
 
+## The colour a part's vertices get (a plain-coloured part), or null.
+static func _part_colour(p: Array) -> Variant:
+	return p[4] if p.size() > 4 else null
+
+
 ## One surface from many (mesh, surface, transform) parts: positions and
 ## normals moved by each (rigid) transform with packed-array maths, UVs and
 ## colours kept, indices offset.
@@ -961,7 +993,7 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 	for p in parts:
 		var a := _surface_arrays(p[0], p[1])
 		all_arrays.append(a)
-		any_color = any_color or (a[Mesh.ARRAY_COLOR] != null and (a[Mesh.ARRAY_COLOR] as PackedColorArray).size() > 0)
+		any_color = any_color or _part_colour(p) != null or (a[Mesh.ARRAY_COLOR] != null and (a[Mesh.ARRAY_COLOR] as PackedColorArray).size() > 0)
 		any_uv2 = any_uv2 or (a[Mesh.ARRAY_TEX_UV2] != null and (a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array).size() > 0)
 	for i in parts.size():
 		var a: Array = all_arrays[i]
@@ -972,7 +1004,12 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 		verts.append_array(xf * v)
 		var nr = a[Mesh.ARRAY_NORMAL]
 		if nr != null and (nr as PackedVector3Array).size() == n:
-			normals.append_array(Transform3D(xf.basis, Vector3.ZERO) * (nr as PackedVector3Array))
+			if _unscaled(xf.basis):
+				normals.append_array(Transform3D(xf.basis, Vector3.ZERO) * (nr as PackedVector3Array))
+			else:
+				var lean := xf.basis.inverse().transposed()
+				for q in (nr as PackedVector3Array):
+					normals.append((lean * q).normalized())
 		else:
 			var up := PackedVector3Array()
 			up.resize(n)
@@ -985,7 +1022,12 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 			uvs.resize(base + n)   # zeros
 		if any_color:
 			var col = a[Mesh.ARRAY_COLOR]
-			if col != null and (col as PackedColorArray).size() == n:
+			if _part_colour(parts[i]) != null:
+				var flat := PackedColorArray()
+				flat.resize(n)
+				flat.fill(_part_colour(parts[i]))
+				colors.append_array(flat)
+			elif col != null and (col as PackedColorArray).size() == n:
 				colors.append_array(col)
 			else:
 				var white := PackedColorArray()
@@ -2108,6 +2150,7 @@ static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys
 	lid.mesh = lm
 	lid.position = Vector3(0, 0.0005, 0)   # a hair over the felt so it never flickers
 	lid.material_override = felt_material(theme) if plain else theme.material("stone_light", 1)
+	lid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # flat on the felt
 	body.add_child(lid)
 	if plain:
 		return body
@@ -2115,7 +2158,7 @@ static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	glow.albedo_color = SEAL_COLOR
 	var ring := MeshInstance3D.new()
-	ring.name = "Rune"
+	ring.name = "Ring"
 	var tm := TorusMesh.new()
 	tm.inner_radius = SEAL_RADIUS * 0.55
 	tm.outer_radius = SEAL_RADIUS * 0.72
@@ -2125,7 +2168,8 @@ static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys
 	ring.scale = Vector3(1, 0.05, 1)
 	ring.position = Vector3(0, 0.0045, 0)
 	ring.material_override = glow
-	body.add_child(ring)
+	var rune := Node3D.new()
+	rune.add_child(ring)
 	# A cross of rune strokes inside the ring.
 	for k in 2:
 		var bar := MeshInstance3D.new()
@@ -2135,7 +2179,15 @@ static func _build_seal(root: Node3D, cup: Vector3, theme: HoleTheme, floor_phys
 		bar.position = Vector3(0, 0.0042, 0)
 		bar.rotation.y = PI / 4 + k * PI / 2
 		bar.material_override = glow
-		body.add_child(bar)
+		rune.add_child(bar)
+	# One mesh, one draw.
+	merge_static(rune)
+	var drawn := rune.get_child(0) as MeshInstance3D
+	rune.remove_child(drawn)
+	rune.free()
+	drawn.name = "Rune"
+	drawn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(drawn)
 	return body
 
 

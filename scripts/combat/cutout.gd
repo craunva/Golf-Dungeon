@@ -273,6 +273,7 @@ func _build_visual() -> void:
 	stand.name = "Stand"
 	stand.mesh = st.commit()
 	stand.material_override = _wood_material()
+	stand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # lost in the picture's own shadow
 	_tipper.add_child(stand)
 
 

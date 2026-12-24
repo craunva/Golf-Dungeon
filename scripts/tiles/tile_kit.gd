@@ -10,6 +10,8 @@ extends RefCounted
 ## a painted look later is a material swap (`material`).
 
 const RAILS := ["tile_rail_a", "tile_rail_b", "tile_rail_c", "tile_rail_d"]
+## Ship's timber: long plain beams, a strap, a lashing or a joint here and there.
+const SHIP_RAILS := ["tile_rail_a", "tile_rail_a", "tile_rail_b", "tile_rail_a", "tile_rail_c", "tile_rail_a", "tile_rail_a", "tile_rail_d", "tile_rail_a"]
 const SHORTS := ["tile_short_a", "tile_short_b"]
 const BASES := ["tile_base_a", "tile_base_b", "tile_base_c"]
 const POSTS := ["tile_post_b", "tile_post_b", "tile_post_a"]   # one in three is banded
@@ -23,12 +25,26 @@ const MORTAR_INSET := 0.015     # the dark bed seen between two stones
 
 
 static var _theme_material: Material = null
+## The theme's own set of pieces ("ship_": tools/blender/ship_kit.py), "" for the stonework.
+static var _set := ""
+static var _swaps := {}
 
 
 ## The material the next pieces are made in: the theme's (HoleBuilder.build
 ## and MovingPart.create call it first).
 static func use(theme: HoleTheme) -> void:
 	_theme_material = theme.kit_material()
+	_set = theme.kit_set
+
+
+## The piece laid for `model`: the theme's own set's when it has one.
+static func piece(model: String) -> String:
+	if _set == "" or not model.begins_with("tile_"):
+		return model
+	var key := _set + model.trim_prefix("tile_")
+	if not _swaps.has(key):
+		_swaps[key] = key if PaletteModels.has(key) else model
+	return _swaps[key]
 
 
 static func material() -> Material:
@@ -46,7 +62,7 @@ class Bag:
 	## A model with every point put through `place` (Vector3 -> Vector3), its
 	## flat normals worked out again. `turned` turns it half round first.
 	func add(model: String, place: Callable, turned := false) -> void:
-		var a := PaletteModels.arrays(model)
+		var a := PaletteModels.arrays(TileKit.piece(model))
 		if a.is_empty():
 			return
 		var flip := Vector3(-1, 1, -1) if turned else Vector3.ONE
@@ -70,7 +86,7 @@ class Bag:
 	## As `add` for a plain move, turn or stretch, in packed-array maths: a hole
 	## has a few hundred stones, and a call per point was most of the build.
 	func add_at(model: String, xf: Transform3D, turned := false) -> void:
-		var a := TileKit._unrolled(model)
+		var a := TileKit._unrolled(TileKit.piece(model))
 		if a.is_empty():
 			return
 		if turned:
@@ -166,7 +182,8 @@ static func rail(frame: Transform3D, length: float, thickness: float, lift := 0.
 	var bag := Bag.new()
 	var short := length < RAIL_LENGTH * 0.7
 	var piece := SHORT_LENGTH if short else RAIL_LENGTH
-	var names: Array = SHORTS if short else RAILS
+	var timber := _set == "ship_"
+	var names: Array = SHORTS if short else SHIP_RAILS if timber else RAILS
 	var n := maxi(1, roundi(length / piece))
 	var sx := length / n / piece
 	var sz := thickness / HoleBuilder.WALL_THICKNESS
@@ -174,7 +191,7 @@ static func rail(frame: Transform3D, length: float, thickness: float, lift := 0.
 	for i in n:
 		var s := _seed(frame.origin, i)
 		var pick := s % names.size()
-		if pick == last:
+		if pick == last and not timber:
 			pick = (pick + 1) % names.size()   # never the same stone twice running
 		last = pick
 		var cx := -length / 2 + length * (i + 0.5) / n

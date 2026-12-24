@@ -434,7 +434,7 @@ func _test_fleet() -> void:
 	var bare := Course.build(plan, {})
 	var built := Course.build(plan, {"pads": Course.pads_from([hole])})
 	var faces: PackedVector3Array = built.floor_faces
-	_check(bare.has("planks") and int(bare.tris) > 2000 and int(bare.tris) < 45000,
+	_check(bare.has("planks") and int(bare.tris) > 2000 and int(bare.tris) < 56000,
 			"a course in the fleet style is built by FleetCourse (%d triangles for two ships, a pier and the field)" % int(bare.tris))
 	var deck := 0.0 - FleetCourse.SINK
 	_check(absf(hole.tee.x) < 1.01 and absf(hole.tee.y) < 0.001 and hole.cup.z < hole.tee.z,
@@ -483,8 +483,15 @@ func _test_fleet() -> void:
 	_check(absf(float(at.call(0.0, 0.0)) - deck) < 0.01 and float(at.call(-20.0, 20.0)) < -30.0,
 			"the ground heights are a deck's where one lies and far below in the open sky")
 	var t := HoleTheme.get_theme("fleet")
-	_check(t.id == "fleet" and t.palette.has("env_dawn") and not t.tile_kit and t.enemy_looks == HoleTheme.get_theme("reef").enemy_looks,
-			"the fleet theme: dawn, plain timber rails, the reef's enemy looks")
+	_check(t.id == "fleet" and t.palette.has("env_dawn") and t.tile_kit and t.kit_set == "ship_" and t.enemy_looks == HoleTheme.get_theme("reef").enemy_looks,
+			"the fleet theme: dawn, the tile kit in ship's timber, the reef's enemy looks")
+	TileKit.use(t)
+	var timber := TileKit.piece("tile_rail_a")
+	var lacking := TileKit.piece("tile_no_such_piece")
+	TileKit.use(HoleTheme.get_theme("dungeon"))
+	_check(timber == ("ship_rail_a" if PaletteModels.has("ship_rail_a") else "tile_rail_a") and lacking == "tile_no_such_piece"
+			and TileKit.piece("tile_rail_a") == "tile_rail_a",
+			"the kit lays the theme's own set where it has the piece, the stonework's where not, and stone again in the dungeon")
 	var holder := Node3D.new()
 	root.add_child(holder)
 	t.build_environment(holder, HoleData.test_hole())
@@ -529,9 +536,15 @@ func _test_longship() -> void:
 	for i in mini((grey.walls as Array).size(), (stone.walls as Array).size()):
 		same_walls = same_walls and (grey.walls[i][0] as Vector3).is_equal_approx(stone.walls[i][0]) and (grey.walls[i][1] as Vector3).is_equal_approx(stone.walls[i][1])
 	if FleetCourse.HARBOUR_PARTS.all(func(part: String) -> bool: return ResourceLoader.exists(PaletteModels.DIR + part + ".glb")):
-		_check(int(stone.tris) > int(grey.tris) + 3000 and int(stone.tris) < int(grey.tris) + 14000 and same_walls
+		_check(int(stone.tris) > int(grey.tris) + 3000 and int(stone.tris) < int(grey.tris) + 24000 and same_walls
 				and (stone.floor_faces as PackedVector3Array) == (grey.floor_faces as PackedVector3Array),
 				"the harbour's gate, towers, apron and bridge are the Blender models (%d triangles against %d), with the grey-box's walls and floors" % [int(stone.tris), int(grey.tris)])
+		if PaletteModels.has(FleetCourse.GOLFHALLA):
+			var nodes := Course.make_nodes(stone)
+			var far := nodes.get_node_or_null("Far") as MeshInstance3D
+			_check(far != null and far.material_override == FleetCourse.haze_material() and not grey.has("far"),
+					"Golfhalla is one far mesh of its own, washed in haze; the grey-box draws it in the course's mesh")
+			nodes.free()
 	else:
 		print("  (the harbour's models are not exported here: the modelled harbour is not checked)")
 	# The bulwark is pressed flat where the gangplank comes aboard, and

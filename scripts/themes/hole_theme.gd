@@ -15,6 +15,9 @@ var texture_scale := 0.6
 ## Rails, posts, floor edges, pits and tee in Blender stonework (TileKit)
 ## instead of grey-box boxes. Looks only. Casey approved the look 2026-12-21.
 var tile_kit := false
+## Another set of the kit's pieces by its models' prefix (TileKit.piece):
+## "ship_" is ship's timber. "" = the stonework.
+var kit_set := ""
 ## Enemy kind -> the look its cutouts wear in this theme (Cutout.LOOK_BASE);
 ## kinds not listed wear their own picture.
 var enemy_looks := {}
@@ -233,18 +236,16 @@ static func _reef() -> HoleTheme:
 
 
 ## "The Fleet" (chapter 2's handcrafted half, 2026-12-21): the living fleet
-## above the cloud at dawn. Felt a fresher green in the low gold light; no
-## tile kit: rails are plain scrubbed oak beams on dark posts (stonework read
-## wrong on a deck; real ship's-timber rails wait for Blender pieces) and the
-## raised decks' sides are timber too. `env_dawn` hangs the dawn sky whatever
-## the hole's enclosure (`DAWN_SKY`: the sun low in the east over a lit sea
-## of cloud, the dark banked up in the north over Golfhalla), a warm key
-## light from the sun's side and a far haze. Enemies keep the reef's looks.
-## First pass.
+## above the cloud at dawn. Felt a fresher green in the low gold light; the
+## tile kit in ship's timber (`kit_set`): strapped and lashed rails, bollards,
+## planked sides. `env_dawn` hangs the dawn sky whatever the hole's enclosure
+## (`DAWN_SKY`: the sun low in the east over a lit sea of cloud, the dark
+## banked up in the north over Golfhalla), a warm key light from the sun's
+## side and a far haze. Enemies keep the reef's looks.
 static func _fleet() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "fleet"
-	t.tile_kit = false   # plain timber rails: a ship's deck, not stonework
+	t.kit_set = "ship_"   # rails, posts and blocks in ship's timber, not stonework
 	t.enemy_looks = {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller",
 			CombatRules.RUNE_STONE: "great_horn"}
 	t.palette.merge({
@@ -835,8 +836,12 @@ void sky() {
 		c = mix(c, aurora_low, smoothstep(0.35, 0.8, rolls) * 0.5 * up);
 		// One rift, to the north (-Z), where the dawn above leaks through.
 		vec2 r = (uv - vec2(0.35, -1.5)) * vec2(0.55, 1.0);
-		float rift = smoothstep(0.9, 0.2, length(r) + (rolls - 0.5) * 0.7);
-		c = mix(c, aurora_high, rift * 0.6 * smoothstep(0.02, 0.3, d.y));
+		// Torn: a thin, ragged glow between the rolls, dusky at its rim.
+		float rag = fbm(uv * vec2(0.9, 3.2) + vec2(1.0, 6.0));
+		float rift = smoothstep(1.0, 0.1, length(r) + (rolls - 0.5) * 0.9);
+		rift *= smoothstep(0.72, 0.28, rag);
+		vec3 leak = mix(aurora_low * 1.15, aurora_high, smoothstep(0.35, 0.95, rift));
+		c = mix(c, leak, rift * 0.42 * smoothstep(0.05, 0.4, d.y));
 	}
 	// A grain of noise: the dark gradients band in 8 bits without it.
 	c += (hash(d.xz * 937.0 + d.y * 211.0) - 0.5) * 0.005;

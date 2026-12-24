@@ -7,14 +7,15 @@ extends MoundBuilder
 ## MoundBuilder.build (kind "reef"): one palette mesh, no collision (balls
 ## and golfers never touch it), no glow.
 ##
-## Budget (Quest 2; up to three entries show at once): about 2,500
+## Budget (Quest 2; up to three entries show at once): about 7,000
 ## triangles an entry.
 
 ## The flank in rings from the top down: how far in towards the rock's axis
 ## each ring is drawn (1 = straight under the edge) and how deep it lies, as
 ## a share of the rock's depth.
-const RING_IN := [1.0, 0.97, 0.82, 0.5, 0.2]
-const RING_DEEP := [0.0, 0.1, 0.38, 0.72, 1.0]
+## Drawn in and out again, so the rock stands in ledges.
+const RING_IN := [1.0, 0.985, 0.86, 0.9, 0.62, 0.66, 0.36, 0.16]
+const RING_DEEP := [0.0, 0.06, 0.13, 0.34, 0.44, 0.66, 0.76, 1.0]
 ## The rock's depth from its size (m): at least, at most.
 const DEPTH := [7.0, 16.0]
 ## The shoulder's corners sag by up to this much (m): where only the first
@@ -26,11 +27,16 @@ const SAG_OUTER := 1.7
 const JITTER := 0.6
 const ROCK_TINT := Color(0.62, 0.66, 0.86)
 ## The Blender rocks: dressing for a hole's rock, and the far rocks by radius.
-const DRESS_PARTS := ["reef_crag_a", "reef_crag_b", "reef_hang_a", "reef_hang_b"]
+const DRESS_PARTS := ["reef_crag_a", "reef_crag_b", "reef_crag_c", "reef_hang_a", "reef_hang_b"]
+## The Blender wrecks (this long, m; `wreck` scales them) and what they left.
+const WRECK_PARTS := ["reef_wreck_a", "reef_wreck_b", "reef_wreck_far"]
+const WRECK_LONG := 15.0
+const LITTER := ["reef_planks_a", "reef_planks_b", "reef_oars", "reef_anchor", "barrow_barrel_a", "barrow_crate_a", "fleet_shield_a", "fleet_shield_c"]
+const TUFTS := ["reef_tuft_a", "reef_tuft_b"]
 const FAR_MODELS := {7.0: "reef_rock_a", 9.0: "reef_rock_b", 8.0: "reef_rock_c"}
 ## A cluster of hanging points under every this many edges of the outline.
 const HANG_EVERY := 7
-const MOSS_TINT := Color(0.74, 0.95, 0.78)
+const MOSS_TINT := Color(0.66, 0.66, 0.62)
 
 var _top := 0.0
 var _mine := {}
@@ -74,13 +80,13 @@ func _dress() -> void:
 	for c in plan.get("wreck_cells", []):
 		under[c as Vector2i] = true
 	var outer: Array = MoundPlan._sorted(_shoulder.keys()).filter(func(c: Vector2i) -> bool: return int(_shoulder[c]) == 2 and not under.has(c))
-	for i in mini(3, outer.size()):
-		var c: Vector2i = outer[rng.randi_range(0, outer.size() - 1)]
+	for i in mini(4, outer.size()):
+		var c: Vector2i = outer.pop_at(rng.randi_range(0, outer.size() - 1))
 		var y := minf(minf(_corner_y(c), _corner_y(c + Vector2i(1, 0))), minf(_corner_y(c + Vector2i(0, 1)), _corner_y(c + Vector2i(1, 1))))
 		var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.8, 1.3)), Vector3(c.x * 2.0, y, c.y * 2.0))
-		model(xf, "reef_crag_a" if rng.randf() < 0.5 else "reef_crag_b", Callable(), true)
+		model(xf, DRESS_PARTS[(i + rng.randi_range(0, 1)) % 3], Callable(), true)
 	# Under the rim: every few edges of the outline, a cluster hung from the
-	# flank's second ring.
+	# flank's second ledge.
 	var k := 0
 	for c: Vector2i in MoundPlan._sorted(_mine.keys() + _shoulder.keys()):
 		for d: Vector2i in DIRS:
@@ -91,7 +97,7 @@ func _dress() -> void:
 				continue
 			var a := c + Vector2i(maxi(d.x, 0) if d.x != 0 else 0, maxi(d.y, 0) if d.y != 0 else 0)
 			var b := a + (Vector2i(0, 1) if d.x != 0 else Vector2i(1, 0))
-			var at := (_ring(a, 2) + _ring(b, 2)) / 2.0
+			var at := (_ring(a, 4) + _ring(b, 4)) / 2.0
 			at = Vector3(lerpf(at.x, _axis.x, 0.12), at.y, lerpf(at.z, _axis.y, 0.12))
 			var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(1.0, 1.7)), at)
 			model(xf, "reef_hang_a" if rng.randf() < 0.5 else "reef_hang_b", Callable(), true)
@@ -141,6 +147,46 @@ func _corner(k: Vector2i) -> Vector3:
 	return p
 
 
+## Point q of the grid twice as fine (even q: cell corner q / 2). Between
+## corners the ground heaves a little, but not along the outline or the green,
+## where other faces meet the straight edge.
+func _half(q: Vector2i) -> Vector3:
+	var k := Vector2i(floori(q.x / 2.0), floori(q.y / 2.0))
+	var odd := q - k * 2
+	if odd == Vector2i.ZERO:
+		return _corner(k)
+	if odd == Vector2i.ONE:
+		var mid := (_corner(k) + _corner(k + Vector2i(1, 0)) + _corner(k + Vector2i(0, 1)) + _corner(k + Vector2i(1, 1))) / 4.0
+		return mid + _heave(q)
+	var p := (_corner(k) + _corner(k + odd)) / 2.0
+	# The two cells either side of this edge.
+	return p + _heave(q) if _shoulder.has(k) and _shoulder.has(k - Vector2i(odd.y, odd.x)) else p
+
+
+func _heave(q: Vector2i) -> Vector3:
+	return Vector3(noise.get_noise_2d(q.x * 7.1, q.y * 7.1 + 11.0) * 0.6, minf(noise.get_noise_2d(q.x * 6.3 + 50.0, q.y * 6.3) * 0.3 - 0.03, 0.05),
+			noise.get_noise_2d(q.x * 7.1 + 23.0, q.y * 7.1) * 0.6)
+
+
+## The ground at (u, v), 0 to 1 across shoulder cell c.
+func _lie(c: Vector2i, u: float, v: float) -> Vector3:
+	var o := Vector2i(int(u >= 0.5), int(v >= 0.5))
+	var fu := u * 2.0 - o.x
+	var fv := v * 2.0 - o.y
+	var a := _half(c * 2 + o).lerp(_half(c * 2 + o + Vector2i(1, 0)), fu)
+	return a.lerp(_half(c * 2 + o + Vector2i(0, 1)).lerp(_half(c * 2 + o + Vector2i(1, 1)), fu), fv)
+
+
+## The middle of the edge between corners a and b on flank ring j, set back
+## into the rock (`d`: the way the edge faces) by a chip of its own: never
+## out past the edge.
+func _chip(a: Vector2i, b: Vector2i, j: int, d: Vector2i) -> Vector3:
+	var m := (_ring(a, j) + _ring(b, j)) / 2.0
+	var s := a + b
+	var back := (noise.get_noise_3d(s.x * 2.9, j * 6.1, s.y * 2.9 + 17.0) * 0.5 + 0.5) * 1.1
+	return m + Vector3(-d.x * back, noise.get_noise_3d(s.x * 2.9 + 60.0, j * 6.1, s.y * 2.9) * _depth * 0.06, -d.y * back)
+
+
 ## Corner k on flank ring j: drawn in towards the rock's axis and down, with
 ## a wobble that belongs to the corner, so neighbouring pieces share it.
 func _ring(k: Vector2i, j: int) -> Vector3:
@@ -166,23 +212,28 @@ func _moss_tint(p: Vector3, _n: Vector3) -> Color:
 	return Color(MOSS_TINT.r * k, MOSS_TINT.g * k, MOSS_TINT.b * k)
 
 
+## How worn the moss is at a point: bare rock shows in broad patches.
+func _bareness(p: Vector3) -> float:
+	return noise.get_noise_2d(p.x * 0.4, p.z * 0.4 + 30.0)
+
+
 func _rock() -> void:
-	# The shoulder's top.
-	tint = _moss_tint
+	# The shoulder's top, each cell in quarters.
 	for c: Vector2i in MoundPlan._sorted(_shoulder.keys()):
-		var pts: Array = [_corner(c), _corner(c + Vector2i(1, 0)), _corner(c + Vector2i(1, 1)), _corner(c + Vector2i(0, 1))]
-		# Split along the diagonal that keeps the lower corner on its own triangle.
-		var split := [[0, 1, 2], [0, 2, 3]] if absf((pts[0] as Vector3).y - (pts[2] as Vector3).y) < absf((pts[1] as Vector3).y - (pts[3] as Vector3).y) \
-				else [[0, 1, 3], [1, 2, 3]]
-		for t: Array in split:
-			var tri: Array = [pts[t[0]], pts[t[1]], pts[t[2]]]
-			var nn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
-			if nn.y < 0.0:
-				nn = -nn
-			# Moss near the green, bare rock in patches further out and on steep faces.
-			var bare := nn.y < 0.82 or (int(_shoulder[c]) == 2 and noise.get_noise_2d(c.x * 1.7, c.y * 1.7 + 30.0) > 0.0)
-			tint = _rock_tint if bare else _moss_tint
-			face(tri, nn, "stone" if bare else "moss", 1 + (posmod(c.x * 7 + c.y * 13, 3) / 2))
+		for q in 4:
+			var o := Vector2i(q % 2, q / 2)
+			var g := [_half(c * 2 + o), _half(c * 2 + o + Vector2i(1, 0)), _half(c * 2 + o + Vector2i(1, 1)), _half(c * 2 + o + Vector2i(0, 1))]
+			for t: Array in ([[0, 1, 2], [0, 2, 3]] if (o.x + o.y) % 2 == 0 else [[0, 1, 3], [1, 2, 3]]):
+				var tri: Array = [g[t[0]], g[t[1]], g[t[2]]]
+				var nn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
+				if nn.y < 0.0:
+					nn = -nn
+				# Moss near the green, bare rock in patches further out and on steep faces.
+				var m := ((tri[0] as Vector3) + (tri[1] as Vector3) + (tri[2] as Vector3)) / 3.0
+				var worn := _bareness(m)
+				var bare := nn.y < 0.74 or worn > (0.12 if int(_shoulder[c]) == 2 else 0.3)
+				tint = _rock_tint if bare else _moss_tint
+				face(tri, nn, "stone" if bare else "moss", 2 if bare or worn < -0.15 else 1)
 	# Moss under the green's cells it only half covers (curves, cut corners).
 	tint = _moss_tint
 	for c: Vector2i in plan.get("fill", []):
@@ -198,13 +249,26 @@ func _rock() -> void:
 			# The two corners of this edge.
 			var a := c + Vector2i(maxi(d.x, 0) if d.x != 0 else 0, maxi(d.y, 0) if d.y != 0 else 0)
 			var b := a + (Vector2i(0, 1) if d.x != 0 else Vector2i(1, 0))
-			for j in rings - 1:
-				_flank([_ring(a, j), _ring(b, j), _ring(b, j + 1), _ring(a, j + 1)], j)
-			_flank([_ring(a, rings - 1), _ring(b, rings - 1), tip], rings - 1)
+			# Which way round the strip's faces run (the same all the way down).
+			var turn := signf(Vector3.DOWN.cross(_corner(b) - _corner(a)).dot(Vector3(d.x, 0, d.y)))
+			_flank([_ring(a, 0), _ring(b, 0), _chip(a, b, 1, d)], 0, turn)
+			_flank([_ring(a, 0), _chip(a, b, 1, d), _ring(a, 1)], 0, turn)
+			_flank([_ring(b, 0), _ring(b, 1), _chip(a, b, 1, d)], 0, turn)
+			for j in range(1, rings - 2):
+				var m0 := _chip(a, b, j, d)
+				var m1 := _chip(a, b, j + 1, d)
+				_flank([_ring(a, j), m0, m1, _ring(a, j + 1)], j, turn)
+				_flank([m0, _ring(b, j), _ring(b, j + 1), m1], j, turn)
+			var low := _chip(a, b, rings - 2, d)
+			_flank([_ring(a, rings - 2), low, _ring(a, rings - 1)], rings - 2, turn)
+			_flank([low, _ring(b, rings - 2), _ring(b, rings - 1)], rings - 2, turn)
+			_flank([low, _ring(b, rings - 1), _ring(a, rings - 1)], rings - 2, turn)
+			_flank([_ring(a, rings - 1), _ring(b, rings - 1), tip], rings - 1, turn)
 
 
-## One piece of flank, faceted (a quad as two triangles), facing away from the rock's axis.
-func _flank(pts: Array, j: int) -> void:
+## One piece of flank, faceted (a quad as two triangles). `turn`: which way
+## round its points run seen from outside; 0 = facing away from the rock's axis.
+func _flank(pts: Array, j: int, turn := 0.0) -> void:
 	var tris_of: Array = [[pts[0], pts[1], pts[2]]]
 	if pts.size() == 4:
 		tris_of.append([pts[0], pts[2], pts[3]])
@@ -218,10 +282,17 @@ func _flank(pts: Array, j: int) -> void:
 		nn = nn.normalized()
 		var mid := (a + b + c) / 3.0
 		var out := Vector3(mid.x - _axis.x, 0.0, mid.z - _axis.y)
-		if nn.dot(out) < 0.0 or (out.length() < 0.3 and nn.y > 0.0):
+		if turn != 0.0:
+			nn *= turn
+		elif nn.dot(out) < 0.0 or (out.length() < 0.3 and nn.y > 0.0):
 			nn = -nn
-		var tone := clampi(1 + j / 2 + (1 if noise.get_noise_3d(mid.x * 0.7, mid.y * 0.7, mid.z * 0.7) > 0.15 else 0), 0, 3)
-		face([a, b, c], nn, "stone", tone)
+		var tone := clampi(1 + j / 3 + (1 if noise.get_noise_3d(mid.x * 0.7, mid.y * 0.7, mid.z * 0.7) > 0.15 else 0), 0, 3)
+		if nn.y > 0.75:   # moss on the ledges
+			tint = _moss_tint
+			face([a, b, c], nn, "moss", 2)
+			tint = _rock_tint
+		else:
+			face([a, b, c], nn, "stone", tone)
 
 
 ## Planks, a barrel and a shield left lying on the shoulder.
@@ -229,6 +300,9 @@ func _left_behind() -> void:
 	tint = Callable()
 	var spots: Array = MoundPlan._sorted(_shoulder.keys())
 	if spots.is_empty():
+		return
+	if have_models(LITTER + TUFTS):
+		_litter(spots)
 		return
 	var want := rng.randi_range(2, 4)
 	for i in want:
@@ -251,12 +325,53 @@ func _left_behind() -> void:
 						["paint_red", "paint_blue", "paint_cream"][rng.randi_range(0, 2)], 8, ["", "wood_dark", ""])
 
 
+## The same with the Blender props, and grass on the moss.
+func _litter(spots: Array) -> void:
+	var clear := {}
+	for c in plan.get("wreck_cells", []):
+		clear[c as Vector2i] = true
+	var free := spots.filter(func(c: Vector2i) -> bool: return not clear.has(c))
+	var first := rng.randi_range(0, LITTER.size() - 1)
+	for i in mini(rng.randi_range(3, 5), free.size()):
+		var c: Vector2i = free[rng.randi_range(0, free.size() - 1)]
+		var u := rng.randf_range(0.3, 0.7)
+		var v := rng.randf_range(0.3, 0.7)
+		var p := _lie(c, u, v)
+		# Lying on the slope it is on.
+		var up := (_lie(c, u, v + 0.25) - _lie(c, u, v - 0.25)).cross(_lie(c, u + 0.25, v) - _lie(c, u - 0.25, v)).normalized()
+		var x := up.cross(Vector3.BACK).normalized()
+		var lie := Basis(x, up, x.cross(up)) * Basis(Vector3.UP, rng.randf_range(0.0, TAU))
+		var name: String = LITTER[(first + i) % LITTER.size()]
+		if name.begins_with("fleet_shield"):
+			lie = lie * Basis(Vector3.BACK, PI / 2.0 - 0.12)
+			p += up * 0.05
+		elif name.begins_with("barrow_barrel") and rng.randf() < 0.6:
+			lie = lie * Basis(Vector3.BACK, PI / 2.0)
+			p += up * 0.24
+		model(Transform3D(lie, p - up * 0.03), name)
+	tint = _moss_tint
+	for c: Vector2i in spots:
+		for i in rng.randi_range(0, 3 if int(_shoulder[c]) == 1 else 1):
+			var u := rng.randf_range(0.08, 0.92)
+			var v := rng.randf_range(0.08, 0.92)
+			var p := _lie(c, u, v)
+			if _bareness(p) > 0.1:
+				continue   # bare rock
+			model(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)).scaled(Vector3.ONE * rng.randf_range(0.7, 1.3)), p),
+					TUFTS[int(rng.randf() < 0.6)], Callable(), true)
+	tint = Callable()
+
+
 ## A wrecked longship: the keel line along local x, the gunwale amidships at
 ## y = 0, the beam along z. Strakes are missing in patches and most of the
 ## stern half is down to its ribs; a broken mast leans with a rag of sail.
 ## `far` (ReefFar's rocks): planking, stem, mast and sail only.
+## The Blender wrecks when they are there, else the plain hull below.
 func wreck(xf: Transform3D, length: float, far := false) -> void:
 	tint = Callable()
+	if have_models(WRECK_PARTS):
+		model(xf.scaled_local(Vector3.ONE * length / WRECK_LONG), WRECK_PARTS[2 if far else rng.randi_range(0, 1)])
+		return
 	var n := 12
 	var beam := length * ReefPlan.BEAM
 	var rings: Array = []

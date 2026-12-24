@@ -532,6 +532,23 @@ func _build_hole(k: int) -> void:
 	add_child(holder)
 	built[k] = HoleBuilder.build(layout.hole(k), holder, theme_for(k))
 	built[k]["holder"] = holder
+	_hush_boss(layout.hole(k), built[k])
+
+
+## A boss's field seen from the hole before it: only the first phase's flag
+## and guards stand there, as when the fight begins (CombatPlay._sync_boss
+## takes over from then on). The rest cost some forty draws from afar.
+func _hush_boss(h: HoleData, b: Dictionary) -> void:
+	if h.clear != "boss" or (b.boss == null and b.eagle == null):
+		return
+	for i in (b.flags as Array).size():
+		(b.flags[i] as Node3D).visible = i == 0
+	for i in b.enemies:
+		var q: Dictionary = h.objects[i].get("params", {})
+		if int(q.get("stage", 1)) > 1 or int(q.get("min_players", 1)) > 1:
+			(b.enemies[i] as Cutout).set_dormant(true)
+	for i in b.pickups:
+		(b.pickups[i] as Node3D).visible = int((h.objects[i].get("params", {}) as Dictionary).get("stage", 1)) <= 1
 
 
 func _free_hole(k: int) -> void:
