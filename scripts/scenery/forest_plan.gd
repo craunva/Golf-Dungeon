@@ -176,24 +176,9 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 					pick = c
 			if score > 0.5:
 				houses.append({"cell": pick, "turn": _turn_to(pick, cells), "kind": i})
-	# Cells of the green its floor only half covers (cut corners, curves):
-	# snow lies under those too, unless the floor dips below the ground there.
+	# Snow lies under the cells the green only half covers.
 	var ground_y := ChapterLayout.level_y(layout.forest_level) - MoundPlan.SINK
-	var lay := HoleLayout.new(h)
-	var fill: Array = []
-	for c: Vector2i in MoundPlan._sorted(cells):
-		var open := false
-		for o: Vector2 in [Vector2(-0.9, -0.9), Vector2(0.9, -0.9), Vector2(0.9, 0.9), Vector2(-0.9, 0.9)]:
-			open = open or is_nan(lay.floor_at(Vector2(c) * TileCatalog.CELL + o))
-		# A curved or diagonal tile's floor ends at its bank, which floor_at
-		# does not know (Casey, 2026-12-20: curved corners "leave a gap in the
-		# floor of the scenery").
-		var ti := lay.tile_at_point(Vector2(c) * TileCatalog.CELL)
-		if ti >= 0:
-			var def := TileCatalog.get_def(String(h.tiles[ti].t))
-			open = open or String(def.get("curve", "")) != "" or def.has("cut")
-		if open and MoundPlan.lowest_in_cell(lay, c) >= ground_y:
-			fill.append(c)
+	var fill := MoundPlan.half_covered(h, cells, ground_y)
 	return {
 		"kind": "forest", "id": "forest%d" % k, "holes": [k, k + 1] if has_next else [k], "index": k, "seed": seed_value,
 		"ground_y": ChapterLayout.level_y(layout.forest_level) - MoundPlan.SINK,

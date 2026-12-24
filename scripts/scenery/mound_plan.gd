@@ -139,6 +139,17 @@ static func plan_mound(layout: ChapterLayout, group: Array, seed_value: int, ran
 	else:
 		plan.entrance = _pick_entrance(room, first, plan.door)
 	plan.dome = _sorted(_dome_cells(layout, room, shell, plan.door, plan.entrance, extra_used).keys())
+	# Cells of other holes right beside the mound's foot (no kerb stones there).
+	var foot := {}
+	for c in room.keys() + shell.keys() + (plan.dome as Array):
+		foot[c] = true
+	var beside := {}
+	for p in layout.placements:
+		for c: Vector2i in p.cells:
+			for d: Vector2i in DIRS:
+				if foot.has(c + d) and not foot.has(c):
+					beside[c] = true
+	plan.beside = _sorted(beside.keys())
 	return plan
 
 
@@ -365,7 +376,7 @@ static func plan_surface(layout: ChapterLayout, mound: Dictionary, k: int, seed_
 	return {
 		"kind": "surface", "id": "surface%d" % k, "holes": [k], "seed": seed_value, "sea": layout.theme == "deep",
 		"ground_y": h.min_floor_y() - SINK,
-		"hole_cells": _sorted(cells), "walks": walks,
+		"hole_cells": _sorted(cells), "fill": half_covered(h, cells, h.min_floor_y() - SINK), "walks": walks,
 		"mound_cells": _sorted(mcells), "mound_id": mound.id, "next_mound": next.get("id", ""),
 		"mound_room": mroom, "mound_floor_y": mound.floor_y,
 		"door_cells": dcells,
@@ -413,6 +424,35 @@ static func lowest_in_cell(lay: HoleLayout, c: Vector2i) -> float:
 			if not is_nan(y):
 				lo = minf(lo, y)
 	return lo
+
+
+## Cells of a green its floor only half covers (cut corners, curves): the
+## ground goes on under those, unless the floor dips below `ground_y` there or
+## a cup or pipe mouth is in the cell (the ground would cap it).
+static func half_covered(h: HoleData, cells: Array, ground_y: float) -> Array:
+	var lay := HoleLayout.new(h)
+	var mouths := lay.cup_objects()
+	for p in lay.pipes():
+		mouths.append_array([p.mouth, p.exit])
+	mouths.append(h.cup)
+	var fill: Array = []
+	for c: Vector2i in _sorted(cells):
+		var open := false
+		for o: Vector2 in [Vector2(-0.9, -0.9), Vector2(0.9, -0.9), Vector2(0.9, 0.9), Vector2(-0.9, 0.9)]:
+			open = open or is_nan(lay.floor_at(Vector2(c) * TileCatalog.CELL + o))
+		# A curved or diagonal tile's floor ends at its bank, which floor_at
+		# does not know (Casey, 2026-12-20: curved corners "leave a gap in the
+		# floor of the scenery").
+		var ti := lay.tile_at_point(Vector2(c) * TileCatalog.CELL)
+		if ti >= 0:
+			var def := TileCatalog.get_def(String(h.tiles[ti].t))
+			open = open or String(def.get("curve", "")) != "" or def.has("cut")
+		if not open or lowest_in_cell(lay, c) < ground_y:
+			continue
+		if mouths.any(func(m: Vector3) -> bool: return absf(m.x - c.x * TileCatalog.CELL) < 1.2 and absf(m.z - c.y * TileCatalog.CELL) < 1.2 and m.y < ground_y + 0.3):
+			continue
+		fill.append(c)
+	return fill
 
 
 ## `cells` grown by `r` (8-way), as a set.

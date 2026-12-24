@@ -5,7 +5,7 @@
   "name": "Gates of Golfhalla",
   "author": "Claude for Casey",
   "theme": "dungeon",
-  "enclosure": "indoor",
+  "enclosure": "open_sky",
   "par": 0,
   "clear": "boss",
   "catalog_version": 1,

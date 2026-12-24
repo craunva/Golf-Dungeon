@@ -1454,6 +1454,7 @@ static func make_zone(center: Vector3, radius: float, color: Color, rune := fals
 	# Fill: a centre point, then rings out to each spoke's reach.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)   # the runes are mapped from above (_carve)
 	var grid := []
 	for i in n:
 		var col := []
@@ -1480,7 +1481,8 @@ static func make_zone(center: Vector3, radius: float, color: Color, rune := fals
 	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fm.albedo_color = Color(color, 0.15)
+	fm.albedo_color = Color(color, ZONE_FILL)
+	_carve(fm)
 	fill.material_override = fm
 	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(fill)
@@ -1556,6 +1558,7 @@ static func make_strip(a: Vector3, b: Vector3, width: float, color: Color, arrow
 		grid.append(row)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)   # the runes are mapped from above (_carve)
 	for i in segs:
 		for k in cols:
 			st.add_vertex(grid[i][k])
@@ -1567,7 +1570,7 @@ static func make_strip(a: Vector3, b: Vector3, width: float, color: Color, arrow
 	var fill := MeshInstance3D.new()
 	fill.name = "Fill"
 	fill.mesh = st.commit()
-	fill.material_override = _zone_mat(Color(color, 0.15))
+	fill.material_override = _carve(_zone_mat(Color(color, ZONE_FILL)))
 	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(fill)
 	# Rim: a 3.5 cm ribbon round the edge, plus chevrons along `arrow`.
@@ -1640,6 +1643,7 @@ static func make_area(m: Dictionary, color: Color, space: PhysicsDirectSpaceStat
 				ys[Vector2i(i, k)] = height.call(x, z)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)   # the runes are mapped from above (_carve)
 	var cells := 0
 	for i in range(-n, n + 1):
 		for k in range(-n, n + 1):
@@ -1692,7 +1696,7 @@ static func make_area(m: Dictionary, color: Color, space: PhysicsDirectSpaceStat
 	fill.name = "Fill"
 	if cells > 0:
 		fill.mesh = st.commit()
-	fill.material_override = _zone_mat(Color(color, 0.15))
+	fill.material_override = _carve(_zone_mat(Color(color, ZONE_FILL)))
 	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(fill)
 	# Rims: outlines on the floor.
@@ -1764,6 +1768,66 @@ static func _floor_wide(space: PhysicsDirectSpaceState3D, x: float, z: float, ne
 	var q := PhysicsRayQueryParameters3D.create(Vector3(x, near_y + 1.5, z), Vector3(x, near_y - 1.5, z), HoleBuilder.FLOOR_LAYER)
 	var hit := space.intersect_ray(q)
 	return NAN if hit.is_empty() else float(hit.position.y)
+
+
+## A danger zone's fill is a thin wash with rows of worn runes chalked in
+## it, not a flat sheet of colour. The runes carry the fill's full strength.
+const ZONE_FILL := 0.42
+const ZONE_WASH := 0.2      # of ZONE_FILL, between the runes
+const RUNE_TILE := 1.6       # metres one picture of 4 x 4 runes covers
+static var _rune_tex: ImageTexture
+
+
+## World-mapped, so runes run on from zone to zone and never stretch.
+static func _carve(m: StandardMaterial3D) -> StandardMaterial3D:
+	m.albedo_texture = rune_texture()
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_triplanar_sharpness = 8.0
+	m.uv1_scale = Vector3.ONE / RUNE_TILE
+	return m
+
+
+## Runes as strokes on a 4 wide, 6 tall grid.
+const RUNES := [
+	[[1, 0, 1, 6], [1, 0, 3, 2], [1, 2, 3, 4]],
+	[[1, 0, 1, 6], [1, 1, 3, 3], [3, 3, 1, 5]],
+	[[1, 0, 1, 6], [3, 0, 3, 6], [1, 2, 3, 4]],
+	[[2, 0, 2, 6], [2, 0, 0, 2], [2, 0, 4, 2]],
+	[[1, 0, 1, 6], [1, 0, 3, 1], [3, 1, 1, 3], [1, 3, 3, 6]],
+	[[0, 1, 4, 5], [4, 1, 0, 5]],
+	[[3, 0, 1, 2], [1, 2, 3, 4], [3, 4, 1, 6]],
+	[[2, 0, 2, 6], [0, 2, 2, 4], [4, 2, 2, 4]],
+]
+
+
+static func rune_texture() -> ImageTexture:
+	if _rune_tex:
+		return _rune_tex
+	const N := 256
+	const CELL := 64
+	var wear := FastNoiseLite.new()
+	wear.seed = 7
+	wear.frequency = 0.09
+	var img := Image.create(N, N, true, Image.FORMAT_RGBA8)
+	img.fill(Color(1, 1, 1, ZONE_WASH))
+	for cy in 4:
+		for cx in 4:
+			var strokes: Array = RUNES[(cx * 3 + cy * 5) % RUNES.size()]
+			for y in CELL:
+				for x in CELL:
+					var p := Vector2(x - 20, y - 14) / 6.0
+					var d := INF
+					for s: Array in strokes:
+						d = minf(d, p.distance_to(Geometry2D.get_closest_point_to_segment(p, Vector2(s[0], s[1]), Vector2(s[2], s[3]))))
+					var ink := smoothstep(0.55, 0.3, d)
+					if ink <= 0.0:
+						continue
+					ink *= smoothstep(-0.45, 0.05, wear.get_noise_2d(cx * CELL + x, cy * CELL + y))
+					img.set_pixel(cx * CELL + x, cy * CELL + y, Color(1, 1, 1, lerpf(ZONE_WASH, 1.0, ink)))
+	img.generate_mipmaps()
+	_rune_tex = ImageTexture.create_from_image(img)
+	return _rune_tex
 
 
 static func _zone_mat(c: Color) -> StandardMaterial3D:

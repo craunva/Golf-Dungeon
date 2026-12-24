@@ -101,6 +101,7 @@ static func make() -> HoleData:
 	h.par = 0
 	h.clear = "boss"
 	h.scenery = "barrow"
+	h.enclosure = "open_sky"   # the field is out of doors, under the course's dusk
 	var o := Vector2i(roundi(ORIGIN.x / TileCatalog.CELL), roundi(ORIGIN.z / TileCatalog.CELL))
 	for zn in ZONES:
 		for x in range(zn[0], zn[1] + 1):

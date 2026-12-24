@@ -68,9 +68,6 @@ const MAX_OMNI := 2
 const GLIDE_SPEED := 6.0   # desktop glide to a station (m/s, GUESS)
 ## The practice ball goes back to the tee this long after it drops.
 const GREEN_RESET_TIME := 2.0
-## The title over the hall fades as you walk off from the spawn (m).
-const TITLE_NEAR := 1.5
-const TITLE_FAR := 4.5
 
 ## What the hall looks like per restoration step: cold and moonlit when
 ## ruined, warm once the hearth burns. GUESSes, for the grey-box.
@@ -110,7 +107,7 @@ var nav: RefCounted
 var restore_level := 0
 ## The station the visitor is at, or null.
 var near: Node3D = null
-var title_label: Label3D
+var title_label: Node3D     # the carved board over the hall
 var _glide := {}
 var _walls: StaticBody3D
 var _restore_bodies: Array = []
@@ -165,6 +162,7 @@ func _ready() -> void:
 		player.walk_click_returns = false
 		player.walk_place(spawn_point, atan2(-spawn_dir.x, -spawn_dir.z), 0.0, true)
 	_build_title()
+	_build_doorway()
 	set_restore(_start_restore())
 	_refresh_hud()
 
@@ -383,12 +381,6 @@ func _process(delta: float) -> void:
 		if near:
 			near.set_active(true)
 		_refresh_hud()
-	if title_label:
-		var d := Vector2(p.x - spawn_point.x, p.z - spawn_point.z).length()
-		var a := 1.0 - smoothstep(TITLE_NEAR, TITLE_FAR, d)
-		title_label.visible = a > 0.01
-		title_label.modulate.a = a
-		title_label.outline_modulate.a = a
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		for s in stations:
@@ -406,17 +398,111 @@ func _process(delta: float) -> void:
 
 
 func _build_title() -> void:
-	title_label = Label3D.new()
+	title_label = Node3D.new()
 	title_label.name = "Title"
-	title_label.text = "GOLFHALLA"
-	title_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	title_label.font_size = 200
-	title_label.pixel_size = 0.004
-	title_label.outline_size = 36
-	title_label.modulate = Color("#E8C55A")
-	var at: Vector3 = hall.get_meta("title_at", Vector3(0, 3.6, 0.5))
+	var at: Vector3 = hall.get_meta("title_at", Vector3(0, 3.5, 1.2))
 	title_label.position = at
 	hall.add_child(title_label)
+	var pm := PaletteMesher.new(5)
+	for k in 3:
+		# Three rough planks, their ends not quite in line.
+		var w: float = [3.3, 3.42, 3.26][k]
+		pm.box(Transform3D(Basis.IDENTITY, Vector3([0.02, 0.0, -0.03][k], (k - 1) * 0.215, 0)), Vector3(w, 0.205, 0.07), "wood", [2, 1, 2][k])
+	for sx: float in [-1.35, 1.35]:
+		pm.box(Transform3D(Basis.IDENTITY, Vector3(sx, 0, 0.045)), Vector3(0.09, 0.7, 0.03), "iron", 1)
+		for k in 7:
+			var turned := Basis(Vector3.UP, PI / 2.0 * (k % 2))
+			pm.box(Transform3D(turned, Vector3(sx, 0.42 + k * 0.15, 0)), Vector3(0.07, 0.17, 0.022), "iron", 1)
+	var board := MeshInstance3D.new()
+	board.name = "Board"
+	board.mesh = PaletteMesher.make_mesh(pm.commit())
+	title_label.add_child(board)
+	var tm := TextMesh.new()
+	tm.text = "GOLFHALLA"
+	tm.font_size = 64
+	tm.pixel_size = 0.0062
+	tm.depth = 0.03
+	tm.curve_step = 2.0
+	var gilt := StandardMaterial3D.new()
+	gilt.albedo_color = Color("#D9B04A")
+	gilt.roughness = 0.6
+	# A little light of its own: the board hangs above the hearth's reach.
+	gilt.emission_enabled = true
+	gilt.emission = Color("#6B4F1C")
+	tm.material = gilt
+	var letters := MeshInstance3D.new()
+	letters.name = "Letters"
+	letters.mesh = tm
+	letters.position = Vector3(0, 0, 0.05)
+	title_label.add_child(letters)
+
+
+## What you see through the open door: dusk over the fjord. A pane just
+## inside the doorway's black back wall whose shader looks along the viewer's
+## own line of sight, so it shifts like a real view, in VR too.
+func _build_doorway() -> void:
+	var pane := MeshInstance3D.new()
+	pane.name = "Outside"
+	var q := QuadMesh.new()
+	q.size = Vector2(2.2, 2.3)
+	pane.mesh = q
+	pane.position = Vector3(0, 1.15, 8.045)   # the footing's dark backing stands at 8.06
+	pane.rotation.y = PI
+	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = OUTSIDE
+	pane.material_override = m
+	hall.add_child(pane)
+
+
+const OUTSIDE := """
+shader_type spatial;
+render_mode unshaded, fog_disabled, shadows_disabled;
+varying vec3 at;
+varying vec3 dir;
+float ridge(float a, float f, float s) {
+	float x = a * f + s;
+	float i = floor(x);
+	float t = x - i;
+	float p = fract(i * 0.61803 + s * 0.37);
+	float q = fract((i + 1.0) * 0.61803 + s * 0.37);
+	return mix(p, q, t);
+}
+void vertex() {
+	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec3 d = normalize(at - CAMERA_POSITION_WORLD);
+	float a = atan(d.x, d.z);
+	float y = d.y;
+	vec3 col = mix(vec3(0.93, 0.55, 0.36), vec3(0.60, 0.30, 0.46), smoothstep(0.0, 0.16, y));
+	col = mix(col, vec3(0.20, 0.14, 0.34), smoothstep(0.12, 0.5, y));
+	float open = smoothstep(0.02, 0.3, abs(a));
+	float far = (0.06 + 0.17 * ridge(a, 5.0, 2.0)) * (0.15 + 0.85 * open);
+	if (y < far) {
+		col = mix(vec3(0.42, 0.28, 0.42), vec3(0.34, 0.24, 0.40), clamp(y / 0.2, 0.0, 1.0));
+		if (y > 0.13 + 0.03 * ridge(a, 31.0, 5.0)) col = vec3(0.66, 0.54, 0.64);
+	}
+	float hills = (0.02 + 0.05 * ridge(a, 9.0, 7.0)) * smoothstep(0.08, 0.35, abs(a));
+	if (y < hills) col = vec3(0.17, 0.17, 0.15);
+	if (y < 0.0) {
+		// The fjord, then the grass before the door with a worn path in it.
+		float reach = CAMERA_POSITION_WORLD.y / max(-y, 0.001);
+		vec2 g = CAMERA_POSITION_WORLD.xz + d.xz * reach;
+		float shore = 26.0 + 3.0 * ridge(g.x, 0.23, 1.0);
+		if (g.y > shore) {
+			col = mix(vec3(0.17, 0.18, 0.28), vec3(0.62, 0.38, 0.36), smoothstep(-0.09, 0.0, y) * (1.0 - open * 0.7));
+		} else {
+			float cell = ridge(g.x + g.y * 0.7, 0.6, 3.0) * 0.5 + ridge(g.y - g.x * 0.4, 0.5, 9.0) * 0.5;
+			col = mix(vec3(0.10, 0.125, 0.055), vec3(0.155, 0.17, 0.075), cell);
+			float path = 0.75 + 0.35 * ridge(g.y, 0.8, 4.0);
+			if (abs(g.x) < path) col = mix(vec3(0.17, 0.125, 0.09), vec3(0.14, 0.10, 0.075), cell);
+		}
+	}
+	ALBEDO = pow(col, vec3(1.6));
+}
+"""
 
 
 # --- Desktop: glide to a station ---------------------------------------------------

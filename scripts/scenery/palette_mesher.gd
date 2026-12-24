@@ -275,7 +275,7 @@ func flame(p: Vector3, h: float, w: float, halo_size := 0.0) -> void:
 	lathe(Transform3D(b.rotated(Vector3.UP, 0.6), p + Vector3(0, h * 0.04, 0)), [Vector2(0.0, 0.0), Vector2(w * 0.3, h * 0.15),
 			Vector2(w * 0.22, h * 0.42), Vector2(0.0, h * 0.68)], "flame_core", 4, [], false)
 	if halo_size > 0.0:
-		halo(p + Vector3(0, h * 0.45, 0), halo_size, Color(1.0, 0.55, 0.2, 0.55))
+		halo(p + Vector3(0, h * 0.45, 0), halo_size, Color(1.0, 0.55, 0.2, 0.4))
 
 
 ## A ball of low-poly faces (wisps, caps, heaps).

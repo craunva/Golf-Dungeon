@@ -549,11 +549,25 @@ func _wall_piece(c: Vector2i, d: Vector2i, open_h: float, niche := false) -> voi
 		var depth := rng.randf_range(0.22, 0.3)
 		var surf := w + out * (0.1 - _lean(y) + _bump(w, y)) + Vector3(0, y, 0)
 		var b := Basis(along, -out, along.cross(-out)).rotated(-out, rng.randf_range(0, TAU))
-		rock(Transform3D(b, surf + out * (depth - 0.07)), depth, rng.randf_range(0.2, 0.32), "stone", 0.7, 0.85, 6, 1)
+		dim = 0.62   # earthy, close to the bank's own tone: pale ones looked like bits floating in front of it
+		rock(Transform3D(b, surf + out * (depth - 0.05)), depth, rng.randf_range(0.2, 0.32), "stone", 0.7, 0.85, 6, 1)
+		dim = 1.0
 	if open_h > 0.0:
 		return
-	# Dry-stone footing, faces flush with the wall line.
+	# Dry-stone footing, faces flush with the wall line, with dark earth
+	# behind its joints (the sky showed through them).
 	var basis := Basis(along, Vector3.UP, out)
+	var behind := e + out * 0.34
+	var low := Vector3(0, minf(0.0, float(fh.get(c, floor_y)) - floor_y) - 0.1, 0)
+	face([behind - along + low, behind + along + low, behind + along + Vector3(0, FOOT_H + 0.1, 0),
+			behind - along + Vector3(0, FOOT_H + 0.1, 0)], -out, "dark", 1)
+	# Over the wall's top too: the planks stop at the room's edge, the bank leans back.
+	var top_y := Vector3(0, ceil_y - floor_y + 0.06, 0)
+	face([e - out * 0.1 - along + top_y, e - out * 0.1 + along + top_y, e + out * 0.7 + along + top_y, e + out * 0.7 - along + top_y], Vector3.DOWN, "dark", 1)
+	# And earth under the lowest stones, from just inside the floor's edge.
+	var sill := low + Vector3(0, 0.09, 0)
+	var front := e - out * 0.06
+	face([front - along + sill, front + along + sill, behind + along + sill, behind - along + sill], Vector3.UP, "earth", 3)
 	var y := 0.0
 	while y < FOOT_H - 0.05:
 		var h := minf(rng.randf_range(0.14, 0.24), FOOT_H - y)
@@ -625,6 +639,10 @@ func _ceiling() -> void:
 		var z0 := c.y * 2.0 - 1.0
 		var x := x0
 		var k := 0
+		# Dark earth over the planks: without it the sky (and the trees outside)
+		# showed through the gaps between them.
+		face([Vector3(x0, y + 0.12, z0), Vector3(x0 + 2.0, y + 0.12, z0), Vector3(x0 + 2.0, y + 0.12, z0 + 2.0), Vector3(x0, y + 0.12, z0 + 2.0)],
+				Vector3.DOWN, "dark", 1)
 		while x < x0 + 1.99:
 			var w := minf(0.33 if (k + c.x + c.y) % 3 else 0.27, x0 + 2.0 - x)
 			var yy := y + (0.02 if (k + c.y) % 2 else -0.02)
@@ -755,8 +773,8 @@ func _door() -> void:
 			rock(Transform3D(Basis(Vector3.UP, PI / 2.0 if d.x != 0 else 0.0), p + along * s * 1.25 + Vector3(0, fy - 0.1, 0)),
 					r - fy + 0.25, 0.42, "stone", 0.7, 0.85, 6)
 		box(Transform3D(Basis(along, Vector3.UP, out), p + Vector3(0, r + 0.25, 0)), Vector3(3.4, 0.45, 0.7), "stone", 1)
-	# Cool light spilling in, warm torches inside.
-	halo(e + out * (length - 0.6) + Vector3(0, ground_y + 1.4, 0), 2.6, Color(0.45, 0.55, 0.95, 0.3))
+	# Dusk light spilling in on the floor, warm torches inside. No halo in the
+	# doorway (2026-12-23): from outside it read as a glowing blue portal.
 	# In the room itself: part of the room's mesh.
 	var in_room := _is_outer
 	var t_room := tris
@@ -764,7 +782,7 @@ func _door() -> void:
 	if in_room:
 		_swap_part()
 	var fd := _door_floor(0.0)
-	pool(e - out * 0.9 + Vector3(0, fd, 0), 2.4, Color(0.5, 0.6, 1.0, 0.25))
+	pool(e - out * 0.9 + Vector3(0, fd, 0), 2.4, Color(0.85, 0.55, 0.5, 0.16))
 	for s: float in [-1.0, 1.0]:
 		_torch_pole(e - out * 0.7 + along * s * 1.65 + Vector3(0, fd, 0), 1.35)
 	if in_room:
@@ -1278,14 +1296,16 @@ func _floor() -> void:
 ## everywhere; the colour drifts smoothly per vertex (`_grass_tint`) and
 ## only really steep faces turn to bare earth, so there is no patchwork of
 ## squares.
-func _grass_tris(pts: Array) -> void:
+## `turf`: grass however steep (a mound's sides beside its door were bare
+## red-brown slabs, 2026-12-23).
+func _grass_tris(pts: Array, turf := false) -> void:
 	var was := tint
 	tint = _grass_tint
 	for tri in [[pts[0], pts[1], pts[2]], [pts[0], pts[2], pts[3]]]:
 		var nn: Vector3 = ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
 		if nn.y < 0:
 			nn = -nn
-		face(tri, nn, "earth" if nn.y < 0.55 else "moss", 1)
+		face(tri, nn, "earth" if nn.y < 0.55 and not turf else "moss", 1)
 	tint = was
 
 
@@ -1325,6 +1345,17 @@ func _worn(c: Vector3, r: float) -> void:
 		var a := TAU * k / n + rng.randf_range(-0.2, 0.2)
 		ring.append(c + Vector3(cos(a) * r * rng.randf_range(0.6, 1.2), 0.012, sin(a) * r * rng.randf_range(0.6, 1.2)))
 	var mid := c + Vector3(0, 0.012, 0)
+	if String(plan.get("kind", "")) == "surface":
+		# On grass: trodden brown in the middle, fading out to the grass's own
+		# colour at the rim (flat red-brown shapes with hard edges before).
+		var was := tint
+		tint = func(p: Vector3, nn: Vector3) -> Color:
+			var bare := 1.0 - smoothstep(0.0, r * 0.6, Vector2(p.x - c.x, p.z - c.z).length())
+			return _grass_tint(p, nn).lerp(Color(1.05, 0.72, 0.5), bare * 0.7)
+		for k in n:
+			face([mid, ring[k], ring[(k + 1) % n]], Vector3.UP, "moss", 1)
+		tint = was
+		return
 	for k in n:
 		face([mid, ring[k], ring[(k + 1) % n]], Vector3.UP, "earth", 1, 0.15)
 
@@ -1437,15 +1468,24 @@ func _dome() -> void:
 					if y > ground_y + 0.05:
 						lump = noise.get_noise_2d(v.x * 3.0, v.y * 3.0) * 0.25
 					pts.append(Vector3(v.x * 2.0, y + lump, v.y * 2.0))
-				_grass_tris(pts)
-	# Kerb stones round the foot.
+				_grass_tris(pts, true)
+	# Kerb stones round the foot: never against another hole's rails, nor two
+	# in one place where the foot turns a corner.
+	var beside := {}
+	for c in plan.get("beside", []):
+		beside[c] = true
+	var kerbs: Array[Vector2] = []
 	for c: Vector2i in region:
 		for d in DIRS:
-			if region.has(c + d) or door_cells.has(c):
+			if region.has(c + d) or door_cells.has(c) or beside.has(c + d):
 				continue
 			var p := Vector3(c.x * 2.0 + d.x * 1.05, ground_y - 0.05, c.y * 2.0 + d.y * 1.05)
 			for k in 2:
 				var q := p + Vector3(d.y, 0, -d.x) * (-0.5 + k)
+				var flat_q := Vector2(q.x, q.z)
+				if kerbs.any(func(o: Vector2) -> bool: return o.distance_squared_to(flat_q) < 0.64):
+					continue
+				kerbs.append(flat_q)
 				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), q), rng.randf_range(0.35, 0.65), rng.randf_range(0.3, 0.45),
 						"stone", 0.8, 0.7, 6, 2)
 	var foot := apron.keys().filter(func(c: Vector2i) -> bool: return dist.get(c, 0) == 1)
@@ -1674,6 +1714,13 @@ func _ground() -> void:
 				flat.append(c)
 			if int(_flat_dist.get(c, 30)) <= 5 and rng.randf() < 0.35:
 				tuft(Vector3(x * 2.0 + rng.randf_range(-0.9, 0.9), vh.call(Vector2(x, z)) + 0.01, z * 2.0 + rng.randf_range(-0.9, 0.9)))
+	# The green's own cells that it only half covers (curves, cut corners):
+	# level grass, so no hole in the ground shows beside a curved rail.
+	for c: Vector2i in plan.get("fill", []):
+		var pts := []
+		for v in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			pts.append(Vector3(c.x * 2.0 + v.x, ground_y, c.y * 2.0 + v.y))
+		_grass_tris(pts)
 	_row_boxes(flat, ground_y)
 	# Near the course: worn earth along the walk, flowers and more tufts
 	# (detail where the eye is; the far hills stay plain).

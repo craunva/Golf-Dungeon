@@ -283,6 +283,7 @@ static func build(plan: Dictionary, opts := {}) -> Dictionary:
 	out.heights = b.heights
 	out.grid = {"x0": b.x0, "z0": b.z0, "nx": b.nx, "nz": b.nz}
 	out.water = b.water_samples
+	out.footings = b.footings
 	return out
 
 
@@ -368,6 +369,7 @@ class _Builder extends PaletteMesher:
 	var water_samples: Array = []        # [Vector3] along the stream
 	var _pad_y := {}                     # corner Vector2i (odd metres / 2) -> y
 	var _pad_cells := {}                 # cell -> y
+	var footings := 0                    # boulders set under overhanging greens
 	var _cuts := {}                      # grid square Vector2i -> [cup centres] left open
 	var _keep := {}                      # cell -> true
 	var _stream: PackedVector2Array
@@ -418,6 +420,7 @@ class _Builder extends PaletteMesher:
 			_seabed_backdrop()
 		else:
 			_sea_and_backdrop()
+			_footings()
 		for s in plan.shapes:
 			match String(s.kind):
 				"mound":
@@ -438,6 +441,7 @@ class _Builder extends PaletteMesher:
 			_kelp_forest()
 		else:
 			_trees()
+			_undergrowth()
 
 	# ---------------------------------------------------------------- heights
 
@@ -603,7 +607,9 @@ class _Builder extends PaletteMesher:
 			var ns := _near_stream(x, z)
 			if float(ns[0]) < STREAM_BANK:
 				# A real channel: a flat bed under the water, banks rising out of it.
-				var bed := float(_wl[int(ns[1])]) - 0.5
+				# As deep as the water a few metres on: over a fall the 2 m
+				# ground squares otherwise stuck up through it as a wedge of land.
+				var bed := float(_wl[mini(int(ns[1]) + 5, _wl.size() - 1)]) - 0.5
 				h = minf(h, lerpf(bed, h, smoothstep(1.8, STREAM_BANK - 0.5, float(ns[0]))))
 		if not _keep.is_empty():
 			var c := Vector2i(roundi(x / 2.0), roundi(z / 2.0))
@@ -635,7 +641,7 @@ class _Builder extends PaletteMesher:
 					for q in pieces:
 						for tri in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]:
 							var nn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
-							face(tri, -nn if nn.y < 0 else nn, "moss", 1)
+							face(tri, -nn if nn.y < 0 else nn, _sea_ground(p[0]) if sea else "moss", 1)
 					continue
 				for tri in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]:
 					var a: Vector3 = tri[0]
@@ -709,9 +715,10 @@ class _Builder extends PaletteMesher:
 
 	# ---------------------------------------------------------------- the sea floor
 
-	## Sand with patches of sea grass (moss, washed blue-green).
-	func _sea_ground(p: Vector3) -> String:
-		return "moss" if noise.get_noise_2d(p.x * 0.06 + 40.0, p.z * 0.06) > 0.18 else "sack"
+	## All sand; the patches of sea grass are in its tint, so their edges are a
+	## soft blend and not the ground grid's squares (2026-12-23).
+	func _sea_ground(_p: Vector3) -> String:
+		return "sack"
 
 	## Ripples in the sand: a soft banding across the current, a little drift.
 	func _sand_tint(p: Vector3, n: Vector3) -> Color:
@@ -720,7 +727,9 @@ class _Builder extends PaletteMesher:
 		var c := Color(1.0, 0.98, 0.92).lerp(Color(0.9, 0.97, 1.0), drift)
 		var bare := smoothstep(0.92, 0.6, n.y) if n.y >= 0.55 else 0.0
 		c = c.lerp(Color(0.86, 0.84, 0.82), bare * 0.6)
-		return Color(c.r * rip, c.g * rip, c.b * rip)
+		var sand: Color = Color(c.r * rip, c.g * rip, c.b * rip)
+		var weed := smoothstep(0.08, 0.3, noise.get_noise_2d(p.x * 0.06 + 40.0, p.z * 0.06))
+		return Color(sand.r * lerpf(1.0, 0.42, weed), sand.g * lerpf(1.0, 0.72, weed), sand.b * lerpf(1.0, 0.5, weed))
 
 	## Past the playable floor: low dunes out to where the murk (the deep
 	## theme's fog, ~150 m) hides everything, and sea stacks standing up into
@@ -849,7 +858,8 @@ class _Builder extends PaletteMesher:
 		# averaged direction, so bends join without gaps or overlaps.
 		var edges: Array = []
 		for i in _stream.size():
-			var d := _stream[mini(i + 1, _stream.size() - 1)] - _stream[maxi(i - 1, 0)]
+			# Over a few samples, so a tight bend fans out evenly.
+			var d := _stream[mini(i + 3, _stream.size() - 1)] - _stream[maxi(i - 3, 0)]
 			d = d.normalized() if d.length() > 0.001 else Vector2(0, 1)
 			var sd := Vector3(-d.y, 0, d.x) * STREAM_W / 2.0
 			var c := Vector3(_stream[i].x, _wl[i], _stream[i].y)
@@ -864,7 +874,11 @@ class _Builder extends PaletteMesher:
 			var r0: Vector3 = edges[i][1]
 			var l1: Vector3 = edges[i + 1][0]
 			var r1: Vector3 = edges[i + 1][1]
-			face([l0, r0, r1, l1], Vector3.UP, "paint_blue", SEA_TONE)
+			# Two triangles, each turned up on its own: in a tight bend the inner
+			# edge runs backwards and a whole quad showed its back, a hole in the water.
+			for t: Array in [[l0, r0, r1], [l0, r1, l1]]:
+				if ((t[1] as Vector3) - (t[0] as Vector3)).cross((t[2] as Vector3) - (t[0] as Vector3)).length() > 0.0001:
+					face(t, Vector3.UP, "paint_blue", SEA_TONE)
 		tint = Callable()
 		# A ring of stones round the spring where the stream rises.
 		var head := _stream[0]
@@ -887,7 +901,10 @@ class _Builder extends PaletteMesher:
 
 	func _sea_and_backdrop() -> void:
 		var a: Rect2 = plan.area
-		var sz := float(plan.shore_z) - 6.0
+		# Reaches in under the land well before the shore: it shows only where the
+		# ground is under the sea's level, so the stream's mouth fills from bank
+		# to bank (it used to end in a straight edge across the water).
+		var sz := float(plan.shore_z) - 34.0
 		tint = _sea_tint
 		face([Vector3(a.position.x - 1500, WATER, sz), Vector3(a.end.x + 1500, WATER, sz),
 				Vector3(a.end.x + 1500, WATER, sz + 2400), Vector3(a.position.x - 1500, WATER, sz + 2400)], Vector3.UP, "paint_blue", SEA_TONE)
@@ -1027,11 +1044,72 @@ class _Builder extends PaletteMesher:
 				continue
 			var hh := rng.randf_range(220.0, 480.0) * (0.7 + dist / 2500.0)
 			var r := hh * rng.randf_range(0.75, 1.05)
-			var base := far_height(q.x, q.y) - 20.0
-			lathe(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(q.x, base, q.y)),
-					[Vector2(r, 0), Vector2(r * 0.5, hh * 0.5), Vector2(r * 0.12, hh * 0.92), Vector2(0, hh)],
-					"rune" if k % 3 else "stone", 9, [], false)
+			_peak(Vector3(q.x, 0, q.y), far_height(q.x, q.y) - 20.0 + hh, r, "rune" if k % 3 else "stone")
 		tint = Callable()
+
+	## One mountain: ridges running down from the top with gullies between, snow
+	## lying on the upper slopes. Its foot spreads on down under the sea's level:
+	## the far land falls away and ends out here, and a foot that stopped at the
+	## land's height under the peak hung in the air with the sky under it
+	## (2026-12-23). The shapes come from the mountain's own place, not from
+	## `rng`, so the valley's later randoms stay put.
+	func _peak(at: Vector3, top: float, r: float, key: String) -> void:
+		const SIDES := 14
+		const RINGS: Array[Vector2] = [Vector2(1.0, 0.0), Vector2(0.72, 0.2), Vector2(0.47, 0.44), Vector2(0.27, 0.68), Vector2(0.1, 0.89)]   # (reach, height)
+		const FOOT := -40.0
+		var turn := noise.get_noise_2d(at.x, at.z) * TAU
+		var tip := Vector3(at.x, top, at.z)
+		var rows: Array = []
+		for i in RINGS.size():
+			var row: Array = []
+			for s in SIDES:
+				var a := turn + TAU * s / SIDES
+				var n := noise.get_noise_2d(at.x * 3.1 + cos(a) * 60.0 + i * 17.0, at.z * 3.1 + sin(a) * 60.0)
+				var ridge := 1.1 if s % 2 == 0 else 0.86
+				var reach := r * RINGS[i].x * ridge * (1.0 + n * 0.5)
+				var y := lerpf(FOOT, top, clampf(RINGS[i].y + n * 0.09, 0.0, 0.95)) if i > 0 else FOOT
+				row.append(Vector3(at.x + cos(a) * reach, y, at.z + sin(a) * reach))
+			rows.append(row)
+		var snow_from := lerpf(0.0, top, 0.6)
+		for i in RINGS.size():
+			for s in SIDES:
+				var p0: Vector3 = rows[i][s]
+				var p1: Vector3 = rows[i][(s + 1) % SIDES]
+				var tris_here: Array = [[p0, p1, tip]]
+				if i < RINGS.size() - 1:
+					var p2: Vector3 = rows[i + 1][(s + 1) % SIDES]
+					var p3: Vector3 = rows[i + 1][s]
+					tris_here = [[p0, p1, p2], [p0, p2, p3]] if s % 2 else [[p0, p1, p3], [p1, p2, p3]]
+				for tri: Array in tris_here:
+					var mid: Vector3 = ((tri[0] as Vector3) + (tri[1] as Vector3) + (tri[2] as Vector3)) / 3.0
+					var nn := ((tri[2] as Vector3) - (tri[0] as Vector3)).cross((tri[1] as Vector3) - (tri[0] as Vector3)).normalized()
+					if nn.dot(mid - Vector3(at.x, mid.y - r * 0.5, at.z)) < 0.0:
+						nn = -nn
+					var line := snow_from + noise.get_noise_2d(mid.x * 0.05, mid.z * 0.05) * top * 0.16
+					face(tri, nn, "snow" if mid.y > line else key, 1)
+
+	## Boulders under a green that reaches out over the stream or a hollow
+	## (hole 16's landing hung over the water, 2026-12-23): one under each cell
+	## with green on every side of it and the ground well below, its top hidden
+	## in the hole's stone base. Lanes as narrow as a bridge never get any.
+	func _footings() -> void:
+		var own := RandomNumberGenerator.new()
+		own.seed = 16
+		var was := rng
+		rng = own   # the valley's later randoms stay put
+		for c: Vector2i in _pad_cells:
+			var inside := true
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				inside = inside and _pad_cells.has(c + d)
+			var p := Vector3(c.x * 2.0, 0, c.y * 2.0)
+			var low := _g(p.x, p.z)
+			var y := float(_pad_cells[c])
+			if not inside or y - low < 0.9:
+				continue
+			rock(Transform3D(Basis(Vector3.UP, own.randf_range(0, TAU)), Vector3(p.x, low - 0.3, p.z)), y - 0.2 - (low - 0.3),
+					own.randf_range(1.15, 1.4), "stone", 1.0, 0.8, 7, 3)
+			footings += 1
+		rng = was
 
 	## A blockout longship along its -Z.
 	func _longship(xf: Transform3D, s: float) -> void:
@@ -1605,7 +1683,7 @@ class _Builder extends PaletteMesher:
 					var q := xf * Vector3(rng.randf_range(-half.x, half.x), 0, rng.randf_range(-half.y, half.y) + half.y + 2.0)
 					if _in_field(q):
 						continue
-					blob(Transform3D(Basis.IDENTITY, Vector3(q.x, _g(q.x, q.z) + 0.08, q.z)), 0.14, "paint_blue", 0.6, 5)
+					blob(Transform3D(Basis.IDENTITY, Vector3(q.x, _g(q.x, q.z) + 0.08, q.z)), 0.14, "stone", 0.6, 5)
 
 	# ---------------------------------------------------------------- trees
 
@@ -1633,6 +1711,68 @@ class _Builder extends PaletteMesher:
 				_tree(p, rng.randf_range(0.9, 1.8))
 			else:
 				rock(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), p), rng.randf_range(0.5, 1.3), rng.randf_range(0.5, 1.0), "stone", 1.0, 0.6, 6, 2)
+
+	## Grass clumps and a few with small pale flowers round the greens, thick by the
+	## kerbs and thinning out over a few metres, where players stand close
+	## enough to see the bare ground. Its own dice: nothing else moves.
+	const CLUMPS := 620
+	func _undergrowth() -> void:
+		var dice := RandomNumberGenerator.new()
+		dice.seed = 4711
+		var cells := _pad_cells.keys()
+		if cells.is_empty():
+			return
+		cells.sort()
+		var left := CLUMPS
+		for k in CLUMPS * 12:
+			if left <= 0:
+				break
+			var c: Vector2i = cells[dice.randi() % cells.size()]
+			var a := dice.randf_range(0, TAU)
+			var x := c.x * 2.0 + cos(a) * dice.randf_range(1.5, 5.5)
+			var z := c.y * 2.0 + sin(a) * dice.randf_range(1.5, 5.5)
+			if not _open_grass(x, z):
+				continue
+			left -= 1
+			var p := Vector3(x, _g(x, z) - 0.03, z)
+			# Lit like the ground they stand in, so they read as grass and not as dark flecks.
+			var blades := dice.randi_range(3, 5)
+			var tall := dice.randf_range(0.16, 0.34)
+			var flowers := dice.randf() < 0.16
+			for b in blades:
+				var t := TAU * b / blades + dice.randf_range(-0.4, 0.4)
+				var out := Vector3(cos(t), 0, sin(t))
+				var side := Vector3(-sin(t), 0, cos(t)) * 0.035
+				var root := p + out * dice.randf_range(0.02, 0.1)
+				var tip := root + Vector3(0, tall * dice.randf_range(0.7, 1.1), 0) + out * tall * 0.4
+				var key := "leaf" if b % 2 else "moss"
+				_blade(root - side, root + side, tip, key, b % 2)
+				if flowers:
+					_blade(tip - side * 0.9 - Vector3(0, 0.07, 0), tip + side * 0.9 - Vector3(0, 0.07, 0), tip + Vector3(0, 0.05, 0), "paint_cream", 2)
+
+	## A blade seen from both sides, shaded as if it faced the sky.
+	func _blade(a: Vector3, b: Vector3, c: Vector3, key: String, tone: int) -> void:
+		var n := (b - a).cross(c - a).normalized()
+		for s: float in [1.0, -1.0]:
+			face([a, b, c], (n * 0.35 * s + Vector3.UP).normalized() if n.y * s >= 0.0 else (n * 0.75 * s + Vector3.UP * 0.65).normalized(), key, tone)
+
+	## Plain grass near a green: clear of every hole's cells, mounds, the boss
+	## field, the stream, the shore, rock faces and other holes' kept ground.
+	func _open_grass(x: float, z: float) -> bool:
+		var near := Vector2i(roundi(x / 2.0), roundi(z / 2.0))
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				var q := near + Vector2i(dx, dz)
+				if _keep.has(q):
+					return false
+				if _pad_cells.has(q) and maxf(absf(q.x * 2.0 - x), absf(q.y * 2.0 - z)) < 1.35:
+					return false
+		var g := _g(x, z)
+		if g < WATER + 1.0 or absf(_g(x + 0.8, z) - g) > 0.45 or absf(_g(x, z + 0.8) - g) > 0.45:
+			return false
+		if _near_mound(x, z) or _in_field(Vector3(x, 0, z)):
+			return false
+		return _stream.size() < 2 or float(_near_stream(x, z)[0]) > STREAM_BANK
 
 	func _blocked(x: float, z: float) -> bool:
 		for s in plan.shapes:

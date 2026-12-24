@@ -26,6 +26,10 @@ const WALK_WIDTH := 1.4
 const WALK_THICKNESS := 0.3
 ## Torch lights only burn on the hole being played (Quest 2: few lights).
 const LIGHT_ONLY_ACTIVE := true
+## How bright the dusk sky shows through a barrow's door from inside (GUESS).
+const SKY_FROM_INSIDE := 0.6
+## Density of the fog floor under an indoor hole (HoleTheme.build_environment).
+const FOG_FLOOR := 0.6
 
 var layout: ChapterLayout
 var theme: HoleTheme
@@ -731,17 +735,49 @@ func _apply_mood() -> void:
 	if parent == null:
 		return
 	var we := parent.get_node_or_null("Environment") as WorldEnvironment
+	# The dungeon's outdoors is the dusk valley (themes with moods of their own
+	# keep the sky and fog build_environment gave them).
+	var dusk := lit == null or lit.mood("outdoor").is_empty()
 	if we and we.environment:
 		var e := we.environment
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		e.ambient_light_color = (a.ambient_color as Color).lerp(o.ambient_color, t)
 		e.ambient_light_energy = lerpf(a.ambient_energy, o.ambient_energy, t)
-		if e.background_mode == Environment.BG_COLOR:
-			e.background_color = (a.background_color as Color).lerp(o.background_color, t)
-		e.fog_light_color = (a.fog_color as Color).lerp(o.fog_color, t)
-		e.fog_density = lerpf(a.fog_density, o.fog_density, t)
+		if dusk:
+			_dusk(e, a, t)
+		else:
+			if e.background_mode == Environment.BG_COLOR:
+				e.background_color = (a.background_color as Color).lerp(o.background_color, t)
+			e.fog_light_color = (a.fog_color as Color).lerp(o.fog_color, t)
+			e.fog_density = lerpf(a.fog_density, o.fog_density, t)
 	var moon := parent.get_node_or_null("Moonlight") as DirectionalLight3D
 	if moon:
 		moon.light_energy = lerpf(a.moon_energy, o.moon_energy, t)
+		if dusk:
+			HoleTheme.dusk_key(moon, t)
+
+
+## The barrow run's sky and fog at `t` (0 inside a mound, 1 out of doors).
+## Hole 1 is indoors, so main starts the run on a flat dark background with
+## thick fog and a fog floor under the hole; until 2026-12-23 it stayed that
+## way outside too, and the whole valley (its sunset, mountains and fjord)
+## was lost in purple murk. Now the sky hangs there from the start (dim while
+## you are inside, seen through the door), the mound's fog thins to nothing by
+## halfway out and the valley's distance haze takes over from there.
+func _dusk(e: Environment, inside: Dictionary, t: float) -> void:
+	if e.background_mode != Environment.BG_SKY:
+		e.background_mode = Environment.BG_SKY
+		e.sky = HoleTheme.dusk_sky()
+		e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	e.background_energy_multiplier = lerpf(SKY_FROM_INSIDE, 1.0, t)
+	if t >= 0.5:
+		e.fog_height_density = 0.0
+		HoleTheme.dusk_haze(e, t * 2.0 - 1.0)
+	else:
+		e.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+		e.fog_light_color = inside.fog_color
+		e.fog_density = float(inside.fog_density) * (1.0 - t * 2.0)
+		e.fog_height_density = FOG_FLOOR * (1.0 - t * 2.0)
 
 
 ## Holes in the tree now (tests, perf probe).
@@ -763,7 +799,7 @@ static func build_walkway(con: Dictionary, theme: HoleTheme) -> Node3D:
 	body.collision_layer = WALK_LAYER
 	body.collision_mask = 0
 	root.add_child(body)
-	var stone := theme.material("stone_light", 2)
+	var stone := theme.material("stone_dark")
 	var gold := theme.material("gold")
 	var cells: Array = con.cells
 	if cells.is_empty():
@@ -794,19 +830,42 @@ static func build_walkway(con: Dictionary, theme: HoleTheme) -> Node3D:
 		var y := z.cross(x)
 		var basis := Basis(x, y, z)
 		var mid := (a + b) * 0.5
-		_slab_at(root, body, Transform3D(basis, mid - y * WALK_THICKNESS * 0.5), Vector3(WALK_WIDTH, WALK_THICKNESS, along.length()), stone)
+		_slab_at(root, body, Transform3D(basis, mid - y * WALK_THICKNESS * 0.5), Vector3(WALK_WIDTH, WALK_THICKNESS, along.length()), stone, FLAG_RISE)
+		_flags(root, basis, mid, along.length(), theme)
 		_box_at(root, Transform3D(basis, mid + y * 0.003), Vector3(0.05, 0.006, along.length()), gold)
 		# A level square where the walkway turns, so the corner has no gap.
 		if k > 0:
 			var before := a - pts[k - 1]
 			if absf(before.normalized().dot(z)) < 0.99:
-				_slab(root, body, a, Vector3(WALK_WIDTH, WALK_THICKNESS, WALK_WIDTH), stone)
+				_slab(root, body, a, Vector3(WALK_WIDTH, WALK_THICKNESS, WALK_WIDTH), stone, FLAG_RISE * 1.5)
 	HoleBuilder.merge_static(root)
 	return root
 
 
-static func _slab_at(root: Node3D, body: StaticBody3D, xf: Transform3D, size: Vector3, mat: Material) -> void:
-	_box_at(root, xf, size, mat)
+## The paving of a stretch of walkway: rows of two flagstones of uneven
+## width and shade, their tops at the walked height, over the darker slab
+## that shows in the joints (it was one bare plank of colour, 2026-12-23).
+const FLAG_RISE := 0.02      # how far the flagstones stand over the slab
+const FLAG_LENGTH := 0.62
+static func _flags(root: Node3D, basis: Basis, mid: Vector3, length: float, theme: HoleTheme) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(Vector3i((mid * 8.0).round()))
+	var rows := maxi(1, roundi(length / FLAG_LENGTH))
+	var deep := length / rows
+	const GAP := 0.03
+	for i in rows:
+		var split := dice.randf_range(-0.22, 0.22)
+		for side: float in [-1.0, 1.0]:
+			var edge := side * (WALK_WIDTH * 0.5 - dice.randf_range(0.0, 0.05))
+			var w := absf(edge - split) - GAP
+			var at := Vector3((edge + split) * 0.5, -FLAG_RISE * 0.5 - dice.randf_range(0.0, 0.006), -length * 0.5 + deep * (i + 0.5))
+			_box_at(root, Transform3D(basis, mid + basis * at), Vector3(w, FLAG_RISE, deep - GAP), theme.material("stone_light", dice.randi_range(0, 2)))
+
+
+## `sunk`: how far the drawn slab lies under the walked height (the
+## flagstones on it make that up); the collision stays level.
+static func _slab_at(root: Node3D, body: StaticBody3D, xf: Transform3D, size: Vector3, mat: Material, sunk := 0.0) -> void:
+	_box_at(root, xf.translated_local(Vector3(0, -sunk, 0)), size, mat)
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
@@ -825,9 +884,9 @@ static func _box_at(root: Node3D, xf: Transform3D, size: Vector3, mat: Material)
 	root.add_child(mi)
 
 
-static func _slab(root: Node3D, body: StaticBody3D, top_centre: Vector3, size: Vector3, mat: Material) -> void:
+static func _slab(root: Node3D, body: StaticBody3D, top_centre: Vector3, size: Vector3, mat: Material, sunk := 0.0) -> void:
 	var c := top_centre - Vector3(0, size.y * 0.5, 0)
-	_box(root, c, size, mat)
+	_box(root, c - Vector3(0, sunk, 0), size, mat)
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size

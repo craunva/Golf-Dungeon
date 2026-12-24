@@ -505,17 +505,18 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		e.fog_sky_affect = 0.0
 	elif hole.enclosure == "open_sky":
 		# Dusk courtyard: purple to amber sky, same palette.
-		var sky := Sky.new()
-		var sm := ProceduralSkyMaterial.new()
+		var sky := dusk_sky()
 		var deep := palette.has("env_fog")
-		sm.sky_top_color = palette.get("env_sky_top", Color("#3A2E5C"))
-		sm.sky_horizon_color = palette.get("env_sky_horizon", Color("#E0915A"))
-		sm.ground_horizon_color = palette.get("env_ground", Color("#E0915A").darkened(0.3))
-		sm.ground_bottom_color = shadow
 		if deep:
+			sky = Sky.new()
+			var sm := ProceduralSkyMaterial.new()
+			sm.sky_top_color = palette.env_sky_top
+			sm.sky_horizon_color = palette.env_sky_horizon
+			sm.ground_horizon_color = palette.env_ground
+			sm.ground_bottom_color = shadow
 			sm.sun_angle_max = 1.0   # no sun disc down here
 			sm.sky_curve = 0.25
-		sky.sky_material = sm
+			sky.sky_material = sm
 		e.background_mode = Environment.BG_SKY
 		e.sky = sky
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -525,12 +526,7 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 		# mountains fade toward the dusk horizon and read as big and far away.
 		e.fog_enabled = true
 		e.fog_mode = Environment.FOG_MODE_DEPTH
-		e.fog_light_color = Color("#8A6A80")
-		e.fog_density = 0.7
-		e.fog_depth_begin = 120.0
-		e.fog_depth_end = 1900.0
-		e.fog_depth_curve = 0.8
-		e.fog_sky_affect = 0.0
+		dusk_haze(e)
 		if deep:
 			# Under water: the murk closes in much nearer than the dusk haze,
 			# so the far sea floor melts into the water colour (the far land
@@ -568,7 +564,7 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 	# Cool, dim key light from above so shapes read; torches add the warmth.
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moonlight"
-	moon.rotation_degrees = Vector3(-62, 35, 0)
+	moon.rotation_degrees = KEY_ANGLES
 	moon.light_color = palette.get("env_key", Color("#B9B6E8"))
 	moon.light_energy = 0.7 if hole.enclosure == "indoor" else 0.9
 	if palette.has("env_night"):
@@ -576,10 +572,105 @@ func build_environment(parent: Node, hole: HoleData) -> void:
 	if palette.has("env_dawn"):
 		moon.basis = Basis.looking_at(-DAWN_KEY.normalized(), Vector3.UP)
 		moon.light_energy = DAWN_KEY_ENERGY
+	if hole.enclosure == "open_sky" and not (palette.has("env_night") or palette.has("env_dawn") or palette.has("env_fog")):
+		dusk_key(moon, 1.0)
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 25.0
 	apply_shadow_quality(moon)
 	parent.add_child(moon)
+
+
+## The dusk haze's strength at its far end (ChapterStage fades it in with this).
+const DUSK_FOG := 0.7
+const DUSK_FOG_COLOR := Color("#8A6A80")
+
+## The distance haze of every dusk outdoors (open-sky holes, and chapter 1's
+## run once the camera is out of the barrows: ChapterStage._apply_mood).
+static func dusk_haze(e: Environment, strength := 1.0) -> void:
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_light_color = DUSK_FOG_COLOR
+	e.fog_density = DUSK_FOG * strength
+	e.fog_depth_begin = 120.0
+	e.fog_depth_end = 1900.0
+	e.fog_depth_curve = 0.8
+	e.fog_sky_affect = 0.0
+
+
+## The key light's usual angles: high and cool, so shapes read indoors.
+const KEY_ANGLES := Vector3(-62, 35, 0)
+const KEY_COOL := Color("#B9B6E8")
+## Out at dusk it is the last of the sun: low from over the fjord (+Z), warm.
+const DUSK_KEY_ANGLES := Vector3(-34, 24, 0)
+const DUSK_KEY_COLOR := Color("#EBC9B4")
+
+## Turns the key light from the indoor one (`t` 0) to the low warm dusk (1).
+static func dusk_key(light: DirectionalLight3D, t: float) -> void:
+	light.light_color = KEY_COOL.lerp(DUSK_KEY_COLOR, t)
+	light.rotation_degrees = KEY_ANGLES.lerp(DUSK_KEY_ANGLES, t)
+
+
+static func dusk_sky() -> Sky:
+	var sky := Sky.new()
+	var sm := ShaderMaterial.new()
+	sm.shader = DUSK_SKY
+	sky.sky_material = sm
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	return sky
+
+
+static var DUSK_SKY: Shader = _dusk_sky_shader()
+
+## Dusk over the barrow valley (2026-12-23): amber along the horizon, deepest
+## where the sun went down over the fjord (+Z), through rose up to indigo,
+## with a few long flat clouds lit from below. No sun disc and nothing that
+## glows: Casey wants the scenery calm. Below the horizon it is the haze's own
+## colour, so land that ends melts into it. Still (no TIME), drawn once.
+static func _dusk_sky_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """shader_type sky;
+uniform vec3 top : source_color = vec3(0.165, 0.14, 0.31);
+uniform vec3 mauve : source_color = vec3(0.4, 0.28, 0.46);
+uniform vec3 rose : source_color = vec3(0.71, 0.43, 0.45);
+uniform vec3 horizon : source_color = vec3(0.86, 0.58, 0.39);
+uniform vec3 haze : source_color = vec3(0.54, 0.415, 0.5);
+uniform vec3 cloud_lit : source_color = vec3(0.87, 0.57, 0.46);
+uniform vec3 cloud_shade : source_color = vec3(0.4, 0.29, 0.44);
+uniform vec2 sun_way = vec2(0.2, 0.98);
+float hash(vec2 p) {
+	// No sin(): the GPU rounded it differently from call to call, which cut the clouds along the noise grid.
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) {
+	return noise(p) * 0.55 + noise(p * 2.1 + 3.7) * 0.3 + noise(p * 4.3 + 9.1) * 0.15;
+}
+void sky() {
+	vec3 d = normalize(EYEDIR);
+	float sunward = dot(normalize(d.xz + vec2(0.00001)), normalize(sun_way)) * 0.5 + 0.5;
+	// The band of warm light stands higher toward the sunset.
+	float h = max(d.y, 0.0) / mix(0.62, 1.15, sunward * sunward);
+	vec3 low = mix(mix(rose, horizon, 0.45), horizon, sunward);
+	vec3 c = mix(low, rose, smoothstep(0.0, 0.16, h));
+	c = mix(c, mauve, smoothstep(0.1, 0.4, h));
+	c = mix(c, top, smoothstep(0.3, 0.95, h));
+	// Long flat clouds, thin near the horizon and gone overhead.
+	vec2 uv = d.xz / (max(d.y, 0.0) + 0.16);
+	float n = fbm(uv * vec2(0.55, 1.5) + vec2(4.0, 7.0));
+	float body = smoothstep(0.54, 0.66, n) * smoothstep(0.03, 0.12, d.y) * (1.0 - smoothstep(0.35, 0.7, d.y));
+	float under = smoothstep(0.02, -0.05, fbm((uv + vec2(0.0, 0.22)) * vec2(0.55, 1.5) + vec2(4.0, 7.0)) - n);
+	vec3 cloud = mix(cloud_lit, cloud_shade, clamp(under * 0.7 + (1.0 - sunward) * 0.55, 0.0, 1.0));
+	c = mix(c, mix(cloud, c, smoothstep(0.1, 0.6, d.y) * 0.5), body * 0.7);
+	COLOR = mix(c, haze, smoothstep(0.004, -0.03, d.y));
+}
+"""
+	return sh
 
 
 static var NIGHT_SKY: Shader = _night_sky_shader()
@@ -600,7 +691,12 @@ uniform vec3 cloud_lit : source_color = vec3(0.96, 0.89, 0.82);
 uniform vec3 cloud_shade : source_color = vec3(0.56, 0.61, 0.77);
 uniform vec3 dark : source_color = vec3(0.23, 0.2, 0.31);
 uniform vec3 sun_dir = vec3(0.91, 0.15, 0.38);
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float hash(vec2 p) {
+	// No sin(): the GPU rounded it differently from call to call, which cut the clouds along the noise grid.
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
 float noise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
@@ -649,7 +745,12 @@ uniform vec3 top : source_color = vec3(0.03, 0.04, 0.12);
 uniform vec3 horizon : source_color = vec3(0.1, 0.16, 0.3);
 uniform vec3 aurora_low : source_color = vec3(0.3, 0.9, 0.6);
 uniform vec3 aurora_high : source_color = vec3(0.5, 0.4, 0.9);
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float hash(vec2 p) {
+	// No sin(): the GPU rounded it differently from call to call, which cut the clouds along the noise grid.
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
 float noise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
@@ -700,7 +801,12 @@ uniform vec3 top : source_color = vec3(0.1, 0.13, 0.21);
 uniform vec3 horizon : source_color = vec3(0.04, 0.06, 0.12);
 uniform vec3 aurora_low : source_color = vec3(0.34, 0.38, 0.48);
 uniform vec3 aurora_high : source_color = vec3(0.56, 0.63, 0.78);
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float hash(vec2 p) {
+	// No sin(): the GPU rounded it differently from call to call, which cut the clouds along the noise grid.
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
 float noise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);

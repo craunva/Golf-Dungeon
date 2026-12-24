@@ -136,6 +136,7 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 	return {
 		"kind": "reef", "id": "reef%d" % k, "holes": [k], "index": k, "seed": seed_value,
 		"top": top, "mid": mid, "hole_cells": MoundPlan._sorted(cells), "shoulder": MoundPlan._sorted(shoulder.keys()),
+		"fill": MoundPlan.half_covered(h, cells, top),
 		"shoulder2": MoundPlan._sorted(outer.keys()),
 		"wreck": wreck, "wreck_cells": wreck_cells, "tee": h.tee, "cup": h.cup,
 	}

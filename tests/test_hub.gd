@@ -68,6 +68,9 @@ func _open(change := Callable()) -> Node:
 	current_scene = hub
 	for i in 8:
 		await physics_frame
+	# After a slow load several physics ticks run before the first drawn frame.
+	for i in 2:
+		await process_frame
 	return hub
 
 
@@ -208,7 +211,11 @@ func _test_hall() -> void:
 	await process_frame
 	_check(hub.near == map and map.active, "the hearth lights up as the station you are at")
 	_check(hub.hub_text().contains("ready ring"), "and the HUD names it")
-	_check(not hub.title_label.visible, "the title is gone once you have walked off")
+	_check(hub.title_label.visible and hub.hall.get_node_or_null("Outside") != null, "the title's board keeps hanging, and the door looks out on the fjord")
+	var words: Node3D = map.label
+	var home: Vector3 = map.sign_point()
+	_check(words.global_position.distance_to(cam.global_position) < home.distance_to(cam.global_position) - 0.05,
+			"a station's words stand clear of its furniture, toward the viewer")
 
 	# Restoration: what each cleansed chapter changes, within the light budget.
 	var feast: Node3D = table.get_node("Feast")
@@ -489,6 +496,8 @@ func _test_vr_spawn() -> void:
 	hub.add_child(vr)
 	await physics_frame
 	await physics_frame
+	await process_frame
+	await process_frame
 	var sp: Vector3 = hub.spawn_point
 	var head: Vector3 = vr.camera.global_position
 	_check(Vector2(head.x - sp.x, head.z - sp.z).length() < 0.05 and absf(vr.global_position.y - sp.y) < 0.05, "the headset is over the spawn, feet on the hall floor")

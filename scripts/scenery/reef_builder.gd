@@ -183,6 +183,10 @@ func _rock() -> void:
 			var bare := nn.y < 0.82 or (int(_shoulder[c]) == 2 and noise.get_noise_2d(c.x * 1.7, c.y * 1.7 + 30.0) > 0.0)
 			tint = _rock_tint if bare else _moss_tint
 			face(tri, nn, "stone" if bare else "moss", 1 + (posmod(c.x * 7 + c.y * 13, 3) / 2))
+	# Moss under the green's cells it only half covers (curves, cut corners).
+	tint = _moss_tint
+	for c: Vector2i in plan.get("fill", []):
+		face([_corner(c), _corner(c + Vector2i(1, 0)), _corner(c + Vector2i(1, 1)), _corner(c + Vector2i(0, 1))], Vector3.UP, "moss", 1)
 	# The flanks: under every edge of the outline, ring by ring, then a fan to the point.
 	tint = _rock_tint
 	var tip := Vector3(_axis.x, _top - _depth * 1.12, _axis.y)

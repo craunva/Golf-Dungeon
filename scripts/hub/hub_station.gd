@@ -57,6 +57,7 @@ const SIGN_REF := 6.0
 const SIGN_NEAR := 1.2
 const SIGN_FAR := 10.0
 const SIGN_FONT := 72
+const SIGN_CLEAR := 0.75     # how far (m) the words come toward the viewer
 const SIGN_PIXEL := 0.0028
 ## A letter's width as a share of the font size, near enough for sight lines.
 const SIGN_LETTER := 0.5
@@ -120,8 +121,15 @@ func face(eye: Vector3) -> void:
 		return
 	var k := sign_scale(eye)
 	label.scale = Vector3.ONE * k
+	# The words stand a little toward the viewer: they turn to face you, and
+	# one half used to sink into the shelf or board they hang over.
+	var home := sign_at + Vector3(0, sign_height, 0)
+	var to_eye := to_local(eye) - home
+	to_eye.y = 0.0
+	var lift := to_eye.normalized() * minf(SIGN_CLEAR, to_eye.length() * 0.35)
+	label.position = home + lift
 	_blurb.scale = Vector3.ONE * minf(k, 1.0)
-	_blurb.position = sign_at + Vector3(0, sign_height - (0.06 + 0.1 * title.split("\n").size()) * k, 0)
+	_blurb.position = sign_at + Vector3(0, sign_height - (0.06 + 0.1 * title.split("\n").size()) * k, 0) + lift
 
 
 ## Where a visitor stands (world space, on the floor).
