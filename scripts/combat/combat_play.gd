@@ -1067,6 +1067,10 @@ func apply_state(d: Dictionary) -> void:
 	var round_start := r.phase == CombatRules.PHASE_PLAYER and (new_phase or prev == null or prev.round != r.round)
 	if round_start or r.phase == CombatRules.PHASE_FINISHED:
 		_awaiting = false
+	if round_start:
+		if _shooting and _round_no != r.round:
+			_too_late()
+		_stand_missed()
 	_phase = r.phase
 	_sync_me(round_start)
 	_sync_remote()
@@ -1079,6 +1083,35 @@ func apply_state(d: Dictionary) -> void:
 		director().hole_finished(r)   # carries hearts, keeps the score, counts down
 	game._refresh_hud()
 	state_applied.emit()
+
+
+## Our time ran out just as we putted, so the round went on without that
+## stroke: the ball goes back to where the referee has it and we putt again.
+## (Rolling on, its report came too late, was refused, and we waited for an
+## answer for good, 2026-12-24.)
+func _too_late() -> void:
+	_shooting = false
+	_holed_t = -1.0
+	var me := rules.player(my_id())
+	if me.is_empty() or me.holed or me.fallen:
+		return
+	game.is_holed = false
+	game.strokes = me.strokes
+	var ball: GolfBall = game.ball
+	ball.place(me.pos)
+	if session:
+		session.send_ball(_clock, ball.global_position, ball.quaternion, false)
+	_float_text(ball.global_position + Vector3(0, 0.25, 0), "Out of time", Color(0.95, 0.9, 0.6))
+
+
+## A cutout that a refused stroke knocked over still stands for the referee:
+## up again as the round starts, on every screen.
+func _stand_missed() -> void:
+	for e in rules.enemies:
+		var c: Cutout = cutouts.get(e.id)
+		if c and c.knocked and e.alive and not e.get("wrapped", false):
+			c.stand_up()
+			c.global_position = e.pos
 
 
 func _sync_enemies() -> void:

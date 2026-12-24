@@ -31,6 +31,7 @@ func _run() -> void:
 	_test_pictures()
 	await _test_plain_hole()
 	await _test_solo_zone_and_hole()
+	await _test_putt_too_late()
 	await _test_knockdown()
 	await _test_solo_fall()
 	_test_void_rules()
@@ -284,6 +285,11 @@ func _test_referee() -> void:
 	while ref.rules.round == 2 and Time.get_ticks_msec() - t0 < 3000:
 		await process_frame
 	_check(ref.rules.player(1).strokes == 2 and ref.rules.round == 3, "A ran out of time: the stroke counted, ball stayed put")
+	ref.shot_done(2, 3, Vector3(0, 0, -2.5), false)
+	ref.shot_started(1, 2)
+	_check(ref.state().timer_id == 1, "a putt from the round before (it crossed with the end of A's time) doesn't stop A's timer")
+	ref.shot_started(1, 3)
+	_check(ref.state().timer_id == 0, "this round's putt does")
 	ref.queue_free()
 	var solo := CombatReferee.new()
 	root.add_child(solo)
@@ -456,6 +462,32 @@ func _test_plain_hole() -> void:
 	_check(menu.find_child("CombatButton", true, false) == null, "no Combat switch in the hole menu: enemies come with the hole")
 	menu.queue_free()
 	await process_frame
+
+
+## Time runs out just as we putt (in co-op the two cross on the way): the
+## round goes on, and we can putt again instead of waiting for good.
+func _test_putt_too_late() -> void:
+	var old := [CombatReferee.enemy_phase_time, CombatReferee.settle_time]
+	CombatReferee.enemy_phase_time = 0.05
+	CombatReferee.settle_time = 0.02
+	var game: Node = await _game(_hole([[CombatRules.SLIME, Vector3(-0.7, 0, -1.6), 0]]))
+	var cp: CombatPlay = game.combat
+	var from := _floor(game)
+	game.take_putt(Vector3.FORWARD, 3.0)
+	(cp.cutouts.values()[0] as Cutout).knocked = true   # tipped by the putt that won't count
+	cp.referee.rules.time_out(1)
+	cp.referee._after_change()
+	await _wait(game, func(): return cp.rules.round == 2 and cp.rules.phase == CombatRules.PHASE_PLAYER)
+	for i in 5:
+		await physics_frame
+	_check(cp.rules.round == 2 and game.can_putt() and not cp.is_shooting(), "out of time while the ball rolled: round 2, and we can putt")
+	_check(_floor(game).distance_to(from) < 0.05 and cp.rules.player(1).strokes == 1 and game.strokes == 1,
+			"the ball is back where it was hit from, one stroke counted")
+	_check(not (cp.cutouts.values()[0] as Cutout).knocked, "and the enemy that putt tipped stands again, as the referee has it")
+	game.queue_free()
+	await process_frame
+	CombatReferee.enemy_phase_time = old[0]
+	CombatReferee.settle_time = old[1]
 
 
 func _test_solo_zone_and_hole() -> void:

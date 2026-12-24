@@ -94,8 +94,11 @@ func arrived(id: int) -> void:
 
 
 ## A golfer hit their ball (stops the last-golfer timer if it was theirs).
-func shot_started(id: int) -> void:
-	if not rules.can_shoot(id):
+## `round_no`: the round they hit it in. A putt that crossed with the end of
+## their time belongs to the round before: taken for one of this round, it
+## held the timer for a stroke that never came in, and everyone waited.
+func shot_started(id: int, round_no := -1) -> void:
+	if not rules.can_shoot(id) or (round_no >= 0 and round_no != rules.round):
 		return
 	away.erase(id)
 	_rolling[id] = true

@@ -593,14 +593,14 @@ func _sync_clock(host_frames: int) -> void:
 func send_shot_start(shot_no: int, speed: float) -> void:
 	_shot_start.rpc(shot_no, speed)
 	if referee:
-		referee.shot_started(my_id())
+		referee.shot_started(my_id(), shot_no)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _shot_start(shot_no: int, speed: float) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if referee:
-		referee.shot_started(id)
+		referee.shot_started(id, shot_no)
 	if _may_stream(id):
 		shot_started.emit(id, shot_no, speed)
 
