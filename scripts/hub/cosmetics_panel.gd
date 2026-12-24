@@ -14,7 +14,6 @@ const TAB_NAMES := {"ghost": "Ghost", "ball": "Ball"}
 const GHOST_CARD := Vector2i(200, 170)
 const BALL_CARD := Vector2i(96, 84)
 ## A picked card's frame.
-const PICKED := UIStyle.GOLD
 
 
 ## Fills `col` with the tab row and the open tab's grid. `reopen` rebuilds the
@@ -63,12 +62,12 @@ static func _card(card_name: String, title: String, world: Node3D, size: Vector2
 	b.focus_mode = Control.FOCUS_NONE
 	b.tooltip_text = title
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = UIBox.FELT_DARK.darkened(0.35)
+	normal.bg_color = UIStyle.WELL
 	normal.set_corner_radius_all(3)
 	normal.set_border_width_all(3 if picked else 1)
-	normal.border_color = PICKED if picked else UIBox.RAIL
+	normal.border_color = UIStyle.GOLD if picked else UIStyle.EDGE
 	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = UIBox.FELT_LINE
+	hover.bg_color = UIStyle.WELL_LIT
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", hover)
@@ -89,7 +88,7 @@ static func _card(card_name: String, title: String, world: Node3D, size: Vector2
 	vp.add_child(world)
 	vpc.add_child(vp)
 	col.add_child(vpc)
-	var l := UIStyle.label(title + ("  ✓" if picked else ""), font, PICKED if picked else UIStyle.TEXT)
+	var l := UIStyle.label(title + ("  ✓" if picked else ""), font, UIStyle.GOLD if picked else UIStyle.TEXT)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(l)

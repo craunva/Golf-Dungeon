@@ -112,7 +112,7 @@ class Mark extends Label:
 				pts.append(c + Vector2(cos(a) * 11.5, sin(a) * 10.0) * (1.0 + i * 0.003))
 		else:
 			pts = PackedVector2Array([c + Vector2(-10, -9), c + Vector2(10.5, -9.5), c + Vector2(10, 9.5), c + Vector2(-10.5, 9), c + Vector2(-9.7, -10.5)])
-		draw_polyline(pts, UIStyle.GREEN if over < 0 else UIStyle.RED, 1.6, true)
+		draw_polyline(pts, UIStyle.UNDER_PAR if over < 0 else UIStyle.RED, 1.6, true)
 
 
 ## An 18-hole scorecard, golf style: holes across, Out (random half) and In

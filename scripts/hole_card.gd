@@ -4,15 +4,15 @@ extends PanelContainer
 ## number, par and strokes as a small scorecard row, the hearts, what clears
 ## the hole, and a few status lines (whose turn, the timer, the result).
 ## Desktop shows it top left; VR shows it on the off-hand wrist (WristCard).
-## It is drawn as a paper mini-golf scorecard (2026-12-24, UIStyle).
+## It is drawn as a scorecard on paper or vellum (2026-12-24, UIStyle).
 ## main.gd `hud_info()` fills it.
 
 ## Colours of the clear line by kind, on paper.
 const CLEAR_COLORS := {
-	"sealed": Color("#6a3aa6"),   # the purple rune seal
+	"sealed": Color("#5b3488"),   # the purple rune seal
 	"open": Color("#1f7a45"),
 	"either": Color("#a4550f"),
-	"hole_out": UIStyle.INK_MUTED,
+	"hole_out": Color("#6a5a3f"),
 	"boss": Color("#9c2f22"),
 }
 

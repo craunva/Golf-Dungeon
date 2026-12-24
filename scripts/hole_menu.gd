@@ -406,7 +406,7 @@ func _build_generator_row() -> Control:
 func _build_run_row() -> Control:
 	var row := HBoxContainer.new()
 	row.name = "RunRow"
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 3 if is_vr else 6)
 	var prev := UIStyle.button("<", 17)
 	prev.name = "RunPrev"
 	prev.pressed.connect(step_run_kind.bind(-1), CONNECT_DEFERRED)

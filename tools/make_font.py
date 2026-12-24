@@ -1,4 +1,5 @@
-"""Builds assets/ui/golfhalla.ttf: the game's own title lettering, the same
+"""Builds assets/ui/golfhalla.ttf (and golfhalla_cut.ttf, finer and with
+chiselled ends, for the oak look): the game's own title lettering, the same
 straight knife strokes as the carved signs (scripts/scenery/carved_text.gd),
 heavier, with figures and punctuation. No font library needed.
   python -I tools/make_font.py
@@ -43,7 +44,7 @@ def capitals():
     return out
 
 
-def outline(g, scale, seed):
+def outline(g, scale, seed, cut):
     rng = random.Random(seed)
     contours = []
     for line in g[1:]:
@@ -52,22 +53,29 @@ def outline(g, scale, seed):
             ax, ay, bx, by = line[i:i + 4]
             d = math.hypot(bx - ax, by - ay)
             dx, dy = (bx - ax) / d, (by - ay) / d
-            t = THICK / 2 / (scale ** .35)
+            t = (.5 if cut else THICK) / 2 / (scale ** .35)
             ext = min(t * .8, .34)
             ax, ay, bx, by = ax - dx * ext, ay - dy * ext, bx + dx * ext, by + dy * ext
             k = rng.uniform(.84, .98)    # a knife cut is wider where it starts
             sx, sy = -dy * t, dx * t
+            if cut:     # a chisel's stroke: wide at both ends, narrow between
+                ex, ey, w, n = dx * .13, dy * .13, 1.32, .82
+                mx, my, qx, qy = ax + (bx - ax) * .3, ay + (by - ay) * .3, ax + (bx - ax) * .7, ay + (by - ay) * .7
+                up = [(ax + sx * w - ex, ay + sy * w - ey), (mx + sx * n, my + sy * n), (qx + sx * n, qy + sy * n), (bx + sx * w + ex, by + sy * w + ey)]
+                dn = [(bx - sx * w + ex, by - sy * w + ey), (qx - sx * n, qy - sy * n), (mx - sx * n, my - sy * n), (ax - sx * w - ex, ay - sy * w - ey)]
+                contours.append([(round((x + BEAR) * U * scale), round(y * U * scale)) for x, y in up + dn])
+                continue
             pts = [(ax + sx, ay + sy), (bx + sx * k, by + sy * k), (bx - sx * k, by - sy * k), (ax - sx, ay - sy)]
             contours.append([(round((x + BEAR) * U * scale), round(y * U * scale)) for x, y in pts])
     return contours, round((g[0] * WIDE + 2 * BEAR) * U * scale)
 
 
-def build(path):
+def build(path, name, cut=False):
     caps = capitals()
     glyphs, cmap = [([], 500)], {}
     def add(ch, g, scale=1.0):
         cmap[ord(ch)] = len(glyphs)
-        glyphs.append(outline(g, scale, ch))
+        glyphs.append(outline(g, scale, ch, cut))
     cmap[32] = len(glyphs); glyphs.append(([], round(1.35 * U)))
     for ch, g in caps.items():
         add(ch, g); add(ch.lower(), g, LOW)
@@ -101,7 +109,7 @@ def build(path):
     sub += b"".join(struct.pack(">H", s[2]) for s in segs) + b"\0\0" * sc
     sub = struct.pack(">3H", 4, len(sub) + 6, 0) + sub
     names = b""; rec = b""
-    for nid, txt in ((1, "Golfhalla"), (2, "Regular"), (3, "Golfhalla 1"), (4, "Golfhalla"), (5, "Version 1.0"), (6, "Golfhalla-Regular")):
+    for nid, txt in ((1, name), (2, "Regular"), (3, name + " 1"), (4, name), (5, "Version 1.0"), (6, name.replace(" ", "") + "-Regular")):
         e = txt.encode("utf-16-be"); rec += struct.pack(">6H", 3, 1, 0x409, nid, len(e), len(names)); names += e
     asc, desc = 850, -200
     tables = {
@@ -131,4 +139,5 @@ def build(path):
     print("%s: %d glyphs, %d bytes" % (path, n, len(f)))
 
 
-build(os.path.join(ROOT, "assets/ui/golfhalla.ttf"))
+build(os.path.join(ROOT, "assets/ui/golfhalla.ttf"), "Golfhalla")
+build(os.path.join(ROOT, "assets/ui/golfhalla_cut.ttf"), "Golfhalla Cut", True)

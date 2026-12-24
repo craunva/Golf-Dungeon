@@ -1,7 +1,8 @@
 class_name MenuBackdrop
 extends Control
 ## Behind a menu that has no 3D scene (the lobby on the desktop): Golfhalla on
-## its hill at dusk with the last green in front, in flat cut-out shapes.
+## its hill at dusk with the last green in front, in flat cut-out shapes; in
+## the oak look the hall's own board wall by firelight.
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -32,6 +33,9 @@ func _shape(at: Vector2, u: float, pts: Array, c: Color) -> void:
 
 
 func _draw() -> void:
+	if UIStyle.look == "oak":
+		_draw_wall()
+		return
 	var sky := PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)])
 	draw_polygon(sky, PackedColorArray([Color("#1c2340"), Color("#262a4c"), Color("#d98a5b"), Color("#b8645a")]))
 	draw_circle(Vector2(size.x * 0.86, size.y * 0.5), size.y * 0.075, Color("#f7d9a0"), true, -1.0, true)
@@ -58,3 +62,23 @@ func _draw() -> void:
 	draw_line(cup, cup + Vector2(0, -26) * u, Color("#efe4c8"), u * 0.6, true)
 	_shape(cup, u, [0.3, 25.5, 5, 24.8, 10.5, 22.2, 5, 20.2, 0.3, 18.8], UIStyle.RED)
 	draw_circle(cup + Vector2(-5.5, 0.6) * u, u * 1.1, Color("#f7f2e4"), true, -1.0, true)
+
+
+func _draw_wall() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#0d0906"))
+	var y := 0.0
+	while y < size.y:
+		var x := 0.0
+		while x < size.x:
+			draw_texture_rect_region(UIStyle.oak_sheet(), Rect2(x, y, 800, 800), Rect2(112, 112, 800, 800), Color(0.62, 0.55, 0.5))
+			x += 800.0
+		y += 800.0
+	# Firelight on the middle, dark at the edges.
+	var c := size * Vector2(0.5, 0.62)
+	var ring := PackedVector2Array()
+	var r := size.length() * 0.62
+	for i in 33:
+		ring.append(c + Vector2.from_angle(TAU * i / 32.0) * r)
+	var dark := Color(0.02, 0.012, 0.008, 0.94)
+	for i in 32:
+		draw_polygon(PackedVector2Array([c, ring[i], ring[i + 1]]), PackedColorArray([Color(0.5, 0.24, 0.07, 0.2), dark, dark]))

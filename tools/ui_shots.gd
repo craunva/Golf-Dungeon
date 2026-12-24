@@ -1,6 +1,6 @@
 extends SceneTree
 ## Pictures of every menu and card, for checking the look by eye:
-##   godot --path . -s res://tools/ui_shots.gd -- --desktop --out=<path prefix> [--only=hub,menu,lobby,game,score,edit,vr]
+##   godot --path . -s res://tools/ui_shots.gd -- --desktop --out=<path prefix> [--only=hub,menu,lobby,game,score,edit,vr] [--look=oak|green]
 ## Needs a window (not --headless). Uses scratch settings files.
 
 const DP := preload("res://scripts/desktop_player.gd")
@@ -21,6 +21,8 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.trim_prefix("--out=")
+		elif a.begins_with("--look="):
+			UIStyle.look = a.trim_prefix("--look=")
 		elif a.begins_with("--only="):
 			only = a.trim_prefix("--only=").split(",")
 	DP.settings_path = "user://ui_shots_settings.cfg"

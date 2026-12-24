@@ -46,9 +46,12 @@ func _fill() -> void:
 static func _cap(key: String) -> PanelContainer:
 	var cap := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = UIBox.PAPER
-	sb.border_color = Color("#a08a60")
-	sb.border_width_bottom = 3
+	sb.bg_color = UIStyle.CAP
+	sb.border_color = UIStyle.CAP_EDGE
+	if UIStyle.look == "oak":
+		sb.set_border_width_all(1)
+	else:
+		sb.border_width_bottom = 3
 	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 7
 	sb.content_margin_right = 7
@@ -56,5 +59,5 @@ static func _cap(key: String) -> PanelContainer:
 	cap.add_theme_stylebox_override("panel", sb)
 	cap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.add_child(UIStyle.label(key, 13, UIStyle.INK))
+	cap.add_child(UIStyle.label(key, 13, UIStyle.CAP_TEXT))
 	return cap
