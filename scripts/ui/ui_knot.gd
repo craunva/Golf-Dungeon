@@ -1,6 +1,6 @@
 class_name UIKnot
 extends Control
-## The cast bronze plait beside a menu's title in the oak look, running to the
+## The cast bronze plait beside a menu's title, running to the
 ## panel's edge and ending in a serpent's head (oak.png).
 
 const H := 22.0
@@ -29,4 +29,4 @@ func _draw() -> void:
 		from -= w
 		if from <= 0.5:
 			from = TURN * 8.0
-	UIBox._flush(get_canvas_item(), UIStyle.oak_sheet())
+	UIBox._flush(get_canvas_item())

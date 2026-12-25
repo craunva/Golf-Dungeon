@@ -1,105 +1,40 @@
 class_name UIStyle
 extends RefCounted
-## Shared look for menus and cards, on desktop and on VR panels (Casey,
-## 2026-12-24: lightly viking, medium mini-golf): panels are a mown green
-## inside timber rails (`frame`), buttons are painted boards (`button`),
-## scores are on a paper scorecard (`paper`, HoleCard, RunScoreboard), titles
-## in the game's own carved lettering (assets/ui/golfhalla.ttf, made by
-## tools/make_font.py) with a golf flag (`heading`). UIBox draws the boxes.
+## Shared look for menus and cards, on desktop and on VR panels: carved oak
+## (Casey's pick, 2026-12-24, over a brighter mini-golf green one). Panels are
+## boards in a knotwork frame with iron corners (`frame`), buttons are planed
+## boards (`button`), scores are on vellum (`paper`, HoleCard, RunScoreboard),
+## titles in the game's own carved lettering (tools/make_font.py) with a
+## bronze serpent (`heading`). UIBox draws the boxes.
 ##
-## Text on the green and on boards is TEXT, GOLD or MUTED; on paper INK,
-## INK_MUTED or RED.
+## Text on panels and boards is TEXT, GOLD or MUTED; on paper INK, INK_MUTED
+## or RED.
 
-##
-## Two looks until Casey picks one: "oak" (carved oak, knotwork, iron and
-## vellum: Casey asked for a heavily viking option that is not cartoony) and
-## "green" (the first one, above). Options in the hall switches; a menu takes
-## the look when it is built.
-
-const LOOKS := {"oak": "Carved oak", "green": "Golf green"}
-const COLORS := {
-	"green": {
-		"BG": Color("#122219"), "GOLD": Color("#f4c653"), "MUTED": Color("#b4bd9c"), "TEXT": Color("#f3ead3"),
-		"INK": Color("#2c2219"), "INK_MUTED": Color("#77684d"), "RED": Color("#c8412f"), "GREEN": Color("#2f6b45"),
-		"UNDER_PAR": Color("#2f6b45"), "WELL": Color("#0f2219"), "WELL_LIT": Color("#1f4433"), "EDGE": Color("#7a5034"),
-		"CAP": Color("#efe4c8"), "CAP_EDGE": Color("#a08a60"), "CAP_TEXT": Color("#2c2219"),
-	},
-	"oak": {
-		"BG": Color("#17100b"), "GOLD": Color("#d8b26c"), "MUTED": Color("#ab9b82"), "TEXT": Color("#ebe1ce"),
-		"INK": Color("#1f130a"), "INK_MUTED": Color("#6d573b"), "RED": Color("#8e2b1d"), "GREEN": Color("#3f2b1c"),
-		"UNDER_PAR": Color("#40603a"), "WELL": Color("#100b08"), "WELL_LIT": Color("#2b1e14"), "EDGE": Color("#6b5233"),
-		"CAP": Color("#120c08"), "CAP_EDGE": Color("#9c7b47"), "CAP_TEXT": Color("#e3cfa4"),
-	},
-}
-
-static var settings_path := "user://settings.cfg"
-static var look := _saved_look():
-	set(v):
-		look = v if LOOKS.has(v) else "oak"
-		_take_colors()
-static var BG: Color
-static var GOLD: Color
-static var MUTED: Color
-static var TEXT: Color
-static var INK: Color
-static var INK_MUTED: Color
-static var RED: Color
+const BG := Color("#17100b")
+const GOLD := Color("#d8b26c")
+const MUTED := Color("#ab9b82")
+const TEXT := Color("#ebe1ce")
+const INK := Color("#1f130a")
+const INK_MUTED := Color("#6d573b")
+const RED := Color("#8e2b1d")
 ## Table headers on a scorecard, and its good news.
-static var GREEN: Color
-static var UNDER_PAR: Color
+const HEADER := Color("#3f2b1c")
+const UNDER_PAR := Color("#40603a")
 ## The dark ground of pickers, with the pointer on it, and their edge.
-static var WELL: Color
-static var WELL_LIT: Color
-static var EDGE: Color
+const WELL := Color("#100b08")
+const WELL_LIT := Color("#2b1e14")
+const EDGE := Color("#6b5233")
 ## Key caps (KeyList).
-static var CAP: Color
-static var CAP_EDGE: Color
-static var CAP_TEXT: Color
+const CAP := Color("#120c08")
+const CAP_EDGE := Color("#9c7b47")
+const CAP_TEXT := Color("#e3cfa4")
 
-const FONT_PATHS := {"green": "res://assets/ui/golfhalla.ttf", "oak": "res://assets/ui/golfhalla_cut.ttf"}
+const FONT_PATH := "res://assets/ui/golfhalla_cut.ttf"
 const OAK_PATH := "res://assets/ui/oak.png"
 
-static var _fonts := {}
+static var _font: Font
 static var _theme: Theme
 static var _oak: Texture2D
-
-
-static func _static_init() -> void:
-	_take_colors()
-
-
-static func _saved_look() -> String:
-	var cfg := ConfigFile.new()
-	var v := String(cfg.get_value("ui", "look", "oak")) if cfg.load(settings_path) == OK else "oak"
-	return v if LOOKS.has(v) else "oak"
-
-
-static func _take_colors() -> void:
-	var c: Dictionary = COLORS[look]
-	BG = c.BG
-	GOLD = c.GOLD
-	MUTED = c.MUTED
-	TEXT = c.TEXT
-	INK = c.INK
-	INK_MUTED = c.INK_MUTED
-	RED = c.RED
-	GREEN = c.GREEN
-	UNDER_PAR = c.UNDER_PAR
-	WELL = c.WELL
-	WELL_LIT = c.WELL_LIT
-	EDGE = c.EDGE
-	CAP = c.CAP
-	CAP_EDGE = c.CAP_EDGE
-	CAP_TEXT = c.CAP_TEXT
-	_theme = null
-
-
-static func next_look() -> void:
-	look = "green" if look == "oak" else "oak"
-	var cfg := ConfigFile.new()
-	cfg.load(settings_path)   # keep any other saved settings
-	cfg.set_value("ui", "look", look)
-	cfg.save(settings_path)
 
 
 static func oak_sheet() -> Texture2D:
@@ -110,11 +45,11 @@ static func oak_sheet() -> Texture2D:
 
 ## The carved lettering. Signs it has no letter for come from Godot's font.
 static func title_font() -> Font:
-	if not _fonts.has(look):
-		var f: FontFile = (load(FONT_PATHS[look]) as FontFile).duplicate()
+	if _font == null:
+		var f: FontFile = (load(FONT_PATH) as FontFile).duplicate()
 		f.fallbacks = [ThemeDB.fallback_font]
-		_fonts[look] = f
-	return _fonts[look]
+		_font = f
+	return _font
 
 
 ## Everything inside a frame takes its fields, sliders, lists and scroll bars
@@ -143,7 +78,7 @@ static func theme() -> Theme:
 	menu.set_border_width_all(4)
 	menu.set_content_margin_all(8)
 	t.set_stylebox("panel", "PopupMenu", menu)
-	t.set_stylebox("hover", "PopupMenu", _flat(GREEN))
+	t.set_stylebox("hover", "PopupMenu", _flat(HEADER))
 	t.set_color("font_color", "PopupMenu", TEXT)
 	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
 	t.set_stylebox("panel", "TooltipPanel", _paper_flat())
@@ -172,18 +107,18 @@ static func theme() -> Theme:
 	return t
 
 
-## A panel: a mown green in timber rails. `alpha` < 1 lets a little of the
+## A panel: oak boards in a carved frame. `alpha` < 1 lets a little of the
 ## world through.
 static func frame(alpha := 0.95) -> PanelContainer:
 	var panel := PanelContainer.new()
-	var box := UIBox.make(UIBox.Kind.FELT, Vector2(26, 28) if look == "oak" else Vector2(22, 22), "frame")
+	var box := UIBox.make(UIBox.Kind.PANEL, Vector2(26, 28), "frame")
 	box.alpha = clampf(alpha + 0.04, 0.0, 1.0)
 	panel.add_theme_stylebox_override("panel", box)
 	panel.theme = theme()
 	return panel
 
 
-## A sheet of scorecard paper: use INK, INK_MUTED and RED on it.
+## A sheet of vellum, the scorecard: use INK, INK_MUTED and RED on it.
 static func paper(margin := Vector2(16, 12), alpha := 1.0) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var box := UIBox.make(UIBox.Kind.PAPER, margin, "paper")
@@ -210,30 +145,22 @@ static func title(text: String, size: int, color := GOLD) -> Label:
 	return l
 
 
-## A menu's title: in oak with a cast knotwork serpent running to the edge, in
-## green behind a golf flag.
+## A menu's title, with a cast knotwork serpent running to the edge.
 static func heading(text: String, size := 30) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var l := title(text, size)
 	l.name = "Title"
-	if look == "oak":
-		row.add_theme_constant_override("separation", 16)
-		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
-		l.add_theme_constant_override("shadow_offset_x", 1)
-		l.add_theme_constant_override("shadow_offset_y", 2)
-		row.add_child(l)
-		row.add_child(UIKnot.new())
-	else:
-		row.add_theme_constant_override("separation", 6)
-		row.add_child(UIFlag.new(size * 1.15))
-		l.add_theme_color_override("font_outline_color", UIBox.INK)
-		l.add_theme_constant_override("outline_size", 5)
-		row.add_child(l)
+	row.add_theme_constant_override("separation", 16)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("shadow_offset_x", 1)
+	l.add_theme_constant_override("shadow_offset_y", 2)
+	row.add_child(l)
+	row.add_child(UIKnot.new())
 	return row
 
 
-## A painted board. `primary` ones (start, play) are flag red.
+## A planed board. `primary` ones (start, play) are stained red.
 static func button(text: String, size := 20, height := 44, primary := false) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -317,6 +244,6 @@ static func _ball() -> ImageTexture:
 			var cell := Vector2(p.x * 3.2 - (0.5 if int(row) % 2 else 0.0), p.y * 3.2)
 			if cell.distance_to(Vector2(roundf(cell.x), row)) < 0.27:
 				shade -= 0.17
-			im.set_pixel(x, y, UIBox.INK if d > (0.95 if look == "oak" else 0.87) else Color(shade, shade * 0.98, shade * 0.92))
+			im.set_pixel(x, y, UIBox.INK if d > (0.95) else Color(shade, shade * 0.98, shade * 0.92))
 	im.resize(N, N, Image.INTERPOLATE_LANCZOS)
 	return ImageTexture.create_from_image(im)

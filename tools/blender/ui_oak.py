@@ -1,5 +1,5 @@
 """Renders assets/ui/oak.png: the carved oak, iron and vellum the menus are
-made of (UIBox, the "oak" look; Casey, 2026-12-24: heavily viking, not
+made of (UIBox; Casey, 2026-12-24: heavily viking, not
 cartoony).
   blender -b -P tools/blender/ui_oak.py [-- --out=<png> --samples=N]
 One 2048 x 1024 picture at 2 px per menu unit:

@@ -89,7 +89,7 @@ func _stat(title: String, value: String, sub := "") -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var strip := UIStyle.title(title, 14, UIStyle.TEXT)
 	strip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	strip.add_theme_stylebox_override("normal", UIStyle.cell(UIStyle.GREEN, Vector2(8, 1)))
+	strip.add_theme_stylebox_override("normal", UIStyle.cell(UIStyle.HEADER, Vector2(8, 1)))
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(strip)
 	var under := PanelContainer.new()

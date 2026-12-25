@@ -12,7 +12,7 @@ static func build(run: RunState, footer: String) -> PanelContainer:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
-	var title := UIStyle.title(run.result_title(), 34, UIStyle.RED if run.wiped else UIStyle.GREEN)
+	var title := UIStyle.title(run.result_title(), 34, UIStyle.RED if run.wiped else UIStyle.HEADER)
 	title.name = "Title"
 	col.add_child(title)
 	col.add_child(UIStyle.label("%s  ·  %d of %d holes played" % [
@@ -70,7 +70,7 @@ static func _table(columns: int) -> GridContainer:
 static func _head(grid: GridContainer, text: String, size := 16) -> void:
 	var l := UIStyle.title(text, size, UIStyle.TEXT)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_stylebox_override("normal", UIStyle.cell(UIStyle.GREEN, Vector2(7, 3)))
+	l.add_theme_stylebox_override("normal", UIStyle.cell(UIStyle.HEADER, Vector2(7, 3)))
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_child(l)
 

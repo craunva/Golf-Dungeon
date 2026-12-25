@@ -984,8 +984,6 @@ func _options_panel(col: VBoxContainer) -> void:
 	var items := [
 		["Trail", "Ball trail: %s" % ("on" if BallTrail.enabled else "off"), func(): BallTrail.set_enabled(not BallTrail.enabled)],
 		["Ball", "Ball: %s" % BallLook.style_name(), func(): BallLook.next_style()],
-		# Until Casey has picked one of the two (2026-12-24).
-		["MenuLook", "Menu look: %s" % UIStyle.LOOKS[UIStyle.look], func(): UIStyle.next_look()],
 	]
 	if is_vr and player:
 		items.append(["Vignette", "Comfort vignette: %s" % ("on" if player.vignette_enabled else "off"), func(): player.vignette_enabled = not player.vignette_enabled])

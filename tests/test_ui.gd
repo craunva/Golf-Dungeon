@@ -18,24 +18,15 @@ func _check(ok: bool, what: String) -> void:
 
 func _run() -> void:
 	await process_frame
-	UIStyle.settings_path = "user://test_ui.cfg"
 	var missing := ""
-	for path in UIStyle.FONT_PATHS.values():
-		var f: FontFile = load(path)
-		for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;!?'\"()-+/%&":
-			if not f.has_char(c.unicode_at(0)):
-				missing += c
+	var f: FontFile = load(UIStyle.FONT_PATH)
+	for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;!?'\"()-+/%&":
+		if not f.has_char(c.unicode_at(0)):
+			missing += c
 	_check(missing == "", "the title lettering has every letter, figure and stop (missing: '%s')" % missing)
 	_check(UIStyle.title_font().fallbacks.size() == 1, "and falls back to the plain font for the rest")
 
-	for look in UIStyle.LOOKS:
-		UIStyle.look = look
-		await _panels(look)
-	var before := UIStyle.look
-	UIStyle.next_look()
-	_check(UIStyle.look != before and UIStyle._saved_look() == UIStyle.look, "the menu look switches and is remembered")
-	_check(UIStyle.GOLD == UIStyle.COLORS[UIStyle.look].GOLD and UIBox.make(UIBox.Kind.FELT, Vector2.ZERO).oak == (UIStyle.look == "oak"), "colours and boxes follow it")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(UIStyle.settings_path))
+	await _panels()
 
 	var keys := KeyList.new()
 	keys.text = "On the green:\nO  putting options\nJust a note"
@@ -48,24 +39,24 @@ func _run() -> void:
 	quit(1 if _failed else 0)
 
 
-func _panels(look: String) -> void:
+func _panels() -> void:
 	var hub: Node = load("res://scripts/hub/hub.gd").new()
 	for vr in [false, true]:
 		hub.is_vr = vr
 		var room := Vector2(460, 600) if vr else Vector2(1152, 648)
 		for id in ["map", "options", "cosmetics"]:
-			await _fits(hub._panel_ui(id), room, "%s, %s panel %s" % [look, "VR" if vr else "desktop", id])
+			await _fits(hub._panel_ui(id), room, "%s panel %s" % ["VR" if vr else "desktop", id])
 	hub.free()
 
 	for vr in [false, true]:
 		var menu: Node = load("res://scripts/hole_menu.gd").new()
 		menu.is_vr = vr
-		await _fits(menu._build_list_panel(), Vector2(460, 600) if vr else Vector2(1152, 648), "%s, %s hole list" % [look, "VR" if vr else "desktop"])
+		await _fits(menu._build_list_panel(), Vector2(460, 600) if vr else Vector2(1152, 648), "%s hole list" % ["VR" if vr else "desktop"])
 		menu.free()
 
 	var run := RunState.new()
 	run.setup("normal", [{"id": 1, "name": "You"}, {"id": 2, "name": "Freya"}], 1, 9)
-	await _fits(RunScoreboard.build(run, "A: back"), Vector2(560, 648), look + ", scoreboard")
+	await _fits(RunScoreboard.build(run, "A: back"), Vector2(560, 648), "scoreboard")
 
 
 ## `ui` laid out at `room`'s size needs no more than that.

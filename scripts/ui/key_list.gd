@@ -1,6 +1,6 @@
 class_name KeyList
 extends VBoxContainer
-## The controls as rows: the key on a little cream cap, then what it does.
+## The controls as rows: the key on a little dark cap, then what it does.
 ## `text` holds one control a line, "key  what it does" (two spaces between);
 ## a line without a key runs across, one ending in ":" is a section's title.
 
@@ -48,10 +48,7 @@ static func _cap(key: String) -> PanelContainer:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = UIStyle.CAP
 	sb.border_color = UIStyle.CAP_EDGE
-	if UIStyle.look == "oak":
-		sb.set_border_width_all(1)
-	else:
-		sb.border_width_bottom = 3
+	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
 	sb.content_margin_left = 7
 	sb.content_margin_right = 7

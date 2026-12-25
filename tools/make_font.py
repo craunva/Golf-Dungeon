@@ -1,14 +1,13 @@
-"""Builds assets/ui/golfhalla.ttf (and golfhalla_cut.ttf, finer and with
-chiselled ends, for the oak look): the game's own title lettering, the same
-straight knife strokes as the carved signs (scripts/scenery/carved_text.gd),
-heavier, with figures and punctuation. No font library needed.
+"""Builds assets/ui/golfhalla_cut.ttf: the game's own title lettering, the
+same straight strokes as the carved signs (scripts/scenery/carved_text.gd),
+with chiselled ends, figures and punctuation. No font library needed.
   python -I tools/make_font.py
 Small letters are the capitals at LOW size, so mixed text reads as small caps."""
-import math, os, random, re, struct
+import math, os, re, struct
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EM, U = 1000, 172          # font units, and per grid unit (capitals are 4 high)
-THICK, LOW, BEAR, WIDE = 0.76, 0.84, 0.46, 1.3    # WIDE: broader than the signs, to read small
+THICK, LOW, BEAR, WIDE = 0.5, 0.84, 0.46, 1.3    # WIDE: broader than the signs, to read small
 
 EXTRA = {
     "0": [1.8, [.9, 4, 0, 2.9, 0, 1.1, .9, 0, 1.8, 1.1, 1.8, 2.9, .9, 4]],
@@ -44,8 +43,7 @@ def capitals():
     return out
 
 
-def outline(g, scale, seed, cut):
-    rng = random.Random(seed)
+def outline(g, scale):
     contours = []
     for line in g[1:]:
         line = [v * WIDE if j % 2 == 0 else v for j, v in enumerate(line)]
@@ -53,29 +51,25 @@ def outline(g, scale, seed, cut):
             ax, ay, bx, by = line[i:i + 4]
             d = math.hypot(bx - ax, by - ay)
             dx, dy = (bx - ax) / d, (by - ay) / d
-            t = (.5 if cut else THICK) / 2 / (scale ** .35)
+            t = THICK / 2 / (scale ** .35)
             ext = min(t * .8, .34)
             ax, ay, bx, by = ax - dx * ext, ay - dy * ext, bx + dx * ext, by + dy * ext
-            k = rng.uniform(.84, .98)    # a knife cut is wider where it starts
             sx, sy = -dy * t, dx * t
-            if cut:     # a chisel's stroke: wide at both ends, narrow between
-                ex, ey, w, n = dx * .13, dy * .13, 1.32, .82
-                mx, my, qx, qy = ax + (bx - ax) * .3, ay + (by - ay) * .3, ax + (bx - ax) * .7, ay + (by - ay) * .7
-                up = [(ax + sx * w - ex, ay + sy * w - ey), (mx + sx * n, my + sy * n), (qx + sx * n, qy + sy * n), (bx + sx * w + ex, by + sy * w + ey)]
-                dn = [(bx - sx * w + ex, by - sy * w + ey), (qx - sx * n, qy - sy * n), (mx - sx * n, my - sy * n), (ax - sx * w - ex, ay - sy * w - ey)]
-                contours.append([(round((x + BEAR) * U * scale), round(y * U * scale)) for x, y in up + dn])
-                continue
-            pts = [(ax + sx, ay + sy), (bx + sx * k, by + sy * k), (bx - sx * k, by - sy * k), (ax - sx, ay - sy)]
-            contours.append([(round((x + BEAR) * U * scale), round(y * U * scale)) for x, y in pts])
+            # A chisel's stroke: wide at both ends, narrow between.
+            ex, ey, w, n = dx * .13, dy * .13, 1.32, .82
+            mx, my, qx, qy = ax + (bx - ax) * .3, ay + (by - ay) * .3, ax + (bx - ax) * .7, ay + (by - ay) * .7
+            up = [(ax + sx * w - ex, ay + sy * w - ey), (mx + sx * n, my + sy * n), (qx + sx * n, qy + sy * n), (bx + sx * w + ex, by + sy * w + ey)]
+            dn = [(bx - sx * w + ex, by - sy * w + ey), (qx - sx * n, qy - sy * n), (mx - sx * n, my - sy * n), (ax - sx * w - ex, ay - sy * w - ey)]
+            contours.append([(round((x + BEAR) * U * scale), round(y * U * scale)) for x, y in up + dn])
     return contours, round((g[0] * WIDE + 2 * BEAR) * U * scale)
 
 
-def build(path, name, cut=False):
+def build(path, name):
     caps = capitals()
     glyphs, cmap = [([], 500)], {}
     def add(ch, g, scale=1.0):
         cmap[ord(ch)] = len(glyphs)
-        glyphs.append(outline(g, scale, ch, cut))
+        glyphs.append(outline(g, scale))
     cmap[32] = len(glyphs); glyphs.append(([], round(1.35 * U)))
     for ch, g in caps.items():
         add(ch, g); add(ch.lower(), g, LOW)
@@ -139,5 +133,4 @@ def build(path, name, cut=False):
     print("%s: %d glyphs, %d bytes" % (path, n, len(f)))
 
 
-build(os.path.join(ROOT, "assets/ui/golfhalla.ttf"), "Golfhalla")
-build(os.path.join(ROOT, "assets/ui/golfhalla_cut.ttf"), "Golfhalla Cut", True)
+build(os.path.join(ROOT, "assets/ui/golfhalla_cut.ttf"), "Golfhalla Cut")
