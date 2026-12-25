@@ -31,6 +31,14 @@ them by ear on 2026-12-17 from the audition folders in `C:\Games\Sounds\Audition
 | boss_catch | GDC 2026 | Epic Stock Media - Elemental Mutation Whooshes and Impacts / FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav |
 | combat_mark | GDC 2026 | Epic Stock Media - Elemental Mutation Whooshes and Impacts / FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav |
 | combat_hit | GDC 2026 | 344 Audio - Cinematic Fight Vol. 1 / FGHTImpt_4 x Punch, Body 02_344 Audio_Cinematic Fight Vol 1.wav |
+| combat_knock | GDC 2026 | Epic Stock Media - Tower Defense Game / WOODImpt_Hit Blood Spill Splat Wood Impact Light Hit Squelch Small Thump 03_ESM_TDG.wav |
+| combat_clack | GDC 2026 | Epic Stock Media - HD Lock And Mechanism Sound Design Kit / MECHLtch_Click Deep Mechanism Latch Button Nearfield Thunk 02_ESM_HDLM.wav |
+| combat_bell | GDC 2024 | UberDuo - The Wood Stove Audio Prop Set / FIREMisc_Fire Crackling In A Woodstove_UberDuo_WOOD.wav |
+| combat_snowball | GDC 2026 | InMotionAudio - Washing Basket Foley / FOLYMisc_WashingBasket_Pats&Movement43_InMotionAudio_WashingBasketFoley.wav |
+| combat_door | GDC 2024 | Rogue Waves - Creaking Door / DOORCreak_Wooden Door, Door Slams, Impacts, 3_RogueWaves_CreakingDoor.wav |
+| combat_pop | GDC 2026 | Cinematic Sound Design - Colossal Impacts / Woosh Debris.wav |
+| combat_wingbeat | GDC 2026 | Epic Stock Media - Fantasy Game 2 - Sound Kit for Enchanted Realms / CLOTHFlp_Action Inventory Open Flip Cloth Canvas Bag Slide Light 02_ESM_FG2.wav |
+| combat_veer | GDC 2026 | Epic Stock Media - Synthesized Nature Loops and Sounds / WINDInt_Loop Weather Wind Whipping Constricted Flow Turbulent 01_ESM_SNLS.wav |
 
 `cup_1`, `cup_2`, `cup_3` are Casey's own recordings of a ball dropping into a cup (2026-12-18, phone
 m4a decoded with Windows' transcoder), cleaned with
@@ -38,6 +46,6 @@ m4a decoded with Windows' transcoder), cleaned with
 3 kHz low-pass to soften the clicks; Casey picked these "warm" versions). Originals are kept on his PC
 in `C:\Games\Sounds\Recordings`.
 
-`combat_mark` and `combat_hit` are from the library (Casey liked them, 2026-12-24). The other `combat_*.wav` are our own code-made sounds, saved as files: Casey turned down the first library picks for them.
+The `combat_*` sounds in the table were picked by Casey by ear (2026-12-24). `combat_heal`, `combat_turn`, `combat_gust` and `combat_screech` are our own code-made sounds until Casey likes a recording for them, and `combat_horn` stays ours by Casey's choice.
 
 The `boss_*` sounds (the Mound-King, 2026-12-18) were picked by Claude by name and level, not yet by Casey's ear: alternates are in `C:\Games\Sounds\Audition\i_boss_*` (`1_` is the one in the game).

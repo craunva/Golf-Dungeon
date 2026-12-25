@@ -1,11 +1,13 @@
 class_name CombatSound
 extends RefCounted
-## Combat sound cues, all WAVs in audio/sfx. `mark`, `hit` and the Mound-King's
-## are library recordings (tools/make_sfx.py, audio/CREDITS.md); the rest are
-## the old code-made sounds until Casey picks replacements (2026-12-24):
+## Combat sound cues, all WAVs in audio/sfx. Library recordings
+## (tools/make_sfx.py, audio/CREDITS.md), picked by Casey's ear (2026-12-24)
+## but for the Mound-King's and the Forge-Master's. Still code-made: `horn`
+## (Casey's choice) and `heal`, `turn`, `gust`, `screech`, until Casey finds
+## one for each:
 ##   mark:  a low rush of fire when enemies mark their zones
 ##   hit:   a body blow when a zone takes a heart
-##   knock: a wooden knock when a cutout tips over
+##   knock: a wooden thump when a cutout tips over
 ##   heal:  a soft rising chime, when a heal spot or item heals
 ##   turn:  a chime: you are the last to putt (timer on)
 ## The Mound-King (boss step 6, 2026-12-18), heavier and lower than the rest:
@@ -17,17 +19,17 @@ extends RefCounted
 ##   grind:   the gate grinding up
 ##   catch:   the beacon catches fire
 ## The Longest Night (Christmas chapter):
-##   bell:     a small bell: a lantern lights
-##   snowball: a soft pat: a snowball lands
-##   clack:    a wooden knock: a ball bounces off a nutcracker's front
+##   bell:     fire crackling up: a lantern lights
+##   snowball: a soft thump: a snowball lands
+##   clack:    a deep latch thunk: a ball bounces off a nutcracker's front
 ##   door:     a wooden door slams: the Door-Slammer's
-##   pop:      a present bursts open
+##   pop:      a present bursts open, with debris
 ## The Wind-Eagle (chapter 2's boss; his gale and the dark lifting off him
 ## reuse the Mound-King's `gale` and `lift`):
 ##   gust:     his gust fires: a rush of air
-##   wingbeat: his wingbeat fires: a heavy beat of air
+##   wingbeat: his wingbeat fires: a slow heavy flap
 ##   screech:  a hit lands and he reels
-##   veer:     the wind turns: a soft swish
+##   veer:     the wind turns: it whistles
 ##   horn:     a great horn falls silent: a low note sinking away
 ## The Forge-Master (chapter 5's boss):
 ##   anvil:    his blow lands: iron on the great anvil, ringing away

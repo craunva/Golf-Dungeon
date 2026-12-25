@@ -613,7 +613,7 @@ func _sync_forge(b: ForgeFight, prev: CombatRules) -> void:
 		CombatSound.play(game, at, "crumble", -4.0)
 	elif was != null and not b.defeated and not was.defeated and was.belt_turn() != b.belt_turn():
 		var eye := b.eye_pos()
-		CombatSound.play(game, Vector3(eye.x, at.y - 2.0, eye.z), "clack", -6.0)   # the levers are thrown
+		CombatSound.play(game, Vector3(eye.x, at.y - 2.0, eye.z), "clack", -4.0)   # the levers are thrown
 	if b.defeated and not forge_board.freed:
 		CombatSound.play_flat(game, "lift", -6.0)
 	if not b.defeated and forge_board.freed:
@@ -725,7 +725,6 @@ func _prank_pop(pr: PrankPresent, from := Vector3.INF, show := true) -> void:
 					(fl as Node3D).visible = true
 			if show:
 				_float_text(at + Vector3(0, 0.6, 0), "The cup!", Color(1.0, 0.85, 0.4))
-				CombatSound.play(game, at, "bell", -3.0)
 		CombatRules.LANTERN:
 			var pk: Pickup = pickups.get(oi)
 			if pk:

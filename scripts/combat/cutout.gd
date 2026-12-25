@@ -366,7 +366,7 @@ func move_to(pos: Vector3, time := 0.45) -> void:
 func flinch() -> void:
 	if knocked or (_tween and _tween.is_running()):
 		return
-	CombatSound.play(self, global_position + Vector3(0, 0.3, 0), "clack", -6.0)
+	CombatSound.play(self, global_position + Vector3(0, 0.3, 0), "clack", -4.0)
 	_tween = create_tween()
 	for a in [0.09, -0.07, 0.04, 0.0]:
 		_tween.tween_property(_tipper, "rotation:z", a, 0.05)

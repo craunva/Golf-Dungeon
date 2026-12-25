@@ -188,7 +188,7 @@ func pop(found := false, from := Vector3.INF) -> void:
 	get_tree().create_timer(SOLID_AFTER_HIT, true, true).timeout.connect(func():
 		if is_instance_valid(self) and popped:
 			collision_layer = 0)
-	CombatSound.play(self, global_position + Vector3(0, 0.15, 0), "pop", -5.0)
+	CombatSound.play(self, global_position + Vector3(0, 0.15, 0), "pop", -3.0)
 	_model.rotation.z = 0.0
 	var away := Vector3(0, 0, -1)
 	if from != Vector3.INF:

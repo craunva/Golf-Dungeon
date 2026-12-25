@@ -15,7 +15,8 @@ B26 = "Sonniss.com-GDC2026-GameAudioBundle"
 
 # name: (bundle, path in bundle, start s, end s, fade-out s, peak dBFS[, extras])
 # extras: speed (under 1 plays it slower and lower), lowcut (Hz: takes out rumble
-# small speakers can't play), drive (dB pushed into a soft limit: evens out spikes)
+# small speakers can't play), drive (dB pushed into a soft limit: evens out spikes),
+# fade_in (s, 0.002 if left out)
 CUTS = {
     # Putter: wooden chess pieces knocking, three separate knocks.
     "putt_1": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Chess, Contact, King Takes_UberDuo_Game.wav", 0.080, 0.330, 0.12, -1.0),
@@ -49,10 +50,18 @@ CUTS = {
     "boss_lift": (B24, "Orbital Emitter - Cinematic Transitions for Editors Volume 2/112,StringsSectionRiser.wav", 3.0, 8.8, 1.6, -4.0),
     "boss_grind": (B26, "344 Audio - Extreme Winds Vol. 1/METLFric_Large Metal Box, Drag, Geofon_344 Audio_Extreme Winds Vol 1.wav", 2.0, 4.6, 0.6, -2.0),
     "boss_catch": (B26, "Epic Stock Media - Elemental Mutation Whooshes and Impacts/FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav", 0.0, 2.0, 0.7, -3.0),
-    # Combat (2026-12-24): the two library cues Casey liked; Casey turned down the
-    # first picks for the other cues, which are the old code-made sounds again.
+    # Combat, picked by Casey by ear (2026-12-24, Combat sound picker). heal, turn,
+    # gust and screech are still the old code-made sounds, horn by Casey's choice.
     "combat_mark": (B26, "Epic Stock Media - Elemental Mutation Whooshes and Impacts/FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav", 0.08, 1.30, 0.7, -3.0, {"speed": 0.95, "lowcut": 260, "drive": 5}),
     "combat_hit": (B26, "344 Audio - Cinematic Fight Vol. 1/FGHTImpt_4 x Punch, Body 02_344 Audio_Cinematic Fight Vol 1.wav", 0.12, 0.55, 0.2, -1.5, {"drive": 4}),
+    "combat_knock": (B26, "Epic Stock Media - Tower Defense Game/WOODImpt_Hit Blood Spill Splat Wood Impact Light Hit Squelch Small Thump 03_ESM_TDG.wav", 0.00, 0.90, 0.36, -6.0, {"drive": 3, "fade_in": 0.04}),
+    "combat_clack": (B26, "Epic Stock Media - HD Lock And Mechanism Sound Design Kit/MECHLtch_Click Deep Mechanism Latch Button Nearfield Thunk 02_ESM_HDLM.wav", 0.00, 0.40, 0.16, -1.0, {"drive": 3, "fade_in": 0.04}),
+    "combat_bell": (B24, "UberDuo - The Wood Stove Audio Prop Set/FIREMisc_Fire Crackling In A Woodstove_UberDuo_WOOD.wav", 2.32, 3.72, 0.5, -1.0, {"drive": 3}),
+    "combat_snowball": (B26, "InMotionAudio - Washing Basket Foley/FOLYMisc_WashingBasket_Pats&Movement43_InMotionAudio_WashingBasketFoley.wav", 1.10, 1.60, 0.2, -6.0, {"drive": 3}),
+    "combat_door": (B24, "Rogue Waves - Creaking Door/DOORCreak_Wooden Door, Door Slams, Impacts, 3_RogueWaves_CreakingDoor.wav", 2.24, 3.44, 0.48, -1.0, {"drive": 3}),
+    "combat_pop": (B26, "Cinematic Sound Design - Colossal Impacts/Woosh Debris.wav", 0.18, 1.58, 0.5, -1.0, {"drive": 3}),
+    "combat_wingbeat": (B26, "Epic Stock Media - Fantasy Game 2 - Sound Kit for Enchanted Realms/CLOTHFlp_Action Inventory Open Flip Cloth Canvas Bag Slide Light 02_ESM_FG2.wav", 0.04, 0.64, 0.4, -5.0, {"speed": 0.6, "drive": 3}),
+    "combat_veer": (B26, "Epic Stock Media - Synthesized Nature Loops and Sounds/WINDInt_Loop Weather Wind Whipping Constricted Flow Turbulent 01_ESM_SNLS.wav", 6.50, 8.10, 0.5, -6.0, {"drive": 3, "fade_in": 0.04}),
 }
 
 RATE = 48000
@@ -131,9 +140,9 @@ def tone(s, x):
     return s
 
 
-def shape(s, fade_out, peak_db):
+def shape(s, fade_out, peak_db, fade_in=0.002):
     n = len(s)
-    fi = int(0.002 * RATE)
+    fi = int(fade_in * RATE)
     fo = min(n, int(fade_out * RATE))
     for i in range(min(fi, n)):
         s[i] *= i / fi
@@ -166,7 +175,7 @@ def main():
         fmt, raw = read_wav(os.path.join(args.src, bundle, rel))
         s, sr = mono(fmt, raw, a, b)
         x = extra[0] if extra else {}
-        s = shape(tone(resample(s, int(sr * x.get("speed", 1.0))), x), fo, pk)
+        s = shape(tone(resample(s, int(sr * x.get("speed", 1.0))), x), fo, pk, x.get("fade_in", 0.002))
         path = os.path.join(args.out, name + ".wav")
         write(path, s)
         total += os.path.getsize(path)

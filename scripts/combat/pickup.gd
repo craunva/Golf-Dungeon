@@ -290,7 +290,7 @@ func _build_lantern() -> void:
 
 
 ## Lantern: lit for the rest of the hole. `fresh`: it happened just now (a
-## bell, the pool swelling in); otherwise it was already lit when we got here.
+## crackle of fire, the pool swelling in); otherwise it was already lit when we got here.
 func light(fresh := true) -> void:
 	if kind != "lantern" or lit:
 		return
@@ -298,7 +298,7 @@ func light(fresh := true) -> void:
 	if _model:
 		_show_lit(fresh)
 	if fresh and is_inside_tree():
-		CombatSound.play(self, global_position + Vector3(0, 0.4, 0), "bell", -7.0)
+		CombatSound.play(self, global_position + Vector3(0, 0.4, 0), "bell", 2.0)
 
 
 func _show_lit(fresh: bool) -> void:

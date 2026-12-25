@@ -269,7 +269,7 @@ func celebrate(now := false) -> void:
 		_tween.tween_callback(func():
 			_light_string(s)
 			if is_inside_tree():
-				CombatSound.play(self, global_position + Vector3(0, 4, 0), "bell", -10.0)).set_delay(2.9 + 0.3 * k)
+				CombatSound.play(self, global_position + Vector3(0, 4, 0), "bell", -4.0)).set_delay(2.9 + 0.3 * k)
 
 
 func _light_star(u: float) -> void:

@@ -272,7 +272,7 @@ func _test_lantern_play() -> void:
 	_check(cp.mark_count() == 0 and cp.rules.marks.is_empty(), "a golfer is hurt, but a dark lantern shows no healing ring")
 	await _stroke(game, Vector3.INF, Vector3.FORWARD, BallPhysics.speed_for_distance(5.0))
 	_check(pk.lit and pk.get_node("Model/Pool").visible and cp.rules.spots[0].lit, "a ball rolling through its ring lights it, here and in the rules")
-	_check(CombatSound.played.has("bell"), "with a bell")
+	_check(CombatSound.played.has("bell"), "with a crackle of fire")
 	_check(cp.rules.marks.size() == 1 and cp.mark_count() >= 1 and cp.rules.player(1).hearts == 2, "the healing ring is drawn; the ball rolled on and was not healed")
 	await _stroke(game, Vector3(0.3, 0.03, -4.4), Vector3.BACK, BallPhysics.speed_for_distance(1.3))
 	_check(cp.rules.player(1).hearts == 3, "a hurt golfer's ball stopping in the lit ring is healed (%s)" % [game.ball.global_position])
