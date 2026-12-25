@@ -60,6 +60,11 @@ extends Resource
 ##               block to go round, and for "wind" params.pulse [period, share,
 ##               phase] and params.bellows. A boss of params.kind "forge" is
 ##               the Forge-Master's (ForgeFight).
+##               The combat test holes (2026-12-24) add params.topples to any
+##               cutout enemy (it falls the way the ball rolled and takes down
+##               any other it lands on), params.ward [x, z] and ward_radius to
+##               a "caster" (it burns that spot every round) and the enemy
+##               "summoner" (stands a fallen enemy up every second round).
 ## Version history: 1 = first format; 2 = adds `rails`; 3 = adds `sculpt` and
 ## `sculpt_rails`; 4 = adds `clear`; 5 = adds the "sealed" clear mode; 6 = adds
 ## the "boss" clear mode; 7 = adds `snow`. Older files load unchanged.

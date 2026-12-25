@@ -86,6 +86,9 @@ var _awaiting := false
 var _round_no := 0
 var _falls := 0
 var _knocked: Array = []
+## Enemies an enemy is falling on (`topples` holes): theirs to fall in a
+## moment, already in `_knocked`. id -> true
+var _falling := {}
 var _holed_t := -1.0
 var _shot_t := 0.0
 var _send_acc := 0.0
@@ -215,6 +218,7 @@ func restart() -> void:
 	_phase = ""
 	game.ball.set_puppet(false)
 	game.ball.visible = true
+	_falling.clear()
 	for c in cutouts.values():
 		(c as Cutout).stand_up()
 	for e in CombatRules.enemies_from_hole(game.hole):
@@ -348,10 +352,40 @@ func _on_cutout_hit(c: Cutout, ball: GolfBall) -> void:
 	if c.kind == CombatRules.NUTCRACKER and not hit_from_behind(c, ball.global_position):
 		c.flinch()   # his front: the ball bounces off and he stays up
 		return
-	_knocked.append(c.enemy_id)
-	_fell(c, ball.global_position)
+	if not c.enemy_id in _knocked:
+		_knocked.append(c.enemy_id)
+	_falling.erase(c.enemy_id)
+	var topples := bool(rules.enemy(c.enemy_id).get("topples", false))
+	var way := ball.heading() if topples else Vector3.ZERO
+	_fell(c, ball.global_position, way)
 	if session:
 		session.send_knock(c.enemy_id)
+	if topples:
+		_topple_on(c, way if way != Vector3.ZERO else CombatRules.flat_dir(ball.global_position, c.global_position))
+
+
+## `c` falls towards `way`: whoever it lands on goes too, one after another.
+## They count as knocked over at once (the ball may stop before the last has
+## fallen); a ball that reaches one first still knocks it over itself.
+func _topple_on(c: Cutout, way: Vector3) -> void:
+	var standing := rules.enemies.filter(func(e): return e.id == c.enemy_id or not e.id in _knocked)
+	for link in CombatRules.topple_chain(standing, c.enemy_id, way):
+		var id := int(link.id)
+		var next: Cutout = cutouts.get(id)
+		if next == null or next.knocked:
+			continue
+		_knocked.append(id)
+		_falling[id] = true
+		get_tree().create_timer(float(link.after), true, true).timeout.connect(_topple_lands.bind(id, link.dir))
+
+
+func _topple_lands(id: int, way: Vector3) -> void:
+	if not _falling.has(id):
+		return   # the ball got there first, or the hole started over
+	_falling.erase(id)
+	_fell(cutouts[id], Vector3.INF, way)
+	if session:
+		session.send_knock(id)
 
 
 ## Did a ball at `ball_pos` meet cutout `c` from behind its picture?
@@ -360,10 +394,10 @@ static func hit_from_behind(c: Cutout, ball_pos: Vector3) -> bool:
 
 
 ## Cutout `c` goes over. A snowman bursts into a small patch of fresh snow.
-func _fell(c: Cutout, from := Vector3.INF) -> void:
+func _fell(c: Cutout, from := Vector3.INF, toward := Vector3.ZERO) -> void:
 	if c.knocked:
 		return
-	c.knock_down(from)
+	c.knock_down(from, toward)
 	if c.kind == CombatRules.SNOWMAN and game.ball.snow:
 		var p := c.global_position
 		game.ball.snow.cover(Vector2(p.x, p.z), CombatRules.SNOWMAN_PATCH)
@@ -421,7 +455,13 @@ func _on_knock_seen(from_id: int, enemy_id: int) -> void:
 	if _remote.has(from_id):
 		from = (_remote[from_id].node as Node3D).global_position
 	if cutouts.has(enemy_id):
-		_fell(cutouts[enemy_id], from)
+		var c: Cutout = cutouts[enemy_id]
+		if rules and rules.enemy(enemy_id).get("topples", false):
+			# Fallen on by the one tipping beside it, more likely than hit.
+			for o: Cutout in cutouts.values():
+				if o != c and o.is_tipping() and CombatRules._flat(o.global_position, c.global_position) < 0.8:
+					from = o.global_position
+		_fell(c, from)
 	elif presents.has(enemy_id):
 		_pop(presents[enemy_id], from)
 	elif pickups.has(enemy_id):
@@ -1131,6 +1171,7 @@ func apply_state(d: Dictionary) -> void:
 func _too_late() -> void:
 	_shooting = false
 	_holed_t = -1.0
+	_falling.clear()
 	var me := rules.player(my_id())
 	if me.is_empty() or me.holed or me.fallen:
 		return
@@ -1175,7 +1216,11 @@ func _sync_enemies() -> void:
 			if not e.alive:
 				c.remove_now()
 		elif not e.alive and not c.knocked:
-			_fell(c)
+			if not _falling.has(e.id):
+				_fell(c)
+		elif e.alive and c.knocked and rules.phase == CombatRules.PHASE_ENEMY and int(e.get("raised", 0)) == rules.round:
+			c.global_position = e.pos
+			c.rise()
 		elif e.alive and CombatRules._flat(c.global_position, e.pos) > 0.02:
 			c.move_to(e.pos)   # a patroller's step
 
@@ -1299,7 +1344,7 @@ func _show_marks() -> void:
 				arrow = (m.b as Vector3) - (m.a as Vector3)   # the way the patroller slides
 			node = ZonePatch.make_strip(m.a, m.b, float(m.width), col, arrow, space)
 		else:
-			node = ZonePatch.make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space, String(m.get("effect", "")) == "heal", m.has("push_from"))
+			node = ZonePatch.make_zone(m.center, m.radius, col, m.target != 0, m.get("reach", []), space, String(m.get("effect", "")) in ["heal", "raise"], m.has("push_from"))
 		if _mark_protos.size() >= 32:
 			for k in _mark_protos:
 				(_mark_protos[k] as Node).free()
@@ -1398,6 +1443,8 @@ static func zone_color(name: String) -> Color:
 			return Color(0.3, 0.95, 0.42)
 		"gold":
 			return Color(1.0, 0.78, 0.25)
+		"blue":
+			return Color(0.35, 0.68, 1.0)   # a summoner stands an enemy up here
 	return Color(0.95, 0.2, 0.15)
 
 
@@ -1961,6 +2008,8 @@ func status_text(full := true) -> String:
 			lines.append("The cup is sealed: knock over every enemy (%d left) to open it" % rules.alive_enemies())
 		else:
 			lines.append("Enemies standing: %d   (knock them over with your ball)" % rules.alive_enemies())
+		if rules.marks.any(func(m): return m.has("raise")):
+			lines.append("Blue ring: the summoner raises an enemy there. Topple the summoner first, or stop your ball in the ring")
 	if full:
 		for n in rules.news.slice(-2):
 			lines.append("· " + n)

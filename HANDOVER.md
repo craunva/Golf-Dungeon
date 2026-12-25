@@ -143,6 +143,11 @@ Each section says where the code lives and what you need to know before changing
 - Items: heal spot, Mead Horn, Brazier, lantern (lights when passed, heals in its ring, no limit). They only heal.
 - `Cutout`: a board with rail bounce, collision = the painted silhouette's hull; pictures painted in code (`prepare(kinds)` ahead on a thread); a theme can dress a kind in a "look" (`LOOK_BASE`, within 5 cm of the kind's height).
 - `CombatReferee` runs it over time (settle 0.4 s, enemy phase 1.1 s, last-golfer timer 30 s with cues at start and 10 s). `CombatPlay` is the glue on every hole (zones, cairns, HUD lines, ghosts, co-op streaming).
+- Combat test holes (2026-12-24, `holes/combat_test_1..3.json`, `tools/make_combat_tests.gd`): Casey found clearing enemies a chore (one a turn, zones easy to live with) or too hard on par, and said yes to three holes that each try one idea. 1 Skittle Hall: rows that fall on each other. 2 The Crossroads: the spot with every line burns. 3 The Summoner's Hall: both, plus the summoner. Par goes by good shots, not enemy count. **Only these holes use the new rules**; random holes, chapters and the workshop palette don't, until Casey has played them and picked.
+  - `params.topples` on an enemy: it falls the way the ball rolled and takes down any other `topples` enemy its board lands on (`CombatRules.topple_chain`: as long as it is tall, as wide as its foot, each link 0.22 s later). All of them count as knocked at once.
+  - `params.ward` [x, z] and `ward_radius` on a caster: it burns that spot every round in place of following a ball.
+  - `summoner` (enemy): on even rounds rings the nearest fallen enemy in blue and stands it up in the enemy phase, unless he is toppled first or a ball rests in the ring. The blocking ball and the blue are Claude's additions, not Casey's.
+  - The tool plays putts for real: `--sweep=N` tries a fan of putts and lists what falls, `--play=N` plays the solve. Keep putts at 5.5 m/s or less, the most the desktop club gives.
 - Test holes: Troll Hall (`holes/combat_puzzle.json`), Yule Lads Test Green, snow test, boss/eagle test arenas.
 
 ### Bosses (`boss_fight.gd`, `prank_fight.gd`, `eagle_fight.gd`)
@@ -291,6 +296,7 @@ Almost everything built since 2026-11-28 waits on Casey's playtest or a headset 
 - Longest Night: everything past step 1 is first GUESSes; open rims have no marking; raised holes stand on plain snow skirts; VR swings at 12 m/s beat the Door-Slammer; the Door-Slammer's hold rule is Claude's addition (tell Casey if it changes); step 7 (polish, sound, music) not started.
 - Chapter 2: wind strengths untested by a person; the reef-to-fleet change is a cut; open rails on the decks drop the ball into the deck, not over the side; hole 15 the bot can't play; the feel pass of the Wind-Eagle in a headset is all that's left of its build.
 - Club Forge: hammer beats, belt speeds, puffs, the bellows dwarf's reach and push, and the boss's timing are all GUESSes, untested in a headset; the cavern to hall change is a cut; no tune of its own; the random half reaches 145 draws on Quest settings (hall 36-98, 220-310k primitives). A few holes give the bot no way to judge par (12, 17).
+- Combat test holes: which of the three ideas goes into the real holes waits on Casey; reach, ward size, the every-second-round beat and the pars are GUESSes. Co-op on them is untried (a guest sees a chain through each knock as it lands).
 - Drowned Hall: the figurehead reads as a log; gold under the sea wash looks olive.
 - VR: hard swings over about 1.65 m/s launch the ball slower than the head (the club can visibly pass through). The VR name can't be typed in the headset.
 - Multiplayer: no Steam; online tried on one PC and PC-to-Quest; the shooter is trusted; bandwidth unmeasured.

@@ -294,6 +294,13 @@ func travel_velocity() -> Vector3:
 	return Vector3.ZERO if puppet else linear_velocity
 
 
+## Which way it was rolling (flat) before whatever it has just run into sent it
+## back; zero when it hardly moved.
+func heading() -> Vector3:
+	var v := Vector3(_last_velocity.x, 0, _last_velocity.z)
+	return v.normalized() if v.length() > 0.05 else Vector3.ZERO
+
+
 func _physics_process(delta: float) -> void:
 	if puppet:
 		return

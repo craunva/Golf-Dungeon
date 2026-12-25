@@ -1,0 +1,30 @@
+{
+  "format": "golfdungeon.hole",
+  "version": 7,
+  "id": "combat-test-2",
+  "name": "The Crossroads (combat test 2)",
+  "author": "Casey",
+  "theme": "dungeon",
+  "enclosure": "indoor",
+  "par": 5,
+  "clear": "sealed",
+  "catalog_version": 1,
+  "scenery": "barrow",
+  "tiles": [
+    {"t":"tee","x":0,"y":0,"z":0,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-1,"r":0},
+    {"t":"plaza","x":-1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":1,"y":0,"z":-2,"r":0},
+    {"t":"plaza","x":0,"y":0,"z":-3,"r":0},
+    {"t":"room_cup","x":0,"y":0,"z":-2,"r":0}
+  ],
+  "objects": [
+    {"type":"caster","x":-1,"y":0,"z":-2,"r":90,"params":{"offset":[0.0,0.15],"ward":[0.0,1.85],"ward_radius":0.75}},
+    {"type":"slime","x":1,"y":0,"z":-2,"r":270,"params":{"offset":[0.0,0.15]}},
+    {"type":"troll_bowler","x":0,"y":0,"z":-3,"r":0,"params":{"offset":[0.0,-0.5]}}
+  ],
+  "open_edges": [],
+  "rails": [],
+  "sculpt": [],
+  "sculpt_rails": []
+}

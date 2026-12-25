@@ -34,14 +34,14 @@ const FOOT_HEIGHT := 0.04
 const BODY_WIDTH := {CombatRules.SLIME: 0.44, CombatRules.CASTER: 0.42, CombatRules.PATROLLER: 0.4,
 		CombatRules.SHIELD: 0.9, CombatRules.BOWLER: 0.5, CombatRules.RUNE_STONE: 0.42,
 		CombatRules.SNOWMAN: 0.42, CombatRules.NUTCRACKER: 0.32, CombatRules.DOOR_SLAMMER: 0.32, CombatRules.PRESENT_LAD: 0.3,
-		CombatRules.BELLOWS_DWARF: 0.42}
+		CombatRules.BELLOWS_DWARF: 0.42, CombatRules.SUMMONER: 0.42}
 ## Picture width in metres (0.5 unless listed); height follows the picture's aspect.
 const WIDTH := 0.5
 const WIDTHS := {CombatRules.SHIELD: 0.95, CombatRules.BOWLER: 0.6}
 ## Picture height on the 128-wide paint grid (128 unless listed).
 const GRID_HEIGHT := {CombatRules.CASTER: 176, CombatRules.PATROLLER: 176, CombatRules.SHIELD: 80, CombatRules.BOWLER: 160,
 		CombatRules.RUNE_STONE: 160, CombatRules.SNOWMAN: 160, CombatRules.NUTCRACKER: 176, CombatRules.DOOR_SLAMMER: 176,
-		CombatRules.BELLOWS_DWARF: 152}
+		CombatRules.BELLOWS_DWARF: 152, CombatRules.SUMMONER: 176}
 ## How long after the touch the collision goes, so the ball still bounces off.
 ## Looks: another picture for a kind, for a chapter whose enemies are the
 ## same enemies in other clothes (chapter 2's reef, 2026-12-21: the shield
@@ -293,13 +293,16 @@ func facing() -> Vector3:
 	return f.normalized()
 
 
-## Tip over away from `from` (a ball position), crumble and vanish.
-func knock_down(from := Vector3.INF) -> void:
+## Tip over away from `from` (a ball position), or towards `toward` when
+## given, crumble and vanish.
+func knock_down(from := Vector3.INF, toward := Vector3.ZERO) -> void:
 	if knocked:
 		return
 	knocked = true
 	var away := -facing()
-	if from != Vector3.INF:
+	if toward != Vector3.ZERO:
+		away = Vector3(toward.x, 0, toward.z).normalized()
+	elif from != Vector3.INF:
 		var d := global_position - from
 		d.y = 0
 		if d.length() > 0.01:
@@ -349,6 +352,20 @@ func stand_up() -> void:
 	collision_layer = 1
 	_tipper.transform = Transform3D.IDENTITY
 	_tipper.visible = true
+
+
+## Enemy phase: a summoner stands it up again, out of the floor.
+func rise() -> void:
+	stand_up()
+	_puff()
+	_tipper.scale = Vector3(1, 0.02, 1)
+	_tween = create_tween()
+	_tween.tween_property(_tipper, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## On its way down or crumbling this moment.
+func is_tipping() -> bool:
+	return knocked and _tween != null and _tween.is_running()
 
 
 ## Enemy phase: the patroller slides to its next stop on its track (it
@@ -916,6 +933,40 @@ static func _shapes(enemy_kind: String) -> Array:
 			{"t": "rect", "a": Vector2(16, 158), "b": Vector2(104, 165), "col": Color(0.9, 0.72, 0.3)},
 			{"t": "ellipse", "c": Vector2(60, 118), "r": Vector2(7, 7), "col": Color(0.9, 0.72, 0.3)},
 		]
+	if enemy_kind == CombatRules.SUMMONER:
+		# A grave-seer in a ragged cloak, both hands up, a bone mask with
+		# antlers: she wakes the fallen. (No red or gold: she wounds nobody.)
+		var cloak := Color(0.16, 0.27, 0.36)
+		var horn := Color(0.62, 0.53, 0.4)
+		var skin := Color(0.66, 0.68, 0.66)
+		var out := [
+			{"t": "line", "a": Vector2(56, 34), "b": Vector2(40, 16), "w": 5.0, "col": horn, "body": true},
+			{"t": "line", "a": Vector2(40, 16), "b": Vector2(42, 4), "w": 4.0, "col": horn, "body": true},
+			{"t": "line", "a": Vector2(43, 19), "b": Vector2(28, 13), "w": 4.0, "col": horn, "body": true},
+			{"t": "line", "a": Vector2(72, 34), "b": Vector2(89, 17), "w": 5.0, "col": horn, "body": true},
+			{"t": "line", "a": Vector2(89, 17), "b": Vector2(85, 5), "w": 4.0, "col": horn, "body": true},
+			{"t": "line", "a": Vector2(85, 20), "b": Vector2(101, 15), "w": 4.0, "col": horn, "body": true},
+			{"t": "line", "a": Vector2(44, 88), "b": Vector2(18, 58), "w": 15.0, "col": cloak.lightened(0.06), "body": true},
+			{"t": "line", "a": Vector2(84, 88), "b": Vector2(110, 58), "w": 15.0, "col": cloak.lightened(0.06), "body": true},
+			{"t": "ellipse", "c": Vector2(15, 50), "r": Vector2(7, 8), "col": skin, "body": true},
+			{"t": "ellipse", "c": Vector2(113, 50), "r": Vector2(7, 8), "col": skin, "body": true},
+			{"t": "trap", "y0": 72.0, "y1": 170.0, "cx": 64.0, "w0": 24.0, "w1": 46.0, "col": cloak, "body": true},
+			{"t": "ellipse", "c": Vector2(64, 56), "r": Vector2(26, 29), "col": cloak.darkened(0.2), "body": true},
+			{"t": "ellipse", "c": Vector2(64, 57), "r": Vector2(16, 21), "col": bone},
+			{"t": "ellipse", "c": Vector2(57, 54), "r": Vector2(4.5, 5.5), "col": dark},
+			{"t": "ellipse", "c": Vector2(71, 54), "r": Vector2(4.5, 5.5), "col": dark},
+			{"t": "line", "a": Vector2(64, 60), "b": Vector2(62, 66), "w": 2.5, "col": dark},
+			{"t": "line", "a": Vector2(56, 72), "b": Vector2(72, 72), "w": 2.0, "col": dark},
+			{"t": "line", "a": Vector2(48, 100), "b": Vector2(40, 166), "w": 2.5, "col": cloak.darkened(0.35)},
+			{"t": "line", "a": Vector2(80, 100), "b": Vector2(87, 166), "w": 2.5, "col": cloak.darkened(0.35)},
+			{"t": "line", "a": Vector2(65, 108), "b": Vector2(63, 168), "w": 2.5, "col": cloak.darkened(0.3)},
+		]
+		# Finger bones on a cord.
+		for i in 5:
+			var x := 48.0 + i * 8.0
+			var sag := 90.0 + 6.0 * sin(PI * i / 4.0)
+			out.append({"t": "line", "a": Vector2(x, sag), "b": Vector2(x + (i - 2) * 0.8, sag + 8), "w": 3.0, "col": bone.darkened(0.08)})
+		return out
 	if enemy_kind == "slag":
 		# A lump of slag with a temper (the Club Forge's slime): dark crust,
 		# dull metal in its cracks.

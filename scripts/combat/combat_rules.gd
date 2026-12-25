@@ -79,7 +79,20 @@ const PRESENT_LAD := "present_lad"
 ## wounds: a ball resting in it rolls straight away from him, off its line,
 ## onto a belt or over an open edge.
 const BELLOWS_DWARF := "bellows_dwarf"
-const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER, RUNE_STONE, SNOWMAN, NUTCRACKER, DOOR_SLAMMER, PRESENT_LAD, BELLOWS_DWARF]
+## The combat test holes (Casey, 2026-12-24: clearing enemies was a chore, one
+## a turn). The summoner wounds nobody: every second round he marks the fallen
+## enemy nearest to him with a blue ring, and stands it up again in the enemy
+## phase, unless he is toppled first or a ball rests in the ring.
+const SUMMONER := "summoner"
+const RAISE_RADIUS := 0.45
+## Enemies with the hole param `topples` fall the way the ball was rolling and
+## take down any other such enemy they land on (`topple_chain`). Each link of
+## the chain falls this much after the one before (seconds).
+const TOPPLE_STEP := 0.22
+## A caster with the hole param `ward` burns that same spot every round, in
+## place of following a ball; this far round it unless the hole says.
+const WARD_RADIUS := 0.7
+const KINDS := [SLIME, CASTER, PATROLLER, SHIELD, BOWLER, RUNE_STONE, SNOWMAN, NUTCRACKER, DOOR_SLAMMER, PRESENT_LAD, BELLOWS_DWARF, SUMMONER]
 ## His cone: this far out, this many degrees either side of his facing, and
 ## how far it blows a ball. GUESSes.
 const PUFF_RADIUS := 2.6
@@ -129,7 +142,7 @@ const LANTERN_LIGHT_RADIUS := 0.5
 ## A decoy present (an item: `taken` once popped); see PRESENT_LAD.
 const PRESENT := "present"
 
-const COLORS := {"damage": "red", "push": "yellow", "push_damage": "purple", "heal": "green"}
+const COLORS := {"damage": "red", "push": "yellow", "push_damage": "purple", "heal": "green", "raise": "blue"}
 ## Mark kinds: "circle" (center, radius, reach), "strip" (a, b, width), and
 ## the boss's "wedge" (center, radius, dir, half: degrees either side of dir)
 ## and "field" (everything within radius of center); both leave out their
@@ -141,7 +154,8 @@ const COLORS := {"damage": "red", "push": "yellow", "push_damage": "purple", "he
 ##  fallen, cairn, gone, shot (took this round's stroke)}
 var players: Array[Dictionary] = []
 ## {id, kind, pos (floor point), alive, r (facing, degrees), home, travel,
-##  t (patroller: where on its track), dir}
+##  t (patroller: where on its track), dir, topples, raised (the round a
+##  summoner stood it up in); a warding caster: ward, ward_radius}
 var enemies: Array[Dictionary] = []
 ## Recovery items on the hole: {id, kind (MEAD / BRAZIER), pos, taken}
 var items: Array[Dictionary] = []
@@ -200,6 +214,9 @@ func setup(entries: Array, tee_pos: Vector3, cup_pos: Vector3, hole_par: int, en
 		enemies.append({"id": int(en.get("id", i + 1)), "kind": String(en.kind), "pos": en.pos, "alive": true,
 				"r": int(en.get("r", 0)), "home": en.pos, "travel": float(en.get("travel", PATROL_TRAVEL)), "t": 0.0, "dir": 1,
 				"group": int(en.get("group", 0))})
+		for k in ["topples", "ward", "ward_radius"]:
+			if en.has(k):
+				enemies[-1][k] = en[k]
 	items.clear()
 	for it in item_list:
 		items.append({"id": int(it.id), "kind": String(it.kind), "pos": it.pos, "taken": false, "group": int(it.get("group", 0))})
@@ -447,6 +464,8 @@ func enemy_phase() -> void:
 	var healed := {}
 	for m in marks:
 		var eff := String(m.get("effect", "damage"))
+		if eff == "raise":
+			continue   # once every ball lies still, below
 		for p in players:
 			if not is_playing(p):
 				continue   # holed balls are safe, fallen golfers are out
@@ -486,9 +505,74 @@ func enemy_phase() -> void:
 				e.pos = m.to
 				e.t = float(m.to_t)
 				e.dir = int(m.to_dir)
+	for m in marks:
+		if m.has("raise"):
+			_raise(m)
 	marks.clear()
 	version += 1
 	_check_finish()
+
+
+## The summoner's ring fires: its enemy stands again, unless a ball lies there.
+func _raise(m: Dictionary) -> void:
+	var e := enemy(int(m.raise))
+	if e.is_empty() or e.alive:
+		return
+	for p in players:
+		if is_playing(p) and in_mark(m, p.pos):
+			news.append("%s's ball kept a %s down" % [p.name, _kind_name(e.kind)])
+			return
+	e.alive = true
+	e["raised"] = round
+	news.append("The summoner raised a %s" % _kind_name(e.kind))
+
+
+## Which enemies go down when `first` falls towards `dir` (flat): each falls
+## flat on the floor, as wide as its foot and as long as it is tall, and any
+## enemy standing where it lands falls on, away from it.
+## [{id, dir, after (seconds after the first)}], without `first` itself.
+static func topple_chain(list: Array, first: int, dir: Vector3) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var up := {}
+	for e in list:
+		if e.alive and e.get("topples", false):
+			up[int(e.id)] = e
+	if not up.has(first):
+		return out
+	var queue: Array[Dictionary] = [{"e": up[first], "dir": dir, "after": 0.0}]
+	up.erase(first)
+	while not queue.is_empty():
+		var f: Dictionary = queue.pop_front()
+		var from: Vector3 = f.e.pos
+		var lies := _fall_area(f.e, f.dir)
+		for id in up.keys():
+			var e: Dictionary = up[id]
+			var at: Vector3 = e.pos
+			if absf(at.y - from.y) > 0.3 or Geometry2D.intersect_polygons(lies, _foot_area(e)).is_empty():
+				continue
+			var on := Vector3(at.x - from.x, 0, at.z - from.z)
+			var link := {"id": id, "dir": on.normalized() if on.length() > 0.01 else f.dir, "after": float(f.after) + TOPPLE_STEP}
+			out.append(link)
+			queue.append({"e": e, "dir": link.dir, "after": link.after})
+			up.erase(id)
+	return out
+
+
+static func _fall_area(e: Dictionary, dir: Vector3) -> PackedVector2Array:
+	var at := Vector2(e.pos.x, e.pos.z)
+	var d := Vector2(dir.x, dir.z).normalized()
+	var far := d * Cutout.height_of(e.kind)
+	var side := d.orthogonal() * Cutout.body_width(e.kind) / 2
+	return PackedVector2Array([at - side, at + side, at + side + far, at - side + far])
+
+
+static func _foot_area(e: Dictionary) -> PackedVector2Array:
+	var at := Vector2(e.pos.x, e.pos.z)
+	var s := side_of(int(e.get("r", 0)))
+	var f := facing(int(e.get("r", 0)))
+	var side := Vector2(s.x, s.z) * Cutout.body_width(e.kind) / 2
+	var deep := Vector2(f.x, f.z) * Cutout.THICKNESS / 2
+	return PackedVector2Array([at - side - deep, at + side - deep, at + side + deep, at - side + deep])
 
 
 ## After the enemy phase: enemies mark again, the next player phase starts.
@@ -592,6 +676,15 @@ func _mark() -> void:
 			SLIME:
 				marks.append({"enemy": e.id, "kind": "circle", "effect": "damage", "color": "red", "center": e.pos,
 						"radius": SLIME_RADIUS, "target": 0, "reach": _reach(e.pos, SLIME_RADIUS)})
+			SUMMONER:
+				var down := _nearest_down(e) if round % 2 == 0 else {}
+				if not down.is_empty():
+					marks.append({"enemy": e.id, "kind": "circle", "effect": "raise", "color": "blue", "center": down.pos,
+							"radius": RAISE_RADIUS, "target": 0, "reach": _reach(down.pos, RAISE_RADIUS), "raise": down.id})
+			CASTER when e.has("ward"):
+				var wide := float(e.get("ward_radius", WARD_RADIUS))
+				marks.append({"enemy": e.id, "kind": "circle", "effect": "damage", "color": "red", "center": e.ward,
+						"radius": wide, "target": 0, "reach": _reach(e.ward, wide)})
 			CASTER:
 				var t := _caster_target(e.pos)
 				if not t.is_empty():
@@ -639,6 +732,18 @@ func _mark() -> void:
 		for sp in spots:
 			if int(sp.charges) != 0 and sp.get("lit", true):
 				_mark_spot(sp)
+
+
+## The fallen enemy nearest to summoner `s` that no other summoner has marked,
+## or {}. Summoners stay down.
+func _nearest_down(s: Dictionary) -> Dictionary:
+	var best := {}
+	for e in enemies:
+		if e.alive or e.kind == SUMMONER or marks.any(func(m): return int(m.get("raise", -1)) == int(e.id)):
+			continue
+		if best.is_empty() or _flat(e.pos, s.pos) < _flat(best.pos, s.pos) - 0.001:
+			best = e
+	return best
 
 
 func _anyone_hurt() -> bool:
@@ -980,6 +1085,11 @@ static func reach_at(reach: Array, angle: float) -> float:
 	return lerpf(float(reach[i]), float(reach[(i + 1) % n]), f - floorf(f))
 
 
+## The flat way from `a` to `b`.
+static func flat_dir(a: Vector3, b: Vector3) -> Vector3:
+	return Vector3(b.x - a.x, 0, b.z - a.z).normalized()
+
+
 static func _flat(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
@@ -987,7 +1097,8 @@ static func _flat(a: Vector3, b: Vector3) -> float:
 static func _kind_name(kind: String) -> String:
 	return {SLIME: "slime", CASTER: "rune caster", PATROLLER: "patroller", SHIELD: "shield wall",
 			BOWLER: "troll bowler", RUNE_STONE: "rune stone", SNOWMAN: "snowman", NUTCRACKER: "nutcracker",
-			DOOR_SLAMMER: "Door-Slammer", BELLOWS_DWARF: "bellows dwarf", PRESENT_LAD: "Lad in the presents"}.get(kind, kind)
+			DOOR_SLAMMER: "Door-Slammer", BELLOWS_DWARF: "bellows dwarf", PRESENT_LAD: "Lad in the presents",
+			SUMMONER: "summoner"}.get(kind, kind)
 
 
 # ---------------------------------------------------------------- enemies in holes
@@ -1007,6 +1118,13 @@ static func enemies_from_hole(h: HoleData) -> Array[Dictionary]:
 				pos += Door.lad_offset(int(o.r))   # the object is the doorway; he stands beside it
 			out.append({"id": i, "kind": String(o.type), "pos": pos, "r": int(o.r),
 					"travel": float(params.get("travel", PATROL_TRAVEL)), "group": int(params.get("group", 0))})
+			if params.get("topples", false):
+				out[-1]["topples"] = true
+			var ward: Variant = params.get("ward")   # metres from the caster, turned with it (as a pipe's `to`)
+			if o.type == CASTER and ward is Array and (ward as Array).size() == 2:
+				var w := TileCatalog.rotate_point(Vector2(float(ward[0]), float(ward[1])), int(o.r))
+				out[-1]["ward"] = pos + Vector3(w.x, 0, w.y)
+				out[-1]["ward_radius"] = clampf(float(params.get("ward_radius", WARD_RADIUS)), 0.2, 2.0)
 	return out
 
 
