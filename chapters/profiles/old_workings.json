@@ -10,6 +10,8 @@
 	"room_decor": {"pillar": 0.6, "mound": 0.4},
 	"combat": {"focus": 1.1, "sealed": 0.5},
 	"roster": {"slime": [0.0, 1.0], "shield_wall": [0.5, 1.4], "caster": [0.4, 1.4], "troll_bowler": [0.2, 1.4], "bellows_dwarf": [0.1, 1.8]},
+	"openings": {"pocket": 1.0, "room": 1.5, "deck": 1.5, "perch": 0.6},
+	"deck": {"open": 0.2},
 	"plans": [
 		{"name": "First Hammer", "at": [0.0, 0.4], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": 1, "kinds": ["hammer"]}], ["lead", {"n": [0, 1], "turn": 0.0}]], "cup": ["chamber", {"w": 3, "d": 3, "decor": ["anvils"], "cup": "far"}]},
 		{"name": "Ore Line", "at": [0.0, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["machines", {"n": [2, 3], "kinds": ["cross"], "gap": 0}]], "cup": ["chamber", {"w": 3, "d": 3, "decor": ["anvils"], "cup": "side"}]},

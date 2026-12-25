@@ -11,7 +11,7 @@ extends SceneTree
 const SEEDS_PER_DIFFICULTY := 3
 const BOT_SEEDS_PER_DIFFICULTY := 2
 ## Difficulty 3 seeds (7000 + n) with a shortcut (1, 7) or a fork (4).
-const FORK_SEEDS := [1, 4, 7]
+const FORK_SEEDS := [1, 13, 15]
 const NO_FORKS := {"profile": {"moves": {"fork": 0.0}}}
 
 ## Holes made by _test_rules, per difficulty, reused by the bot and enemy checks.

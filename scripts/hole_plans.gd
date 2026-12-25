@@ -22,12 +22,29 @@ extends RefCounted
 ##            room): a combat hole. More of them later in the nine
 ##   profile  keys of the profile this hole changes (wind, snow, combat ...)
 ##   par      [from, to] allowed (default: the difficulty's, one more at the top)
+##   opening  how the hole starts (OPENINGS); a run deals these too
+##            (`deal_opening`). Default "pocket"
+##   openings the only ones it takes, where some make it too long to fit
 ## Ranges [from, to] lean to the top as the difficulty rises.
 ##
 ## Steps work in the walk's own frame: columns to the right of the heading,
 ## rows ahead. They use HoleGenerator._Walk's helpers and leave the walk
 ## where the next step starts: {cell, from, heading, level, cells}; the ones
 ## that hold the cup return {"done": true}; {} means it did not fit.
+
+## How a hole starts (Casey, 2026-12-25: every hole began in "a little pocket"
+## and then opened up, which "makes holes feel very samey"):
+##   pocket  the tee tile, one lane wide with a wall on three sides
+##   room    out on the floor of the hole's own first room
+##   deck    on a wide floor that narrows to the lane
+##   perch   on a wide ledge, putting down over its open edge
+## A profile's "openings" weighs them, its "deck" sets the look of the deck.
+const OPENINGS := ["pocket", "room", "deck", "perch"]
+## Steps that go straight on, so they may leave a wide floor at once. Any
+## other gets a cell of lane first: its cells may not touch the deck.
+const STRAIGHT_ON := ["ramp", "climb", "slide", "cascade", "leap", "plank", "waves", "machines"]
+## Decks: cells across and deep.
+const DECKS := [[2, 2], [3, 2], [2, 3], [3, 3], [4, 2]]
 
 ## Round corners: the curve tile's turn for each corner of a room, seen
 ## heading north (far left, far right, near right, near left).
@@ -83,6 +100,55 @@ static func deal(plans: Array, run_seed: int, i: int, n := 9) -> Dictionary:
 	return (plans[last] as Dictionary).duplicate(true)
 
 
+## The openings a plan can have.
+static func openings_of(plan: Dictionary) -> Array:
+	var first := first_step(plan)
+	var out := ["pocket", "deck"]
+	if first in ["chamber", "terraces"]:
+		out.append("room")
+	if not first in ["climb", "ramp"]:   # not down a ledge just to climb again
+		out.append("perch")
+	if plan.has("openings"):
+		out = out.filter(func(k): return k in plan.openings)
+	return out
+
+
+## The name of the step after a plan's leading lane ("" when it is one of
+## several).
+static func first_step(plan: Dictionary) -> String:
+	for spec in (plan.get("steps", []) as Array) + [plan.get("cup", "lane")]:
+		var name := String(spec[0]) if spec is Array else ("" if spec is Dictionary else String(spec))
+		if name != "lead":
+			return name
+	return ""
+
+
+## How hole `i` of a run starts: the openings its plan can have, by the
+## profile's `weights`, evened out over the run and seldom the same twice
+## running.
+static func deal_opening(plans: Array, weights: Dictionary, run_seed: int, i: int, n := 9) -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("openings:%d" % run_seed)
+	var times := {}
+	var last := ""
+	for slot in mini(i, n - 1) + 1:
+		var can := openings_of(deal(plans, run_seed, slot, n))
+		var best := ""
+		var least := INF
+		for k: String in OPENINGS:
+			var x := rng.randf()   # always rolled, so a slot's luck never hangs on the plans before it
+			var weight := float(weights.get(k, 0.0))
+			if weight <= 0.0 or not k in can:
+				continue
+			var due := (int(times.get(k, 0)) + x) / weight + (0.7 if k == last else 0.0)
+			if due < least:
+				least = due
+				best = k
+		last = best if best != "" else "pocket"
+		times[last] = int(times.get(last, 0)) + 1
+	return last
+
+
 ## The generator options for hole `i` of a run: `opts` with the hole's plan
 ## and how far through the random nine it is. `again` counts the tries for
 ## this hole: a plan that has not worked by the third gives way to another of
@@ -97,6 +163,9 @@ static func options(opts: Dictionary, run_seed: int, i: int, again := 0) -> Dict
 	out["t"] = clampf(i / 8.0, 0.0, 1.0)
 	if again < 2:
 		out["plan"] = deal(plans, run_seed, i)
+		if again == 0:   # the second try is the plain start
+			var weights: Variant = opts.profile.get("openings", HoleGenerator.DEFAULT_PROFILE.openings)
+			out.plan["opening"] = deal_opening(plans, weights, run_seed, i)
 	elif again < 4:
 		out["plan"] = deal(plans, run_seed + again, i)
 	return out
@@ -105,23 +174,58 @@ static func options(opts: Dictionary, run_seed: int, i: int, again := 0) -> Dict
 ## Attempts at a plan before it is given up: one that fits passes within a
 ## few, and a run has others to try.
 const ATTEMPTS := 16
+## Of those, the ones that keep to the opening dealt; then it is the pocket.
+const OPENING_TRIES := 6
 
 
 ## Lay the whole plan on a fresh walk. False when something did not fit.
 static func run(w, plan: Dictionary) -> bool:
 	var level := roll(w, plan.get("start", 0))
-	var tee := Vector2i.ZERO
-	w._add("tee", tee, level, 0, [tee])
-	w.level_of[tee] = level
-	w.no_decor[tee] = true
-	w.reserved[tee] = true
-	var cur := {"cell": Vector2i(0, -1), "from": tee, "heading": "n", "level": level, "cells": 0}
-	for spec in plan.get("steps", []):
+	var opening := String(plan.get("opening", "pocket"))
+	var steps: Array = (plan.get("steps", []) as Array).duplicate(true)
+	var cup: Variant = plan.get("cup", "lane")
+	cup = cup.duplicate(true) if cup is Array else cup
+	var cur := {}
+	if opening == "pocket" or not opening in openings_of(plan):
+		var tee := Vector2i.ZERO
+		w._add("tee", tee, level, 0, [tee])
+		w.level_of[tee] = level
+		w.no_decor[tee] = true
+		w.reserved[tee] = true
+		cur = {"cell": Vector2i(0, -1), "from": tee, "heading": "n", "level": level, "cells": 0}
+	else:
+		while not steps.is_empty() and steps[0] is Array and steps[0][0] == "lead":
+			steps.pop_front()   # no lane before the floor it starts on
+		if opening == "room":
+			cur = _on_the_floor(level)
+			var first: Variant = cup if steps.is_empty() else steps[0]
+			if not first is Array:
+				first = [first, {}]
+			var o: Dictionary = first[1] if first.size() > 1 else {}
+			o["tee"] = true
+			if first[0] == "chamber" and not o.has("solid"):
+				# A row deeper for the lane that is gone, five at most.
+				var d: Variant = o.get("d", [3, 4])
+				o["d"] = d.map(func(x): return mini(5, int(x) + 1)) if d is Array else mini(5, int(d) + 1)
+			first = [first[0], o]
+			if steps.is_empty():
+				cup = first
+			else:
+				steps[0] = first
+		else:
+			cur = perch(w, level + 1) if opening == "perch" else deck(w, level)
+			if cur.is_empty():
+				return false
+			w.length += int(cur.cells)
+			if not first_step(plan) in STRAIGHT_ON:
+				steps.push_front(["lead", {"n": 1}])
+		w.features.append("start_" + opening)
+	for spec in steps:
 		cur = _step(w, cur, spec)
 		if cur.is_empty():
 			return false
 		w.length += int(cur.cells)
-	var end := _step(w, cur, plan.get("cup", "lane"), true)
+	var end := _step(w, cur, cup, true)
 	if not end.get("done", false):
 		return false
 	w._room_decor()
@@ -129,6 +233,37 @@ static func run(w, plan: Dictionary) -> bool:
 	finish_open(w)
 	_torches(w)
 	return true
+
+
+# --- How a hole starts --------------------------------------------------------------
+
+## Where the walk stands when the first floor it lays holds the tee.
+static func _on_the_floor(level: int) -> Dictionary:
+	return {"cell": Vector2i.ZERO, "from": Vector2i(0, 1), "heading": "n", "level": level, "cells": 0}
+
+
+## The tee out on the open floor of the hole's first cell, seldom dead centre.
+static func _free_tee(w, level: int) -> void:
+	_obj(w, "tee_spot", Vector2(w.rng.randf_range(-0.45, 0.45), w.rng.randf_range(-0.1, 0.3)), level, 0, {})
+
+
+## A wide floor to start on, which narrows to the lane.
+static func deck(w, level: int) -> Dictionary:
+	var size: Array = DECKS[w.rng.randi() % DECKS.size()]
+	var o := {"w": size[0], "d": size[1], "tee": true, "uneven": 0.4}
+	o.merge(w.prof.get("deck", {}), true)
+	if int(size[0]) < 3:
+		o["round"] = false   # two rounded corners would leave no way out
+	var out := chamber(w, _on_the_floor(level), o)
+	w.guard_cells.clear()   # guards belong further on
+	return out
+
+
+## A wide ledge to start on, one height step over the floor before it.
+static func perch(w, level: int) -> Dictionary:
+	var out := terraces(w, _on_the_floor(level), {"n": 1, "w": 3, "up": false, "first": 1, "exit": "ahead", "tee": true})
+	w.guard_cells.clear()
+	return out
 
 
 ## A number from [from, to], leaning to the top as the difficulty rises.
@@ -364,7 +499,8 @@ static func terraces(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 	if not up and int(cur.level) < n:
 		return {}
 	var wide := roll(w, o.get("w", 3))
-	var rows := 2 + n * 3   # one or two rows of level floor, then two shared rows and one more per step
+	var first := int(o.get("first", 2))   # rows of level floor before the first step
+	var rows := first + n * 3   # then two shared rows and one more per step
 	var g := {}
 	var entry := 0
 	var order := _shuffled(w, range(wide))
@@ -385,7 +521,7 @@ static func terraces(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 	var row := 0
 	var plain: Array = []
 	for i in n + 1:
-		var flat_rows := 2 if i == 0 else 1
+		var flat_rows := first if i == 0 else 1
 		for k in flat_rows:
 			for c in wide:
 				plain.append([Vector2i(c, row), lvl])
@@ -428,6 +564,8 @@ static func terraces(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 	for k in special:
 		w.reserved[g.cells[k]] = true
 		w.no_decor[g.cells[k]] = true
+	if o.has("tee"):
+		_free_tee(w, int(cur.level))
 	w.features.append("terraces")
 	w.rooms += 1
 	if o.has("cup"):
@@ -559,6 +697,8 @@ static func cup_lane(w, cur: Dictionary) -> Dictionary:
 ##            Club Forge's: see ForgeSteps). A list inside the list is one of
 ##            several
 ##   open     chance each of its outer sides has no rail
+##   tee      the hole starts in it, where the way in would be
+##   uneven   chance each rounded corner is square after all
 static func chamber(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 	var wide := roll(w, o.get("w", [3, 4]))
 	var deep := roll(w, o.get("d", [3, 4]))
@@ -577,7 +717,7 @@ static func chamber(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 	var g := {}
 	var entry := 0
 	for e in _shuffled(w, range(wide)):
-		if gone.has(Vector2i(e, 0)) or (round_ and wide >= 3 and (e == 0 or e == wide - 1)):
+		if gone.has(Vector2i(e, 0)) or (round_ and wide >= 3 and (e == 0 or e == wide - 1) and not o.has("tee")):
 			continue
 		g = w._grid(cur.cell, cur.from, h, wide, deep, e, solid.keys() + gone.keys())
 		if not g.is_empty():
@@ -593,6 +733,9 @@ static func chamber(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 		w.void_cells[c] = true
 	var way_in := Vector2i(entry, 0)
 	var corners := _corners(g.cells, way_in) if round_ else {}
+	for k in corners.keys():
+		if o.has("uneven") and w.rng.randf() < float(o.uneven):
+			corners.erase(k)   # some corners square
 	# The way out, or the cup.
 	var ex := {}
 	var goal := Vector2i(-1, -1)
@@ -670,6 +813,8 @@ static func chamber(w, cur: Dictionary, o: Dictionary) -> Dictionary:
 		if String(t[0]) == "plaza" and not keep.has(k):
 			w.guard_cells.append(c)
 	_open_sides(w, g, corners, way_in, float(o.get("open", 0.0)), level, h)
+	if o.has("tee"):
+		_free_tee(w, level)
 	# What stands in it.
 	var fits_in := func(q: Vector2) -> bool: return _on_floor(q, g.cells, corners, special)
 	if decor.has("stones"):

@@ -159,6 +159,9 @@ static func par_for(shots: int) -> int:
 ##   plans       the chapter's own kinds of hole, one idea each (HolePlans):
 ##               a run deals them out so its nine holes all differ. [] =
 ##               every hole is a free walk, as before
+##   openings    how holes start: weights of HolePlans.OPENINGS. A free walk
+##               knows only pocket and deck
+##   deck        HolePlans.chamber options for the wide floor of a "deck"
 ##   roster      the chapter's enemies in place of the campaign's
 ##               (_enemy_kind): {kind: [joins at, weight]}, `joins at` 0 to
 ##               1 through the nine random holes. {} = the campaign's
@@ -190,6 +193,8 @@ const DEFAULT_PROFILE := {
 	"wind_off_edge": 1.0,
 	"open_min": 0.0,
 	"plans": [],
+	"openings": {"pocket": 1.0, "room": 1.5, "deck": 1.5, "perch": 0.0},
+	"deck": {},
 	"roster": {},
 }
 ## Co-op (Casey, 2026-12-13: a hole made for one golfer can be far too easy
@@ -228,7 +233,7 @@ static func profile_from(src: Variant) -> Dictionary:
 		if not out.has(k):
 			continue
 		var v: Variant = src[k]
-		if k == "plans" or k == "roster":
+		if k in ["plans", "roster", "deck"]:
 			if typeof(v) == typeof(out[k]):
 				out[k] = v.duplicate(true)
 			continue
@@ -247,10 +252,10 @@ static func profile_with(prof: Dictionary, over: Dictionary) -> Dictionary:
 	for k in over:
 		if k == "plans" or not out.has(k):
 			continue
-		if out[k] is Dictionary and over[k] is Dictionary and k != "roster":
+		if out[k] is Dictionary and over[k] is Dictionary and not k in ["roster", "deck"]:
 			for kk in over[k]:
 				(out[k] as Dictionary)[kk] = _clean(over[k][kk], (out[k] as Dictionary).get(kk, 0.0))
-		elif k == "roster":
+		elif k in ["roster", "deck"]:
 			out[k] = over[k].duplicate(true)
 		else:
 			out[k] = _clean(over[k], out[k])
@@ -315,6 +320,9 @@ static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, p
 	if not plan.is_empty():
 		attempts = mini(attempts, HolePlans.ATTEMPTS)
 	for a in attempts:
+		if a == HolePlans.OPENING_TRIES and String(plan.get("opening", "pocket")) != "pocket":
+			o2["plan"] = plan.duplicate()
+			o2.plan["opening"] = "pocket"
 		var h := generate_attempt(difficulty, seed, a, progress, pool, force, o2)
 		if h:
 			return h
@@ -324,6 +332,8 @@ static func generate(difficulty: int, seed: int, attempts := DEFAULT_ATTEMPTS, p
 ## Attempts that must lay a fork (in a seed that rolled one) before it is
 ## allowed to make a hole without.
 const FORK_TRIES := 80
+## Attempts a free walk that rolled a wide start keeps to it.
+const DECK_TRIES := 60
 
 
 ## A well spread number in [0, 1) from an int (splitmix64 finaliser).
@@ -358,6 +368,10 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	# attempts first, 5 to 10 s for one hole in about one seed in six.
 	g.need_fork = roll < g.p.fork_share * float(prof.moves.get("fork", 1.0)) and not force and attempt < FORK_TRIES \
 			and difficulty > MIN_DIFFICULTY and idea.is_empty()
+	if idea.is_empty() and not force and attempt < DECK_TRIES:
+		var op: Dictionary = prof.openings
+		var wide := float(op.get("deck", 0.0))
+		g.wide_start = _unit_mix(seed + 0x5DEECE66) * (wide + float(op.get("pocket", 0.0))) < wide
 	if not g.run():
 		return null
 	if g.need_fork and g.forks == 0:
@@ -369,6 +383,11 @@ static func generate_attempt(difficulty: int, seed: int, attempt := 0, progress 
 	if not report.ok:
 		return null
 	var planner := HolePlanner.new(h)
+	if String(g.tiles[0].t) != "tee":
+		# A tee out on a room's floor: nothing the room holds may crowd it.
+		var at := Vector2(h.tee.x, h.tee.z)
+		if planner.clearance(at) < 0.35 or planner.on_belt(at, 0.3):
+			return null
 	var shots := planner.tee_shots()
 	var p: Dictionary = g.p
 	var par := par_for(shots)
@@ -907,6 +926,7 @@ class _Walk:
 	var currents: Array[Dictionary] = []
 	var cup_cell := Vector2i.ZERO
 
+	var wide_start := false   # a free walk that starts on a deck (HolePlans.deck)
 	var force := false   # the workshop's Try: a piece in every hole
 	## The chapter's generator profile (HoleGenerator.profile_from) and the
 	## party size.
@@ -1004,10 +1024,22 @@ class _Walk:
 		var cell := Vector2i.ZERO
 		var heading := "n"
 		var level := 0
-		_add("tee", cell, 0, HoleGenerator.r_for(heading), [cell])
-		no_decor[cell] = true
 		var from := cell
-		cell += TileCatalog.DIR_VEC[heading]
+		if wide_start:
+			var on := HolePlans.deck(self, 0)
+			if on.is_empty():
+				return false
+			# A cell of lane first: a turn right off the deck runs into it.
+			on = _straight(on.cell, on.from, on.heading, on.level)
+			if on.is_empty():
+				return false
+			cell = on.cell
+			from = on.from
+			heading = on.heading
+		else:
+			_add("tee", cell, 0, HoleGenerator.r_for(heading), [cell])
+			no_decor[cell] = true
+			cell += TileCatalog.DIR_VEC[heading]
 		var target := _roll(p.length)
 		var ramps_left := _roll(p.ramps)
 		var rooms_left := _roll(p.rooms)

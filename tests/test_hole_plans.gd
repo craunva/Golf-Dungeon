@@ -25,6 +25,7 @@ func _run() -> void:
 				chapters[f.get_basename()] = ch
 	_check(chapters.size() >= 4, "the chapters have plans of their own (%d)" % chapters.size())
 	_test_deal(chapters)
+	_test_openings(chapters)
 	_test_plans(chapters)
 	_test_fallback(chapters)
 	_test_shapes()
@@ -61,6 +62,49 @@ func _test_deal(chapters: Dictionary) -> void:
 				"%s: a run's nine holes are at least 7 different plans (worst %d), each in its place, and runs open differently (%d ways)" % [id, worst, firsts.size()])
 	var some: Array = chapters.values()[0].generator.plans
 	_check(HolePlans.deal(some, 5, 3) == HolePlans.deal(some, 5, 3), "the same run deals the same plan")
+
+
+## Holes start in different ways (Casey, 2026-12-25), not all in a one-lane
+## pocket: a run mixes them, and each kind makes a hole with its tee where
+## it should be, room to putt round it and a way for the party to walk up.
+func _test_openings(chapters: Dictionary) -> void:
+	var kinds := {}   # opening -> [chapter, plan, slot] that has it
+	for id in chapters:
+		var ch: ChapterDef = chapters[id]
+		var prof := HoleGenerator.profile_from(ch.generator)
+		var pockets := 0
+		var fewest := 9
+		for run_seed in 20:
+			var mix := {}
+			for i in 9:
+				var plan := HolePlans.deal(prof.plans, run_seed, i)
+				var op := HolePlans.deal_opening(prof.plans, prof.openings, run_seed, i)
+				mix[op] = true
+				pockets += 1 if op == "pocket" else 0
+				if op in HolePlans.openings_of(plan) and not kinds.has(op):
+					plan["opening"] = op
+					kinds[op] = [ch, plan, i]
+			fewest = mini(fewest, mix.size())
+		_check(pockets < 20 * 9 * 0.4 and fewest >= 2, "%s: a run's holes start in at least 2 ways (worst %d), %d of 180 in the pocket" % [id, fewest, pockets])
+	var bad: Array = []
+	for op in kinds:
+		var ch: ChapterDef = kinds[op][0]
+		var t: float = kinds[op][2] / 8.0
+		var d := ch.difficulty.x + int(t * (ch.difficulty.y - ch.difficulty.x))
+		var h: HoleData = null
+		for s in 4:
+			h = HoleGenerator.generate(d, hash([op, s]), HolePlans.OPENING_TRIES, lerpf(ch.progress.x, ch.progress.y, t), null, false, {"profile": ch.generator, "plan": kinds[op][1], "t": t})
+			if h:
+				break
+		if h == null:
+			bad.append(op + ": no hole")
+			continue
+		var free := h.objects.any(func(o): return o.type == "tee_spot")
+		var f := h.tee_direction()
+		var ways := ChapterLayout.tee_ways(ChapterLayout._cell_of(h.tee), Vector2i(roundi(f.x), roundi(f.z)), ChapterLayout.footprint(h))
+		if free == (op == "pocket") or HolePlanner.new(h).clearance(Vector2(h.tee.x, h.tee.z)) < 0.35 or ways.is_empty():
+			bad.append(op)
+	_check(bad.is_empty() and kinds.size() == HolePlans.OPENINGS.size(), "each start %s makes a hole with a clear tee that can be walked up to %s" % [kinds.keys(), bad])
 
 
 ## Every plan, once at the middle of where it may come.

@@ -13,17 +13,19 @@
 	"room_decor": {"pillar": 2.0, "mound": 0.3},
 	"combat": {"focus": 1.2, "sealed": 0.5, "enemies": 1.3},
 	"roster": {"slime": [0.0, 1.2], "caster": [0.0, 1.2], "patroller": [0.35, 1.6], "troll_bowler": [0.6, 1.4]},
+	"openings": {"pocket": 0.7, "room": 1.5, "deck": 1.5, "perch": 1.0},
+	"deck": {"round": false, "open": 0.3},
 	"plans": [
-		{"name": "Spiral Stair", "at": [0.35, 1.0], "weight": 2.0, "steps": [["lead", {"n": [0, 1], "turn": 0}], ["piece", {"names": ["Spiral Stair"]}]], "cup": "lane", "par": [3, 5]},
-		{"name": "Sky Bridge", "at": [0.0, 0.7], "weight": 2.0, "start": 1, "steps": [["lead", {"n": [0, 1], "turn": 0}], ["piece", {"names": ["Sky Bridge"]}], ["lead", {"n": 1, "turn": 0.5}]], "cup": "lane"},
+		{"name": "Spiral Stair", "openings": ["pocket"], "at": [0.35, 1.0], "weight": 2.0, "steps": [["lead", {"n": [0, 1], "turn": 0}], ["piece", {"names": ["Spiral Stair"]}]], "cup": "lane", "par": [3, 5]},
+		{"name": "Sky Bridge", "openings": ["pocket", "deck"], "at": [0.0, 0.7], "weight": 2.0, "start": 1, "steps": [["lead", {"n": [0, 1], "turn": 0}], ["piece", {"names": ["Sky Bridge"]}], ["lead", {"n": 1, "turn": 0.5}]], "cup": "lane"},
 		{"name": "First Rung", "at": [0.0, 0.3], "steps": [["lead", {"n": 1, "turn": 0.0}], ["climb", {"n": 2, "style": ["stairs", "switchback"]}]], "cup": ["chamber", {"round": false, "w": 3, "d": [2, 3], "open": 0.5, "cup": "far"}]},
 		{"name": "Switchback", "at": [0.1, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["climb", {"n": 2, "style": "switchback"}]], "cup": "lane"},
-		{"name": "Broken Decks", "at": [0.0, 0.9], "steps": [["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["terraces", {"n": [1, 2], "w": 3}]},
+		{"name": "Broken Decks", "openings": ["pocket", "deck", "room"], "at": [0.0, 0.9], "steps": [["lead", {"n": [1, 2], "turn": 0.0}]], "cup": ["terraces", {"n": [1, 2], "w": 3}]},
 		{"name": "Crow's Nest", "at": [0.35, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["climb", {"n": [2, 3], "style": ["tower", "stairs"]}]], "cup": ["chamber", {"round": false, "w": 3, "d": 3, "open": 0.6, "decor": ["gale"], "cup": "far"}], "par": [3, 5]},
 		{"name": "Windswept Deck", "at": [0.0, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["ramp", {}]], "cup": ["chamber", {"round": false, "w": [3, 4], "d": [4, 5], "shape": ["rect", "zig", "ell"], "open": 0.5, "decor": ["gale", ["posts", ""]], "cup": "far"}]},
 		{"name": "Walk the Plank", "at": [0.2, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["ramp", {}], ["plank", {"n": [2, 4]}], ["ramp", {}]], "cup": ["chamber", {"round": false, "w": 3, "d": 2, "open": 0.4, "cup": "far"}]},
-		{"name": "Hull to Hull", "at": [0.25, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["leap", {"n": 1}], ["ramp", {}], ["leap", {"n": 1}]], "cup": ["chamber", {"round": false, "w": 3, "d": [2, 3], "open": 0.5, "cup": "far"}], "par": [3, 5]},
+		{"name": "Hull to Hull", "openings": ["pocket", "deck"], "at": [0.25, 1.0], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["leap", {"n": 1}], ["ramp", {}], ["leap", {"n": 1}]], "cup": ["chamber", {"round": false, "w": 3, "d": [2, 3], "open": 0.5, "cup": "far"}], "par": [3, 5]},
 		{"name": "Over the Falls", "at": [0.3, 1.0], "steps": [["lead", {"n": 1, "turn": 0.0}], ["climb", {"n": [2, 3], "style": ["stairs", "tower"]}], "turn", ["cascade", {"n": [1, 2]}]], "cup": "lane"},
-		{"name": "Boarding Party", "at": [0.6, 1.0], "weight": 2.0, "guards": [2, 4], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["terraces", {"n": 1, "w": 3}], ["ramp", {}]], "cup": ["chamber", {"round": false, "w": [3, 4], "d": 3, "open": 0.3, "cup": "far"}]}
+		{"name": "Boarding Party", "openings": ["pocket", "room"], "at": [0.6, 1.0], "weight": 2.0, "guards": [2, 4], "steps": [["lead", {"n": [1, 2], "turn": 0.0}], ["terraces", {"n": 1, "w": 3}], ["ramp", {}]], "cup": ["chamber", {"round": false, "w": [3, 4], "d": 3, "open": 0.3, "cup": "far"}]}
 	]
 }
