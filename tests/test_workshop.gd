@@ -277,6 +277,29 @@ func _test_bench() -> void:
 			for other in tool_rows:
 				other.visible = other == row
 			worst = worst.max(ws._ui.get_combined_minimum_size())
+	# The pages' own needs: the plain Control that stacks them doesn't pass
+	# them on, so a page too tall would run under the buttons below it.
+	var tall := ""
+	for page in ws._pages:
+		if (ws._pages[page] as Control).get_combined_minimum_size().y > 300:
+			tall += page + " "
+	_check(tall == "", "no page needs more than its place on the panel (too tall: '%s')" % tall)
+	var tools_on: Array = []
+	for g in Workshop.TOOL_ROWS:
+		tools_on.append_array(Workshop.TOOL_ROWS[g])
+	_check(tools_on == Workshop.TOOLS and tools_on.all(func(t): return ws.tool_note(t) != ""), "every tool has a button and says what it does")
+	ws.set_tool("wall")
+	var said: String = ws._status.text
+	ws._tool_buttons["snow"].mouse_entered.emit()
+	var over: String = ws._status.text
+	ws._tool_buttons["snow"].mouse_exited.emit()
+	_check(over == ws.tool_note("snow") and said == ws.tool_note("wall") and ws._status.text == said, "pointing at a tool shows its hint, then what was there again")
+	ws._show_page("Objects")
+	ws.toggle_help()
+	_check(ws._pages["Help"].visible, "VR has its controls on a page of the panel")
+	ws.toggle_help()
+	_check(ws._pages["Objects"].visible, "and goes back to the page you were on")
+	ws.set_tool("paint")
 	ws._show_page("Tiles")
 	ws._refresh_ui()
 	_check(worst.x <= Workshop.PALETTE_SIZE.x and worst.y <= Workshop.PALETTE_SIZE.y, "the palette fits its panel on every page (needs %s, has %s)" % [worst, Workshop.PALETTE_SIZE])
@@ -425,6 +448,9 @@ func _test_bench() -> void:
 	_check(game != ws and game.get("hole") != null and game.hole.tiles.size() == tiles_now, "A plays the hole at life size")
 	_check(game.get("ball") != null and game.ball.global_position.distance_to(game.hole.tee) < 0.1, "ball on the tee")
 	game.back_to_menu()
+	var t0 := Time.get_ticks_msec()   # the change takes real time, not a number of physics ticks
+	while (current_scene == null or current_scene == game) and Time.get_ticks_msec() - t0 < 5000:
+		await process_frame
 	await _frames(4)
 	var back: Node = current_scene
 	_check(back != null and back.get("edit") == edit and edit.can_undo(), "back to the workshop with the same hole and undo")

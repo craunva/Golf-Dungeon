@@ -1,6 +1,6 @@
 extends SceneTree
 ## Pictures of every menu and card, for checking the look by eye:
-##   godot --path . -s res://tools/ui_shots.gd -- --desktop --out=<path prefix> [--only=hub,menu,lobby,game,score,edit,vr]
+##   godot --path . -s res://tools/ui_shots.gd -- --desktop --out=<path prefix> [--only=hub,menu,lobby,lan,game,score,edit,vr,vrlobby]
 ## Needs a window (not --headless). Uses scratch settings files.
 
 const DP := preload("res://scripts/desktop_player.gd")
@@ -25,6 +25,7 @@ func _run() -> void:
 			only = a.trim_prefix("--only=").split(",")
 	DP.settings_path = "user://ui_shots_settings.cfg"
 	ChapterDef.progress_path = "user://ui_shots_progress.cfg"
+	NetSession.settings_path = "user://ui_shots_net.cfg"
 	root.size = Vector2i(1280, 720)
 	if _wants("hub"):
 		var hub: Node = await _scene("res://hub.tscn")
@@ -90,13 +91,32 @@ func _run() -> void:
 			bg.add_child(p)
 			await _shot("score_%d" % n)
 			await _clear()
+	if _wants("lan"):
+		var lobby2: Node = await _scene("res://lobby.tscn")
+		lobby2.show_lan(true)
+		await _shot("lobby_lan")
+		await _clear()
 	if _wants("edit"):
 		await _scene("res://workshop.tscn")
 		await _shot("workshop")
 		await _clear()
+	if _wants("vrlobby"):
+		load("res://scripts/net/lobby.gd").force_vr = true
+		var l: Node = await _scene("res://lobby.tscn")
+		for what in ["online", "lan", "room"]:
+			if what == "lan":
+				l.show_lan(true)
+			elif what == "room":
+				l.host_game(40000 + randi() % 4000)
+			await _wait(0.4)
+			await RenderingServer.frame_post_draw
+			l.room.panel.viewport.get_texture().get_image().save_png(ProjectSettings.globalize_path(out + "vrlobby_" + what + ".png"))
+		l.session.leave()
+		load("res://scripts/net/lobby.gd").force_vr = false
+		await _clear()
 	if _wants("vr"):
 		await _vr_boards()
-	for p in [DP.settings_path, ChapterDef.progress_path]:
+	for p in [DP.settings_path, ChapterDef.progress_path, NetSession.settings_path]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 	quit(0)
 

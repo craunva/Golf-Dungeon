@@ -115,6 +115,8 @@ func _test_room_names() -> void:
 	_check(OnlineRooms.clean_code(" golf 42 ") == "GOLF42" and OnlineRooms.clean_code("G-O-L-F-4-2") == "GOLF42", "typed room names are upper-cased, spaces and dashes dropped")
 	_check(OnlineRooms.clean_code("GOLF4") == "" and OnlineRooms.clean_code("GOLF423") == "" and OnlineRooms.clean_code("") == "", "room names of the wrong length are refused")
 	var Lobby := load("res://scripts/net/lobby.gd")
+	_check(Lobby.lan_address(PackedStringArray(["fe80::1", "127.0.0.1", "172.20.0.1", "10.8.0.2", "192.168.1.20"])) == "192.168.1.20"
+			and Lobby.lan_address(PackedStringArray(["127.0.0.1", "172.40.0.1"])) == "", "the host is shown its home network address, not a VPN's")
 	_check(Lobby.is_join_code("golf42") and Lobby.is_join_code("482913") and not Lobby.is_join_code("127.0.0.1")
 			and not Lobby.is_join_code("10.0.0.5:30001") and not Lobby.is_join_code("localhost"), "the join field tells room names from IP addresses")
 	var k1 := NetSession.player_key("Casey")

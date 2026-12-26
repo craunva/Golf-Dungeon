@@ -994,7 +994,7 @@ func _options_panel(col: VBoxContainer) -> void:
 		var act: Callable = it[2]
 		b.pressed.connect(func(): act.call(); open_panel("options"), CONNECT_DEFERRED)
 		col.add_child(b)
-	for it in [["FlatMenu", "Flat menu (hole list, workshop, LAN)", "flat_menu"], ["Quit", "Quit the game", "quit"]]:
+	for it in [["FlatMenu", "Flat menu (holes, workshop, multiplayer)", "flat_menu"], ["Quit", "Quit the game", "quit"]]:
 		var b := UIStyle.button(it[1], 18)
 		b.name = it[0]
 		var kind: String = it[2]

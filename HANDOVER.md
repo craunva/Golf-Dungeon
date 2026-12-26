@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). **Keep it short**: a few bullets per system, the current state only, no dated change logs, no measurements past the one number you need. Detail, history and the reasons behind numbers live in `HANDOVER_HISTORY.md` (two frozen snapshots: 2026-12-11 and 2026-12-23, about 470 KB): Grep it for a system or constant name, don't read it whole. `README.md` is the player-facing guide, `CAPTURE.md` the capture kit's keys.
 
-Last updated: 2026-12-25 (viking helmets, sheets and clubs, see Ghost bodies and Club looks; random holes start in four ways, see Generator; 2026-12-24: chapter 5, the Club Forge, built whole, see its section; bug hunt over whole runs and co-op, see Runs and chapters, Multiplayer and `play_through` under Tools; Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
+Last updated: 2026-12-26 (hole workshop and multiplayer menu tidied, see Hole workshop and Multiplayer; 2026-12-25: viking helmets, sheets and clubs, see Ghost bodies and Club looks; random holes start in four ways, see Generator; 2026-12-24: chapter 5, the Club Forge, built whole, see its section; bug hunt over whole runs and co-op, see Runs and chapters, Multiplayer and `play_through` under Tools; Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
 
 ## State of the game
 
@@ -110,7 +110,8 @@ Each section says where the code lives and what you need to know before changing
 ### Hole workshop (`scripts/editor/hole_edit.gd`, `scripts/editor/workshop*.gd`, `workshop.tscn`)
 - `HoleEdit` is the undoable edit layer (no VR). Its read-only views (`get_layout`, `get_sculpt`) are cached per change; mutations must call `_invalidate` (a stale `_square_map` once froze mirror).
 - Five scripts extend each other: `workshop_base` → `_ball` → `_tools` → `_palette` → `workshop`. A lower layer calling up needs a stub in the base; static vars must be set on the base script.
-- Tools: Paint, Erase, Edges, Ball, Select (copy, paste, mirror, Save piece), Slope, Shape, Smooth, Flatten, Wall (curved and banked walls), Raise/Lower, Ramp, Snow. Pages: Tiles, Objects, Hole, Open, Pieces.
+- Tools in three rows (`TOOL_ROWS`, also the Tab order): Build (Paint, Erase, Rails = `edges`, Wall, Snow), Ground (Slope, Raise/Lower, Smooth, Flatten, Ramp), More (Shape, Select, Test ball = `ball`, Paste). Pages: Tiles, Objects, Pieces, Hole, Open (folded sections; a name opens the hole).
+- The vellum note (`_status`) says what the tool or the thing under the pointer does, and what just happened: a new tool or an unclear object needs a line in `TOOL_NOTES` / `OBJECT_NOTES`. Undo, Redo, Save and Play sit under every page. Controls: H or the button (desktop), ? page (VR). A page may need at most 300 px of height (`test_workshop`), or it runs under the bottom buttons.
 - Desktop: orbit camera, ray picking, right click carries, `DESK_TOOL_KEYS`, H help, Esc twice to leave. Palette buttons need `focus_mode` none.
 - The bench model rebuilds in 2 m pieces by fingerprint.
 - Saves to `res://holes` (editor) or `user://holes`, into a theme folder. Autosave `user://workshop_autosave.json`.
@@ -219,6 +220,7 @@ Each section says where the code lives and what you need to know before changing
 
 ### Multiplayer (`scripts/net/*`, `lobby.tscn`)
 - `NetSession` at `/root/NetSession` (not an autoload, so `-s` test scripts work; null in single player). `PROTOCOL` 13. Every match is combat co-op; each machine putts its own ball and streams it; other golfers are `GhostBall`s and ghost avatars. Late join and rejoin by player key. A guest makes the next hole's floor and scenery on a thread (`ChapterStage.guest`, `_pump_next`, `_pump_scenery`), not while the hole switches.
+- Lobby (`lobby.gd`; Casey, 2026-12-26: local hosting tucked away): one room name field to host or join online; "Same network (LAN)" folds out under it (`show_lan`; in VR it takes the online part's place, the board has no room for both). A LAN host is shown its IP. What to play is a kind (`KINDS`), then a choice.
 - Transports: `EnetTransport` (LAN, port 24680, waits 20 s for a machine that stands still loading), `eos_transport.gd` (online rooms, no class_name, loaded by path), `ChunkedPeer` (splits and zstd-packs big messages for EOS's 1170-byte packets). EOSG 3.0.0 plugin with only 4 autoloads (turning the plugin off and on re-adds all 10: remove them again). Credentials in `eos_credentials.cfg` (git-ignored).
 - Same PC, two copies: LAN `-- --desktop --name=A --host` / `--name=B --join=127.0.0.1`; online needs `--eos-new-user` on the second. `tools/eos_smoke.gd` tests the real internet.
 
@@ -237,7 +239,7 @@ Each section says where the code lives and what you need to know before changing
 - Build menus only from `UIStyle.frame`, `button` (red with `primary`), `paper`, `cell`, `heading`, `title`; colours are `UIStyle.GOLD` and so on.
 - `UIBox` is the StyleBox that draws every box in one draw call, from pieces of `assets/ui/oak.png`, rendered by `blender -b -P tools/blender/ui_oak.py` (layout at its top). `UIStyle.theme()` covers sliders, fields, lists and scroll bars; `KeyList` is the controls list; `UIKnot` the serpent; `MenuBackdrop` is behind the desktop lobby.
 - Title lettering is our own, from the hall signs' strokes: `python -I tools/make_font.py` writes `golfhalla_cut.ttf`. Body text is still Godot's default font.
-- Pictures of every menu: `tools/ui_shots.gd -- --desktop --out=<prefix> [--only=hub,menu,lobby,game,score,edit,vr]`, in two or more runs (one process with every group runs out of D3D12 descriptors). `test_ui` checks that panels fit the screen and the VR boards. Not yet seen in a headset.
+- Pictures of every menu: `tools/ui_shots.gd -- --desktop --out=<prefix> [--only=hub,menu,lobby,lan,game,score,edit,vr,vrlobby]`; the builder's pages: `tools/desk_builder_shots.gd` (`--vr` for the wrist panel), in two or more runs (one process with every group runs out of D3D12 descriptors). `test_ui` checks that panels fit the screen and the VR boards. Not yet seen in a headset.
 
 ### Ghost bodies (`scripts/player/ghost_*.gd`, `see_through.gd`, `tools/blender/ghosts.py`)
 - Four Blender bodies with a cloth-sway vertex shader; a look is `{body, cloth, hat, club}` in `GhostLook` (`pick`, `next`, `choices`), saved under `[look]` and sent to other players; an unknown id falls back to the default, so new ones need no `PROTOCOL` bump. Other golfers' ghosts follow their avatar pose; your own desktop ghost shows only from far cameras. `SeeThrough.apply` fades through materials (the Mobile renderer ignores `transparency`).

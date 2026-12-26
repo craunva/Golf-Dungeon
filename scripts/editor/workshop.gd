@@ -269,21 +269,22 @@ const DESK_TOOL_KEYS := {KEY_1: "paint", KEY_2: "erase", KEY_3: "edges", KEY_4: 
 ## VR words in status lines, said the desktop way.
 const DESK_WORDS := [["Pull the trigger", "Click"], ["pull the trigger", "click"],
 		["Grip or B stops", "Right click or Esc stops"], ["Trigger inside it and lift", "Click inside it and drag up"]]
-const DESK_HELP := """Mouse
-  Left click / drag: use the tool
-  Right click: pick up a tile, object or the selection,
-    then click to put it down (Esc puts it back)
-  Right drag: orbit    Middle drag or Shift + right drag: pan
-  Wheel: zoom    Shift + wheel: turn / brush size    Ctrl + wheel: height
-Keys
-  1-9, 0, -, =: tools (Paint ... Ramp)    Tab: next tool, Snow last
-  Q / E: turn, or brush size for brush tools
-  R / F: height (free height for objects)
-  W A S D / arrows: pan    Home: reset the view
-  Ctrl+Z / Ctrl+Y: undo / redo    Ctrl+S: save
-  Ctrl+C / Ctrl+V: copy / paste the selection    M: mirror
-  Delete: the selection, or the object under the mouse
-  P: play    Esc: cancel (twice: main menu)    H: this help"""
+const DESK_HELP := """Mouse:
+Left click  use the tool
+Right click  pick something up, click to put it down
+Right drag  look around
+Middle drag  move the view (or Shift + right drag)
+Wheel  zoom (Shift: turn or size, Ctrl: height)
+Keys:
+1 to 9, 0, -, =, \\  the tools, Tab for the next one
+Q / E  turn, or brush size
+R / F  up and down
+W A S D  move the view; Home puts it back
+Ctrl + Z / Y  undo and redo (Ctrl + S: save)
+Ctrl + C / V  copy and paste (M: mirror)
+Delete  the selection, or the object under the mouse
+P  play
+Esc  cancel; twice for the main menu"""
 
 var desk_focus := Vector3.ZERO      # the point the camera orbits (world)
 var desk_pitch := DESK_PITCH
@@ -315,41 +316,47 @@ func _build_desktop() -> void:
 	_ui.offset_bottom = -16
 	_ui.custom_minimum_size = Vector2(PALETTE_SIZE.x, 0)
 	layer_ui.add_child(_ui)
-	for k in DESK_TOOL_KEYS:
-		var t: String = DESK_TOOL_KEYS[k]
-		if _tool_buttons.has(t):
-			(_tool_buttons[t] as Button).tooltip_text = "%s (key %s)" % [t.capitalize(), OS.get_keycode_string(k)]
 	# Help behind H, like the game's HUD (Casey 2026-12-01: minimal HUD).
-	var hint := UIStyle.label("H  controls", 15, UIStyle.GOLD)
+	var hint := UIStyle.button("Controls  (H)", 15, 34)
+	hint.name = "HelpButton"
+	hint.focus_mode = Control.FOCUS_NONE
 	hint.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	hint.offset_left = -130
-	hint.offset_top = 14
+	hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	hint.offset_top = 16
 	hint.offset_right = -16
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.pressed.connect(toggle_help, CONNECT_DEFERRED)
 	layer_ui.add_child(hint)
-	_help_panel = UIStyle.frame(0.94)
+	_help_panel = UIStyle.frame(0.96)
 	_help_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_help_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_help_panel.offset_top = 44
+	_help_panel.custom_minimum_size.x = 560
+	_help_panel.offset_top = 54
 	_help_panel.offset_right = -16
 	_help_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_help_panel.add_child(UIStyle.label(DESK_HELP, 15))
+	var keys := KeyList.new()
+	keys.add_theme_constant_override("separation", 2)
+	keys.text = DESK_HELP
+	_help_panel.add_child(keys)
 	_help_panel.visible = false
 	layer_ui.add_child(_help_panel)
-	# The bench's status line as a screen line (the 3D one turns away when orbiting).
+	# The bench's status line on a board (the 3D one turns away when orbiting).
 	status_label.visible = false
-	_desk_status = UIStyle.label("", 17)
-	_desk_status.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_desk_status.offset_left = PALETTE_SIZE.x + 32
-	_desk_status.offset_top = -64
-	_desk_status.offset_bottom = -10
+	var line := CenterContainer.new()
+	line.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	line.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	line.offset_left = PALETTE_SIZE.x + 32
+	line.offset_right = -16
+	line.offset_bottom = -16
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer_ui.add_child(line)
+	var board := PanelContainer.new()
+	board.add_theme_stylebox_override("panel", UIBox.make(UIBox.Kind.PLANK, Vector2(14, 6), "builder"))
+	board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(board)
+	_desk_status = UIStyle.label("", 15)
 	_desk_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_desk_status.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_desk_status.add_theme_constant_override("outline_size", 6)
-	_desk_status.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_desk_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer_ui.add_child(_desk_status)
+	board.add_child(_desk_status)
 	# Palette buttons never take the keyboard (arrows, Space and Tab would
 	# drive the palette instead of the shortcuts). Not by releasing focus on
 	# click: losing focus mid-click cancels the press, so no button worked.
@@ -399,8 +406,18 @@ func reset_view() -> void:
 
 
 func toggle_help() -> void:
-	if _help_panel:
+	if is_vr:
+		super()
+	elif _help_panel:
 		_help_panel.visible = not _help_panel.visible
+		(_desk_status.get_parent() as Control).visible = not _help_panel.visible
+
+
+## The tool's hint, with its key.
+func tool_note(t: String) -> String:
+	var note := super(t)
+	var k: Variant = DESK_TOOL_KEYS.find_key(t)
+	return note if is_vr or k == null else "%s  (key %s)" % [note, String.chr(k)]
 
 
 func _set_status(text: String) -> void:

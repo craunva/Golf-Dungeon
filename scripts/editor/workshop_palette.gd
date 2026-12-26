@@ -10,32 +10,57 @@ func _build_ui() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
 	frame.add_child(col)
+	# The hole's name, as every menu has its title. VR has no H key for help.
+	var head := UIStyle.heading("", 24)
+	_title_label = head.get_node("Title")
+	_title_label.clip_text = true
+	if is_vr:
+		var hb := _button("?", toggle_help, 18, 34)
+		hb.custom_minimum_size.x = 34
+		hb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		head.add_child(hb)
+	col.add_child(head)
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 4)
 	col.add_child(tabs)
 	for page in ["Tiles", "Objects", "Pieces", "Hole", "Open"]:
-		var b := _button(page, func(): _show_page(page), 16, 38)
+		var b := _button(page, func(): _show_page(page), 16, 36)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		_tab_buttons[page] = b
 		tabs.add_child(b)
-	# Tools in a grid: seven in one row made the panel wider than its quad,
-	# so the right-hand buttons were off the edge in VR (Casey, 2026-11-29).
-	var tools := GridContainer.new()
-	tools.columns = 5
-	tools.add_theme_constant_override("h_separation", 4)
-	tools.add_theme_constant_override("v_separation", 4)
+	# Tools in rows by what they are for (seven in one row ran off the VR
+	# quad's edge, Casey, 2026-11-29).
+	var tools := VBoxContainer.new()
+	tools.add_theme_constant_override("separation", 3)
 	col.add_child(tools)
-	for t in TOOLS:
-		var b := _button(t.capitalize(), func(): set_tool(t), 15, 34)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.toggle_mode = true
-		_tool_buttons[t] = b
-		tools.add_child(b)
-	# The last slot: Paste the last copy.
-	_paste_button = _button("Paste", paste_clipboard, 15, 34)
-	_paste_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tools.add_child(_paste_button)
+	for group in TOOL_ROWS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 3)
+		tools.add_child(row)
+		var gl := UIStyle.label(group, 13, UIStyle.MUTED)
+		gl.custom_minimum_size.x = 52
+		row.add_child(gl)
+		for t in TOOL_ROWS[group]:
+			var b := _button(TOOL_NAMES.get(t, t.capitalize()), func(): set_tool(t), 14, 32)
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.toggle_mode = true
+			b.mouse_entered.connect(_hint.bind(tool_note.bind(t)))
+			b.mouse_exited.connect(_hint_off)
+			_tool_buttons[t] = b
+			row.add_child(b)
+		if group == "More":
+			_paste_button = _button("Paste", paste_clipboard, 14, 32)
+			_paste_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(_paste_button)
+	# What the tool or the thing under the pointer does, and what just happened.
+	var note := UIStyle.paper(Vector2(12, 6))
+	col.add_child(note)
+	_status = UIStyle.label("", 13, UIStyle.INK, true)
+	_status.custom_minimum_size = Vector2(0, 38)
+	_status.max_lines_visible = 3
+	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	note.add_child(_status)
 	var shape_row := GridContainer.new()
 	shape_row.columns = 4
 	shape_row.add_theme_constant_override("h_separation", 4)
@@ -124,8 +149,22 @@ func _build_ui() -> void:
 
 	var stack := Control.new()
 	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.custom_minimum_size = Vector2(0, 300)
+	stack.custom_minimum_size = Vector2(0, 150)
+	stack.clip_contents = true
 	col.add_child(stack)
+	# Always at hand, whatever page is open.
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 4)
+	_undo_button = _button("Undo", do_undo, 16, 38)
+	_redo_button = _button("Redo", do_redo, 16, 38)
+	_save_button = _button("Save", save_hole, 16, 38)
+	var play_b := UIStyle.button("Play", 16, 38, true)
+	play_b.name = "PlayButton"
+	play_b.pressed.connect(play, CONNECT_DEFERRED)
+	for bb: Button in [_undo_button, _redo_button, _save_button, play_b]:
+		bb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.add_child(bb)
+	col.add_child(bar)
 
 	# Tiles and Objects: a row of category tabs, the name of what the
 	# pointer is over (or the brush), and a grid of picture buttons
@@ -166,7 +205,7 @@ func _build_ui() -> void:
 	_obj_name = UIStyle.label("", 15, UIStyle.GOLD)
 	_obj_name.clip_text = true
 	objs.add_child(_obj_name)
-	var ogrid := _icon_grid(objs, 220)
+	var ogrid := _icon_grid(objs, 60)
 	for type in HoleEdit.OBJECTS:
 		ogrid.add_child(_brush_button(type, brush_label(type)))
 	var opt_row := HBoxContainer.new()
@@ -205,24 +244,15 @@ func _build_ui() -> void:
 	# Hole page, in the order it is used: this hole, its settings, its place in
 	# a chapter, then starting or leaving.
 	var hole_page := _scroll_page(stack, "Hole")
-	var name_row := HBoxContainer.new()
-	hole_page.add_child(name_row)
-	_name_label = UIStyle.label("", 17, UIStyle.GOLD)
-	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_label.clip_text = true
-	name_row.add_child(_name_label)
-	name_row.add_child(_button("Rename", start_rename, 14, 32))
-	_save_button = _button("Save", save_hole, 15, 36)
-	_row(hole_page, [_button("Undo", do_undo, 15, 36), _button("Redo", do_redo, 15, 36), _save_button])
-	_row(hole_page, [_button("Play", play, 15, 36), _button("Play from ball", play_from_ball, 15, 36)])
+	_row(hole_page, [_button("Rename", start_rename, 15, 36), _button("Play from test ball", play_from_ball, 15, 36)])
 
 	_section(hole_page, "Settings")
 	var par_row := HBoxContainer.new()
 	hole_page.add_child(par_row)
-	par_row.add_child(_button("-", func(): edit.set_par(edit.hole.par - 1), 15, 34))
+	par_row.add_child(_step("-", func(): edit.set_par(edit.hole.par - 1)))
 	_par_label = UIStyle.label("", 15)
 	par_row.add_child(_par_label)
-	par_row.add_child(_button("+", func(): edit.set_par(edit.hole.par + 1), 15, 34))
+	par_row.add_child(_step("+", func(): edit.set_par(edit.hole.par + 1)))
 	_folder_button = _button("", func(): save_folder = "neutral" if save_folder == "dungeon" else "dungeon"; _refresh_ui(), 14, 34)
 	_folder_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	par_row.add_child(_folder_button)
@@ -252,10 +282,10 @@ func _build_ui() -> void:
 	var gen_button := _button("Generate", func(): guard_unsaved(func(): generate(_gen_difficulty)), 15, 36)
 	gen_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gen_row.add_child(gen_button)
-	gen_row.add_child(_button("-", _gen_step.bind(-1), 15, 36))
+	gen_row.add_child(_step("-", _gen_step.bind(-1)))
 	_gen_label = UIStyle.label("", 14)
 	gen_row.add_child(_gen_label)
-	gen_row.add_child(_button("+", _gen_step.bind(1), 15, 36))
+	gen_row.add_child(_step("+", _gen_step.bind(1)))
 	hole_page.add_child(_button("Back to main menu", exit_to_menu, 14, 34))
 
 	# Slots: which number the hole has in a chapter.
@@ -301,7 +331,7 @@ func _build_ui() -> void:
 	var pieces := _page(stack, "Pieces")
 	var pscroll := ScrollContainer.new()
 	pscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pscroll.custom_minimum_size = Vector2(0, 190)
+	pscroll.custom_minimum_size = Vector2(0, 60)
 	pscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pieces.add_child(pscroll)
 	_piece_list = VBoxContainer.new()
@@ -322,15 +352,15 @@ func _build_ui() -> void:
 	var dl := UIStyle.label("Difficulty", 14)
 	dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	drow.add_child(dl)
-	drow.add_child(_button("-", piece_tag.bind("min", -1), 14, 32))
+	drow.add_child(_step("-", piece_tag.bind("min", -1)))
 	_piece_diff = UIStyle.label("", 15, UIStyle.GOLD)
 	drow.add_child(_piece_diff)
-	drow.add_child(_button("+", piece_tag.bind("min", 1), 14, 32))
+	drow.add_child(_step("+", piece_tag.bind("min", 1)))
 	drow.add_child(UIStyle.label(" to ", 14, UIStyle.MUTED))
-	drow.add_child(_button("-", piece_tag.bind("max", -1), 14, 32))
+	drow.add_child(_step("-", piece_tag.bind("max", -1)))
 	_piece_diff_max = UIStyle.label("", 15, UIStyle.GOLD)
 	drow.add_child(_piece_diff_max)
-	drow.add_child(_button("+", piece_tag.bind("max", 1), 14, 32))
+	drow.add_child(_step("+", piece_tag.bind("max", 1)))
 	var trow2 := HBoxContainer.new()
 	trow2.add_theme_constant_override("separation", 3)
 	pbox2.add_child(trow2)
@@ -358,18 +388,126 @@ func _build_ui() -> void:
 	var open := _page(stack, "Open")
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(0, 300)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	open.add_child(scroll)
 	_open_list = VBoxContainer.new()
 	_open_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_open_list)
 
-	_status = UIStyle.label("", 13, UIStyle.TEXT, true)
-	_status.custom_minimum_size = Vector2(0, 60)
-	col.add_child(_status)
+	if is_vr:
+		var keys_list := KeyList.new()
+		keys_list.text = VR_HELP
+		var help := _scroll_page(stack, "Help")
+		help.add_child(keys_list)
+		help.add_child(_button("Back", toggle_help, 15, 36))
 	_ui = frame
 	_show_page("Tiles")
+	_set_status(tool_note(tool))
+
+
+# --- Hints ----------------------------------------------------------------------------
+
+## Names on the tool buttons where the tool's own is unclear.
+const TOOL_NAMES := {"edges": "Rails", "ball": "Test ball"}
+## What each tool does, in words that hold for the trigger and the mouse.
+const TOOL_NOTES := {
+	"paint": "Pick a tile or object below, then drag to lay tiles or press to place one object. Tiles join up by themselves.",
+	"erase": "Drag over tiles, small floor or objects to take them away.",
+	"edges": "Press on a tile's edge to put up its rail or take it down. Drag to do several.",
+	"wall": "Draw a line for a smooth curved wall, then drag its handles to bend it.",
+	"snow": "Drag to lay fresh snow. Start on snow to clear it.",
+	"slope": "Grab a point of the small floor and pull it up or down.",
+	"raise": "Hold over the floor to raise it, or pick Lower to sink it.",
+	"smooth": "Hold over bumps or stepped edges to even them out.",
+	"flatten": "Drag from a spot to bring everything you pass to its height.",
+	"ramp": "Drag from one height to another for an even slope between them.",
+	"shape": "Draw an outline, then fill it with floor, wall it, or pull it up into a hill.",
+	"select": "Drag a box, then move, copy, mirror or delete what is in it, or save it as a piece.",
+	"ball": "Drop or flick a ball on the model to see how it rolls.",
+}
+## What the less obvious objects do.
+const OBJECT_NOTES := {
+	"slime": "Marks a circle round itself. A ball resting there loses a heart.",
+	"caster": "Marks a circle round the healthiest golfer's ball. Move out of it with your next putt.",
+	"patroller": "Slides along a track and marks it. Set the track's length below.",
+	"shield_wall": "Blocks the lane and shoves back balls that rest in front of it.",
+	"troll_bowler": "Rolls a boulder down a straight lane every other round.",
+	"bellows_dwarf": "Puffs air that rolls a resting ball away from him. No hearts lost.",
+	"snowman": "Lobs a snowball over walls towards the nearest ball, and leaves snow.",
+	"nutcracker": "Only falls when hit from behind. Marks a short cone in front.",
+	"door_slammer": "Slams his door on a ball rolling close by.",
+	"present_lad": "An enemy hiding in a present. Put a few plain presents round him.",
+	"present": "A plain present, to hide the Lad among.",
+	"heal_spot": "Gives a heart back to a ball that rests here.",
+	"mead_horn": "Heals the golfer who reaches it.",
+	"brazier": "Heals everyone.",
+	"lantern": "Lights when a ball rolls past, then heals inside its ring.",
+	"gate": "Opens and shuts on a beat. Set it below.",
+	"sliding_wall": "Slides back and forth. Set its speed and travel below.",
+	"piston": "Pushes out and back on a beat. Set it below.",
+	"hammer": "Drops on the lane on a beat and bats a ball under it on.",
+	"belt": "Carries the ball the way it is turned.",
+	"wind": "Pushes a rolling ball the way it is turned.",
+	"pipe": "Place the mouth, then the spot where the ball comes out.",
+	"plank": "A board to roll over. With free height it bridges a gap.",
+	"kicker": "A small jump.",
+	"cup": "The hole's cup, free of the grid.",
+	"tee_spot": "The tee, free of the grid. It replaces the one there is.",
+}
+const VR_HELP := """Right hand:
+Trigger  use the tool, or press a button here
+Grip  pick up a tile, object or the selection
+Stick  turn left and right, height up and down (brush tools: size)
+B  next tool
+A  play at life size
+Left hand:
+X  undo
+Y  redo
+Moving the model:
+Grip on nothing  slide the hole
+Both grips  zoom and turn; let go at life size to play"""
+
+
+func tool_note(t: String) -> String:
+	return TOOL_NOTES.get(t, "")
+
+
+## The note for a tile or object: what it does, else its name.
+func brush_note(key: String) -> String:
+	return "%s: %s" % [brush_label(key), OBJECT_NOTES[key]] if OBJECT_NOTES.has(key) else ""
+
+
+## Show a hint while the pointer is on something; `_hint_off` puts back what
+## the note said.
+func _hint(note: Callable) -> void:
+	var text: String = note.call()
+	if text != "":
+		_status.text = text
+
+
+func _hint_off() -> void:
+	_status.text = _said
+
+
+## A new tool says what it does.
+func set_tool(t: String) -> void:
+	var changed := t != tool
+	super(t)
+	if changed:
+		_set_status(tool_note(t))
+
+
+## VR: the controls as a page of the panel (the desktop has its own board).
+func toggle_help() -> void:
+	if not _pages.has("Help"):
+		return
+	if (_pages["Help"] as Control).visible:
+		_show_page(_help_back)
+		return
+	for k in _pages:
+		if (_pages[k] as Control).visible:
+			_help_back = k
+	_show_page("Help")
 
 
 # --- Name, delete, rails, play from here ------------------------------------------
@@ -639,7 +777,7 @@ static func brush_label(key: String) -> String:
 
 
 ## A scrolling grid of picture buttons, four across.
-func _icon_grid(page: VBoxContainer, min_h := 300) -> GridContainer:
+func _icon_grid(page: VBoxContainer, min_h := 60) -> GridContainer:
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.custom_minimum_size = Vector2(0, min_h)
@@ -660,11 +798,12 @@ func _brush_button(key: String, label: String) -> Button:
 	b.toggle_mode = true
 	b.clip_text = true
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	b.mouse_entered.connect(func(): _hover_brush = key; _show_pick_name())
+	b.mouse_entered.connect(func(): _hover_brush = key; _show_pick_name(); _hint(brush_note.bind(key)))
 	b.mouse_exited.connect(func():
 		if _hover_brush == key:
 			_hover_brush = ""
-			_show_pick_name())
+			_show_pick_name()
+			_hint_off())
 	_brush_buttons[key] = b
 	return b
 
@@ -676,6 +815,8 @@ func set_brush(b: String) -> void:
 	else:
 		_tile_cat = group_of(b)
 	super(b)
+	var note := brush_note(b)
+	_set_status(note if note != "" else tool_note("paint"))
 
 
 ## A rendered picture arrived: the button shows it instead of its name.
@@ -720,7 +861,15 @@ func _row(page: Control, buttons: Array) -> void:
 
 
 func _section(page: Control, title: String) -> void:
-	page.add_child(UIStyle.label(title, 13, UIStyle.MUTED))
+	page.add_child(UIStyle.title(title, 18))
+
+
+## A square - or + button.
+func _step(sign: String, cb: Callable) -> Button:
+	var b := _button(sign, cb, 16, 34)
+	b.custom_minimum_size.x = 34
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return b
 
 
 ## A page whose content scrolls when it is taller than the panel.
@@ -790,7 +939,7 @@ func _fill_piece_list() -> void:
 	for sp in all:
 		if sp.theme != last_theme:
 			last_theme = sp.theme
-			_piece_list.add_child(UIStyle.label("%s pieces" % sp.theme.capitalize(), 13, UIStyle.MUTED))
+			_piece_list.add_child(UIStyle.title("%s pieces" % sp.theme.capitalize(), 17))
 		# One row: the piece's picture (press to place it), its name, whether
 		# the random generator may use it, delete.
 		var row := HBoxContainer.new()
@@ -858,29 +1007,48 @@ func _fill_open_list() -> void:
 	sections.append_array(rest.filter(func(s): return not String(s.title).begins_with("Built-in")))
 	sections.append_array(rest.filter(func(s): return String(s.title).begins_with("Built-in")))
 	for sec in sections:
-		_open_list.add_child(UIStyle.label(sec.title, 15, UIStyle.GOLD))
-		for e in sec.entries:
-			_add_open_row(e)
+		# Folded, but for the one with the hole that is open now.
+		var title := String(sec.title)
+		var out: bool = _open_folds.get(title, (sec.entries as Array).any(func(e): return e.path == edit.path))
+		var h := _button("%s  %s   (%d)" % ["▼" if out else "▶", title, sec.entries.size()], func():
+			_open_folds[title] = not out
+			_fill_open_list(), 15, 34)
+		h.clip_text = true
+		h.add_theme_color_override("font_color", UIStyle.GOLD)
+		_open_list.add_child(h)
+		if out:
+			for e in sec.entries:
+				_add_open_row(e)
 
 
+## A hole: press its name to edit it, Copy to start from it.
 func _add_open_row(e: Dictionary) -> void:
 	var row := HBoxContainer.new()
+	var pad := Control.new()
+	pad.custom_minimum_size.x = 8
+	row.add_child(pad)
 	var number := int(_open_numbers.get(e.path, 0))
 	var here: bool = e.path == edit.path
-	var name := UIStyle.label(("%d  " % number if number > 0 else "") + (e.hole as HoleData).hole_name, 14, UIStyle.GOLD if here else UIStyle.TEXT)
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name.clip_text = true
-	row.add_child(name)
 	var path: String = e.path
-	row.add_child(_button("Edit", func(): guard_unsaved(open_hole.bind(path, false)), 14, 32))
-	row.add_child(_button("Copy", func(): guard_unsaved(open_hole.bind(path, true)), 14, 32))
-	var del := _button("Delete", Callable(), 14, 32)
+	var open := _button(("%d  " % number if number > 0 else "") + (e.hole as HoleData).hole_name + ("  (open)" if here else ""),
+			func(): guard_unsaved(open_hole.bind(path, false)), 14, 34)
+	open.tooltip_text = "Edit this hole"
+	open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	open.clip_text = true
+	if here:
+		open.add_theme_color_override("font_color", UIStyle.GOLD)
+	row.add_child(open)
+	var copy := _button("Copy", func(): guard_unsaved(open_hole.bind(path, true)), 13, 34)
+	copy.tooltip_text = "Start a new hole from this one"
+	row.add_child(copy)
+	var del := _button("Delete", Callable(), 13, 34)
 	del.pressed.connect(delete_hole_file.bind(path, del), CONNECT_DEFERRED)
 	row.add_child(del)
 	_open_list.add_child(row)
 
 
 func _set_status(text: String) -> void:
+	_said = text
 	if _status:
 		_status.text = text
 
@@ -920,8 +1088,13 @@ func _refresh_ui() -> void:
 		var keep: Array = PART_BUTTONS.get(kind, [])
 		for pair in _part_buttons:
 			(pair[1] as Button).visible = keep.is_empty() or pair[0] in keep
-	if _name_label:
-		_name_label.text = edit.hole.hole_name
+	if _title_label:
+		_title_label.text = edit.hole.hole_name
+		# As wide as the name, up to where the serpent still fits.
+		_title_label.custom_minimum_size.x = minf(280.0, UIStyle.title_font().get_string_size(edit.hole.hole_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 2.0)
+	if _undo_button:
+		_undo_button.disabled = not edit.can_undo()
+		_redo_button.disabled = not edit.can_redo()
 	if _save_button:
 		_save_button.text = "Save *" if edit.dirty else "Save"
 	if _slot_button:
@@ -984,7 +1157,7 @@ func _refresh_ui() -> void:
 		var now := Time.get_ticks_msec()
 		if _report_line == "" or now - _report_time > 300:
 			var report := HoleValidator.check(edit.hole, false)
-			_report_line = "Ready to play" if report.ok else report.errors[0]
+			_report_line = "Ready to play" if report.ok else "Not playable yet: %s" % report.errors[0]
 			_report_time = now
 		elif not _report_queued:
 			_report_queued = true
@@ -1009,7 +1182,11 @@ func _refresh_ui() -> void:
 			how = "draw a line, drag the handles"
 		elif tool == "shape":
 			how = ("dome" if shape_dome else "flat top, skirt %s m" % slope_radius) + (" · fill height %s m" % snappedf(fine_height(), 0.001))
-		status_label.text = "%s · %s · %s · 1:%d%s\n%s" % [
-			tool.capitalize(), what, how, roundi(1.0 / table_scale()),
-			"  · unsaved" if edit.dirty else "",
+		if tool == "paint":
+			how = "%s · %s" % [what, how]
+		elif tool in ["erase", "edges", "select", "ball"]:
+			how = ""
+		status_label.text = "%s%s · scale 1:%d%s\n%s" % [
+			TOOL_NAMES.get(tool, tool.capitalize()), " · " + how if how != "" else "", roundi(1.0 / table_scale()),
+			" · not saved" if edit.dirty else "",
 			_report_line + ("" if cells_past == 0 else "  ·  %d %s past its terrace" % [cells_past, "square" if cells_past == 1 else "squares"])]

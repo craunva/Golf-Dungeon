@@ -84,7 +84,7 @@ static func _render(host: Node, keys: Array, done: Callable) -> void:
 		HoleBuilder.build(h, piece, theme, {"preview": true})
 		for n in piece.find_children("*", "OmniLight3D", true, false):
 			n.free()   # torch lights would blow out the picture
-		var box := _bounds(piece, keys[i] != "crypt_niche")   # the niche is tall: show all of it
+		var box := _bounds(piece, not keys[i] in ["crypt_niche", "hammer"])   # tall ones: show all of them
 		var cam := Camera3D.new()
 		cam.fov = 28.0
 		var centre := box.get_center()
@@ -120,8 +120,10 @@ static func _bounds(n: Node3D, top_only := true) -> AABB:
 	var first := true
 	for v in n.find_children("*", "VisualInstance3D", true, false):
 		var vi := v as VisualInstance3D
-		if vi is Light3D or String(vi.name).contains("Track"):
-			continue   # a patroller's long track groove would shrink it to a dot
+		# Sparks and dust claim metres of room; a patroller's long track and a
+		# healing ring would shrink the thing itself to a dot too.
+		if vi is Light3D or vi is GPUParticles3D or String(vi.name).contains("Track") or String(vi.name).contains("Ring"):
+			continue
 		var b := vi.global_transform * vi.get_aabb()
 		out = b if first else out.merge(b)
 		first = false
@@ -157,6 +159,9 @@ static func icon_hole(key: String) -> HoleData:
 		h.add_tile(key, 0, 0, 0, 0)
 		return h
 	if HoleEdit.OBJECTS.has(key):
-		h.add_object(key, 0, 0, 0, 0, (HoleEdit.OBJECTS[key] as Dictionary).duplicate(true))
+		var params: Dictionary = (HoleEdit.OBJECTS[key] as Dictionary).duplicate(true)
+		if key == "pipe":
+			params.to = [0.0, -0.5]   # both ends in the picture
+		h.add_object(key, 0, 0, 0, 0, params)
 		return h
 	return null

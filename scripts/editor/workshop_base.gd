@@ -82,8 +82,11 @@ const FINE_BRUSH := "fine"
 ## pass under (they need Sculpt.HEADROOM of clear space below).
 const DECK_BRUSH := "deck"
 const FINE_SIZES := [1, 2, 4, 8]
-## Every tool, in panel and Tab order.
-const TOOLS := ["paint", "erase", "edges", "ball", "select", "slope", "shape", "smooth", "flatten", "wall", "raise", "ramp", "snow"]
+## Every tool, in panel and Tab order: the panel's rows are TOOL_ROWS.
+const TOOLS := ["paint", "erase", "edges", "wall", "snow", "slope", "raise", "smooth", "flatten", "ramp", "shape", "select", "ball"]
+const TOOL_ROWS := {"Build": ["paint", "erase", "edges", "wall", "snow"],
+		"Ground": ["slope", "raise", "smooth", "flatten", "ramp"],
+		"More": ["shape", "select", "ball"]}
 const FINE_STEP := 0.125            # quarter of a tile height step (m)
 var fine_size := 2
 var fine_level := 0
@@ -224,7 +227,6 @@ var _smooth_heights_button: Button
 var _smooth_edges_button: Button
 var _shape_row: Control
 var _dome_button: Button
-var _name_label: Label
 var _free_button: Button
 ## Palette browsing (2026-12-03): category tabs, page tabs, the Small toggle,
 ## the name line over each picture grid, and which categories are showing.
@@ -289,6 +291,12 @@ var _desk_yaw := 0.0
 var _ui: Control
 var _pages := {}
 var _status: Label
+var _said := ""                     # the note's own text, while a hint covers it
+var _title_label: Label
+var _undo_button: Button
+var _redo_button: Button
+var _open_folds := {}               # Open page: section title -> folded out
+var _help_back := "Tiles"           # the page Help was opened from
 var _par_label: Label
 var _clear_button: Button
 var _scenery_button: Button
@@ -631,7 +639,7 @@ func _build_room() -> void:
 	gm.height = 0.1
 	ground.mesh = gm
 	ground.position.y = -0.05
-	ground.material_override = theme.material("stone_light", 1)
+	ground.material_override = theme.material("stone_dark", 1)   # quiet, so the model and the panel stand out
 	add_child(ground)
 	# The bench: a stone table in front of the player (who starts at the origin facing -Z).
 	bench = Node3D.new()

@@ -225,6 +225,11 @@ func _test_vr_lobby() -> void:
 	p.global_position = Vector3(cam.x + 0.15, 1.3, cam.z)
 	_check(not lobby._name_edit.editable, "the name is not typed in VR (it comes from the settings)")
 
+	_check(not lobby._address_edit.is_visible_in_tree() and lobby._room_edit.is_visible_in_tree(), "the online room is up front, the same network folded away")
+	await _click(p, _over(panel, panel.find_child("LanButton", true, false)))
+	await _frames(2)
+	_check(lobby._address_edit.is_visible_in_tree() and panel.content.get_child(0).get_combined_minimum_size().y <= panel.logical_size.y,
+			"and folds out, still inside the board")
 	lobby._address_edit.text = "9"
 	var keypad: Node = panel.find_child("Keypad", true, false)
 	await _click(p, _over(panel, keypad.get_node("Key_Del")))
@@ -233,12 +238,15 @@ func _test_vr_lobby() -> void:
 	_check(lobby._address_edit.text == "192.168.0.42", "the VR keypad types the host's IP (\"%s\")" % lobby._address_edit.text)
 	# Point at the room field, then type a room name with letters.
 	lobby._room_edit.text = ""
+	await _click(p, _over(panel, panel.find_child("LanButton", true, false)))
+	await _frames(2)
 	await _click(p, _over(panel, lobby._room_edit))
 	for k in ["G", "O", "L", "F", "4", "2", "7"]:
 		await _click(p, _over(panel, keypad.get_node("Key_" + k)))
 	_check(lobby._room_edit.text == "GOLF42" and lobby._address_edit.text == "192.168.0.42",
 			"pointing at the room field makes the keypad type a room name there, 6 characters at most (\"%s\")" % lobby._room_edit.text)
 	lobby._room_edit.text = ""
+	_check((await lobby.join_online()).begins_with("Type the room's name") and not lobby.session.active, "joining without a room name asks for one")
 
 	var session := NetSession.instance(self)
 	var port := 40000 + randi() % 4000
@@ -250,6 +258,10 @@ func _test_vr_lobby() -> void:
 	await _click(p, _over(panel, next))
 	_check(lobby._hole_pick.selected == was + 1 and lobby._hole_label.text == lobby._hole_pick.get_item_text(was + 1),
 			"> moves to the next choice and shows it (%s)" % lobby._hole_label.text)
+	var kind_next: Button = panel.find_child("KindNext", true, false)
+	for i in 3:
+		await _click(p, _over(panel, kind_next))
+	_check(lobby._kind_label.text == lobby.KINDS.hole and lobby._holes.all(func(e): return e.has("path")), "the kind stepper goes on to single holes and lists only those")
 	var want := -1
 	for i in lobby._holes.size():
 		if lobby._holes[i].get("path", "") == "res://holes/test_hole.json":

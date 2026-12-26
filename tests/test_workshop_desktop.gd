@@ -111,7 +111,12 @@ func _test_palette_click() -> void:
 	_check(all.size() > 20 and focusable.is_empty(), "palette buttons never take the keyboard (%d of %d could)" % [focusable.size(), all.size()])
 	_check(not get_root().gui_focus_changed.get_connections().any(func(c): return c.callable.get_object() == ws),
 			"nothing drops focus in the middle of a click")
+	var folded: int = ws._open_list.get_child_count()
+	(ws._open_list.get_child(folded - 1) as Button).pressed.emit()
+	await _frames(3)
+	_check(ws._open_list.get_child_count() > folded, "a section of the Open page folds out when pressed")
 	ws._show_page("Tiles")
+	_check(ws._undo_button.disabled == not ws.edit.can_undo() and ws._save_button.is_visible_in_tree(), "Undo, Save and Play are there on every page")
 
 
 func _test_picking() -> void:

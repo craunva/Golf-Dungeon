@@ -1,14 +1,14 @@
 extends Control
-## Multiplayer lobby. Host a game on the network or online, join by IP or by
-## online room name, see who is in, and (host) pick the hole, then start.
-## Online rooms: the host may type a 6-character room name (blank = random);
-## the join field takes an IP address or a room name (`is_join_code`).
+## Multiplayer lobby. Online first: one 6-character room name, to host (blank
+## = random) or to join. Hosting and joining by IP on the same network (LAN)
+## is folded away under it (`show_lan`; Casey, 2026-12-26). In a room: its
+## name, who is in, and (host) what to play, then start.
 ##
 ## VR (2026-12-02, so a headset player can play with a desktop player): the
 ## same panel floats in a VRMenuRoom and is used with the laser pointer. A
-## keypad (digits, letters, dot) types into the room or join field, whichever
+## keypad (digits, letters, dot) types into the room or address field, whichever
 ## was pointed at last (no keyboard in the headset),
-## and the hole choice is a < > stepper instead of a drop-down. The name comes
+## and what to play is two < > steppers instead of drop-downs. The name comes
 ## from the settings file (type it once on the desktop lobby; "VR player" if
 ## none was saved).
 ##
@@ -21,7 +21,7 @@ extends Control
 ## everyone connected.
 
 const MENU_SCENE := "res://menu.tscn"
-const SETTINGS := "user://settings.cfg"
+const PANEL_SIZE := Vector2(520, 700)   # the VR board
 
 var session: NetSession
 var _name_edit: LineEdit
@@ -37,7 +37,20 @@ var _players_label: Label
 var _status: Label
 var _hole_pick: OptionButton
 var _start_button: Button
-var _holes: Array[Dictionary] = []   # {label, path} or {label, difficulty}
+## What can be played, by kind: hole_choices() has them all, `_holes` those of
+## the kind picked (same order as _hole_pick).
+const KINDS := {"run": "9-hole run", "chapter": "Campaign chapter, 18 holes", "random": "One random hole", "hole": "One hole from the list"}
+var _all_holes: Array[Dictionary] = []
+var _holes: Array[Dictionary] = []   # {label, run[, chapter]}, {label, difficulty} or {label, path}
+var _kind_pick: OptionButton
+var _kind_label: Label   # VR stepper's readout
+var _lan_button: Button
+var _lan_box: Control
+var _online_box: Control
+var _back_button: Button
+var _actions: Array[Button] = []     # host and join, off while busy
+var _code_row: Control
+var _players_title: Label
 var _starting := false
 var _busy := false   # an online host or join is signing in
 var _code_label: Label
@@ -81,7 +94,7 @@ func _build() -> void:
 	if is_vr:
 		# The 2D canvas is not drawn in the headset: the panel goes on a quad.
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		room = VRMenuRoom.create(Vector2(520, 700), 0.85)
+		room = VRMenuRoom.create(PANEL_SIZE, 0.85)
 		add_child(room)
 		room.panel.set_ui(panel)
 	else:
@@ -95,49 +108,71 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 	col.add_child(UIStyle.heading("Multiplayer", 34))
-	col.add_child(UIStyle.label("Play together: everyone putts at once, then the hole's enemies act. A 9-hole run carries your hearts from hole to hole. Same network, or online in a named room.", 15, UIStyle.MUTED, true))
+	_build_connect(col)
+	_build_room(col)
+	_status = UIStyle.label("", 15, UIStyle.TEXT, true)
+	_status.visible = false
+	col.add_child(_status)
+	_back_button = UIStyle.button("Back to the main menu", 18, 40)
+	_back_button.pressed.connect(back_to_menu)
+	col.add_child(_back_button)
+	if is_vr:
+		col.add_child(UIStyle.label("Point and pull the trigger.  A brings this panel in front of you.", 13, UIStyle.MUTED, true))
 
+
+## Not connected: your name, one room name to host or join online, and the
+## same network (LAN) folded away under it (Casey, 2026-12-26).
+func _build_connect(col: VBoxContainer) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(NetSession.settings_path)
-	_name_edit = _line(cfg.get_value("net", "name", "VR player" if is_vr else "Player"), "Your name")
-	_name_edit.editable = not is_vr   # no keyboard in the headset
-	col.add_child(_row("Name", _name_edit))
-
-	# Not connected: host or join.
 	var cbox := VBoxContainer.new()
 	cbox.add_theme_constant_override("separation", 8)
 	_connect_box = cbox
 	col.add_child(cbox)
-	var host_b := UIStyle.button("Host a game")
-	host_b.name = "HostButton"
-	host_b.pressed.connect(host_game)
-	var online_b := UIStyle.button("Host online")
-	online_b.name = "HostOnlineButton"
-	online_b.pressed.connect(host_online)
-	var hrow := HBoxContainer.new()
-	hrow.add_theme_constant_override("separation", 8)
-	host_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	online_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hrow.add_child(host_b)
-	hrow.add_child(online_b)
-	cbox.add_child(hrow)
-	_room_edit = _line(cfg.get_value("net", "room", ""), "Online room name (blank: random)")
+	cbox.add_child(UIStyle.label("2 to %d players. Everyone putts at once, then the enemies act." % NetTransport.MAX_PLAYERS, 15, UIStyle.MUTED, true))
+	_name_edit = _line(cfg.get_value("net", "name", "VR player" if is_vr else "Player"), "Your name")
+	_name_edit.editable = not is_vr   # no keyboard in the headset
+	cbox.add_child(_row("Your name", _name_edit))
+
+	# Rooms joined by name used to be typed in the address field.
+	var room_name: String = cfg.get_value("net", "room", "")
+	var address: String = cfg.get_value("net", "address", "127.0.0.1")
+	if is_join_code(address):
+		if room_name == "":
+			room_name = OnlineRooms.clean_code(address)
+		address = "127.0.0.1"
+	var online := VBoxContainer.new()
+	online.add_theme_constant_override("separation", 8)
+	_online_box = online
+	cbox.add_child(online)
+	online.add_child(UIStyle.title("Play online", 22))
+	_room_edit = _line(room_name, "%d letters or numbers" % OnlineRooms.CODE_LENGTH)
 	_room_edit.name = "RoomEdit"
 	_room_edit.max_length = OnlineRooms.CODE_LENGTH
 	_room_edit.text_changed.connect(func(t):
 		var c := _room_edit.caret_column
 		_room_edit.text = t.to_upper()
 		_room_edit.caret_column = c)
-	cbox.add_child(_row("Room", _room_edit))
-	_address_edit = _line(cfg.get_value("net", "address", "127.0.0.1"), "Host's IP address or room name")
-	var join_b := UIStyle.button("Join")
-	join_b.name = "JoinButton"
-	join_b.custom_minimum_size = Vector2(110, 44)
-	join_b.pressed.connect(join_game)
-	var jrow := _row("Join", _address_edit)
-	jrow.add_child(join_b)
-	cbox.add_child(jrow)
-	_key_target = _address_edit
+	_room_edit.text_submitted.connect(func(_t): join_online())
+	online.add_child(_row("Room name", _room_edit))
+	online.add_child(_pair(_action("HostOnlineButton", "Host this room", host_online, true), _action("JoinOnlineButton", "Join this room", join_online)))
+	online.add_child(UIStyle.label("The host picks the name and friends type the same one. Leave it empty to host with a random name.", 13, UIStyle.MUTED, true))
+
+	_lan_button = UIStyle.button("", 15, 32)
+	_lan_button.name = "LanButton"
+	_lan_button.add_theme_color_override("font_color", UIStyle.MUTED)
+	_lan_button.pressed.connect(func(): show_lan(not _lan_box.visible))
+	cbox.add_child(_lan_button)
+	var lan := VBoxContainer.new()
+	lan.add_theme_constant_override("separation", 8)
+	_lan_box = lan
+	cbox.add_child(lan)
+	_address_edit = _line(address, "Such as 192.168.1.20")
+	_address_edit.name = "AddressEdit"
+	_address_edit.text_submitted.connect(func(_t): join_game())
+	lan.add_child(_row("Host's IP", _address_edit))
+	lan.add_child(_pair(_action("HostButton", "Host on this network", host_game), _action("JoinButton", "Join this IP", join_game)))
+	_key_target = _room_edit
 	if is_vr:
 		for e in [_room_edit, _address_edit]:
 			e.focus_entered.connect(func(): _key_target = e)
@@ -145,53 +180,98 @@ func _build() -> void:
 				if ev is InputEventMouseButton and ev.pressed:
 					_key_target = e)
 		cbox.add_child(_build_keypad())
-	cbox.add_child(UIStyle.label("Online: host with a room name (or a random one), others join by typing it. Same PC: 127.0.0.1. Same network: the host's local IP (ipconfig, IPv4 address).", 13, UIStyle.MUTED, true))
+	show_lan(false)
 
-	# Connected: who is here.
+
+## Fold the same-network part out or away. The VR keypad follows, and the
+## board has room for only one of the two.
+func show_lan(on: bool) -> void:
+	_lan_box.visible = on
+	_online_box.visible = not (on and is_vr)
+	_lan_button.text = "%s  Same network (LAN), without the internet" % ["▼" if on else "▶"]
+	_key_target = _address_edit if on else _room_edit
+
+
+## Connected: the room's name, who is here, and (host) what to play.
+func _build_room(col: VBoxContainer) -> void:
 	var rbox := VBoxContainer.new()
-	rbox.add_theme_constant_override("separation", 8)
+	rbox.add_theme_constant_override("separation", 10)
 	_room_box = rbox
 	col.add_child(rbox)
-	rbox.add_child(UIStyle.title("Players", 20))
-	_players_label = UIStyle.label("", 18)
-	rbox.add_child(_players_label)
-	_code_label = UIStyle.label("", 20, UIStyle.GOLD)
+	var code_row := HBoxContainer.new()
+	_code_row = code_row
+	rbox.add_child(code_row)
+	_code_label = UIStyle.label("", 26, UIStyle.GOLD)   # plain letters: O and 0 must not mix
 	_code_label.name = "JoinCode"
-	rbox.add_child(_code_label)
+	_code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	code_row.add_child(_code_label)
+	if not is_vr:
+		var copy := UIStyle.button("Copy", 15, 34)
+		copy.name = "CopyButton"
+		copy.pressed.connect(func(): DisplayServer.clipboard_set(join_text()); _set_status("Copied %s." % join_text()))
+		code_row.add_child(copy)
+	var card := UIStyle.paper()
+	rbox.add_child(card)
+	var names := VBoxContainer.new()
+	card.add_child(names)
+	_players_title = UIStyle.title("", 18, UIStyle.INK_MUTED)
+	names.add_child(_players_title)
+	_players_label = UIStyle.label("", 18, UIStyle.INK)
+	names.add_child(_players_label)
 
 	var hbox := VBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 8)
 	_host_box = hbox
 	rbox.add_child(hbox)
+	_all_holes = hole_choices()
+	_kind_pick = OptionButton.new()
 	_hole_pick = OptionButton.new()
-	_hole_pick.add_theme_font_size_override("font_size", 17)
-	for e in hole_choices():
-		_holes.append(e)
-		_hole_pick.add_item(e.label)
+	for pick: OptionButton in [_kind_pick, _hole_pick]:
+		pick.add_theme_font_size_override("font_size", 17)
+		pick.fit_to_longest_item = false
+		pick.clip_text = true
+	for k in KINDS:
+		_kind_pick.add_item(KINDS[k])
+	_kind_pick.item_selected.connect(func(i): show_kind(KINDS.keys()[i]))
 	if is_vr:
 		# A drop-down's popup is awkward with a laser: step through instead.
-		_hole_pick.visible = false
-		hbox.add_child(_hole_pick)
-		hbox.add_child(_build_hole_stepper())
+		for pick: OptionButton in [_kind_pick, _hole_pick]:
+			pick.visible = false
+			hbox.add_child(pick)
+		_kind_label = UIStyle.label("", 16, UIStyle.TEXT, true)
+		_hole_label = UIStyle.label("", 16, UIStyle.TEXT, true)
+		hbox.add_child(_stepper("Kind", _kind_label, step_kind))
+		hbox.add_child(_stepper("Hole", _hole_label, step_hole))
 	else:
-		hbox.add_child(_row("Hole", _hole_pick))
+		hbox.add_child(_row("Play", _kind_pick))
+		hbox.add_child(_row("Which", _hole_pick))
+	show_kind("run")
 
-	_start_button = UIStyle.button("Start", 20, 44, true)
+	_start_button = UIStyle.button("Start", 22, 50, true)
 	_start_button.name = "StartButton"
 	_start_button.pressed.connect(start_game)
 	hbox.add_child(_start_button)
-
-	var leave := UIStyle.button("Leave")
-	leave.pressed.connect(func(): session.leave(); _set_status("Left the game."); _refresh())
+	var leave := UIStyle.button("Leave the room", 18, 40)
+	leave.name = "LeaveButton"
+	leave.pressed.connect(func(): session.leave(); _set_status("You left the room."); _refresh())
 	rbox.add_child(leave)
 
-	_status = UIStyle.label("", 15, UIStyle.TEXT, true)
-	col.add_child(_status)
-	var back := UIStyle.button("Back to the main menu")
-	back.pressed.connect(back_to_menu)
-	col.add_child(back)
-	if is_vr:
-		col.add_child(UIStyle.label("Point and pull the trigger.  A brings this panel in front of you.", 13, UIStyle.MUTED, true))
+
+func _action(node_name: String, text: String, cb: Callable, primary := false) -> Button:
+	var b := UIStyle.button(text, 19, 46, primary)
+	b.name = node_name
+	b.pressed.connect(cb)
+	_actions.append(b)
+	return b
+
+
+func _pair(a: Control, b: Control) -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 8)
+	for c in [a, b]:
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r.add_child(c)
+	return r
 
 
 ## VR: digits, letters, dot and delete for an IP address or room name. It
@@ -219,34 +299,31 @@ func _build_keypad() -> Control:
 
 ## VR keypad press: add a character to the target field, or delete the last one.
 func type_key(k: String) -> void:
-	var e := _key_target if _key_target else _address_edit
+	var e := _key_target
 	if k == "Del":
 		e.text = e.text.left(-1)
 	elif e.text.length() < (OnlineRooms.CODE_LENGTH if e == _room_edit else 15):
 		e.text += k
 
 
-## VR: "<  hole name  >" in place of the drop-down.
-func _build_hole_stepper() -> Control:
+## VR: "<  readout  >" in place of a drop-down. Its buttons are named
+## `what`Prev and `what`Next.
+func _stepper(what: String, readout: Label, step: Callable) -> Control:
 	var r := HBoxContainer.new()
-	r.name = "HoleStepper"
+	r.name = what + "Stepper"
 	r.add_theme_constant_override("separation", 6)
-	var prev := UIStyle.button("<", 20, 44)
-	prev.name = "HolePrev"
-	prev.custom_minimum_size.x = 44
-	prev.pressed.connect(step_hole.bind(-1))
-	r.add_child(prev)
-	_hole_label = UIStyle.label("", 16, UIStyle.TEXT, true)
-	_hole_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hole_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hole_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	r.add_child(_hole_label)
-	var next := UIStyle.button(">", 20, 44)
-	next.name = "HoleNext"
-	next.custom_minimum_size.x = 44
-	next.pressed.connect(step_hole.bind(1))
-	r.add_child(next)
-	step_hole(0)
+	for d: int in [-1, 1]:
+		var b := UIStyle.button("<" if d < 0 else ">", 20, 44)
+		b.name = what + ("Prev" if d < 0 else "Next")
+		b.custom_minimum_size.x = 44
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.pressed.connect(step.bind(d))
+		r.add_child(b)
+		if d < 0:
+			readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			r.add_child(readout)
 	return r
 
 
@@ -260,22 +337,46 @@ func step_hole(d: int) -> void:
 		_hole_label.text = _hole_pick.get_item_text(_hole_pick.selected)
 
 
+func step_kind(d: int) -> void:
+	show_kind(KINDS.keys()[posmod(_kind_pick.selected + d, KINDS.size())])
+
+
+## List only one kind of thing to play (a key of KINDS).
+func show_kind(kind: String) -> void:
+	_kind_pick.select(KINDS.keys().find(kind))
+	if _kind_label:
+		_kind_label.text = KINDS[kind]
+	_holes.assign(_all_holes.filter(func(e): return kind_of(e) == kind))
+	_hole_pick.clear()
+	for e in _holes:
+		_hole_pick.add_item(e.label)
+	step_hole(0)
+
+
+static func kind_of(e: Dictionary) -> String:
+	if e.has("chapter"):
+		return "chapter"
+	if e.has("run"):
+		return "run"
+	return "random" if e.has("difficulty") else "hole"
+
+
 ## What the host can pick: a 9-hole run on each heart setting, random holes
 ## at each difficulty, then every hole file.
 static func hole_choices() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for mode in RunState.MODES:
-		out.append({"label": "9-hole run: %s (%d hearts each)" % [RunState.MODE_NAMES[mode], RunState.MODES[mode]], "run": mode})
+		out.append({"label": "%s (%d hearts each)" % [RunState.MODE_NAMES[mode], RunState.MODES[mode]], "run": mode})
 	# Campaign chapters (18 holes: 9 random, 9 handcrafted). The host's own
 	# progress decides which are open.
 	var chapters := ChapterDef.all()
 	for i in chapters.size():
 		if ChapterDef.is_unlocked(chapters, i):
 			for mode in RunState.MODES:
-				out.append({"label": "%s, 18 holes: %s" % [chapters[i].label(i + 1), RunState.MODE_NAMES[mode]],
+				out.append({"label": "%s, %s" % [chapters[i].label(i + 1), RunState.MODE_NAMES[mode]],
 						"run": mode, "chapter": chapters[i].path})
 	for d in range(HoleGenerator.MIN_DIFFICULTY, HoleGenerator.MAX_DIFFICULTY + 1):
-		out.append({"label": "Random hole, difficulty %d" % d, "difficulty": d})
+		out.append({"label": "Difficulty %d" % d, "difficulty": d})
 	for e in preload("res://scripts/hole_menu.gd").list_holes():
 		out.append({"label": "%s  (par %d)" % [e.hole.hole_name, e.hole.par], "path": e.path})
 	return out
@@ -294,7 +395,7 @@ func _row(title: String, field: Control) -> HBoxContainer:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 8)
 	var l := UIStyle.label(title, 17, UIStyle.MUTED)
-	l.custom_minimum_size = Vector2(80, 0)
+	l.custom_minimum_size = Vector2(108, 0)
 	r.add_child(l)
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r.add_child(field)
@@ -304,34 +405,56 @@ func _row(title: String, field: Control) -> HBoxContainer:
 func _set_status(t: String) -> void:
 	if _status:
 		_status.text = t
+		_status.visible = t != ""
+
+
+## What others type to get in: the room's name, or this PC's address on the
+## network ("" for a guest on the network, who can't pass it on).
+func join_text() -> String:
+	if not session.active or session.transport == null:
+		return ""
+	var code := session.transport.join_code()
+	if code != "" or not session.is_host():
+		return code
+	return lan_address(IP.get_local_addresses())
+
+
+## This PC's address on the home network, picked from all it has: 192.168
+## ones first (10. and 172. are more often a VPN's or a virtual machine's).
+static func lan_address(all: PackedStringArray) -> String:
+	for start in ["192.168.", "10.", "172."]:
+		for a in all:
+			if a.begins_with(start) and (start != "172." or int(a.get_slice(".", 1)) in range(16, 32)):
+				return a
+	return ""
 
 
 func _refresh() -> void:
 	var connected := session.active
 	_connect_box.visible = not connected
-	for b in [_connect_box.find_child("HostButton", true, false), _connect_box.find_child("HostOnlineButton", true, false), _connect_box.find_child("JoinButton", true, false)]:
-		if b:
-			b.disabled = _busy
-	var code := session.transport.join_code() if connected and session.transport else ""
-	_code_label.text = "Room: %s" % code if code != "" else ""
-	_code_label.visible = code != ""
-	_name_edit.editable = not connected and not is_vr
+	_back_button.visible = not connected   # in a room, Leave comes first
+	for b in _actions:
+		b.disabled = _busy
+	var online := connected and session.transport and session.transport.join_code() != ""
+	var code := join_text()
+	_code_label.text = ("Room %s" if online else "IP %s") % code
+	_code_row.visible = code != ""
 	_room_box.visible = connected
 	_host_box.visible = session.is_host()
 	var lines: Array[String] = []
 	for id in session.join_order:
-		var tags := ""
+		var tags: Array[String] = []
 		if id == 1:
-			tags += "  (host)"
+			tags.append("host")
 		if id == session.my_id():
-			tags += "  (you)"
-		lines.append("%s%s" % [session.player_name(id), tags])
+			tags.append("you")
+		lines.append(session.player_name(id) + ("" if tags.is_empty() else "  (%s)" % ", ".join(tags)))
 	if connected and lines.is_empty():
 		lines.append("Connecting...")
 	_players_label.text = "\n".join(lines)
-	if _start_button:
-		_start_button.disabled = _starting
-		_start_button.text = "Start (%d player%s)" % [session.join_order.size(), "" if session.join_order.size() == 1 else "s"]
+	_players_title.text = "Players  %d of %d" % [session.join_order.size(), NetTransport.MAX_PLAYERS]
+	_start_button.disabled = _starting
+	_start_button.text = "Building the hole..." if _starting else "Start"
 
 
 func _save_settings() -> void:
@@ -346,7 +469,7 @@ func _save_settings() -> void:
 func host_game(port: Variant = null) -> String:
 	_save_settings()
 	var err := session.host(port, _name_edit.text)
-	_set_status(err if err != "" else "Hosting. Others can join this PC's IP address.")
+	_set_status(err if err != "" else "Friends on your network open Same network and type the IP above. Windows may ask to let the game through.")
 	_refresh()
 	return err
 
@@ -361,30 +484,41 @@ func host_online() -> String:
 	_refresh()
 	var err: String = await session.host_async(_room_edit.text, _name_edit.text)
 	_busy = false
-	_set_status(err if err != "" else "Online in room %s. Others join by typing that name." % session.transport.join_code())
+	_set_status(err if err != "" else "You are online. Friends join by typing the room name above.")
 	_refresh()
 	return err
 
 
-## Whether the join field holds an online room name rather than an IP address.
+## Whether `text` is an online room name rather than an IP address (--join=).
 static func is_join_code(text: String) -> bool:
 	return not text.contains(".") and not text.contains(":") and OnlineRooms.clean_code(text) != ""
 
 
-## Join by IP (LAN) or by a 6-character room name (online).
-func join_game() -> String:
+## Join the online room typed in the room field.
+func join_online() -> String:
+	if _busy:
+		return ""
+	var code := OnlineRooms.clean_code(_room_edit.text)
+	if code == "":
+		var why := "Type the room's name first: %d letters or numbers, from the host." % OnlineRooms.CODE_LENGTH
+		_set_status(why)
+		return why
 	_save_settings()
-	if is_join_code(_address_edit.text):
-		if _busy:
-			return ""
-		_busy = true
-		_set_status("Looking for room %s..." % OnlineRooms.clean_code(_address_edit.text))
-		_refresh()
-		var e: String = await session.join_async(_address_edit.text, _name_edit.text)
-		_busy = false
-		_set_status(e if e != "" else "Connecting to the host...")
-		_refresh()
-		return e
+	_busy = true
+	_set_status("Looking for room %s..." % code)
+	_refresh()
+	var err: String = await session.join_async(code, _name_edit.text)
+	_busy = false
+	_set_status(err if err != "" else "Connecting to the host...")
+	_refresh()
+	return err
+
+
+## Join by IP address (same network).
+func join_game() -> String:
+	if _busy:
+		return ""
+	_save_settings()
 	var err := session.join(_address_edit.text, _name_edit.text)
 	_set_status(err if err != "" else "Connecting to %s..." % _address_edit.text)
 	_refresh()
@@ -457,5 +591,10 @@ func _cmdline_shortcuts() -> void:
 		elif arg == "--host" or arg.begins_with("--host="):
 			host_game(int(arg.trim_prefix("--host=")) if arg.begins_with("--host=") else null)
 		elif arg.begins_with("--join="):
-			_address_edit.text = arg.trim_prefix("--join=")
-			join_game()
+			var to := arg.trim_prefix("--join=")
+			if is_join_code(to):
+				_room_edit.text = OnlineRooms.clean_code(to)
+				join_online()
+			else:
+				_address_edit.text = to
+				join_game()

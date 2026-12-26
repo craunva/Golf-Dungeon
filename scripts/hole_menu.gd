@@ -268,7 +268,7 @@ func _build_list_panel() -> PanelContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	col.add_child(row)
-	var mp := UIStyle.button("Multiplayer (LAN)")
+	var mp := UIStyle.button("Multiplayer")
 	mp.name = "MultiplayerButton"
 	mp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mp.pressed.connect(open_lobby, CONNECT_DEFERRED)
@@ -358,6 +358,7 @@ func _entry_button(e: Dictionary) -> Button:
 	var hole: HoleData = e.hole
 	var b := UIStyle.button("%s   ·   par %d" % [hole.hole_name, hole.par])
 	b.disabled = not e.report.ok
+	b.clip_text = true   # a long name would push the VR board's side off its edge
 	if e.path.begins_with("user://"):
 		b.text += "   (yours)"
 	b.focus_entered.connect(_preview.bind(e))
