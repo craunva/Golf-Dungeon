@@ -129,7 +129,7 @@ func _guest() -> void:
 		await process_frame
 		var game := current_scene
 		if game == null or not game.has_method("take_putt") or game.get("combat") == null:
-			_reset_watch()   # the lobby, between runs
+			_reset_watch()   # the hall, between runs
 			continue
 		if not await _step(game):
 			return
@@ -160,7 +160,7 @@ func _join(net: NetSession) -> bool:
 	return false
 
 
-## One run, first tee to scoreboard and back to the hall (or lobby).
+## One run, first tee to scoreboard and back to the hall.
 func _play_run(run_seed: int, net: NetSession) -> bool:
 	var which := _arg("chapter", "chapter_1")
 	var def: ChapterDef = null if which == "run" else ChapterDef.load_file("res://chapters/%s.json" % which)

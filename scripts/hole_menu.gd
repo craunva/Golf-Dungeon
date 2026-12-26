@@ -185,11 +185,28 @@ static func group_holes(list: Array) -> Array[Dictionary]:
 	return out
 
 
+## Hosting a multiplayer room: what is picked here starts for everyone in it
+## (Casey, 2026-12-26). Null otherwise (guests stay in the hall).
+func room() -> NetSession:
+	var s := NetSession.current(get_tree()) if is_inside_tree() else null
+	return s if s and s.in_room() and s.is_host() else null
+
+
+## Start a run for the whole room. The menu stays up until it is built.
+func _play_run_for_room(mode: String, c: ChapterDef, mound := false) -> void:
+	if not await room().play_run(mode, c, mound) and is_inside_tree():
+		_generating = false
+		_status.text = "That could not be built, try another."
+
+
 ## Replace the menu with the game scene playing `path` ("" = default hole),
 ## or `data` when given (a generated hole). In VR the view fades to black
 ## first (VRFade) and this returns null; on desktop it returns the game.
 func start_game(path: String, data: HoleData = null) -> Node:
 	var tree := get_tree()
+	if room():
+		room().play_hole(data if data else HoleData.load_json(path))
+		return null
 	if VRFade.active(tree):
 		VRFade.change(tree, func(): _swap_to_game(tree, path, data))
 		return null
@@ -208,6 +225,8 @@ func _swap_to_game(tree: SceneTree, path: String, data: HoleData) -> Node:
 
 ## Replace the menu with the hole workshop.
 func open_workshop() -> Node:
+	if room() and room().preparing:
+		return null   # the room is about to leave for its hole
 	var ws: Node = load(WORKSHOP_SCENE).instantiate()
 	var tree := get_tree()
 	tree.root.add_child(ws)
@@ -228,8 +247,11 @@ func open_hub() -> void:
 	VRFade.change(tree, func(): tree.change_scene_to_file(HUB_SCENE))
 
 
-## Replace the menu with the multiplayer lobby.
+## Replace the menu with the multiplayer lobby (hosting already: the hall).
 func open_lobby() -> void:
+	if room():
+		open_hub()
+		return
 	load("res://scripts/net/lobby.gd").back_scene = ""
 	get_tree().change_scene_to_file(LOBBY_SCENE)
 
@@ -278,7 +300,7 @@ func _build_list_panel() -> PanelContainer:
 	hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.pressed.connect(open_hub, CONNECT_DEFERRED)
 	row.add_child(hb)
-	_status = UIStyle.label("", 14, UIStyle.MUTED, true)
+	_status = UIStyle.label("%s: what you pick starts for everyone." % room().room_label() if room() else "", 14, UIStyle.MUTED, true)
 	col.add_child(_status)
 
 	var scroll := ScrollContainer.new()
@@ -495,6 +517,9 @@ func start_chapter(c: ChapterDef, mode: String) -> RunDirector:
 		return null
 	_generating = true
 	_status.text = "Building hole 1 of %s..." % c.title
+	if room():
+		_play_run_for_room(mode, c)
+		return null
 	var director := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, c)
 	director.start()
 	return director
@@ -515,6 +540,9 @@ func start_mound(mode: String) -> RunDirector:
 		return null
 	_generating = true
 	_status.text = "Digging the barrow..."
+	if room():
+		_play_run_for_room(mode, null, true)
+		return null
 	var director := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}], null, -1, RunState.LENGTH, null, true)
 	director.start()
 	return director
@@ -528,6 +556,9 @@ func start_run(mode: String) -> RunDirector:
 		return null
 	_generating = true
 	_status.text = "Building hole 1 of the run..."
+	if room():
+		_play_run_for_room(mode, null)
+		return null
 	var director := RunDirector.begin(get_tree(), mode, [{"id": 1, "name": "You"}])
 	director.start()
 	return director
@@ -557,7 +588,8 @@ func generate_hole() -> HoleData:
 		var d := difficulty
 		var seed := randi()
 		var th := Thread.new()
-		th.start(func(): return HoleGenerator.generate(d, seed))
+		var opts := {"players": room().players.size()} if room() else {}   # co-op holes are made for the party
+		th.start(func(): return HoleGenerator.generate(d, seed, HoleGenerator.DEFAULT_ATTEMPTS, -1.0, null, false, opts))
 		while th.is_alive():
 			await get_tree().process_frame
 		var h: HoleData = th.wait_to_finish()

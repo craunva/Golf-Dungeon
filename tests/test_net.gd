@@ -4,9 +4,10 @@ extends SceneTree
 ## The ENet and online (EOS) transports, room names, ChunkedPeer, the
 ## moving-part clock sync, late join and rejoin rules, then real matches
 ## against a second copy of the game (tests/net_peer.gd) joining over
-## 127.0.0.1: a match in rounds (what the lobby plays: both putt at the same
+## 127.0.0.1: a match in rounds (both putt at the same
 ## time each round, enemy phases run on the host, both sides end with the
-## same strokes and hearts, back to the lobby), and a guest who joins a match
+## same strokes and hearts, back to the hall), the room in the
+## mead hall (what the host picks there starts for everyone), and a guest who joins a match
 ## already under way, drops out mid-hole and comes back as themselves.
 ## (The turn-based mode and its tests were removed 2026-12-13.)
 
@@ -32,6 +33,7 @@ func _run() -> void:
 	await _test_status_text()
 	await _test_combat_match()
 	await _test_late_join_and_rejoin()
+	await _test_hall()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(NET_SETTINGS))
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
 	quit(1 if failures else 0)
@@ -115,8 +117,8 @@ func _test_room_names() -> void:
 	_check(OnlineRooms.clean_code(" golf 42 ") == "GOLF42" and OnlineRooms.clean_code("G-O-L-F-4-2") == "GOLF42", "typed room names are upper-cased, spaces and dashes dropped")
 	_check(OnlineRooms.clean_code("GOLF4") == "" and OnlineRooms.clean_code("GOLF423") == "" and OnlineRooms.clean_code("") == "", "room names of the wrong length are refused")
 	var Lobby := load("res://scripts/net/lobby.gd")
-	_check(Lobby.lan_address(PackedStringArray(["fe80::1", "127.0.0.1", "172.20.0.1", "10.8.0.2", "192.168.1.20"])) == "192.168.1.20"
-			and Lobby.lan_address(PackedStringArray(["127.0.0.1", "172.40.0.1"])) == "", "the host is shown its home network address, not a VPN's")
+	_check(NetSession.lan_address(PackedStringArray(["fe80::1", "127.0.0.1", "172.20.0.1", "10.8.0.2", "192.168.1.20"])) == "192.168.1.20"
+			and NetSession.lan_address(PackedStringArray(["127.0.0.1", "172.40.0.1"])) == "", "the host is shown its home network address, not a VPN's")
 	_check(Lobby.is_join_code("golf42") and Lobby.is_join_code("482913") and not Lobby.is_join_code("127.0.0.1")
 			and not Lobby.is_join_code("10.0.0.5:30001") and not Lobby.is_join_code("localhost"), "the join field tells room names from IP addresses")
 	var k1 := NetSession.player_key("Casey")
@@ -271,8 +273,8 @@ func _wait_players(session: NetSession, n: int) -> bool:
 	return session.join_order.size() == n
 
 
-## Combat co-op over the network, as a 2-hole run (what the lobby's "9-hole
-## run" plays, shortened): the host runs the referee and the run, both
+## Combat co-op over the network, as a 2-hole run (the hall's "9 random
+## holes", shortened): the host runs the referee and the run, both
 ## machines putt in the same player phase, the enemy phase happens between
 ## rounds, hearts carry into hole 2 on both sides, the guest ends up with the
 ## same scores and hearts as the host and sees the run's scoreboard.
@@ -411,17 +413,17 @@ func _test_combat_match() -> void:
 	_check(run.over and run.results.size() == 2 and game.score_text().contains("Run complete"), "the run ended after its last hole")
 	_check(game.score_text().contains("Enter:"), "the host is offered Enter at the end")
 	# A host reads the scoreboard before pressing Enter. Sent in the same
-	# breath as the run's end, "to the lobby" clears the guest's run before
+	# breath as the run's end, "to the hall" clears the guest's run before
 	# its next frame can look at it (a slow guest then reported no run and no
 	# scoreboard: the suite's old 1-in-2 failure beside other suites). So
-	# hold the lobby until the guest says it has read the scoreboard.
+	# hold the hall until the guest says it has read the scoreboard.
 	t0 = Time.get_ticks_msec()
 	while not FileAccess.file_exists(seen_path) and Time.get_ticks_msec() - t0 < 15000:
 		await process_frame
 	_check(FileAccess.file_exists(seen_path), "the guest read the run's scoreboard while the host stayed on it")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(seen_path))
-	session.back_to_lobby()
-	_check(RunDirector.current(self) == null and session.run == null, "back to the lobby ends the run")
+	session.back_to_hall()
+	_check(RunDirector.current(self) == null and session.run == null, "back to the hall ends the run")
 	t0 = Time.get_ticks_msec()
 	while OS.is_process_running(pid) and Time.get_ticks_msec() - t0 < 20000:
 		await process_frame
@@ -445,7 +447,7 @@ func _test_combat_match() -> void:
 				var g: Dictionary = gres[i].scores.get(str(id), {})
 				var mine: Dictionary = run.results[i].scores[id]
 				same = same and int(g.get("strokes", -1)) == mine.strokes and int(g.get("hearts", -1)) == mine.hearts
-		_check(same and r.lobby, "guest's strokes and hearts on both holes match the host's, and it followed to the lobby")
+		_check(same and r.hall, "guest's strokes and hearts on both holes match the host's, and it followed to the mead hall")
 		var vr_lengths: Array = r.get("vr_lengths", []).map(func(v): return int(v))
 		var common := vr_lengths.filter(func(v): return club_lengths.has(v))
 		_check(club_frames > 30 and common.any(func(v): return v != roundi(PutterModel.LENGTH * 100.0)),
@@ -522,7 +524,7 @@ func _test_late_join_and_rejoin() -> void:
 	var rules := session.combat
 	_check(rules != null and rules.is_finished() and rules.player(first_id).is_empty() and not rules.player(second_id).get("gone", true),
 			"the hole finished with the returned guest in it once")
-	session.back_to_lobby()
+	session.back_to_hall()
 	t0 = Time.get_ticks_msec()
 	while OS.is_process_running(pid) and Time.get_ticks_msec() - t0 < 15000:
 		await process_frame
@@ -531,3 +533,74 @@ func _test_late_join_and_rejoin() -> void:
 	var r: Variant = JSON.parse_string(FileAccess.get_file_as_string(result_path))
 	_check(r is Dictionary and r.joined and r.rejoined and int(r.my_turns) >= 2, "the guest's side: joined late, rejoined, putted again")
 	session.leave()
+
+
+## The room in the mead hall (Casey, 2026-12-26): hosting and joining from the
+## multiplayer menu both land there, the two see each other's ghosts, a guest
+## can't pick, the host's pick starts for both, and both come back.
+func _test_hall() -> void:
+	print("The room in the mead hall")
+	var session := NetSession.instance(self)
+	var port := 46500 + randi() % 3000
+	var result_path := "user://net_peer_hall.json"
+	var ready_path := result_path + ".end"
+	for p in [result_path, ready_path]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	if current_scene:
+		current_scene.queue_free()
+	var lobby: Node = load("res://lobby.tscn").instantiate()
+	root.add_child(lobby)
+	current_scene = lobby
+	await process_frame
+	_check(lobby.host_game(port) == "", "hosting from the multiplayer menu")
+	var in_hall := func(): return current_scene != null and current_scene.get("stations") != null and current_scene.get("party") != null
+	_check(await _until(in_hall), "puts the host in the mead hall")
+	var hub := current_scene
+	_check(hub.hub_text().contains("1 player.") and hub.station_prompt(hub.station("guests")).contains("room"), "the hall says the room is open")
+	var pid := _spawn_peer(port, ["--name=Freya", "--hall", "--result=" + result_path])
+	_check(await _until(func(): return hub.party.golfers.size() == 1), "the guest who joined stands in the hall as a ghost")
+	if hub.party.golfers.size() == 1:
+		var ghost: Node3D = hub.party.golfers.values()[0].ghost
+		var apart: float = Vector2(ghost.global_position.x - hub.spawn_point.x, ghost.global_position.z - hub.spawn_point.z).length()
+		_check(apart > 0.5 and apart < 1.5, "beside the host, not inside them (%.1f m)" % apart)
+	hub.open_panel("guests")
+	_check(hub.panel_button("LeaveRoom") != null and hub.hub_text().contains("2 players"), "the guest stone shows the room")
+	hub.close_panel()
+	_check(await _until(func(): return FileAccess.file_exists(ready_path)), "the guest looked round")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(ready_path))
+	# The boss alone, from the campaign map: a run of one hole.
+	var c: ChapterDef = ChapterDef.all()[0].practice("last")
+	hub._launch("run", {"chapter": c, "mode": "easy"})
+	_check(session.preparing and current_scene == hub, "the host picks: everyone waits in the hall while it is built")
+	hub._launch("run", {"chapter": null, "mode": "easy"})
+	_check(session.run != null and session.run.length == 1, "a second pick meanwhile does not replace it")
+	_check(await _until(func(): return session.combat != null and session.combat.phase != CombatRules.PHASE_WAITING, 60.0),
+			"the match started for both")
+	_check(session.combat != null and session.combat.players.size() == 2 and session.combat.players[0].hearts == RunState.MODES["easy"] and not session.preparing,
+			"with the hearts picked")
+	await create_timer(1.0, true, false, true).timeout   # long enough on the hole for the guest to see it
+	session.back_to_hall()
+	_check(await _until(in_hall), "after it the host is back in the hall")
+	hub = current_scene
+	await _until(func(): return FileAccess.file_exists(ready_path))
+	_check(await _until(func(): return hub.party.golfers.size() == 1), "and so is the guest")   # their first pose may still be on its way
+	_check(session.can_pick(), "and the host can pick again")
+	hub.leave_room()
+	_check(not session.active and hub.party == null and current_scene == hub, "closing the room leaves the host in the hall")
+	await _until(func(): return not OS.is_process_running(pid))
+	if OS.is_process_running(pid):
+		OS.kill(pid)
+	var r: Variant = JSON.parse_string(FileAccess.get_file_as_string(result_path))
+	print("  (guest: %s)" % [r])
+	_check(r is Dictionary and r.joined and r.get("sees_host", false), "the guest's side: joining put them in the hall with the host's ghost")
+	_check(r is Dictionary and r.get("refused", false) and r.get("told", false), "they could not pick, and were told what was coming")
+	_check(r is Dictionary and r.get("playing", false) and r.hall and r.get("alone", false), "they followed to the hole and back, and kept the hall when the room closed")
+	for p in [result_path, ready_path]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+
+
+func _until(ok: Callable, seconds := 30.0) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while not ok.call() and Time.get_ticks_msec() - t0 < seconds * 1000.0:
+		await process_frame
+	return ok.call()

@@ -64,9 +64,10 @@ Everything works with the putter hand alone:
 ### Multiplayer (online or the same network, 2-4 players)
 
 - Main menu > Multiplayer. Online: one player types a room name (6 letters or numbers, or empty for a random one) and presses Host this room; the others type the same name and press Join this room.
-- Without the internet: open "Same network (LAN)". One player presses Host on this network and the room shows the IP address the others type (on the same PC use 127.0.0.1). Let the game through the Windows firewall when it asks.
-- The host picks what to play (a 9-hole run, a campaign chapter, a random hole or one from the list), then Start. Everyone putts at the same time; when every ball has stopped, the hole's enemies act. Other balls are shown in each player's colour with their name and do not collide with yours.
-- M leaves the game. When the hole is finished the host presses Enter to take everyone back to the lobby.
+- Without the internet: open "Same network (LAN)". One player presses Host on this network and the hall shows the IP address the others type (on the same PC use 127.0.0.1). Let the game through the Windows firewall when it asks.
+- Everyone lands in the mead hall together, as ghosts. The guest stone there shows the room's name and who is in. Whatever the host picks starts for the whole room: the Continue stone, the campaign map, or Free play (single holes, random holes, 9-hole runs). Guests can look round, putt on the practice green and change their looks while they wait.
+- Everyone putts at the same time; when every ball has stopped, the hole's enemies act. Other balls are shown in each player's colour with their name and do not collide with yours.
+- M leaves the game (for a guest in the hall: the room). When the hole or run is finished the host presses Enter to take everyone back to the mead hall and pick again.
 - Two windows on one PC from the command line: `godot --path . res://lobby.tscn -- --desktop --name=A --host` and `godot --path . res://lobby.tscn -- --desktop --name=B --join=127.0.0.1`.
 
 ### Enemies and hearts
@@ -76,14 +77,14 @@ Everything works with the putter hand alone:
 - Everyone putts at the same time (player phase). When every ball has stopped, the enemies act (enemy phase): any ball resting in a red zone loses a heart. Zones are marked before you putt, so you can always see the danger. A rolling ball is never hurt or pushed.
 - The slime marks a circle round itself; the rune caster marks a circle round the healthiest golfer's ball. Hit a cardboard cutout with your ball to knock it over; its zone goes with it.
 - You have 3 hearts. Falling into a trap (a spike pit, or a pit under a prank present) and reaching the stroke limit (par + 3) also cost a heart. Falling off the course, or being shoved off it by an enemy, only costs a stroke. At 0 you fall and leave a cairn with a white ring: a friend whose ball stops in the ring brings you back with 1 heart. Finishing under par gives a heart back.
-- Solo: R starts the hole over. Co-op: at the end the host presses Enter (back to the lobby, or play again after a wipe).
+- Solo: R starts the hole over. Co-op: at the end the host presses Enter (back to the mead hall, or play again after a wipe).
 
 ### 9-hole run
 
-- Main menu: "9-hole run" with Easy (5 hearts), Normal (3) or Hard (1). In the multiplayer lobby the host picks "9-hole run" and the hearts.
+- Main menu: "9-hole run" with Easy (5 hearts), Normal (3) or Hard (1). In multiplayer the host picks it on the mead hall's campaign map ("Quick play") or in Free play.
 - Nine random holes in a row, getting harder (difficulty 1 up to 5, more enemies later in the run). Your hearts carry from hole to hole; finishing a hole under par gives one back. There are no restarts: if everyone falls, the run is over.
 - The nine holes sit side by side in one space, joined by stone walkways with a gold line. After each hole the next one opens by itself after 5 seconds (Enter: go now; in co-op the host's Enter): your ball waits on its tee. In VR walk there along the walkway (or press A to jump to the ball); on desktop you start walking from the cup (Tab or a click takes you straight to your ball). In co-op the 30 s last-golfer timer waits until you have reached your ball (you get 90 s to walk over). A golfer who fell while the others finished comes back for the next hole with 1 heart.
-- At the end (or after a wipe) a scoreboard shows every hole, the totals against par and the hearts left. Enter or M goes back to the menu (co-op: the host's Enter goes back to the lobby). M during a run leaves it.
+- At the end (or after a wipe) a scoreboard shows every hole, the totals against par and the hearts left. Enter or M goes back to the menu (co-op: the host's Enter goes back to the mead hall). M during a run leaves it.
 
 ## How it works
 

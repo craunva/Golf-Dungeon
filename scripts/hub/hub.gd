@@ -14,13 +14,20 @@ extends "res://scripts/main.gd"
 ##   Campaign map     a panel: every unlocked chapter and a quick 9-hole run,
 ##                    each on Easy, Normal or Hard
 ##   Practice cup     sinking a putt opens Free play (the flat hole list)
-##   Guest stone      the multiplayer lobby (its Back comes here)
+##   Guest stone      the multiplayer lobby (its Back comes here); in a room,
+##                    a panel: its name, who is in, leave
 ##   Options          a panel: ball, trail, comfort (VR), flat menu, quit
 ##   Cosmetics  your ghost, sheet, helmet, club and ball, from live previews
 ##   Hearth, challenge board: a line saying what they will be
 ## Runs started here come back here. Desktop: E uses the station you are at; a
 ## click on a sign or keys 1-8 walk there and use it. VR: A at a station.
 ## Everything that leaves the hall goes through `_launch` (tests hook it).
+##
+## In a multiplayer room (Casey, 2026-12-26) hosting and joining land
+## everyone here, as ghosts to each other (hub_party.gd). Whatever the host
+## picks, at any station or in the flat menu, starts for the whole room
+## (NetSession.play_run / play_hole), and the room comes back here after it.
+## Guests can walk, putt and dress up; the picks are the host's.
 ##
 ## It began as a grey-box for checking scale, sight lines and how quickly
 ## each station is reached (`report()`).
@@ -48,6 +55,7 @@ extends "res://scripts/main.gd"
 
 const Nav := preload("res://scripts/hub/hub_nav.gd")
 const Station := preload("res://scripts/hub/hub_station.gd")
+const Party := preload("res://scripts/hub/hub_party.gd")
 const Cosmetics := preload("res://scripts/hub/cosmetics_panel.gd")
 const VRP := preload("res://scripts/vr_player.gd")
 const DP := preload("res://scripts/desktop_player.gd")
@@ -83,6 +91,13 @@ const HUB_SCENE := "res://hub.tscn"
 const LOBBY := preload("res://scripts/net/lobby.gd")
 ## How long a line from `tell` stays on the HUD (s).
 const MESSAGE_TIME := 5.0
+## "Building ..." stays until the hole opens, or this long (s).
+const BUILD_MESSAGE_TIME := 60.0
+## Where each golfer of a room loads in, metres right of the spawn, by seat.
+const SPAWN_SIDE := [0.0, 0.9, -0.9, 1.8]
+## What only the host may do in a room (`_launch` kinds).
+const HOST_PICKS := ["run", "free_play", "flat_menu"]
+const GUEST_WAITS := "The host picks what to play."
 ## What using each station does, as the prompt shows it.
 const PROMPTS := {
 	"map": "open the campaign map",
@@ -93,7 +108,7 @@ const PROMPTS := {
 }
 ## Stations that do not open anything yet, and what they say instead.
 const NOT_YET := {
-	"hearth": "The ready ring: in multiplayer the party gathers here and the host picks the course (not built yet).",
+	"hearth": "The ready ring is not built yet. In multiplayer the host picks the course at any station.",
 	"challenges": "Challenge putts are not built yet.",
 }
 
@@ -120,6 +135,9 @@ var panel_id := ""
 var cosmetics_tab := "body"
 var _panel_layer: CanvasLayer   # desktop
 var _vr_panel: VRPanel          # VR
+## The others in our room (null on our own).
+var party: Node
+var _room_names := {}           # id -> name, to say who came and went
 var _message := ""
 var _message_time := 0.0
 
@@ -144,6 +162,9 @@ func _ready() -> void:
 	dir.y = 0
 	spawn_dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
 	spawn_point = Vector3(sp.global_position.x, world.global_position.y, sp.global_position.z)
+	var net := room()
+	if net:   # side by side, not inside each other
+		spawn_point += spawn_dir.cross(Vector3.UP) * float(SPAWN_SIDE[net.seat(net.my_id()) % SPAWN_SIDE.size()])
 
 	super._ready()
 
@@ -154,7 +175,7 @@ func _ready() -> void:
 	holed.connect(_on_green_holed)
 	for s in stations:
 		s.show_blurb = is_vr
-		s.prompt = ("A: " + station_prompt(s)) if is_vr and station_prompt(s) != "" else ""
+	_refresh_stations()
 	if not is_vr:
 		for i in stations.size():
 			stations[i].number = i + 1
@@ -164,7 +185,108 @@ func _ready() -> void:
 	_build_title()
 	_build_doorway()
 	set_restore(_start_restore())
+	_enter_room()
 	_refresh_hud()
+
+
+# --- The room (multiplayer) ----------------------------------------------------------
+
+## The multiplayer room we are in, or null on our own.
+func room() -> NetSession:
+	if not is_inside_tree():
+		return null
+	var s := NetSession.current(get_tree())
+	return s if s and s.in_room() else null
+
+
+## In someone else's room: the host does the picking.
+func is_guest() -> bool:
+	var s := room()
+	return s != null and not s.is_host()
+
+
+func _enter_room() -> void:
+	var s := room()
+	if s == null:
+		return
+	party = Party.new()
+	party.name = "Party"
+	party.game = self
+	party.session = s
+	add_child(party)
+	s.players_changed.connect(_on_room_changed)
+	s.noticed.connect(func(text: String): tell(text, BUILD_MESSAGE_TIME if text.contains("Building") else MESSAGE_TIME))
+	s.ended.connect(_on_room_closed)
+	_room_names = _names(s)
+	_refresh_stations()
+	if is_vr:   # the desktop HUD has a line for it all the time
+		tell("%s is open. Pick what to play when everyone is here." % s.room_label() if s.is_host()
+				else "You are in %s's hall. The host picks what to play." % s.player_name(1), MESSAGE_TIME * 2.0)
+
+
+static func _names(s: NetSession) -> Dictionary:
+	var out := {}
+	for id in s.players:
+		out[id] = s.player_name(id)
+	return out
+
+
+func _on_room_changed() -> void:
+	var s := room()
+	if s == null:
+		return
+	var now := _names(s)
+	for id in now:
+		if not _room_names.has(id):
+			tell("%s joined." % now[id])
+	for id in _room_names:
+		if not now.has(id):
+			tell("%s left." % _room_names[id])
+	_room_names = now
+	_refresh_stations()
+	if panel_id == "guests":
+		open_panel("guests")
+	_refresh_hud()
+
+
+## The room is gone (we left, or the host did): the hall is ours again.
+func _on_room_closed(reason: String) -> void:
+	if party:
+		party.queue_free()
+		party = null
+	NetSession.last_message = ""   # said here, not again in the lobby
+	if own_ghost:
+		own_ghost.set_color(GhostBall.COLORS[0])
+	_refresh_stations()
+	if panel_id == "guests":
+		close_panel()
+	tell(reason)
+
+
+func leave_room() -> void:
+	var s := room()
+	if s == null:
+		return
+	var hosting := s.is_host()
+	s.leave()
+	_on_room_closed("You closed the room." if hosting else "You left the room.")
+
+
+## What each station's words say, which goes with being in a room or not.
+func _refresh_stations() -> void:
+	for s in stations:
+		var p := station_prompt(s)
+		s.prompt = ("A: " + p) if is_vr and p != "" else ""
+
+
+## "Room GOLF42, 2 players", for the HUD.
+func room_line() -> String:
+	var s := room()
+	if s == null:
+		return ""
+	var n := s.players.size()
+	return "%s, %d player%s.  %s" % [s.room_label(), n, "" if n == 1 else "s",
+			"What you pick starts for everyone." if s.is_host() else GUEST_WAITS]
 
 
 ## A station by id, or null.
@@ -655,6 +777,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## The desktop HUD line: where you are, and what you are standing at.
 func hub_text() -> String:
 	var text := "Golfhalla mead hall  (%s)" % RESTORE_NAMES[restore_level]
+	if room():
+		text += "\n" + room_line()
 	if near:
 		text += "\n%s" % near.plain_title()
 		if String(near.blurb) != "":
@@ -720,13 +844,21 @@ func controls_text() -> String:
 		"WASD or arrows  walk (Shift to hurry), the mouse looks around",
 		"Tab  to the practice ball and back",
 		"[ and ]  step through the hall's restoration",
-		"M  the flat menu",
+		"M  leave the room" if is_guest() else "M  the flat menu",
 	]) + "\n\nOn the practice green:\n" + base
 
 
 ## The VR pause menu's last button.
 func leave_label() -> String:
-	return "Flat menu"
+	return "Leave the room" if is_guest() else "Flat menu"
+
+
+## M, or the VR pause menu's last button.
+func back_to_menu() -> void:
+	if is_guest():
+		leave_room()
+	else:
+		_launch("flat_menu")
 
 
 # --- Using the stations -------------------------------------------------------------
@@ -734,6 +866,10 @@ func leave_label() -> String:
 ## What using station `s` does, for its prompt ("" when it does nothing yet).
 func station_prompt(s: Node3D) -> String:
 	var id := String(s.id)
+	if is_guest() and id in ["continue", "map"]:
+		return "see what the host can pick" if id == "map" else ""
+	if room() and id == "guests":
+		return "see the room, or leave it"
 	if id == "continue":
 		var c := next_chapter()
 		return "play %s (%s)" % [chapter_label(c) if c else "a 9-hole run", RunState.MODE_NAMES[last_mode]]
@@ -770,6 +906,9 @@ func use_station(s: Node3D = null) -> bool:
 			open_panel(id)
 			return true
 		"guests":
+			if room():
+				open_panel(id)
+				return true
 			return _launch("lobby")
 		"green":
 			if is_vr:
@@ -783,11 +922,11 @@ func use_station(s: Node3D = null) -> bool:
 
 
 ## A line on the HUD for a few seconds (a toast in VR).
-func tell(text: String) -> void:
+func tell(text: String, seconds := MESSAGE_TIME) -> void:
 	_message = text
-	_message_time = MESSAGE_TIME
+	_message_time = seconds
 	if is_vr and player and player.has_method("_show_toast"):
-		player._show_toast(text)
+		player._show_toast(text, seconds)
 	_refresh_hud()
 
 
@@ -798,8 +937,14 @@ func tell(text: String) -> void:
 ##   free_play  the flat hole list
 ##   flat_menu  the flat menu
 ##   quit       the game
+## In a room only the host's picks count, and a run starts for everyone.
 ## With `launch_hook` set (tests) it is called instead.
 func _launch(kind: String, data := {}) -> bool:
+	var net := room()
+	if net and kind in HOST_PICKS and (is_guest() or net.preparing):
+		close_panel()
+		tell(GUEST_WAITS if is_guest() else "Still building what you picked.", MESSAGE_TIME if is_guest() else BUILD_MESSAGE_TIME)
+		return true
 	if kind == "run":
 		last_mode = String(data.get("mode", last_mode))
 	if launch_hook.is_valid():
@@ -808,12 +953,15 @@ func _launch(kind: String, data := {}) -> bool:
 	close_panel()
 	var tree := get_tree()
 	match kind:
+		"run" when net != null:
+			net.play_run(last_mode, data.get("chapter"))   # everyone stays in the hall until it is built
 		"run":
 			begin_run(data.get("chapter"), last_mode).start()
 		"lobby":
 			LOBBY.back_scene = HUB_SCENE
 			VRFade.change(tree, func(): tree.change_scene_to_file(NetSession.LOBBY_SCENE))
 		"free_play", "flat_menu":
+			RunDirector.stop(tree)
 			VRFade.change(tree, func(): tree.change_scene_to_file(MENU_SCENE))
 		"quit":
 			tree.quit()
@@ -890,6 +1038,7 @@ func _panel_ui(id: String) -> Control:
 	match id:
 		"map": _map_panel(col)
 		"options": _options_panel(col)
+		"guests": _guests_panel(col)
 		"cosmetics": Cosmetics.build(col, cosmetics_tab, open_cosmetics, GhostBall.COLORS[0])
 		_: return null
 	var close := UIStyle.button("Close" + ("" if is_vr else "  (Esc)"), 17)
@@ -897,6 +1046,45 @@ func _panel_ui(id: String) -> Control:
 	close.pressed.connect(close_panel, CONNECT_DEFERRED)
 	col.add_child(close)
 	return frame
+
+
+## The room we are in: its name to pass on, who is here, and the way out.
+func _guests_panel(col: VBoxContainer) -> void:
+	var s := room()
+	col.add_child(UIStyle.heading("Your room" if s == null or s.is_host() else "%s's room" % s.player_name(1), 28))
+	if s == null:
+		return
+	if s.join_text() != "":
+		var row := HBoxContainer.new()
+		col.add_child(row)
+		var code := UIStyle.label(s.room_label(), 26, UIStyle.GOLD)   # plain letters: O and 0 must not mix
+		code.name = "JoinCode"
+		code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(code)
+		if not is_vr:
+			var copy := UIStyle.button("Copy", 15, 34)
+			copy.name = "Copy"
+			copy.pressed.connect(func(): DisplayServer.clipboard_set(s.join_text()); copy.text = "Copied")
+			row.add_child(copy)
+		col.add_child(UIStyle.label("Friends type this under Multiplayer to come in." if s.transport.join_code() != ""
+				else "Friends on your network open Same network and type this. Windows may ask to let the game through.", 14, UIStyle.MUTED, true))
+	var card := UIStyle.paper()
+	col.add_child(card)
+	var names := VBoxContainer.new()
+	card.add_child(names)
+	names.add_child(UIStyle.title("Players  %d of %d" % [s.join_order.size(), NetTransport.MAX_PLAYERS], 18, UIStyle.INK_MUTED))
+	for id in s.join_order:
+		var tags := []
+		if id == 1:
+			tags.append("host")
+		if id == s.my_id():
+			tags.append("you")
+		names.add_child(UIStyle.label(s.player_name(id) + ("" if tags.is_empty() else "  (%s)" % ", ".join(tags)), 18, UIStyle.INK))
+	col.add_child(UIStyle.label("Whatever you pick in the hall starts for everyone." if s.is_host() else GUEST_WAITS, 15, UIStyle.TEXT, true))
+	var leave := UIStyle.button("Close the room for everyone" if s.is_host() else "Leave the room", 18)
+	leave.name = "LeaveRoom"
+	leave.pressed.connect(leave_room, CONNECT_DEFERRED)
+	col.add_child(leave)
 
 
 ## Every chapter (locked ones greyed), then a quick 9-hole run, each with

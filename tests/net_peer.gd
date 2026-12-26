@@ -1,7 +1,7 @@
 extends SceneTree
 ## The second player for test_net.gd: a separate copy of the game that joins
 ## the test's host on 127.0.0.1, plays its rounds with HolePlanner shots, then
-## follows the host back to the lobby, leaves, and writes what it saw to a
+## follows the host back to the mead hall, leaves, and writes what it saw to a
 ## JSON file for the host test to check. Not a suite on its own (the runner
 ## only picks up test_*.gd).
 ##
@@ -12,6 +12,8 @@ extends SceneTree
 ## (rejoin keeps its strokes and hearts).
 ## --body=ID: our ghost body (GhostLook); on the second hole we switch to the
 ## little one, so the host can see a look change arrive mid-match.
+## --hall: come in through the multiplayer menu instead, stand in the mead
+## hall with the host, follow their pick and come back (_hall_visit).
 ## --vr (cross-play): each combat hole swaps the desktop player for the VR
 ## player (no headset, so its hands stay still), so the host sees a VR club
 ## and the VR shaft shows the hearts. The bot still putts through take_putt.
@@ -22,7 +24,7 @@ const TIMEOUT_MS := 60000
 const END_MARK := ".end"
 
 var result := {"joined": false, "my_turns": 0, "samples": 0, "puppet_moved": false,
-		"finished": false, "final": {}, "lobby": false, "hole_name": "", "left_mid_hole": false,
+		"finished": false, "final": {}, "hall": false, "hole_name": "", "left_mid_hole": false,
 		"rejoined": false, "log": []}
 ## Leave the match when this many of our putts are done.
 var _leave_after := 999
@@ -63,6 +65,11 @@ func _run() -> void:
 	GhostLook.set_current({"body": _arg("body", "shroud")})
 	var out := _arg("result", "user://net_peer_result.json")
 	var session := NetSession.instance(self)
+	if "--hall" in OS.get_cmdline_user_args():
+		await _hall_visit(session)
+		session.leave()
+		_write(out)
+		return
 	result.joined = await _join(session)
 	_log("joined: %s" % result.joined)
 	if not result.joined:
@@ -89,13 +96,54 @@ func _run() -> void:
 				_combat_game = null
 				continue
 			break
-		if result.finished and game and game.name == "Lobby":
-			result.lobby = true
+		if result.finished and game and game.get("stations") != null:
+			result.hall = true
 			break
 	if Time.get_ticks_msec() - start >= TIMEOUT_MS:
 		_log("timed out after %d s" % (TIMEOUT_MS / 1000))
 	session.leave()
 	_write(out)
+
+
+func _until(ok: Callable, seconds := 30.0) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while not ok.call() and Time.get_ticks_msec() - t0 < seconds * 1000.0:
+		await process_frame
+	return ok.call()
+
+
+func _in_hall() -> bool:
+	return current_scene != null and current_scene.get("stations") != null and current_scene.get("party") != null
+
+
+func _hall_visit(session: NetSession) -> void:
+	var lobby: Node = load("res://lobby.tscn").instantiate()
+	root.add_child(lobby)
+	current_scene = lobby
+	await process_frame
+	lobby._name_edit.text = _arg("name", "Bot")
+	lobby._address_edit.text = "127.0.0.1:%d" % int(_arg("port", "24680"))
+	lobby.join_game()
+	result.joined = await _until(_in_hall)
+	if not result.joined:
+		return
+	var hub := current_scene
+	result.sees_host = await _until(func(): return hub.party.golfers.has(1))
+	var said := []
+	session.noticed.connect(func(t): said.append(t))
+	hub.use_station(hub.station("continue"))   # not ours to pick
+	result.refused = RunDirector.current(self) == null and hub.hub_text().contains(hub.GUEST_WAITS)
+	result.tried = true
+	FileAccess.open(_arg("result", "") + END_MARK, FileAccess.WRITE).close()   # the host may pick now
+	result.playing = await _until(func(): return current_scene != null and current_scene.get("combat") != null \
+			and current_scene.combat.rules != null, 60.0)
+	result.told = said.any(func(t): return String(t).contains("Building"))
+	if result.playing:
+		result.hole_name = current_scene.hole.hole_name
+	result.hall = await _until(_in_hall)
+	FileAccess.open(_arg("result", "") + END_MARK, FileAccess.WRITE).close()   # back: the host may close the room
+	# The host closes the room: we stay in the hall, on our own.
+	result.alone = await _until(func(): return not session.active and current_scene.get("stations") != null and current_scene.party == null)
 
 
 var _combat_planner: HolePlanner = null

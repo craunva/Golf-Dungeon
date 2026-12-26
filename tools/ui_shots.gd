@@ -1,6 +1,6 @@
 extends SceneTree
 ## Pictures of every menu and card, for checking the look by eye:
-##   godot --path . -s res://tools/ui_shots.gd -- --desktop --out=<path prefix> [--only=hub,menu,lobby,lan,game,score,edit,vr,vrlobby]
+##   godot --path . -s res://tools/ui_shots.gd -- --desktop --out=<path prefix> [--only=hub,menu,lobby,room,lan,game,score,edit,vr,vrlobby]
 ## Needs a window (not --headless). Uses scratch settings files.
 
 const DP := preload("res://scripts/desktop_player.gd")
@@ -41,14 +41,27 @@ func _run() -> void:
 		await _shot("menu")
 		await _clear()
 	if _wants("lobby"):
-		var lobby: Node = await _scene("res://lobby.tscn")
+		await _scene("res://lobby.tscn")
 		await _shot("lobby")
-		var b := lobby.find_child("HostButton", true, false) as Button
-		if b:
-			b.pressed.emit()
-			await _wait(0.6)
-			await _shot("lobby_room")
-			lobby.session.leave()
+		await _clear()
+	if _wants("room"):
+		# Hosting, in the mead hall, with a pretend guest standing there.
+		var net := NetSession.instance(self)
+		net.switch_scenes = false
+		net.host(40000 + randi() % 4000, "Casey")
+		net.players[7] = {"name": "Freya", "look": GhostLook.clean({"body": "drifter", "hat": "horned"})}
+		net.join_order.append(7)
+		var hall: Node = await _scene("res://hub.tscn")
+		var at: Vector3 = hall.spawn_point + hall.spawn_dir * 2.6 + Vector3(0.7, 0, 0)
+		var held := Transform3D(Basis.from_euler(Vector3(deg_to_rad(-60), 0.4, 0)), at + Vector3(-0.35, 0.95, 0.1))
+		for i in 3:
+			net.avatar_pose.emit(7, at, PI)
+			net.club_pose.emit(7, held, true, 0.9)
+		await _shot("room_hall")
+		hall.open_panel("guests")
+		await _shot("room_panel")
+		net.leave()
+		net.switch_scenes = true
 		await _clear()
 	if _wants("game"):
 		var h := HoleData.load_json("res://holes/crypt_sampler.json")
@@ -103,15 +116,12 @@ func _run() -> void:
 	if _wants("vrlobby"):
 		load("res://scripts/net/lobby.gd").force_vr = true
 		var l: Node = await _scene("res://lobby.tscn")
-		for what in ["online", "lan", "room"]:
+		for what in ["online", "lan"]:
 			if what == "lan":
 				l.show_lan(true)
-			elif what == "room":
-				l.host_game(40000 + randi() % 4000)
 			await _wait(0.4)
 			await RenderingServer.frame_post_draw
 			l.room.panel.viewport.get_texture().get_image().save_png(ProjectSettings.globalize_path(out + "vrlobby_" + what + ".png"))
-		l.session.leave()
 		load("res://scripts/net/lobby.gd").force_vr = false
 		await _clear()
 	if _wants("vr"):

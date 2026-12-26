@@ -2032,7 +2032,7 @@ func status_text(full := true) -> String:
 		if run:
 			lines.append(run_next_line())
 		elif session:
-			lines.append(("%s: play it again" if rules.wiped else "%s: back to the lobby") % go_key() if session.is_host() else "Waiting for the host.")
+			lines.append(("%s: play it again" if rules.wiped else "%s: back to the mead hall") % go_key() if session.is_host() else "Waiting for the host.")
 		else:
 			lines.append("R: play again   M: hole menu")
 	return "\n".join(lines)
@@ -2048,7 +2048,7 @@ func run_next_line() -> String:
 		var head := "The run is over." if run.wiped else run.result_title()
 		if session == null:
 			return head + ("  A: back to the hole menu" if _vr() else "  Enter or M: back to the hole menu")
-		return head + ("  %s: back to the lobby" % go_key() if host else "  Waiting for the host.")
+		return head + ("  %s: back to the mead hall" % go_key() if host else "  Waiting for the host.")
 	var d := director()
 	if d and d.busy:
 		return "Making the next hole..."
@@ -2153,10 +2153,10 @@ func continue_label() -> String:
 		if session and not session.is_host():
 			return ""
 		if run.over:
-			return "Back to the lobby" if session else "Back to the hole menu"
+			return "Back to the mead hall" if session else "Back to the hole menu"
 		return "Next hole now" if director() else ""
 	if session and session.is_host():
-		return "Play it again" if rules.wiped else "Back to the lobby"
+		return "Play it again" if rules.wiped else "Back to the mead hall"
 	return ""
 
 
@@ -2169,12 +2169,12 @@ func continue_action() -> bool:
 	elif rules.wiped:
 		session.start_match(session.hole)
 	else:
-		session.back_to_lobby()
+		session.back_to_hall()
 	return true
 
 
 ## Run, after a hole (Enter): the next hole now, or once the run is over,
-## back to the hole menu (solo) or the lobby (host). Clients wait.
+## back to the hole menu (solo) or the mead hall (host). Clients wait.
 func run_continue() -> void:
 	var run := run_state()
 	if run == null or rules == null or not rules.is_finished():
@@ -2183,7 +2183,7 @@ func run_continue() -> void:
 		return
 	if run.over:
 		if session:
-			session.back_to_lobby()
+			session.back_to_hall()
 		else:
 			game.back_to_menu()
 	elif director():

@@ -187,8 +187,8 @@ func _test_vr_hole_menu() -> void:
 		await process_frame
 
 
-## VR start menu -> Multiplayer -> VR lobby: keypad, hole stepper, host, start a
-## match, finish it, and A takes the host back to the lobby (Casey wanted to
+## VR start menu -> Multiplayer -> VR lobby: keypad, host, which
+## opens the mead hall; pick a hole, finish it, and A takes the host back there (Casey wanted to
 ## test VR + desktop over LAN and the VR menu had no multiplayer).
 func _test_vr_lobby() -> void:
 	var menu_script: GDScript = load("res://scripts/hole_menu.gd")
@@ -251,28 +251,19 @@ func _test_vr_lobby() -> void:
 	var session := NetSession.instance(self)
 	var port := 40000 + randi() % 4000
 	_check(lobby.host_game(port) == "" and session.is_host(), "hosting from the VR lobby")
-	await _frames(3)
-	var next: Button = panel.find_child("HoleNext", true, false)
-	_check(next != null and next.is_visible_in_tree() and not lobby._hole_pick.visible, "the host picks the hole with a < > stepper, not a drop-down")
-	var was: int = lobby._hole_pick.selected
-	await _click(p, _over(panel, next))
-	_check(lobby._hole_pick.selected == was + 1 and lobby._hole_label.text == lobby._hole_pick.get_item_text(was + 1),
-			"> moves to the next choice and shows it (%s)" % lobby._hole_label.text)
-	var kind_next: Button = panel.find_child("KindNext", true, false)
-	for i in 3:
-		await _click(p, _over(panel, kind_next))
-	_check(lobby._kind_label.text == lobby.KINDS.hole and lobby._holes.all(func(e): return e.has("path")), "the kind stepper goes on to single holes and lists only those")
-	var want := -1
-	for i in lobby._holes.size():
-		if lobby._holes[i].get("path", "") == "res://holes/test_hole.json":
-			want = i
-	lobby._hole_pick.select(want)
-	await _click(p, _over(panel, panel.find_child("StartButton", true, false)))
+	await _frames(5)
+	_check(current_scene != null and current_scene.get("stations") != null and session.in_room(), "puts the host in the mead hall")
+	# Free play from the hall: the hole list picks for the room.
+	current_scene._launch("free_play")
+	await _frames(5)
+	menu = current_scene
+	_check(menu != null and menu.get("hole_buttons") != null and menu._status.text.contains("everyone"), "Free play in a room says the pick is for everyone")
+	menu.start_game("res://holes/test_hole.json")
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 8000 and (current_scene == null or current_scene.get("combat") == null or current_scene.combat.rules == null):
 		await process_frame
 	var game: Node = current_scene
-	_check(game != null and game.get("combat") != null and game.combat.session == session, "Start in the VR lobby starts a co-op match")
+	_check(game != null and game.get("combat") != null and game.combat.session == session, "a hole picked there starts a co-op match")
 	if game == null or game.get("combat") == null:
 		session.leave()
 		menu_script.force_vr = false
@@ -291,17 +282,17 @@ func _test_vr_lobby() -> void:
 	while Time.get_ticks_msec() - t0 < 15000 and not game.combat.rules.is_finished():
 		await process_frame
 	game.is_vr = true
-	_check(game.combat.continue_label() == "Back to the lobby" and game.score_text().contains("A: back to the lobby"),
-			"after the hole the VR host is told A goes back to the lobby")
+	_check(game.combat.continue_label() == "Back to the mead hall" and game.score_text().contains("A: back to the mead hall"),
+			"after the hole the VR host is told A goes back to the mead hall")
 	vr.open_menu()
-	_check(vr._menu_continue.visible and vr._menu_continue.text == "Back to the lobby", "and the VR menu has the same as a button")
+	_check(vr._menu_continue.visible and vr._menu_continue.text == "Back to the mead hall", "and the VR menu has the same as a button")
 	vr.close_menu()
 	vr._on_button("ax_button", vr.right)
 	t0 = Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 5000 and (current_scene == null or current_scene.name != "Lobby"):
+	while Time.get_ticks_msec() - t0 < 5000 and (current_scene == null or current_scene.get("stations") == null):
 		await process_frame
-	_check(current_scene != null and current_scene.name == "Lobby" and current_scene.is_vr and session.active,
-			"A takes everyone back to the VR lobby, still connected")
+	_check(current_scene != null and current_scene.get("stations") != null and session.active,
+			"A takes everyone back to the mead hall, still connected")
 	session.leave()
 	menu_script.force_vr = false
 	lobby_script.force_vr = false

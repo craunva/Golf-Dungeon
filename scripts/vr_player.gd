@@ -6,7 +6,7 @@ extends XROrigin3D
 ##   Putter-hand stick left/right: snap turn
 ##   A (or X): jump to the ball, standing side-on to the line to the cup;
 ##   once the hole is over, move on instead (next hole of a run, back to the
-##   lobby: whatever Enter does on desktop, CombatPlay.continue_action)
+##   mead hall: whatever Enter does on desktop, CombatPlay.continue_action)
 ##   B (or Y): reset the hole
 ##   Putter-hand stick click: open/close the menu (laser pointer on the putter
 ##   hand, trigger picks; the putter is put away while it is open)
@@ -982,10 +982,10 @@ func _build_toast() -> void:
 	camera.add_child(_toast)
 
 
-func _show_toast(text: String) -> void:
+func _show_toast(text: String, seconds := 2.0) -> void:
 	_toast.text = text
 	_toast.visible = true
-	_toast_time = 2.0
+	_toast_time = seconds
 
 
 # --- In-hole menu ------------------------------------------------------------------

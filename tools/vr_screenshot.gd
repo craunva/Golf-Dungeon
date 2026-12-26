@@ -4,7 +4,7 @@ extends SceneTree
 ##   godot --path . -s res://tools/vr_screenshot.gd -- --what=pause --out=res://docs/vr_pause.png
 ## menu: the VR start menu (hole list panel and tabletop model).
 ## pause: the in-hole menu opened on the test hole, pointer aimed at a button.
-## lobby / lobby_host: the multiplayer lobby in VR, not connected / hosting.
+## lobby: the multiplayer lobby in VR.
 
 const EYE := Vector3(0, 1.6, 0)
 
@@ -59,9 +59,7 @@ func _run() -> void:
 		var away: Vector3 = ws.content.to_global(HoleData.cell_center(tile_cell.x + 3, 0, tile_cell.z + 1)) + Vector3(0, 0.04, 0)
 		r.global_transform = Transform3D(Basis.IDENTITY, away - ws_script.TIP_OFFSET)
 		cam = ws.camera
-	elif args.what == "lobby" or args.what == "lobby_host":
-		# The multiplayer lobby in VR: lobby = not connected (IP keypad),
-		# lobby_host = hosting, with the hole stepper and Start.
+	elif args.what == "lobby":
 		var lobby_script: GDScript = load("res://scripts/net/lobby.gd")
 		lobby_script.force_vr = true
 		var lobby: Node = load("res://lobby.tscn").instantiate()
@@ -69,9 +67,6 @@ func _run() -> void:
 		current_scene = lobby
 		for i in 3:
 			await process_frame
-		if args.what == "lobby_host":
-			lobby.host_game(40000 + randi() % 4000)
-			lobby.step_hole(1)
 		lobby.room.camera.position = EYE
 		lobby.room.place()
 		var p: Node3D = lobby.room.pointers[0]

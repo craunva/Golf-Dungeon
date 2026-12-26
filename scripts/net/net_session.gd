@@ -1,7 +1,7 @@
 class_name NetSession
 extends Node
 ## The multiplayer connection and lobby, living at /root/NetSession so it
-## survives scene changes (lobby -> hole -> lobby). Every RPC goes through
+## survives scene changes (lobby -> hall -> hole -> hall). Every RPC goes through
 ## this one node, because its path is the same on every machine at all times.
 ##
 ## Who owns what (map designer doc, "Who owns what"):
@@ -23,14 +23,21 @@ extends Node
 ##     ball), recognised by the key in their hello (this install's id plus
 ##     their name). The host sends them the hole they are on (`late`).
 ##
+##   - Between games the room stands in the mead hall (Casey, 2026-12-26):
+##     hosting or joining goes there, everyone sees each other's ghosts
+##     (hub_party.gd), and what the host picks there or in the flat menu
+##     starts for the whole room (`play_run`, `play_hole`).
+##
 ## The turn-based mode (TurnManager, NetPlay) was removed 2026-12-13: every
 ## match plays in rounds. The connection comes from a NetTransport (ENet on
 ## the network, EOS online).
 
-const PROTOCOL := 14   # 14: stroke reports say how many falls were into a trap; 13: scenery plans carry where paths begin and end, and the greens the course dips under; 12: the Pile of Prank Presents (the boss state carries its waves of presents); 11: The Longest Night's pieces (lanterns that light, presents, thrown snow, the slamming door); 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
+const PROTOCOL := 15   # 15: rooms gather in the mead hall (notices, whether a match is on); 14: stroke reports say how many falls were into a trap; 13: scenery plans carry where paths begin and end, and the greens the course dips under; 12: the Pile of Prank Presents (the boss state carries its waves of presents); 11: The Longest Night's pieces (lanterns that light, presents, thrown snow, the slamming door); 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
+## Where a room waits between games.
+const HALL_SCENE := "res://hub.tscn"
 const SETTINGS := "user://settings.cfg"
 ## Where the install id (and the lobby's name/address) are kept; tests point
 ## it at a scratch file. In an Engine meta like GhostLook.settings_path, as
@@ -70,6 +77,8 @@ signal knock_seen(from_id: int, enemy_id: int)
 ## Connected run: the match moved on to the chapter's hole `index` without a
 ## scene change (main.gd moves everyone's ball there and builds around it).
 signal hole_moved(index: int)
+## A line from the host for everyone in the hall ("Building ...").
+signal noticed(text: String)
 
 ## Why the last session ended, for the lobby to show.
 static var last_message := ""
@@ -82,6 +91,10 @@ var join_order: Array[int] = []
 var local_name := "Player"
 var hole: HoleData
 var in_match := false
+## Client: a match was under way when we were let in (we go straight to it).
+var joined_match := false
+## Host: something picked in the hall is being built for the room.
+var preparing := false
 ## Host: the referee. Clients get its state.
 var referee: CombatReferee
 ## Latest copy of the rules (host and clients).
@@ -96,7 +109,7 @@ var chapter: ChapterLayout
 var chapter_index := -1
 ## Latest state dictionary (what state_changed carried).
 var state := {}
-## Scene changes on begin / back to lobby / session end (tests may switch off).
+## Scene changes on begin / back to the hall / session end (tests may switch off).
 var switch_scenes := true
 var _accepted := false
 var _loaded := {}
@@ -106,6 +119,9 @@ var _keys := {}
 ## can rejoin as themselves. Cleared when the match ends.
 var _dropped := {}
 var _clock_timer := 0.0
+## Counts tries to host or join, so one that was cancelled while it waited for
+## the internet does not open a room behind the player's back.
+var _attempt := 0
 
 
 ## The session node, made on first use.
@@ -158,6 +174,45 @@ func in_play() -> bool:
 	return active and in_match
 
 
+## In a room: hosting, or let in by the host.
+func in_room() -> bool:
+	return active and _accepted
+
+
+## Player `id`'s place in the room (0 = the host); picks their colour.
+func seat(id: int) -> int:
+	return maxi(0, join_order.find(id))
+
+
+## What others type to get in: the room's name, or this PC's address on the
+## network ("" for a guest on the network, who can't pass it on).
+func join_text() -> String:
+	if not active or transport == null:
+		return ""
+	var code := transport.join_code()
+	if code != "" or not is_host():
+		return code
+	return lan_address(IP.get_local_addresses())
+
+
+## "Room GOLF42", "Room at 192.168.1.20" or "Room".
+func room_label() -> String:
+	var code := join_text()
+	if code == "":
+		return "Room"
+	return ("Room %s" if transport.join_code() != "" else "Room at %s") % code
+
+
+## This PC's address on the home network, picked from all it has: 192.168
+## ones first (10. and 172. are more often a VPN's or a virtual machine's).
+static func lan_address(all: PackedStringArray) -> String:
+	for start in ["192.168.", "10.", "172."]:
+		for a in all:
+			if a.begins_with(start) and (start != "172." or int(a.get_slice(".", 1)) in range(16, 32)):
+				return a
+	return ""
+
+
 # ---------------------------------------------------------------- connecting
 
 ## Host a lobby. Returns "" on success or a message for the player.
@@ -177,7 +232,11 @@ func host_async(room := "", player_name_text := "", kind := "eos") -> String:
 	transport = NetTransport.create(kind)
 	if transport == null:
 		return "That connection type is not available yet."
-	var peer: MultiplayerPeer = await transport.host_async({"name": _clean_name(player_name_text), "room": room})
+	var mine := _attempt
+	var t := transport
+	var peer: MultiplayerPeer = await t.host_async({"name": _clean_name(player_name_text), "room": room})
+	if mine != _attempt:
+		return _cancelled(t, peer)
 	return _hosting(peer, player_name_text)
 
 
@@ -211,7 +270,11 @@ func join_async(where: Variant, player_name_text := "", kind := "eos") -> String
 	transport = NetTransport.create(kind)
 	if transport == null:
 		return "That connection type is not available yet."
-	var peer: MultiplayerPeer = await transport.join_async(where)
+	var mine := _attempt
+	var t := transport
+	var peer: MultiplayerPeer = await t.join_async(where)
+	if mine != _attempt:
+		return _cancelled(t, peer)
 	return _joining(peer, player_name_text)
 
 
@@ -227,8 +290,17 @@ func _joining(peer: MultiplayerPeer, player_name_text: String) -> String:
 	return ""
 
 
+## The player backed out while we were still going online.
+func _cancelled(t: NetTransport, peer: MultiplayerPeer) -> String:
+	if peer:
+		peer.close()
+	t.close()
+	return "Cancelled."
+
+
 ## Leave the session (host: closes it for everyone).
 func leave() -> void:
+	_attempt += 1
 	if not active:
 		return
 	if multiplayer.multiplayer_peer:
@@ -245,6 +317,8 @@ func _close() -> void:
 	players.clear()
 	join_order.clear()
 	in_match = false
+	joined_match = false
+	preparing = false
 	combat = null
 	_drop_referee()
 	state = {}
@@ -254,7 +328,7 @@ func _close() -> void:
 	_end_run()
 
 
-## A run ends with the match (back to the lobby, or the session closed).
+## A run ends with the match (back to the hall, or the session closed).
 func _end_run() -> void:
 	run = null
 	chapter = null
@@ -329,6 +403,8 @@ func _on_peer_disconnected(id: int) -> void:
 			_maybe_start()
 		else:
 			referee.remove_player(id)
+	elif run:
+		run.players.assign(run.players.filter(func(p): return p.id != id))
 	_send_players()
 
 
@@ -364,6 +440,8 @@ func _hello(protocol: int, name_text: String, key := "", look := {}) -> void:
 	join_order.append(id)
 	if in_match:
 		add_late_player(id)
+	elif run:
+		run.add_player(id, player_name(id))   # its first hole is still being built
 	_send_players()
 	if in_match:
 		_send_begin(id)
@@ -414,18 +492,78 @@ func _refused(reason: String) -> void:
 
 
 func _send_players() -> void:
-	_players.rpc(players, join_order)
+	_players.rpc(players, join_order, in_match)
 	players_changed.emit()
 
 
 @rpc("authority", "call_remote", "reliable")
-func _players(list: Dictionary, order: Array) -> void:
+func _players(list: Dictionary, order: Array, playing: bool) -> void:
 	players = list
 	join_order.assign(order)
 	if not _accepted:
 		_accepted = true
+		joined_match = playing
 		joined.emit()
 	players_changed.emit()
+
+
+# ---------------------------------------------------------------- the hall
+
+## Go to the mead hall (the room is open, or we were let in).
+func go_to_hall() -> void:
+	if switch_scenes:
+		_go(HALL_SCENE)
+
+
+## Host: tell everyone in the hall something.
+func send_notice(text: String) -> void:
+	if is_host():
+		_notice.rpc(text)
+		noticed.emit(text)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _notice(text: String) -> void:
+	noticed.emit(text)
+
+
+## Host: may something new be started for the room now?
+func can_pick() -> bool:
+	return is_host() and not preparing and not in_match
+
+
+## Host: start a run for the whole room, as picked in the hall or the flat
+## menu: campaign chapter `c` (or its practice), or 9 random holes with none.
+## Hearts carry from hole to hole. False when it did not start.
+func play_run(mode: String, c: ChapterDef = null, mound := false) -> bool:
+	if not can_pick():
+		return false
+	preparing = true
+	var what := "9 random holes"
+	if c:
+		what = c.title
+	elif mound:
+		what = "the barrow mound"
+	send_notice("Next: %s (%s). Building it..." % [what, RunState.MODE_NAMES[mode]])
+	var entries: Array = []
+	for id in join_order:
+		entries.append({"id": id, "name": player_name(id)})
+	await RunDirector.begin(get_tree(), mode, entries, self, -1, RunState.LENGTH, c, mound).start()
+	preparing = false
+	if in_match:
+		return true
+	if active:
+		RunDirector.stop(get_tree())
+		send_notice("That could not be built. Pick again.")
+	return false
+
+
+## Host: everyone plays the single hole `h`.
+func play_hole(h: HoleData) -> bool:
+	if h == null or not can_pick():
+		return false
+	start_match(h)
+	return true
 
 
 # ---------------------------------------------------------------- the match
@@ -742,29 +880,29 @@ func _knock(enemy_id: int) -> void:
 	knock_seen.emit(multiplayer.get_remote_sender_id(), enemy_id)
 
 
-## Host: everyone goes back to the lobby (connection kept).
-func back_to_lobby() -> void:
+## Host: everyone goes back to the mead hall (connection kept).
+func back_to_hall() -> void:
 	if not is_host():
 		return
-	_to_lobby.rpc()
-	_to_lobby_local()
+	_to_hall.rpc()
+	_to_hall_local()
 
 
 @rpc("authority", "call_remote", "reliable")
-func _to_lobby() -> void:
-	_to_lobby_local()
+func _to_hall() -> void:
+	_to_hall_local()
 
 
-func _to_lobby_local() -> void:
+func _to_hall_local() -> void:
 	in_match = false
+	preparing = false
 	combat = null
 	_drop_referee()
 	state = {}
 	_loaded.clear()
 	_dropped.clear()
 	_end_run()
-	if switch_scenes:
-		_go(LOBBY_SCENE)
+	go_to_hall()
 
 
 func _go(path: String, reload := false) -> void:
