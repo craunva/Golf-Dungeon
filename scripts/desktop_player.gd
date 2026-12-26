@@ -192,6 +192,8 @@ var _freeze_cam := false
 ## the exit when it comes out (no glide that gives the trick away).
 var _piped := false
 var _snap_cam := false
+## Makes what stands between the aim camera and the ball see-through.
+var sight := preload("res://scripts/player/sight_cut.gd").new()
 var _settle_t := INF
 var _min_cup_dist := INF
 var _slowmo_used := false
@@ -337,6 +339,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	sight.clear()
 	_end_slowmo()
 	if swing_active or _walk_captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -777,8 +780,8 @@ func _standing_view() -> Array:
 	return [y, p, dist]
 
 
-## Pulls the camera in front of any wall, rail or floor between it and the
-## ball, so following a ball into a corner never leaves the view behind stone.
+## Pulls the follow camera in front of any wall, rail or floor between it and
+## the ball, so following a ball into a corner never leaves the view behind stone.
 func _clear_of_walls(ball_pos: Vector3, want: Vector3) -> Vector3:
 	var from := ball_pos + Vector3.UP * CAMERA_RAY_LIFT
 	var q := PhysicsRayQueryParameters3D.create(from, want, GolfBall.SOLID_MASK)
@@ -818,7 +821,10 @@ func start_walk() -> void:
 	cancel_stroke()
 	_crouch_key = false
 	_crouch_mouse = false
+	# The aim camera may stand behind a wall: walk from the ball's side of it.
 	var from := camera.global_position
+	if game and game.ball and is_inside_tree():
+		from = _clear_of_walls(_putt_spot if _following else game.ball.global_position, from)
 	var fwd := -camera.global_basis.z
 	_walk_yaw = atan2(-fwd.x, -fwd.z)
 	_walk_pitch = WALK_PITCH
@@ -944,12 +950,16 @@ func _place_walk(delta: float) -> void:
 
 func _place_camera(delta: float) -> void:
 	if is_walking():
+		sight.clear()
 		_place_walk(delta)
 		return
 	var ball_pos: Vector3 = game.ball.global_position
 	var view := _standing_view()
 	var offset := Basis.from_euler(Vector3(view[1], view[0], 0)) * Vector3(0, 0, view[2])
-	var stand_pos := _clear_of_walls(ball_pos, ball_pos + offset)
+	# Aiming, the camera stays where the player puts it and `sight` opens a
+	# window through any wall in the way (Casey, 2026-12-26). Following a
+	# rolling ball it still keeps in front of walls.
+	var stand_pos := _clear_of_walls(ball_pos, ball_pos + offset) if _following else ball_pos + offset
 	var pos := stand_pos
 	if _snap_cam:
 		_snap_cam = false   # out of a pipe: cut straight to the exit
@@ -973,6 +983,7 @@ func _place_camera(delta: float) -> void:
 			_kick_amp = 0.0
 		look = look * Basis(Vector3.RIGHT, nod)
 	camera.global_transform = Transform3D(look, pos)
+	sight.update(camera, ball_pos, not _freeze_cam, not _following, delta)
 
 
 # --- Follow cam ----------------------------------------------------------------

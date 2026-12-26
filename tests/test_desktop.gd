@@ -32,6 +32,7 @@ func _run() -> void:
 	await _test_wobble_swing()
 	await _test_swing()
 	await _test_crouch()
+	await _test_sight()
 	await _test_free_walk()
 	await _test_walk_after_putt()
 	await _test_follow_then_walk()
@@ -295,6 +296,48 @@ func _brightness(st: AudioStreamWAV) -> float:
 func _putter_head(dp: Node) -> Vector3:
 	var p: Node3D = dp._putter
 	return (p.get_node("Head") as Node3D).global_position
+
+
+## Aiming with a wall between the camera and the ball (Casey, 2026-12-26): the
+## camera stays put and the walls in the way wear a cut copy of their material,
+## which they take off again once the view is clear, while walking and when putting.
+func _test_sight() -> void:
+	var main := await _fresh_main()
+	var dp: Node = main.player
+	var ball: Vector3 = main.ball.global_position
+	var before := _looks(main)
+	dp.yaw = 0.0   # the tee's end rail (z 1) is behind us
+	dp.distance = 2.0
+	dp.pitch = deg_to_rad(-5.0)
+	await _frames(30)
+	var cam: Vector3 = dp.camera.global_position
+	_check(absf(cam.distance_to(ball) - 2.0) < 0.01, "a low aim camera is not pulled in by a wall (%.2f m away)" % cam.distance_to(ball))
+	_check(dp.sight.open == 1.0 and not dp.sight._worn.is_empty(), "what stands in the way turns see-through (%d meshes)" % dp.sight._worn.size())
+	var felt_cut := false
+	for m in dp.sight._copies:
+		felt_cut = felt_cut or (m is ShaderMaterial and m.shader.resource_path.ends_with("felt_grain.gdshader"))
+	_check(not felt_cut, "the green stays whole while only a wall is in the way")
+	dp.start_walk()
+	await _frames(2)
+	_check(dp.walker_position().z < 1.0, "Tab from behind a wall starts the walk on the ball's side (z %.2f, rail at 1)" % dp.walker_position().z)
+	_check(dp.sight._worn.is_empty(), "walls are whole again while walking")
+	dp.end_walk()
+	await _frames(30)
+	_check(dp.sight.open == 1.0, "and see-through again back at the ball")
+	dp.pitch = deg_to_rad(-70.0)
+	await _frames(30)
+	_check(dp.sight._worn.is_empty(), "nothing is see-through once the view is clear")
+	_check(_looks(main) == before, "every mesh has its own material back")
+	await _free(main)
+
+
+## Material of every mesh, to compare.
+func _looks(n: Node) -> Dictionary:
+	var out := {}
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		if m.name.begins_with("Merged"):
+			out[m.get_instance_id()] = m.material_override
+	return out
 
 
 func _test_crouch() -> void:
