@@ -16,6 +16,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_chain()
+	await _test_flat_falls()
 	_test_summoner()
 	_test_ward()
 	_test_holes()
@@ -46,8 +47,14 @@ func _test_chain() -> void:
 	var row := [_e(1, 0, -4), _e(2, 0, -4.4), _e(3, 0.2, -4.75), _e(4, 0, -6.5)]
 	var c := CombatRules.topple_chain(row, 1, Vector3.FORWARD)
 	_check(_ids(c) == [2, 3], "a row hit along its length goes down to the last it reaches %s" % [_ids(c)])
-	_check(c[1].after > c[0].after and c[0].after > 0.0 and (c[1].dir as Vector3).x > 0.1, "one after another, each away from the one that fell on it")
-	_check(CombatRules.topple_chain(row, 1, Vector3.RIGHT).is_empty(), "hit across the row, one falls")
+	_check(c[1].after > c[0].after and c[0].after > 0.0, "one after another")
+	_check(c.all(func(l): return (l.dir as Vector3).is_equal_approx(Vector3.FORWARD)), "each flat on its back, though they stand askew")
+	_check(_ids(CombatRules.topple_chain(row, 2, Vector3(1, 0, 0.2))) == [1], "a glancing hit still drops it on its face, on the one in front")
+	var abreast := [_e(1, 0, -4), _e(2, 0.45, -4)]
+	_check(CombatRules.topple_chain(abreast, 1, Vector3.RIGHT).is_empty(), "side by side, none falls on the other")
+	var turned := [_e(1, 0, -4), _e(2, 0.1, -4.4, {"r": 60})]
+	var way: Vector3 = CombatRules.topple_chain(turned, 1, Vector3.FORWARD)[0].dir
+	_check(way.is_equal_approx(-CombatRules.facing(60)), "one turned another way falls along its own facing")
 	_check(_ids(CombatRules.topple_chain(row, 3, Vector3.BACK)) == [2, 1], "and it works from the other end")
 	row[1].alive = false
 	_check(CombatRules.topple_chain(row, 1, Vector3.FORWARD).is_empty(), "a gap where one is down already stops it")
@@ -56,6 +63,29 @@ func _test_chain() -> void:
 	_check(CombatRules.topple_chain(row, 1, Vector3.FORWARD).is_empty(), "an ordinary enemy is not taken down")
 	_check(CombatRules.topple_chain([_e(1, 0, -4, {"topples": false}), _e(2, 0, -4.4)], 1, Vector3.FORWARD).is_empty(), "nor does it take one down")
 	_check(CombatRules.topple_chain([_e(1, 0, -4), _e(2, 0, -4.4, {"pos": Vector3(0, 0.5, -4.4)})], 1, Vector3.FORWARD).is_empty(), "one on a higher floor is out of reach")
+
+
+## Casey, 2026-12-26: every cutout, on any hole, lands on its face or back.
+func _test_flat_falls() -> void:
+	print("Falling flat")
+	var ok := true
+	for turn in [0, 35, 90, 200]:
+		for deg in range(0, 360, 30):
+			var c := Cutout.make(1, CombatRules.SLIME)
+			c.rotation.y = deg_to_rad(turn)
+			root.add_child(c)
+			var push := Vector3(sin(deg_to_rad(deg + 7)), 0, cos(deg_to_rad(deg + 7)))
+			if deg % 60 == 0:
+				c.knock_down(c.global_position - push)
+			else:
+				c.knock_down(Vector3.INF, push)
+			c._tween.custom_step(Cutout.TIP_TIME * 0.5)
+			var top: Vector3 = c._tipper.global_transform.basis.y
+			var flat := Vector3(top.x, 0, top.z)
+			ok = ok and flat.length() > 0.01 and absf(flat.normalized().dot(c.facing())) > 0.999 and flat.dot(push) > 0.0
+			c.free()
+	_check(ok, "whichever way it is hit, it goes over forwards or backwards, away from the ball")
+	await process_frame
 
 
 func _rules(enemies: Array) -> CombatRules:
@@ -173,7 +203,7 @@ func _test_live_raise() -> void:
 	var cp: CombatPlay = game.combat
 	await _putt(game, Tests.SOLVE[3][0])
 	var ring := cp.rules.marks.filter(func(m): return m.has("raise"))
-	_check(ring.size() == 1, "after the first row falls the summoner marks one of them")
+	_check(ring.size() == 1, "after the first group falls the summoner marks one of them")
 	if ring.size() == 1:
 		var id := int(ring[0].raise)
 		await _putt(game, [180, 0.6])

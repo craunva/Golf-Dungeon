@@ -20,7 +20,7 @@ const NAMES := {1: "Skittle Hall", 2: "The Crossroads", 3: "The Summoner's Hall"
 const SOLVE := {
 	1: [[-26, 5], [40, 5], [-81, 4.5], [33, 3]],
 	2: [[0, 5.5], [180, 1.5], [-90, 5.5], [-84, 2.6]],   # greedy, 4: a heart lost, won back under par
-	3: [[-27, 4.7], [29, 3.5], [133, 3], [58, 2.9]],
+	3: [[23, 5], [-25, 4], [-137, 5], [59.5, 3.8]],
 }
 
 var out := ""
@@ -55,8 +55,8 @@ static func _room(h: HoleData, x0: int, x1: int, z0: int, z1: int, cup: Vector2i
 			h.add_tile("room_cup" if Vector2i(x, z) == cup else "plaza", x, 0, z)
 
 
-## Three groups, two or three in each. Hit a row along its length and it all
-## goes; hit it across and one falls.
+## Three groups, two or three in each, one behind another like dominoes. Each
+## falls on its face or its back, so hit the end one from outside and the row goes.
 static func _clusters(h: HoleData) -> void:
 	h.par = 4
 	_room(h, -2, 2, -1, -4, Vector2i(0, -4))
@@ -91,10 +91,10 @@ static func _summoner(h: HoleData) -> void:
 	_room(h, -2, 2, -1, -4, Vector2i(2, -4))
 	_rail(h, Vector2(-0.6, -6.9), Vector2(0.6, -6.9))
 	_enemy(h, CombatRules.SUMMONER, Vector2(0, -8.2), 0)
-	# The first slime stands sideways: the ball glances off it, on up the hall.
-	_enemy(h, CombatRules.SLIME, Vector2(-2.2, -4.3), 85)
-	_enemy(h, CombatRules.SLIME, Vector2(-2.38, -4.63), 30)
-	_enemy(h, CombatRules.SLIME, Vector2(-2.56, -4.97), 45)
+	# Dominoes round a bend. The first is turned so the ball goes on across the hall.
+	_enemy(h, CombatRules.SLIME, Vector2(-2.2, -4.3), 65)
+	_enemy(h, CombatRules.SLIME, Vector2(-2.53, -4.47), 50)
+	_enemy(h, CombatRules.SLIME, Vector2(-2.82, -4.72), 35)
 	_enemy(h, CombatRules.CASTER, Vector2(2.52, -5.62), 35, {"ward": Vector2(-1.3, -6.2), "ward_radius": 0.75})
 	# Open towards the summoner, not the tee.
 	_enemy(h, CombatRules.SLIME, Vector2(2.22, -5.87), 45)

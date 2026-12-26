@@ -87,8 +87,9 @@ const BELLOWS_DWARF := "bellows_dwarf"
 ## phase, unless he is toppled first or a ball rests in the ring.
 const SUMMONER := "summoner"
 const RAISE_RADIUS := 0.45
-## Enemies with the hole param `topples` fall the way the ball was rolling and
-## take down any other such enemy they land on (`topple_chain`). Each link of
+## Enemies with the hole param `topples` fall flat on their face or back,
+## whichever way the ball was rolling (`fall_dir`), and take down any other
+## such enemy they land on (`topple_chain`), like dominoes. Each link of
 ## the chain falls this much after the one before (seconds).
 const TOPPLE_STEP := 0.22
 ## A caster with the hole param `ward` burns that same spot every round, in
@@ -547,7 +548,7 @@ static func topple_chain(list: Array, first: int, dir: Vector3) -> Array[Diction
 			up[int(e.id)] = e
 	if not up.has(first):
 		return out
-	var queue: Array[Dictionary] = [{"e": up[first], "dir": dir, "after": 0.0}]
+	var queue: Array[Dictionary] = [{"e": up[first], "dir": fall_dir(int(up[first].get("r", 0)), dir), "after": 0.0}]
 	up.erase(first)
 	while not queue.is_empty():
 		var f: Dictionary = queue.pop_front()
@@ -559,11 +560,25 @@ static func topple_chain(list: Array, first: int, dir: Vector3) -> Array[Diction
 			if absf(at.y - from.y) > 0.3 or Geometry2D.intersect_polygons(lies, _foot_area(e)).is_empty():
 				continue
 			var on := Vector3(at.x - from.x, 0, at.z - from.z)
-			var link := {"id": id, "dir": on.normalized() if on.length() > 0.01 else f.dir, "after": float(f.after) + TOPPLE_STEP}
+			var link := {"id": id, "dir": fall_dir(int(e.get("r", 0)), f.dir, on), "after": float(f.after) + TOPPLE_STEP}
 			out.append(link)
 			queue.append({"e": e, "dir": link.dir, "after": link.after})
 			up.erase(id)
 	return out
+
+
+## The way a cutout turned `r` degrees goes over when pushed towards `push`:
+## flat on its face or on its back, never sideways (Casey, 2026-12-26). Pushed
+## square on its edge, `or_else` says which; else it is its back.
+static func fall_dir(r: int, push: Vector3, or_else := Vector3.ZERO) -> Vector3:
+	return snap_fall(facing(r), push, or_else)
+
+
+static func snap_fall(front: Vector3, push: Vector3, or_else := Vector3.ZERO) -> Vector3:
+	var along := front.dot(Vector3(push.x, 0, push.z).normalized())
+	if absf(along) < 0.05 and or_else != Vector3.ZERO:
+		along = front.dot(or_else)
+	return front if along > 0.0 else -front
 
 
 static func _fall_area(e: Dictionary, dir: Vector3) -> PackedVector2Array:

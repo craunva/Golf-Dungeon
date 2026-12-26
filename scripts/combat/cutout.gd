@@ -301,12 +301,9 @@ func knock_down(from := Vector3.INF, toward := Vector3.ZERO) -> void:
 	knocked = true
 	var away := -facing()
 	if toward != Vector3.ZERO:
-		away = Vector3(toward.x, 0, toward.z).normalized()
+		away = CombatRules.snap_fall(facing(), toward)
 	elif from != Vector3.INF:
-		var d := global_position - from
-		d.y = 0
-		if d.length() > 0.01:
-			away = d.normalized()
+		away = CombatRules.snap_fall(facing(), global_position - from)
 	# Keep the collision a moment so the ball bounces off the way it hit.
 	get_tree().create_timer(SOLID_AFTER_HIT, true, true).timeout.connect(func():
 		if is_instance_valid(self) and knocked:

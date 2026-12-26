@@ -36,9 +36,9 @@
   "objects": [
     {"type":"rail","x":0,"y":0,"z":-3,"r":0,"params":{"a":[-0.6,-0.9],"b":[0.6,-0.9]}},
     {"type":"summoner","x":0,"y":0,"z":-4,"r":0,"params":{"offset":[0.0,-0.2],"topples":true}},
-    {"type":"slime","x":-1,"y":0,"z":-2,"r":85,"params":{"offset":[0.281,-0.225],"topples":true}},
-    {"type":"slime","x":-1,"y":0,"z":-2,"r":30,"params":{"offset":[-0.014,-0.736],"topples":true}},
-    {"type":"slime","x":-1,"y":0,"z":-2,"r":45,"params":{"offset":[0.29,-1.082],"topples":true}},
+    {"type":"slime","x":-1,"y":0,"z":-2,"r":65,"params":{"offset":[0.187,-0.308],"topples":true}},
+    {"type":"slime","x":-1,"y":0,"z":-2,"r":50,"params":{"offset":[0.019,-0.708],"topples":true}},
+    {"type":"slime","x":-1,"y":0,"z":-2,"r":35,"params":{"offset":[-0.259,-1.06],"topples":true}},
     {"type":"caster","x":1,"y":0,"z":-3,"r":35,"params":{"offset":[0.208,0.61],"topples":true,"ward":[-2.796,-2.666],"ward_radius":0.75}},
     {"type":"slime","x":1,"y":0,"z":-3,"r":45,"params":{"offset":[0.064,0.247],"topples":true}}
   ],
