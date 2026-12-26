@@ -111,8 +111,8 @@ func shot_started(id: int, round_no := -1) -> void:
 		_emit()
 
 
-func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, knocked: Array = []) -> bool:
-	if not rules.shot_done(id, round_no, pos, holed, falls, knocked):
+func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, knocked: Array = [], trapped := 0) -> bool:
+	if not rules.shot_done(id, round_no, pos, holed, falls, knocked, trapped):
 		return false
 	_rolling.erase(id)
 	_after_change()
@@ -121,8 +121,8 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 
 ## A golfer's stroke was void (their ball got stuck and went back): they
 ## shoot again this round.
-func shot_void(id: int, round_no: int, falls := 0, knocked: Array = []) -> bool:
-	if not rules.shot_void(id, round_no, falls, knocked):
+func shot_void(id: int, round_no: int, falls := 0, knocked: Array = [], trapped := 0) -> bool:
+	if not rules.shot_void(id, round_no, falls, knocked, trapped):
 		return false
 	_rolling.erase(id)
 	_after_change()

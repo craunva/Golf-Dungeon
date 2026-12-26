@@ -85,6 +85,8 @@ var _shooting := false
 var _awaiting := false
 var _round_no := 0
 var _falls := 0
+## Falls of this stroke that were into a trap (GolfBall.fell_in_trap).
+var _trapped := 0
 var _knocked: Array = []
 ## Enemies an enemy is falling on (`topples` holes): theirs to fall in a
 ## moment, already in `_knocked`. id -> true
@@ -280,6 +282,7 @@ func on_local_putt(speed: float) -> void:
 	_shooting = true
 	_round_no = rules.round
 	_falls = 0
+	_trapped = 0
 	_knocked.clear()
 	_holed_t = -1.0
 	_shot_t = 0.0
@@ -298,11 +301,13 @@ func on_holed() -> void:
 func _on_fell() -> void:
 	if _shooting:
 		_falls += 1
+		if game.ball.fell_in_trap:
+			_trapped += 1
 
 
 ## The ball got wedged and went back where it was hit from: the stroke is
 ## void, so this golfer putts again this round. Enemies it knocked over stay
-## down and falls on the way still cost their heart and stroke.
+## down and falls on the way still cost their stroke (a trap its heart too).
 func _on_stuck() -> void:
 	if not _shooting or _holed_t >= 0.0:
 		return
@@ -310,9 +315,9 @@ func _on_stuck() -> void:
 	var ball: GolfBall = game.ball
 	if session:
 		session.send_ball(_clock, ball.global_position, ball.quaternion, false)
-		session.report_combat_void(_round_no, _falls, _knocked.duplicate())
+		session.report_combat_void(_round_no, _falls, _knocked.duplicate(), _trapped)
 	else:
-		referee.shot_void(my_id(), _round_no, _falls, _knocked.duplicate())
+		referee.shot_void(my_id(), _round_no, _falls, _knocked.duplicate(), _trapped)
 	_float_text(ball.global_position + Vector3(0, 0.25, 0), "Stuck! Stroke back", Color(0.95, 0.9, 0.6))
 
 
@@ -341,9 +346,9 @@ func _finish(holed: bool) -> void:
 		pos = ball.global_position - Vector3(0, GolfBall.RADIUS, 0)
 	if session:
 		session.send_ball(_clock, ball.global_position, ball.quaternion, ball.in_pipe())
-		session.report_combat_shot(_round_no, pos, holed, _falls, _knocked.duplicate())
+		session.report_combat_shot(_round_no, pos, holed, _falls, _knocked.duplicate(), _trapped)
 	else:
-		referee.shot_done(my_id(), _round_no, pos, holed, _falls, _knocked.duplicate())
+		referee.shot_done(my_id(), _round_no, pos, holed, _falls, _knocked.duplicate(), _trapped)
 
 
 func _on_cutout_hit(c: Cutout, ball: GolfBall) -> void:

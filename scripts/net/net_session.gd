@@ -27,7 +27,7 @@ extends Node
 ## match plays in rounds. The connection comes from a NetTransport (ENet on
 ## the network, EOS online).
 
-const PROTOCOL := 13   # 13: scenery plans carry where paths begin and end, and the greens the course dips under; 12: the Pile of Prank Presents (the boss state carries its waves of presents); 11: The Longest Night's pieces (lanterns that light, presents, thrown snow, the slamming door); 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
+const PROTOCOL := 14   # 14: stroke reports say how many falls were into a trap; 13: scenery plans carry where paths begin and end, and the greens the course dips under; 12: the Pile of Prank Presents (the boss state carries its waves of presents); 11: The Longest Night's pieces (lanterns that light, presents, thrown snow, the slamming door); 10: ghost avatars (hello carries the look, avatar poses, look changes); 9: room names, late join and rejoin (hello carries a key), turn-based RPCs gone; 8: void combat strokes (stuck ball); 7: sealed cups (clear mode SEALED); 4: connected runs (a chapter in one space, holes switched in place); 5: arrived reports; 6: ball samples say when the ball is hidden in a pipe
 const NODE_NAME := "NetSession"
 const GAME_SCENE := "res://main.tscn"
 const LOBBY_SCENE := "res://lobby.tscn"
@@ -695,41 +695,41 @@ func _arrived_rpc() -> void:
 
 
 ## Combat shooter: the stroke is over (see CombatRules.shot_done).
-func report_combat_shot(round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array) -> void:
+func report_combat_shot(round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array, trapped: int) -> void:
 	if is_host():
-		_on_combat_shot(1, round_no, pos, holed, falls, knocked)
+		_on_combat_shot(1, round_no, pos, holed, falls, knocked, trapped)
 	else:
-		_combat_shot_rpc.rpc_id(1, round_no, pos, holed, falls, knocked)
+		_combat_shot_rpc.rpc_id(1, round_no, pos, holed, falls, knocked, trapped)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _combat_shot_rpc(round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array) -> void:
+func _combat_shot_rpc(round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array, trapped: int) -> void:
 	if is_host():
-		_on_combat_shot(multiplayer.get_remote_sender_id(), round_no, pos, holed, falls, knocked)
+		_on_combat_shot(multiplayer.get_remote_sender_id(), round_no, pos, holed, falls, knocked, trapped)
 
 
-func _on_combat_shot(id: int, round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array) -> void:
+func _on_combat_shot(id: int, round_no: int, pos: Vector3, holed: bool, falls: int, knocked: Array, trapped: int) -> void:
 	if referee:
-		referee.shot_done(id, round_no, pos, holed, falls, knocked)
+		referee.shot_done(id, round_no, pos, holed, falls, knocked, trapped)
 
 
 ## Combat shooter: our ball got stuck and went back, so the stroke is void.
-func report_combat_void(round_no: int, falls: int, knocked: Array) -> void:
+func report_combat_void(round_no: int, falls: int, knocked: Array, trapped: int) -> void:
 	if is_host():
-		_on_combat_void(1, round_no, falls, knocked)
+		_on_combat_void(1, round_no, falls, knocked, trapped)
 	else:
-		_combat_void_rpc.rpc_id(1, round_no, falls, knocked)
+		_combat_void_rpc.rpc_id(1, round_no, falls, knocked, trapped)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _combat_void_rpc(round_no: int, falls: int, knocked: Array) -> void:
+func _combat_void_rpc(round_no: int, falls: int, knocked: Array, trapped: int) -> void:
 	if is_host():
-		_on_combat_void(multiplayer.get_remote_sender_id(), round_no, falls, knocked)
+		_on_combat_void(multiplayer.get_remote_sender_id(), round_no, falls, knocked, trapped)
 
 
-func _on_combat_void(id: int, round_no: int, falls: int, knocked: Array) -> void:
+func _on_combat_void(id: int, round_no: int, falls: int, knocked: Array, trapped: int) -> void:
 	if referee:
-		referee.shot_void(id, round_no, falls, knocked)
+		referee.shot_void(id, round_no, falls, knocked, trapped)
 
 
 ## Combat shooter: our ball just tipped a cutout (everyone animates it now).

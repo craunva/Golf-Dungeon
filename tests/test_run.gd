@@ -72,7 +72,7 @@ func _test_state() -> void:
 	# Hole 1: A holes in one (glory, already full), B falls twice then holes.
 	var r := _hole_rules(run)
 	r.shot_done(1, 1, CUP, true)
-	r.shot_done(2, 1, TEE, false, 2)
+	r.shot_done(2, 1, TEE, false, 2, [], 2)
 	_next_round(r)
 	r.shot_done(2, 2, CUP, true)
 	_check(run.record_hole(r) and not run.record_hole(r), "a finished hole is recorded once")
@@ -82,7 +82,7 @@ func _test_state() -> void:
 	# Hole 2: B falls for good, A holes: B is back next hole with 1 heart.
 	r = _hole_rules(run)
 	r.shot_done(1, 1, CUP, true)
-	r.shot_done(2, 1, TEE, false, 1)
+	r.shot_done(2, 1, TEE, false, 1, [], 1)
 	_check(r.is_finished() and not r.wiped and r.player(2).fallen, "B fell, A holed: not a wipe")
 	run.record_hole(r)
 	_check(not run.over and run.player(2).hearts == 1 and run.results[1].scores[2].fallen,
@@ -92,8 +92,8 @@ func _test_state() -> void:
 
 	# Hole 3: both fall: the run is over.
 	r = _hole_rules(run)
-	r.shot_done(1, 1, TEE, false, 3)
-	r.shot_done(2, 1, TEE, false, 1)
+	r.shot_done(1, 1, TEE, false, 3, [], 3)
+	r.shot_done(2, 1, TEE, false, 1, [], 1)
 	_check(r.wiped and run.record_hole(r) and run.over and run.wiped and not run.next(), "a wipe ends the run")
 	var copy := RunState.from_dict(bytes_to_var(var_to_bytes(run.to_dict())))
 	_check(copy.over and copy.wiped and copy.results.size() == 3 and copy.results[0].scores[2].strokes == 4
@@ -334,7 +334,7 @@ func _test_solo_wipe() -> void:
 	if game == null:
 		RunDirector.stop(self)
 		return
-	game.combat.referee.shot_done(1, 1, Vector3.ZERO, false, 1)   # the ball fell off
+	game.combat.referee.shot_done(1, 1, Vector3.ZERO, false, 1, [], 1)   # the ball fell into a trap
 	await process_frame
 	_check(d.state.over and d.state.wiped and d.next_in < 0.0, "falling on the last heart ends the run, no next hole")
 	_check(game.run_panel != null and (game.run_panel.find_child("Title", true, false) as Label).text == "Wiped out on hole 1",

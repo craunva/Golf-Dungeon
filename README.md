@@ -75,7 +75,7 @@ Everything works with the putter hand alone:
 - Cutouts never turn: they are flat boards that bounce the ball like a rail, so you can bank off them at an angle.
 - Everyone putts at the same time (player phase). When every ball has stopped, the enemies act (enemy phase): any ball resting in a red zone loses a heart. Zones are marked before you putt, so you can always see the danger. A rolling ball is never hurt or pushed.
 - The slime marks a circle round itself; the rune caster marks a circle round the healthiest golfer's ball. Hit a cardboard cutout with your ball to knock it over; its zone goes with it.
-- You have 3 hearts. Falling off and reaching the stroke limit (par + 3) also cost a heart. At 0 you fall and leave a cairn with a white ring: a friend whose ball stops in the ring brings you back with 1 heart. Finishing under par gives a heart back.
+- You have 3 hearts. Falling into a trap (a spike pit, or a pit under a prank present), being shoved off an edge by an enemy and reaching the stroke limit (par + 3) also cost a heart. Falling off the course only costs a stroke. At 0 you fall and leave a cairn with a white ring: a friend whose ball stops in the ring brings you back with 1 heart. Finishing under par gives a heart back.
 - Solo: R starts the hole over. Co-op: at the end the host presses Enter (back to the lobby, or play again after a wipe).
 
 ### 9-hole run

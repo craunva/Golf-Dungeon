@@ -158,7 +158,7 @@ func _test_wipe() -> void:
 	lane.shot_done(1, lane.round, C3, true)
 	_check(lane.defeated and lane.stage == BossFight.LANE and not lane.is_finished(), "he falls: on to the lane cup")
 	_next(lane)
-	lane.shot_done(1, lane.round, lane.player(1).pos, false, 1)   # off the edge: last heart
+	lane.shot_done(1, lane.round, lane.player(1).pos, false, 1, [], 1)   # into a trap: last heart
 	_next(lane)
 	_check(lane.restarts == 1 and lane.stage == 1 and not lane.defeated and lane.player(1).strokes == 0,
 			"falling on the lane restarts the whole fight, strokes from 0")

@@ -32,6 +32,15 @@ const BOUNCE_SOUND_DV := 0.3
 @export var roll_resistance := BallPhysics.ROLL_DECEL
 ## Kill zone height; main.gd sets it from the hole (2 m below the lowest floor).
 var out_of_bounds_y := -2.0
+## Traps in the floor (HoleBuilder.build "traps": spike pits, the prank
+## presents' pits): [{pos (rim centre), turn, half}]. Falling into one costs a
+## heart as well as the stroke; any other fall only the stroke (Casey, 2026-12-26).
+var traps: Array[Dictionary] = []
+## Set just before `fell_out`: that fall was into a trap.
+var fell_in_trap := false
+var _in_trap := false
+## How far below its rim a trap still counts as the thing the ball fell into.
+const TRAP_DEPTH := 0.6
 
 ## Cup centres (at floor level); main.gd sets them from the hole.
 var cups: Array[Vector3] = []
@@ -154,6 +163,7 @@ func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void
 		return
 	_stop_roll_in()
 	_last_safe_position = global_position - Vector3(0, RADIUS, 0)
+	_in_trap = false
 	at_rest = false
 	_slow_time = 0.0
 	_from_putt = true
@@ -165,6 +175,18 @@ func putt(direction: Vector3, speed: float, max_speed := MAX_PUTT_SPEED) -> void
 	# Start it already rolling (not skidding) so friction does not eat the putt.
 	angular_velocity = Vector3.UP.cross(linear_velocity) / RADIUS
 	_sound_velocity = linear_velocity
+
+
+## Is `p` (the ball's centre) down inside one of the hole's traps?
+func is_in_trap(p: Vector3) -> bool:
+	for t in traps:
+		var at: Vector3 = t.pos
+		if p.y >= at.y or p.y < at.y - TRAP_DEPTH:
+			continue
+		var q := (p - at).rotated(Vector3.UP, -float(t.turn))
+		if absf(q.x) < t.half.x and absf(q.z) < t.half.z:
+			return true
+	return false
 
 
 ## True while the ball has been off the floor for a few steps (a jump or a fall).
@@ -220,6 +242,7 @@ func place(pos: Vector3) -> void:
 	_sound_velocity = Vector3.ZERO
 	collision_mask = SOLID_MASK
 	_last_safe_position = pos
+	_in_trap = false
 	at_rest = true
 	_slow_time = 0.0
 	_stuck_time = 0.0
@@ -311,7 +334,9 @@ func _physics_process(delta: float) -> void:
 	if not _pipe.is_empty():
 		_carry_through_pipe(delta)
 		return
+	_in_trap = _in_trap or is_in_trap(global_position)
 	if global_position.y < out_of_bounds_y:
+		fell_in_trap = _in_trap
 		place(_last_safe_position)
 		fell_out.emit()
 		came_to_rest.emit()

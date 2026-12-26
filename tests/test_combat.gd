@@ -93,20 +93,22 @@ func _test_damage() -> void:
 	_check(r.hits.size() == 1 and r.hits[0].player == 1, "the hit is listed for the animation")
 	r.next_round()
 	r.shot_done(1, 2, Vector3(3, 0, -8), false, 1)
-	_check(r.player(1).strokes == 3 and r.player(1).hearts == 1, "a fall costs a stroke and a heart")
+	_check(r.player(1).strokes == 3 and r.player(1).hearts == 2, "a plain fall costs a stroke and no heart")
+	r.shot_done(5, 2, Vector3(3, 0, -8), false, 2, [], 1)
+	_check(r.player(5).strokes == 4 and r.player(5).hearts == 2, "two falls, one into a trap: two strokes and one heart")
 	# Casey: a ball that fell and was put back inside a zone is safe from it.
 	var safe := _rules(1, [_slime(Vector3(0, 0, -5))])
 	safe.start()
 	safe.shot_done(1, 1, Vector3(0, 0, -5.3), false, 1)
-	_check(safe.player(1).safe and safe.player(1).hearts == 2, "a fall costs a heart and makes the ball safe this round")
+	_check(safe.player(1).safe and safe.player(1).hearts == 3, "a fall makes the ball safe this round")
 	safe.enemy_phase()
-	_check(safe.player(1).hearts == 2 and safe.hits.size() == 1 and safe.hits[0].safe and safe.hits[0].damage == 0,
+	_check(safe.player(1).hearts == 3 and safe.hits.size() == 1 and safe.hits[0].safe and safe.hits[0].damage == 0,
 			"the zone it was put back in does not hit it again")
 	safe.next_round()
 	_check(not safe.player(1).safe, "the next round it can be hit again")
 	safe.shot_done(1, 2, Vector3(0, 0, -5.3), false)
 	safe.enemy_phase()
-	_check(safe.player(1).hearts == 1, "a stroke with no fall rests in the zone and loses a heart")
+	_check(safe.player(1).hearts == 2, "a stroke with no fall rests in the zone and loses a heart")
 	var lim := _rules(1, [], 3)
 	lim.start()
 	for i in 5:
@@ -607,23 +609,29 @@ func _test_solo_fall() -> void:
 	_check(game.ball.visible and game.can_putt() and cp.rules.player(1).hearts == 1, "R: back on the tee to try again")
 	game.queue_free()
 	await process_frame
-	# A fall during a stroke costs a heart.
+	# A plain fall during a stroke costs no heart (Casey, 2026-12-26); one into a trap does.
 	game = await _game(HoleData.load_json("res://holes/test_hole.json"))
 	cp = game.combat
 	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.14))
 	game.ball.fell_out.emit()   # as if it went over an edge
 	await _wait(game, func(): return cp.rules.player(1).strokes > 0)
-	_check(cp.rules.player(1).hearts == 2 and cp.rules.player(1).strokes == 2, "falling off costs a heart and a stroke")
+	_check(cp.rules.player(1).hearts == 3 and cp.rules.player(1).strokes == 2, "falling off costs a stroke and no heart")
+	await _wait(game, func(): return game.can_putt())
+	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.14))
+	game.ball.fell_in_trap = true
+	game.ball.fell_out.emit()
+	await _wait(game, func(): return cp.rules.player(1).strokes > 2)
+	_check(cp.rules.player(1).hearts == 2 and cp.rules.player(1).strokes == 4, "falling into a trap costs a heart and a stroke")
 	game.queue_free()
 	await process_frame
-	# Fell, came back inside a zone: no second heart in the enemy phase.
+	# Fell, came back inside a zone: no heart in the enemy phase.
 	game = await _game(_hole([[CombatRules.SLIME, Vector3(-0.7, 0, -1.6), 0]]))
 	cp = game.combat
 	game.take_putt(Vector3.FORWARD, planner.speed_for(Vector2(0, 0), Vector2(0, -1.6)))
 	game.ball.fell_out.emit()   # as if it fell and was put back where it now rests
 	await _wait(game, func(): return cp.rules.round == 2)
-	_check(cp.rules.player(1).hearts == 2 and cp.rules.hits.is_empty() and game.can_putt(),
-			"a ball that fell and rests in a zone loses only the fall's heart (%d hearts)" % cp.rules.player(1).hearts)
+	_check(cp.rules.player(1).hearts == 3 and cp.rules.hits.is_empty() and game.can_putt(),
+			"a ball that fell and rests in a zone keeps its hearts (%d hearts)" % cp.rules.player(1).hearts)
 	game.queue_free()
 	await process_frame
 	CombatReferee.enemy_phase_time = old[0]
@@ -640,7 +648,9 @@ func _test_void_rules() -> void:
 	_check(not r.enemy(1).alive, "an enemy the stuck ball knocked over stays down")
 	_check(not r.all_shot() and r.waiting_on().has(1), "the round still waits for that golfer")
 	r.shot_void(5, 1, 1)
-	_check(r.player(5).strokes == 1 and r.player(5).hearts == 2 and r.can_shoot(5), "a fall during a void stroke still costs a stroke and a heart")
+	_check(r.player(5).strokes == 1 and r.player(5).hearts == 3 and r.can_shoot(5), "a fall during a void stroke still costs a stroke")
+	r.shot_void(5, 1, 1, [], 1)
+	_check(r.player(5).strokes == 2 and r.player(5).hearts == 2 and r.can_shoot(5), "and one into a trap a heart too")
 	_check(not r.shot_void(1, 2), "a void report for another round is refused")
 
 

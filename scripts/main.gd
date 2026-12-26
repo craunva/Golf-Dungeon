@@ -117,6 +117,7 @@ func _ready() -> void:
 	_scenery_kill_height()
 	ball.cups = built.cups
 	ball.pipes = built.pipes
+	ball.traps = built.traps
 	ball.snow = built.get("snow")
 	ball.wind = built.get("wind")
 	ball.place(start_point())
@@ -265,6 +266,7 @@ func move_to_hole(i: int) -> void:
 	_scenery_kill_height()
 	ball.cups = built.cups
 	ball.pipes = built.pipes
+	ball.traps = built.traps
 	ball.snow = built.get("snow")
 	ball.wind = built.get("wind")
 	ball.place(hole.tee)

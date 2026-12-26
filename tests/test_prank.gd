@@ -170,11 +170,11 @@ func _test_contents() -> void:
 	_check(r.marks.any(func(m): return int(m.get("spot", -1)) == 2 and m.effect == "heal"), "and its ring heals from this round on")
 	r.enemy_phase()
 	_check(r.player(1).hearts == 3, "resting in its ring gives the heart back")
-	# A fall into a pit is a fall like any other.
+	# A pit is a trap: it costs a heart, unlike a plain fall.
 	var f := _fight(_one())
-	f.shot_done(1, f.round, TEE, false, 1, [_id(1)])
+	f.shot_done(1, f.round, TEE, false, 1, [_id(1)], 1)
 	_check(f.present(_id(1)).state == PrankFight.POPPED and f.player(1).hearts == 2 and f.player(1).strokes == 2,
-			"a fall costs a heart and a stroke")
+			"a fall into a pit costs a heart and a stroke")
 
 
 func _test_cup_and_win() -> void:
@@ -243,7 +243,7 @@ func _test_wipe() -> void:
 	_next(r)
 	_check(r.wave == 2 and r.enemy(0).alive, "wave 2 with wave 1's snowman still standing")
 	r.player(1).hearts = 1
-	r.shot_done(1, r.round, SAFE, false, 1, [_id(4)])
+	r.shot_done(1, r.round, SAFE, false, 1, [_id(4)], 1)
 	_check(r.player(1).fallen and not r.is_finished(), "everyone down does not end the hole")
 	_next(r)
 	_check(r.restarts == 1 and r.wave == 1 and r.round > 1, "the whole fight starts again from wave 1")

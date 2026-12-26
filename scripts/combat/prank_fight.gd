@@ -15,7 +15,7 @@ extends BossFight
 ##               params.wave) stands up there; it marks its first attack at
 ##               the start of the next round
 ##   "pit"       the present covered a hole in the floor, open for the rest of
-##               the fight (a fall costs a heart and a stroke, as any fall)
+##               the fight (a trap: falling in costs a heart and a stroke)
 ##   "snow"      a burst of fresh snow BURST_RADIUS round the spot
 ##   a lantern   (a "lantern" object with params.wave), lit, with its healing
 ##               ring: the only healing in the fight

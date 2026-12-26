@@ -11,8 +11,10 @@ extends RefCounted
 ##
 ## Health: every golfer has hearts (3 on Normal). Damage only ever checks
 ## where a ball rests, never touches the golf itself. Lose a heart for: resting
-## in a marked zone when it fires, falling off (also +1 stroke as always),
-## reaching the stroke limit (par + 3). At 0 hearts a golfer is fallen: their
+## in a marked zone when it fires, falling into a trap (spikes; also +1 stroke
+## as any fall), being shoved off an edge by an enemy, reaching the stroke
+## limit (par + 3). A plain fall off the course costs only its stroke (Casey,
+## 2026-12-26). At 0 hearts a golfer is fallen: their
 ## ball becomes a cairn with a white revive ring. Another golfer whose ball
 ## stops inside the ring brings them back with 1 heart.
 
@@ -300,10 +302,11 @@ func alive_enemies() -> int:
 
 
 ## A golfer's stroke is over. `falls` = times the ball fell off (each costs a
-## stroke and a heart), `knocked` = enemy ids the ball tipped over on the way.
+## stroke), `trapped` = how many of those were into a trap (each a heart too),
+## `knocked` = enemy ids the ball tipped over on the way.
 ## Returns false (and changes nothing) unless that golfer may shoot this
 ## round and `round_no` is this round.
-func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, knocked: Array = []) -> bool:
+func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, knocked: Array = [], trapped := 0) -> bool:
 	if not can_shoot(id) or round_no != round:
 		return false
 	var p := player(id)
@@ -313,9 +316,9 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 	for k in knocked:
 		touch(int(k), id)
 	_light_near(pos, id)
-	for i in maxi(0, falls):
+	for i in clampi(trapped, 0, maxi(0, falls)):
 		_hurt(p, 1)
-	# A fall already cost a heart and put the ball back, maybe inside a zone:
+	# A fall already cost a stroke and put the ball back, maybe inside a zone:
 	# it is safe from this round's enemy phase (Casey, 2026-12-01: falling,
 	# then losing a second heart where it respawned, felt too punishing).
 	p.safe = falls > 0
@@ -340,9 +343,9 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 
 ## A golfer's stroke does not count: their ball got stuck and went back where
 ## it was hit from (ball.gd STUCK_TIME). They may shoot again this round.
-## Enemies `knocked` on the way stay down; each fall still costs a stroke and
-## a heart. Returns false unless that golfer may shoot this round.
-func shot_void(id: int, round_no: int, falls := 0, knocked: Array = []) -> bool:
+## Enemies `knocked` on the way stay down; each fall still costs a stroke, and
+## each into a trap a heart. Returns false unless that golfer may shoot this round.
+func shot_void(id: int, round_no: int, falls := 0, knocked: Array = [], trapped := 0) -> bool:
 	if not can_shoot(id) or round_no != round:
 		return false
 	var p := player(id)
@@ -350,7 +353,7 @@ func shot_void(id: int, round_no: int, falls := 0, knocked: Array = []) -> bool:
 		touch(int(k), id)
 	if falls > 0:
 		p.strokes += falls
-		for i in falls:
+		for i in clampi(trapped, 0, falls):
 			_hurt(p, 1)
 		if not p.fallen and p.strokes >= stroke_limit():
 			p.shot = true

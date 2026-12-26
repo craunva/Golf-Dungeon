@@ -383,12 +383,19 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 		if not curve.is_empty() and inc.call(Vector2i(tile.x, tile.z)):
 			_add_curved_rail(walls, tile, curve, theme, bottom)
 
-	# --- Spike pits (visual: spikes down in the hole, a red warning rim) -----
+	# --- Spike pits (spikes down in the hole, a red warning rim) -------------
+	# `traps`: the floor openings that cost a heart to fall into (GolfBall.traps).
+	var traps: Array[Dictionary] = []
 	for tile in data.tiles:
 		var pdef := TileCatalog.get_def(tile.t)
 		if pdef.get("spikes", false) and inc.call(Vector2i(tile.x, tile.z)):
 			for hr in pdef.get("holes", []):
 				_add_pit_dressing(root, tile, hr, theme)
+				var pit: Rect2 = hr
+				var mid := pit.get_center()
+				var turn := deg_to_rad(tile.r)
+				traps.append({"pos": HoleData.cell_center(tile.x, tile.y, tile.z) + Vector3(mid.x, 0, mid.y).rotated(Vector3.UP, turn),
+						"turn": turn, "half": Vector3(pit.size.x, 0, pit.size.y) / 2})
 
 	# --- Tee -------------------------------------------------------------
 	for tile in data.tiles:
@@ -694,6 +701,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				lid.transform = box_xf
 				root.add_child(lid)
 				prank.lids[pp.item_id] = lid
+				traps.append({"pos": box_xf.origin, "turn": deg_to_rad(o.r), "half": Vector3(PrankFight.PIT_SIZE, 0, PrankFight.PIT_SIZE) / 2})
 				var shaft := PrankPresent.make_pit_shaft(0.7)
 				shaft.transform = box_xf * shaft.transform   # it hangs below the floor
 				root.add_child(shaft)
@@ -734,7 +742,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 
 	if not preview and opts.get("merge", true):
 		merge_static(root)
-	return {"snow": snow, "wind": wind, "eagle": eagle, "forge": forge, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
+	return {"snow": snow, "wind": wind, "eagle": eagle, "forge": forge, "root": root, "cup_sensor": sensor, "cup_sensors": sensors, "cups": cups, "pipes": pipes, "traps": traps, "layout": layout, "enemies": enemies, "pickups": pickups, "presents": presents, "doors": doors, "prank": prank, "seals": seals, "flags": flags, "boss": boss, "held_gates": held, "beacons": beacons}
 
 
 ## Draw calls (Quest 2 optimisation pass, 2026-12-02): every static, opaque

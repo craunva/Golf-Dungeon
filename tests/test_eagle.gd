@@ -189,9 +189,9 @@ func _test_holds_and_restarts() -> void:
 	_check(r.wind_now() == before, "and through the enemies' turn")
 	r.next_round()
 	_check(r.wind_now() != before, "it turns when the next round begins")
-	# Both fall off the edge with their last heart: the fight starts over.
-	r.shot_done(1, r.round, r.player(1).pos, false, 1)
-	r.shot_done(2, r.round, r.player(2).pos, false, 1)
+	# Both lose their last heart: the fight starts over.
+	r.shot_done(1, r.round, r.player(1).pos, false, 1, [], 1)
+	r.shot_done(2, r.round, r.player(2).pos, false, 1, [], 1)
 	r.enemy_phase()
 	r.next_round()
 	_check(r.restarts == 1 and r.stage == 1 and r.stage_round == 1 and _dirs(r)[0] == Vector2(1, 0),
@@ -366,7 +366,7 @@ func _test_horns() -> void:
 	w.shot_done(1, w.round, SAFE, false, 0, [12])
 	_next(w)
 	_check(w.stilled == [3], "(a horn down before a wipe)")
-	w.shot_done(1, w.round, w.player(1).pos, false, 1)
+	w.shot_done(1, w.round, w.player(1).pos, false, 1, [], 1)
 	w.enemy_phase()
 	w.next_round()
 	w.stage = 3

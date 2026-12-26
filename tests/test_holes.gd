@@ -287,6 +287,7 @@ func _test_fall_off_open_edge() -> void:
 	main.ball.fell_out.connect(func(): fell[0] = true)
 	await _wait_rest(main, 10.0)
 	_check(fell[0] and main.strokes == 2, "ball off the open edge costs a stroke (strokes=%d)" % main.strokes)
+	_check(not main.ball.fell_in_trap and main.combat.rules.player(1).hearts == 3, "but no heart")
 	_check(main.ball.global_position.distance_to(start + Vector3(0, GolfBall.RADIUS, 0)) < 0.01, "and goes back to where it was hit from")
 	main.queue_free()
 	await process_frame

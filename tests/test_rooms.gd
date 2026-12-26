@@ -91,5 +91,6 @@ func _test_pit() -> void:
 		if falls[0] > 0:
 			break
 	_check(falls[0] == 1 and main.strokes == 1, "rolling into the pit costs a stroke and puts the ball back")
+	_check(main.ball.fell_in_trap, "a spike pit is a trap (it costs a heart)")
 	main.queue_free()
 	await process_frame
