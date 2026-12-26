@@ -461,6 +461,11 @@ func _sync_shadows() -> void:
 		holder.set_meta("shadows", on)
 		for g in holder.find_children("*", "GeometryInstance3D", true, false):
 			var gi := g as GeometryInstance3D
+			# A box that is only a shadow (TileKit.shadow_box) is hidden instead:
+			# with its casting off it would be drawn, in palette stripes.
+			if gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+				gi.visible = on
+				continue
 			if not gi.has_meta("cast0"):
 				gi.set_meta("cast0", gi.cast_shadow)
 			gi.cast_shadow = (int(gi.get_meta("cast0")) if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF) as GeometryInstance3D.ShadowCastingSetting

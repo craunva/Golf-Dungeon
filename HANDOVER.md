@@ -192,6 +192,7 @@ Each section says where the code lives and what you need to know before changing
   - `StageView` (`scripts/chapter/stage_view.gd`) decides 10 times a second what the player could see, by lines over the cells: barrow walls hide all but what shows through a door. A mound is two meshes, `Mesh` (room) and `Outer` (dome, kerbs, passages). It errs toward seeing.
   - Quest only: `golf/quality/kept_hole_view.android=20` (metres a kept outdoor hole is still drawn; 0 on PC = no limit).
   - One landscape: when the last barrow is placed, `_join_land` rebuilds the outdoor stretches (`rev` 1) with heights from the whole chain (`MoundBuilder._share_land`), swapped in while the player is inside a barrow. On the back nine only the random half's last barrow is drawn; chapter 2 still drops the reef at the cut. Co-op guests build further scenery on a thread (`_pump_scenery`). `ChapterStage.keep_all = false` is the old behaviour. Probe: `tools/kept_holes_probe.gd -- --desktop [--quest] [--window] [--chapter=]`.
+  - Shadow-only boxes (`TileKit.shadow_box`, casting `SHADOWS_ONLY`) must be hidden, never set to casting off: off means drawn, and they carry the whole palette (rainbow stripes on torch posts and between rail stones of finished holes, fixed 2026-12-26 in `_sync_shadows` and the workshop's carried piece).
 
 ### Scenery (`scripts/scenery/*`, `scenery/*`)
 - Backdrop rooms by id (`Scenery.add`: walk collision, at most 2 lights, merged meshes): `barrow`, `crypt_hall`.

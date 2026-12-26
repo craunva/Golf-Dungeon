@@ -303,6 +303,21 @@ func _test_stage(layout: ChapterLayout) -> void:
 	while stage._build_ahead():
 		pass
 	_check(stage.built_indices() == range(layout.size()) and not solid.call(4), "the pause between holes builds every hole made so far")
+	# Boxes that are only shadows (TileKit.shadow_box) must never be drawn: with
+	# casting switched off they showed as rainbow stripes (Casey, 2026-12-26).
+	var boxes := func(k: int) -> Array:
+		return (stage.built[k].holder as Node).find_children("*", "GeometryInstance3D", true, false).filter(
+				func(g): return g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	var hidden := func(k: int) -> bool:
+		return not boxes.call(k).is_empty() and boxes.call(k).all(func(g): return not g.visible)
+	var shown := func(k: int) -> bool:
+		return not boxes.call(k).is_empty() and boxes.call(k).all(func(g): return g.visible)
+	_check(shown.call(1) and hidden.call(0) and hidden.call(4), "holes away from the party hide their shadow boxes instead of drawing them")
+	stage.active = 3
+	stage._sync_shadows()
+	_check(shown.call(4) and hidden.call(1), "and they cast again once the party gets there")
+	stage.active = 1
+	stage._sync_shadows()
 	# Without keeping (as in the handcrafted half) only the holes near the party stand.
 	ChapterStage.keep_all = false
 	stage.show_hole(1)

@@ -1459,6 +1459,8 @@ func _show_ghost(kind: String, id: String, r: int, fits: bool, clip := {}) -> vo
 	_strip(holder)
 	var mat := _flat_material(Color(0.3, 0.9, 0.4, 0.45) if fits else Color(0.95, 0.2, 0.15, 0.45))
 	for n in holder.find_children("*", "GeometryInstance3D", true, false):
+		if (n as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			(n as GeometryInstance3D).visible = false   # only a shadow: casting off would draw it
 		(n as GeometryInstance3D).material_override = mat
 		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
