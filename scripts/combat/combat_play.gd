@@ -609,7 +609,7 @@ func _sync_eagle(b: EagleFight, prev: CombatRules) -> void:
 	var was := prev as EagleFight
 	var hit := not b.defeated and WindEagle.FEATHERS - b.hits_landed < eagle_board.feathers
 	if hit:
-		CombatSound.play(game, at, "screech", -2.0)   # he reels
+		CombatSound.play(game, at, "screech", -1.0)   # he reels
 	elif was != null and not b.defeated and not was.defeated:
 		# The wind turns: a soft swish from the eye. A great horn falls
 		# silent: its note sinks away over its lane.
@@ -1590,7 +1590,7 @@ func _sync_pickups(prev: CombatRules) -> void:
 			pk.collect()
 			_float_text(pk.global_position + Vector3(0, 0.3, 0), "+" + HEART, Color(1, 0.75, 0.3))
 			if prev != null:
-				CombatSound.play(game, pk.global_position, "heal")
+				CombatSound.play(game, pk.global_position, "heal", 2.0)
 		elif pk and not it.taken and pk.used:
 			pk.restore()
 		var pr: Present = presents.get(int(it.id))
@@ -1653,7 +1653,7 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 			elif m.has("puff"):
 				_blow(m.center, m.puff, float(m.radius))
 	if rules.hits.any(func(h): return int(h.get("heal", 0)) > 0):
-		CombatSound.play(game, game.ball.global_position, "heal", -6.0)
+		CombatSound.play(game, game.ball.global_position, "heal", -4.0)
 	for h in rules.hits:
 		if int(h.damage) > 0:
 			var at: Vector3 = game.ball.global_position if h.player == my_id() or not _remote.has(h.player) \

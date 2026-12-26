@@ -1,14 +1,13 @@
 class_name CombatSound
 extends RefCounted
 ## Combat sound cues, all WAVs in audio/sfx. Library recordings
-## (tools/make_sfx.py, audio/CREDITS.md), picked by Casey's ear (2026-12-24)
+## (tools/make_sfx.py, audio/CREDITS.md), picked by Casey's ear (2026-12-25)
 ## but for the Mound-King's and the Forge-Master's. Still code-made: `horn`
-## (Casey's choice) and `heal`, `turn`, `gust`, `screech`, until Casey finds
-## one for each:
+## (Casey's choice) and `turn` and `gust`, until Casey finds one for each:
 ##   mark:  a low rush of fire when enemies mark their zones
 ##   hit:   a body blow when a zone takes a heart
 ##   knock: a wooden thump when a cutout tips over
-##   heal:  a soft rising chime, when a heal spot or item heals
+##   heal:  a cork out of a bottle and a slosh, when a heal spot or item heals
 ##   turn:  a chime: you are the last to putt (timer on)
 ## The Mound-King (boss step 6, 2026-12-18), heavier and lower than the rest:
 ##   sweep:   his sword sweep fires
@@ -28,7 +27,7 @@ extends RefCounted
 ## reuse the Mound-King's `gale` and `lift`):
 ##   gust:     his gust fires: a rush of air
 ##   wingbeat: his wingbeat fires: a slow heavy flap
-##   screech:  a hit lands and he reels
+##   screech:  a death whistle: a hit lands and he reels
 ##   veer:     the wind turns: it whistles
 ##   horn:     a great horn falls silent: a low note sinking away
 ## The Forge-Master (chapter 5's boss):

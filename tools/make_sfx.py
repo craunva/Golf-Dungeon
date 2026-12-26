@@ -62,6 +62,8 @@ CUTS = {
     "combat_pop": (B26, "Cinematic Sound Design - Colossal Impacts/Woosh Debris.wav", 0.18, 1.58, 0.5, -1.0, {"drive": 3}),
     "combat_wingbeat": (B26, "Epic Stock Media - Fantasy Game 2 - Sound Kit for Enchanted Realms/CLOTHFlp_Action Inventory Open Flip Cloth Canvas Bag Slide Light 02_ESM_FG2.wav", 0.04, 0.64, 0.4, -5.0, {"speed": 0.6, "drive": 3}),
     "combat_veer": (B26, "Epic Stock Media - Synthesized Nature Loops and Sounds/WINDInt_Loop Weather Wind Whipping Constricted Flow Turbulent 01_ESM_SNLS.wav", 6.50, 8.10, 0.5, -6.0, {"drive": 3, "fade_in": 0.04}),
+    "combat_heal": (B24, "Eiravaein Works - Flask/OBJCont_Flask,glass,figuredbottle,realcork,liquid,remove,squeak,slosh,alt4_EWKR.wav", 0.22, 1.58, 0.5, -1.0, {"drive": 3}),
+    "combat_screech": (B26, "InMotionAudio - The Death Whistle/CREAEthr_Aztec Death Whistle DryPitch12_IMA_Death Whistle Samples.wav", 0.74, 1.61, 0.35, -1.0, {"drive": 3, "fade_in": 0.04}),
 }
 
 RATE = 48000
