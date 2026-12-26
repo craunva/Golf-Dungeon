@@ -512,6 +512,7 @@ static func build(body: StaticBody3D, o: Dictionary, layout: HoleLayout, layers:
 			inside.y = (bots[i] + tops[i]) / 2.0
 			quad.call(left[i] + Vector3.UP * bots[i], right[i] + Vector3.UP * bots[i],
 					right[i] + Vector3.UP * tops[i], left[i] + Vector3.UP * tops[i], inside)
+	faces.append_array(_lip_faces(left, right, s, ys, closed, layout, layers))
 	if bank_side(o) != 0:
 		_build_bank(body, o, s, ys, closed, layout, layers, theme)
 	var cs := CollisionShape3D.new()
@@ -531,6 +532,76 @@ static func build(body: StaticBody3D, o: Dictionary, layout: HoleLayout, layers:
 	mi.mesh = HoleBuilder.kept_mesh(st)
 	mi.material_override = theme.rail_material(1)
 	body.add_child(mi)
+
+
+## Where the floor ends just behind a wall, the lip left there could hold a
+## ball that came over the wall or round its open end, and no putt ever got it
+## out again (Casey, 2026-12-26, The Club Forge's hole 12). An unseen steep
+## slope covers a lip narrower than LIP_MAX: a ball drops off it and goes back
+## to where it was hit from, and at an open end it closes the way round.
+const LIP_MAX := 0.12
+const LIP_RISE := 0.07
+const LIP_EVERY := 3                # samples between two looks at the floor
+
+static func _lip_faces(left: Array[Vector3], right: Array[Vector3], s: PackedVector2Array, ys: PackedFloat32Array, closed: bool, layout: HoleLayout, layers: Array) -> PackedVector3Array:
+	var n := s.size()
+	var marks: Array[int] = []
+	for i in range(0, n, LIP_EVERY):
+		marks.append(i)
+	if marks[-1] != n - 1:
+		marks.append(n - 1)
+	if closed:
+		marks.append(0)
+	# The lip's width at each mark, on either side; -1 = open floor or none.
+	var wide: Array = [[], []]
+	for i in marks:
+		var w: Array[float] = []
+		for face in [left[i], right[i]]:
+			var from := Vector2(face.x, face.z)
+			w.append(_lip_width(from, (from - s[i]).normalized(), ys[i], layout, layers))
+		# Only the back of a wall: its other side is floor to play on.
+		wide[0].append(w[0] if w[1] == INF else -1.0)
+		wide[1].append(w[1] if w[0] == INF else -1.0)
+	var out := PackedVector3Array()
+	for sd in 2:
+		var face: Array[Vector3] = left if sd == 0 else right
+		var foot := func(k: int) -> Vector3:
+			var i: int = marks[k]
+			var away := Vector2(face[i].x, face[i].z) - s[i]
+			var p := Vector2(face[i].x, face[i].z) + away.normalized() * (float(wide[sd][k]) + 0.01)
+			return Vector3(p.x, ys[i] - 0.005, p.y)
+		var is_lip := func(k: int) -> bool:
+			return k >= 0 and k < marks.size() and wide[sd][k] >= 0.0 and wide[sd][k] != INF
+		for k in marks.size():
+			if not is_lip.call(k):
+				continue
+			var top := face[marks[k]] + Vector3.UP * (ys[marks[k]] + LIP_RISE)
+			var low: Vector3 = foot.call(k)
+			if is_lip.call(k + 1):
+				var top2 := face[marks[k + 1]] + Vector3.UP * (ys[marks[k + 1]] + LIP_RISE)
+				var low2: Vector3 = foot.call(k + 1)
+				out.append_array(PackedVector3Array([top, top2, low2, top, low2, low]))
+			if is_lip.call(k - 1) != is_lip.call(k + 1):
+				out.append_array(PackedVector3Array([top, low, face[marks[k]] + Vector3.UP * (ys[marks[k]] - 0.005)]))
+	return out
+
+
+## How far the floor goes on from a wall's face: INF past LIP_MAX.
+static func _lip_width(from: Vector2, away: Vector2, y: float, layout: HoleLayout, layers: Array) -> float:
+	var there := func(d: float) -> bool:
+		var f := floor_near(layout, layers, from + away * d, y)
+		return not is_nan(f) and f > y - 0.03
+	if there.call(LIP_MAX):
+		return INF
+	var lo := 0.0
+	var hi := LIP_MAX
+	for i in 5:
+		var mid := (lo + hi) / 2.0
+		if there.call(mid):
+			lo = mid
+		else:
+			hi = mid
+	return hi
 
 
 ## Bank widths along the samples, narrowed where the bank lies on the inside

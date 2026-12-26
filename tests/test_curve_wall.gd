@@ -24,6 +24,7 @@ func _run() -> void:
 	await _test_follows_floor()
 	await _test_bounce()
 	await _test_ride()
+	await _test_lip()
 	await _test_bench()
 	_test_bank_shape()
 	await _test_bank_ride()
@@ -271,6 +272,43 @@ func _test_ride() -> void:
 		_check(on_arc > 10 and hop < 0.004 and worst_drop < 0.15 * speed and heading < 25.0,
 				"at %.1f m/s the ball rides round the curved wall and leaves heading east" % speed)
 		b.queue_free()
+	world.queue_free()
+
+
+## A ball that comes down behind a wall, on the lip of floor left there, never
+## stays: no putt would get it out (Casey, 2026-12-26, hole 12 of the forge).
+func _test_lip() -> void:
+	var h := HoleData.load_json("res://holes/forge/c5_12_bellows_row.json")
+	var world: Node3D = await _build(h)
+	var lay := HoleLayout.new(h)
+	var layers := Sculpt.all(h)
+	var balls: Array[GolfBall] = []
+	var fell := [0]
+	for o in h.objects:
+		if not CurveWall.is_wall(o):
+			continue
+		var s := CurveWall.samples(o)
+		for i in range(0, s.size(), 7):
+			var t := (s[mini(i + 1, s.size() - 1)] - s[maxi(i - 1, 0)]).normalized()
+			for side: Vector2 in [Vector2(-t.y, t.x), Vector2(t.y, -t.x)]:
+				if not is_nan(CurveWall.floor_near(lay, layers, s[i] + side * 0.16, 0.0)):
+					continue   # floor to play on
+				var p := s[i] + side * (CurveWall.thickness_of(o) / 2.0 + 0.024)
+				var b := GolfBall.new()
+				b.out_of_bounds_y = -0.5
+				world.add_child(b)
+				b.place(Vector3(p.x, 0.1, p.y))
+				b.fell_out.connect(func() -> void: fell[0] += 1, CONNECT_ONE_SHOT)
+				b.set_meta("to", Vector3(-side.x, 0, -side.y))
+				balls.append(b)
+	await _frames(4)
+	for b in balls:
+		b.putt(b.get_meta("to"), 0.1)
+	for i in 300:
+		await physics_frame
+		if fell[0] == balls.size():
+			break
+	_check(balls.size() > 50 and fell[0] == balls.size(), "no ball stays behind a wall (%d of %d dropped off)" % [fell[0], balls.size()])
 	world.queue_free()
 
 

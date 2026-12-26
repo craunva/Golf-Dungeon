@@ -309,4 +309,5 @@ Almost everything built since 2026-11-28 waits on Casey's playtest or a headset 
 - VR: hard swings over about 1.65 m/s launch the ball slower than the head (the club can visibly pass through). The VR name can't be typed in the headset.
 - Multiplayer: no Steam; online tried on one PC and PC-to-Quest; the shooter is trusted; bandwidth unmeasured.
 - Builder: Paste's clipboard is lost when leaving the workshop; curved walls fold on very tight bends.
+- Fixed 2026-12-26 (Casey: ball stuck "in the wall" on the forge's hole 12): the 2-3 cm of floor behind a curved wall could hold a ball for good. `CurveWall._lip_faces` puts an unseen slope on any such lip under 12 cm, so the ball drops off and goes back. Rails of tiles were not checked for the same thing.
 - Editor: it once crashed (access violation) right after the godot_ai addon files were replaced on disk while it was open; restart the editor after updating that addon. It sometimes shows stale "Could not find script for class" errors after pulls: restart it.
