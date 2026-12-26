@@ -17,6 +17,7 @@ func _run() -> void:
 	_test_dusk()
 	_test_half_covered()
 	_test_zone()
+	await _test_zone_edge()
 	_test_flags()
 	_test_props()
 	print("\n%s (%d failure%s)" % ["PASS" if failures == 0 else "FAIL", failures, "" if failures == 1 else "s"])
@@ -96,6 +97,39 @@ func _test_zone() -> void:
 			"the grave-wind's arrows blow away from the throne (%d)" % found.size())
 	_check(found.all(func(g): return CombatRules.in_mark(m, g[0])), "and none lies in the cover behind a stone")
 	z.free()
+
+
+## A boss's zone goes right up to a round floor's edge, and never past it.
+func _test_zone_edge() -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = HoleBuilder.FLOOR_LAYER
+	var shape := CollisionShape3D.new()
+	var disc := CylinderShape3D.new()
+	disc.radius = 3.0
+	disc.height = 0.4
+	shape.shape = disc
+	shape.position.y = -0.2
+	body.add_child(shape)
+	root.add_child(body)
+	for i in 3:
+		await physics_frame
+	var z := ZonePatch.make_area({"kind": "field", "center": Vector3.ZERO, "radius": 6.0, "cut": []}, Color.RED, root.world_3d.direct_space_state)
+	var area := 0.0
+	var far := 0.0
+	for mi: MeshInstance3D in z.find_children("*", "MeshInstance3D", true, false):
+		var a := mi.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var kind: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX] if a[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size()))
+		for i in range(0, idx.size(), 3):
+			if kind[idx[i]].x > 0.5:
+				continue
+			area += absf((v[idx[i + 1]] - v[idx[i]]).cross(v[idx[i + 2]] - v[idx[i]]).y) / 2.0
+			for k in 3:
+				far = maxf(far, Vector2(v[idx[i + k]].x, v[idx[i + k]].z).length())
+	_check(area > PI * 9.0 * 0.98 and far < 3.02, "a boss's zone fills a round floor to its edge (%.0f%%, out to %.2f of 3 m)" % [area / (PI * 9.0) * 100.0, far])
+	z.free()
+	body.free()
 
 
 func _test_flags() -> void:

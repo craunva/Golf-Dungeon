@@ -25,10 +25,14 @@ const MORTAR_INSET := 0.015     # the dark bed seen between two stones
 
 
 static var _theme_material: Material = null
-## The theme's own set of pieces ("ship_": tools/blender/ship_kit.py), "" for the stonework.
+## The theme's own set of pieces ("ship_": tools/blender/ship_kit.py; "soot_":
+## the forge's two sooty stones, tile_kit.py), "" for the stonework.
 static var _set := ""
 static var _swaps := {}
 static var _molten := false
+## Foundation stones stand this far back under the floor (m), where scenery
+## of the same stone stands round it (the great forge hall).
+static var _base_in := 0.0
 
 
 ## The material the next pieces are made in: the theme's (HoleBuilder.build
@@ -37,6 +41,7 @@ static func use(theme: HoleTheme) -> void:
 	_theme_material = theme.kit_material()
 	_set = theme.kit_set
 	_molten = theme.palette.has("molten")
+	_base_in = float(theme.palette.get("base_in", 0.0))
 
 
 ## The piece laid for `model`: the theme's own set's when it has one.
@@ -281,6 +286,8 @@ static func _base_run(bag: Bag, a: Vector3, b: Vector3, outward: Vector3, bottom
 		var t := a
 		a = b
 		b = t
+	a -= outward * _base_in
+	b -= outward * _base_in
 	var flat := Vector3(b.x - a.x, 0, b.z - a.z)
 	var n := maxi(1, roundi(flat.length() / piece))
 	var ta := a.y
@@ -520,7 +527,7 @@ static func _path_base(bag: Bag, line: Line, bottom: float, piece: float) -> voi
 				var d := clampf((i + 0.5 - shift + p.x / RAIL_LENGTH) / n, 0.0, 1.0) * line.total
 				var at := line.point(d)
 				at.y = lerpf(bottom, at.y, (c + p.y / BASE_HEIGHT) / courses)
-				return at + line.across(d) * p.z)
+				return at + line.across(d) * (p.z - _base_in))
 
 
 # --- Obstacles and props ----------------------------------------------------------

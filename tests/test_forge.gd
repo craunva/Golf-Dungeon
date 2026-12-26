@@ -333,6 +333,14 @@ func _test_floor() -> void:
 	_check(not paved.call(eye + Vector3(cos(PI * 0.21), 0, -sin(PI * 0.21)) * 10.8) and not paved.call(eye + Vector3(-cos(PI * 0.21), 0, -sin(PI * 0.21)) * 10.8),
 			"and none past an open rim")
 	_check(built.has("lake") and float(built.lake.y) < -1.0, "the lake lies under it")
+	_check((built.pours as Array).all(func(p: Array) -> bool: return not paved.call(p[0]) and (p[0] as Vector3).y > 5.0), "no metal is poured on a floor")
+	# The forge's stones wear soot: nothing of the barrow's moss.
+	var moss := (PaletteMesher.KEYS.find("moss") + 0.5) / 32.0
+	TileKit.use(HoleTheme.get_theme("forge"))
+	var green := (TileKit.RAILS + ["tile_rock_a", "tile_rock_b"]).filter(func(m: String) -> bool:
+		return Array(PaletteModels.arrays(TileKit.piece(m)).uv).any(func(uv: Vector2) -> bool: return absf(uv.x - moss) < 0.01))
+	_check(green.is_empty(), "no moss on the forge's rails and rocks %s" % str(green))
+	TileKit.use(HoleTheme.get_theme("dungeon"))
 
 
 func _test_fight_live() -> void:

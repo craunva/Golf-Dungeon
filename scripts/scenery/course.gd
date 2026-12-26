@@ -331,6 +331,8 @@ static func make_nodes(built: Dictionary, label_range := 60.0, collide := true) 
 		root.add_child(far)
 	if built.has("lake"):
 		root.add_child(MoltenLake.make(built.lake.area, float(built.lake.y)))   # the forge's
+	if not (built.get("pours", []) as Array).is_empty():
+		root.add_child(MoltenPour.make(built.pours))
 	var floors := StaticBody3D.new()
 	floors.name = "CourseFloor"
 	floors.collision_layer = ChapterStage.WALK_LAYER

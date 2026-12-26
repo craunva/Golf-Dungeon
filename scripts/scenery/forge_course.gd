@@ -35,10 +35,22 @@ const CRANE_REACH := 6.4
 const WARM := Color(1.0, 0.56, 0.36)
 const COOL := Color(0.72, 0.67, 0.64)
 const FLAG := Color(0.8, 0.74, 0.7)
+## The hall's upper walls: soot, going into the dark.
+const SOOT := Color(0.40, 0.35, 0.35)
+## Firelight on the stone round a hearth, and how far it reaches (m, for a
+## hearth of size 1).
+const FIRE := Color(1.0, 0.56, 0.27)
+const FIRE_REACH := 9.0
+const FURNACE := 1.9
+const MASTER_FURNACE := 2.3
+## This many ladles at most are pouring.
+const POURS := 5
 
 var lake_y := 0.0
 var _floors: Array = []       # one a terrace (see _floor_of), in hole order
 var _bridges: Array = []      # [[from, to]]
+var _fires: Array = []        # [hearth mouth: Vector3, reach]
+var _pours: Array = []        # see MoltenPour.make
 
 
 static func build(p: Dictionary, o: Dictionary) -> Dictionary:
@@ -53,6 +65,7 @@ static func build(p: Dictionary, o: Dictionary) -> Dictionary:
 	out.water = []
 	out.planks = b._bridges
 	var a: Rect2 = p.area
+	out.pours = b._pours
 	out.lake = {"area": a.grow(HALL_WALL + 1.0), "y": b.lake_y}
 	var nx := int(a.size.x / 2.0) + 1
 	var nz := int(a.size.y / 2.0) + 1
@@ -183,6 +196,7 @@ func run() -> void:
 	for br in _bridges:
 		_bridge(br[0], br[1])
 	if _have(NEEDS):
+		_light_fires()
 		for f in _floors:
 			_litter(f)
 			if String(f.s.dressing).contains("arrival"):
@@ -413,6 +427,15 @@ func _pier(f: Dictionary) -> void:
 		for i in n:
 			var t := (ring[(i + 1) % n] - ring[posmod(i - 1, n)]).normalized()
 			outs.append(Vector2(t.y, -t.x) * turn)
+		# Which way each edge itself faces, and its two ends' way out: the
+		# corner's own, but not round a sharp corner, where that would pull the
+		# stone in behind the dark.
+		var ways: Array = []
+		for i in n:
+			var j := (i + 1) % n
+			var t := (ring[j] - ring[i]).normalized()
+			var e := Vector2(t.y, -t.x) * turn
+			ways.append([outs[i] if outs[i].dot(e) > 0.8 else e, outs[j] if outs[j].dot(e) > 0.8 else e, Vector3(e.x, 0, e.y)])
 		var tops := PackedFloat32Array()
 		for i in n:
 			tops.append(_height(f, ring[i]) - SINK)
@@ -420,10 +443,10 @@ func _pier(f: Dictionary) -> void:
 		dim = 0.5
 		for i in n:
 			var j := (i + 1) % n
-			var qa := ring[i] - outs[i] * 0.07
-			var qb := ring[j] - outs[j] * 0.07
+			var qa: Vector2 = ring[i] - ways[i][0] * 0.07
+			var qb: Vector2 = ring[j] - ways[i][1] * 0.07
 			face([Vector3(qa.x, tops[i] - 0.02, qa.y), Vector3(qb.x, tops[j] - 0.02, qb.y), Vector3(qb.x, lake_y - 0.3, qb.y), Vector3(qa.x, lake_y - 0.3, qa.y)],
-					Vector3(outs[i].x + outs[j].x, 0, outs[i].y + outs[j].y).normalized(), "stone", 3)
+					ways[i][2], "stone", 3)
 		var depth := 0.0
 		for k in COURSES.size():
 			var high := depth
@@ -440,13 +463,13 @@ func _pier(f: Dictionary) -> void:
 				for m in step:
 					var a := (i + m) % n
 					var b := (i + m + 1) % n
-					var pa := ring[a] + outs[a] * proud
-					var pb := ring[b] + outs[b] * proud
+					var pa: Vector2 = ring[a] + ways[a][0] * proud
+					var pb: Vector2 = ring[b] + ways[a][1] * proud
 					var foot_a := maxf(lake_y - 0.3, tops[a] - depth) if not last_row else lake_y - 0.3
 					var foot_b := maxf(lake_y - 0.3, tops[b] - depth) if not last_row else lake_y - 0.3
 					if tops[a] - high <= foot_a and tops[b] - high <= foot_b:
 						continue
-					var on := Vector3(outs[a].x + outs[b].x, 0, outs[a].y + outs[b].y).normalized()
+					var on: Vector3 = ways[a][2]
 					var quad := [Vector3(pa.x, tops[a] - high, pa.y), Vector3(pb.x, tops[b] - high, pb.y), Vector3(pb.x, foot_b, pb.y), Vector3(pa.x, foot_a, pa.y)]
 					face(quad, on, "flag" if k == 0 else "stone", tone)
 					if k == 0:
@@ -607,69 +630,131 @@ func _masters_end(f: Dictionary) -> void:
 	var s: Dictionary = f.s
 	if not f.has("pad") or not (f.pad as Dictionary).has("boss"):
 		return
-	var at: Vector3 = f.pad.boss
-	var xf := Transform3D(Basis(Vector3.UP, float(s.yaw)), Vector3(at.x, float(f.low) - SINK, at.z))
-	var back := -2.5
+	var xf := _masters_place(f)
+	var back := MASTER_BACK
 	tint = _hall_tint
 	for sx: float in [1.0, -1.0]:
 		var foot := lake_y - 0.4 - float(f.low)
 		box(xf * Transform3D(Basis.IDENTITY, Vector3(sx * 11.0, foot / 2.0, back - 2.5)), Vector3(6.0, -foot, 6.0), "stone", 2)
 		model(xf * Transform3D(Basis(Vector3.UP, PI - sx * 0.35).scaled(Vector3.ONE * 1.7), Vector3(sx * 11.0, 0, back - 2.5)), "forge_statue", Callable(), true)
-	model(xf * Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * 2.3), Vector3(0, lake_y + 0.6 - float(f.low), back - 14.0)), "forge_furnace", Callable(), true)
+	model(xf * Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * MASTER_FURNACE), Vector3(0, lake_y + 0.6 - float(f.low), back - 14.0)), "forge_furnace", Callable(), true)
 	for sx: float in [1.0, -1.0]:
 		model(xf * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 2.2), Vector3(sx * 11.5, 12.0, back - 16.0)), "forge_gear", Callable(), true)
 	tint = Callable()
 
 
+const MASTER_BACK := -2.5
+
+
+func _masters_place(f: Dictionary) -> Transform3D:
+	var at: Vector3 = f.pad.boss
+	return Transform3D(Basis(Vector3.UP, float(f.s.yaw)), Vector3(at.x, float(f.low) - SINK, at.z))
+
+
+## The lake's light at the foot, soot towards the roof, and firelight on what
+## is near a hearth.
 func _hall_tint(p: Vector3, _n: Vector3) -> Color:
-	return COOL.lerp(WARM, 0.85 * (1.0 - smoothstep(0.0, 7.0, p.y - lake_y))) * (0.92 + noise.get_noise_3d(p.x * 0.2, p.y * 0.2, p.z * 0.2) * 0.2)
+	var up := p.y - lake_y
+	var c := COOL.lerp(SOOT, smoothstep(9.0, 34.0, up)).lerp(WARM, 0.85 * (1.0 - smoothstep(0.0, 7.0, up)))
+	c *= 0.92 + noise.get_noise_3d(p.x * 0.2, p.y * 0.2, p.z * 0.2) * 0.2
+	var glow := _firelight(p)
+	return c.lerp(FIRE, glow) if glow > 0.0 else c
+
+
+func _firelight(p: Vector3) -> float:
+	var most := 0.0
+	for f: Array in _fires:
+		var d := (f[0] as Vector3).distance_squared_to(p)
+		var reach := float(f[1])
+		if d < reach * reach:
+			most = maxf(most, 1.0 - smoothstep(0.3, 1.0, sqrt(d) / reach))
+	return most
+
+
+## The hall's bays, [[from, to, inward, number], ...] round the four walls.
+func _bays() -> Array:
+	var out: Array = []
+	var a: Rect2 = (plan.area as Rect2).grow(HALL_WALL)
+	var c := [a.position, Vector2(a.end.x, a.position.y), a.end, Vector2(a.position.x, a.end.y)]
+	for k in 4:
+		var from: Vector2 = c[k]
+		var to: Vector2 = c[(k + 1) % 4]
+		var t := (to - from).normalized()
+		var bays := maxi(1, roundi(from.distance_to(to) / 17.0))
+		for i in bays:
+			out.append([from.lerp(to, float(i) / bays), from.lerp(to, float(i + 1) / bays), Vector3(-t.y, 0, t.x), out.size() + 1, i])
+	return out
+
+
+## Where every hearth burns, before anything is drawn: the stone near one is
+## coloured by it.
+func _light_fires() -> void:
+	for bay: Array in _bays():
+		if int(bay[3]) % 3 == 1:
+			var mid: Vector2 = ((bay[0] as Vector2) + (bay[1] as Vector2)) / 2.0
+			_fires.append([Vector3(mid.x, lake_y + 0.1 + 1.1 * FURNACE, mid.y) + (bay[2] as Vector3) * (3.4 + 1.7 * FURNACE), FIRE_REACH * FURNACE])
+	for f in _floors:
+		if String(f.s.dressing).contains("master") and f.has("pad") and (f.pad as Dictionary).has("boss"):
+			var mouth := _masters_place(f) * Vector3(0, lake_y + 0.6 - float(f.low) + 1.1 * MASTER_FURNACE, MASTER_BACK - 14.0 + 1.7 * MASTER_FURNACE)
+			_fires.append([mouth, FIRE_REACH * MASTER_FURNACE])
+
+
+## A wall block, cut finer where firelight falls across it.
+func _wall_block(a: Vector3, b: Vector3, high: float, on: Vector3, tone: int) -> void:
+	var up := Vector3(0, high, 0)
+	var lit := _firelight((a + b + up) / 2.0)
+	if lit > 0.25:
+		tone = 1
+	var n := 3 if lit > 0.0 or _firelight(a) > 0.0 or _firelight(b) > 0.0 else 1
+	for i in n:
+		for k in n:
+			var u := a.lerp(b, float(i) / n)
+			var v := a.lerp(b, float(i + 1) / n)
+			var lo := up * (float(k) / n)
+			var hi := up * (float(k + 1) / n)
+			face([u + hi, v + hi, v + lo, u + lo], on, "stone", tone)
 
 
 ## The hall round about: walls in bays with buttresses and furnaces, great
 ## pillars standing in the lake wherever there is room, chains and ladles.
 func _hall() -> void:
 	tint = _hall_tint
-	var a: Rect2 = (plan.area as Rect2).grow(HALL_WALL)
 	var bottom := lake_y - 0.5
-	var sides := [[a.position, Vector2(a.end.x, a.position.y)], [Vector2(a.end.x, a.position.y), a.end], [a.end, Vector2(a.position.x, a.end.y)], [Vector2(a.position.x, a.end.y), a.position]]
-	var number := 0
-	for side in sides:
-		var from: Vector2 = side[0]
-		var to: Vector2 = side[1]
-		var t := (to - from).normalized()
-		var inn := Vector2(-t.y, t.x)
-		var bays := maxi(1, roundi(from.distance_to(to) / 17.0))
-		var wide := from.distance_to(to) / bays
-		var on := Vector3(inn.x, 0, inn.y)
-		for i in bays:
-			number += 1
-			var p := from + t * wide * i
-			var q := from + t * wide * (i + 1)
-			# Big rough courses, each block its own shade and set.
-			var y := bottom
-			var row := 0
-			while y < bottom + HALL_TALL:
-				var high := rng.randf_range(2.6, 4.6)
-				var blocks := 3 + (row + i) % 2
-				for k in blocks:
-					var u := p.lerp(q, float(k) / blocks)
-					var v := p.lerp(q, float(k + 1) / blocks)
-					var o := on * rng.randf_range(0.0, 0.5)
-					dim = rng.randf_range(0.78, 1.0)
-					face([Vector3(u.x, y + high, u.y) + o, Vector3(v.x, y + high, v.y) + o, Vector3(v.x, y, v.y) + o, Vector3(u.x, y, u.y) + o], on, "stone", 2 if rng.randf() < 0.7 else 1)
-				y += high
-				row += 1
-			dim = 1.0
-			var bx := Basis(Vector3(t.x, 0, t.y), Vector3.UP, on)
-			box(Transform3D(bx, Vector3(p.x, bottom + HALL_TALL / 2.0, p.y) + on * 1.4), Vector3(3.0, HALL_TALL, 3.4), "stone", 2)
-			box(Transform3D(bx, Vector3(p.x, bottom + 2.0, p.y) + on * 1.9), Vector3(4.2, 4.0, 4.4), "stone", 1)
-			var mid := (p + q) / 2.0
-			if number % 3 == 1:
-				model(Transform3D(Basis(Vector3.UP, atan2(-on.x, -on.z)).scaled(Vector3.ONE * 1.9), Vector3(mid.x, bottom + 0.6, mid.y) + on * 3.4), "forge_furnace", Callable(), true)
-			elif number % 6 == 2:
-				model(Transform3D(Basis(Vector3.UP, atan2(-on.x, -on.z)).scaled(Vector3.ONE * 1.75), Vector3(mid.x, bottom + 0.5, mid.y) + on * 3.2), "forge_stamps", Callable(), true)
-			elif number % 3 == 0:
-				model(Transform3D(Basis(Vector3.UP, atan2(on.x, on.z)).scaled(Vector3.ONE * 2.0), Vector3(mid.x, bottom + 15.0, mid.y) + on * 1.5), "forge_gear", Callable(), true)
+	for bay: Array in _bays():
+		var p: Vector2 = bay[0]
+		var q: Vector2 = bay[1]
+		var on: Vector3 = bay[2]
+		var number: int = bay[3]
+		# Big rough courses, each block its own shade and set.
+		var y := bottom
+		var row := 0
+		while y < bottom + HALL_TALL:
+			var high := rng.randf_range(2.6, 4.6)
+			var blocks := 3 + (row + int(bay[4])) % 2
+			for k in blocks:
+				var u := p.lerp(q, float(k) / blocks)
+				var v := p.lerp(q, float(k + 1) / blocks)
+				var o := on * rng.randf_range(0.0, 0.5)
+				dim = rng.randf_range(0.78, 1.0)
+				_wall_block(Vector3(u.x, y, u.y) + o, Vector3(v.x, y, v.y) + o, high, on, 2 if rng.randf() < 0.7 else 1)
+			y += high
+			row += 1
+		dim = 1.0
+		var t := (q - p).normalized()
+		var bx := Basis(Vector3(t.x, 0, t.y), Vector3.UP, on)
+		# (In lengths: colour is held at corners only.)
+		var at_y := 0.0
+		for long: float in [4.0, 4.0, 6.0, 10.0, HALL_TALL - 24.0]:
+			box(Transform3D(bx, Vector3(p.x, bottom + at_y + long / 2.0, p.y) + on * 1.4), Vector3(3.0, long, 3.4), "stone", 2, ["+y", "-y", "-z"])
+			at_y += long
+		box(Transform3D(bx, Vector3(p.x, bottom + 2.0, p.y) + on * 1.9), Vector3(4.2, 4.0, 4.4), "stone", 1, ["-y", "-z"])
+		var mid := (p + q) / 2.0
+		if number % 3 == 1:
+			model(Transform3D(Basis(Vector3.UP, atan2(-on.x, -on.z)).scaled(Vector3.ONE * FURNACE), Vector3(mid.x, bottom + 0.6, mid.y) + on * 3.4), "forge_furnace", Callable(), true)
+		elif number % 6 == 2:
+			model(Transform3D(Basis(Vector3.UP, atan2(-on.x, -on.z)).scaled(Vector3.ONE * 1.75), Vector3(mid.x, bottom + 0.5, mid.y) + on * 3.2), "forge_stamps", Callable(), true)
+		elif number % 3 == 0:
+			model(Transform3D(Basis(Vector3.UP, atan2(on.x, on.z)).scaled(Vector3.ONE * 2.0), Vector3(mid.x, bottom + 15.0, mid.y) + on * 1.5), "forge_gear", Callable(), true)
 	# Pillars on a loose grid, wherever no floor or bridge is near.
 	var inner: Rect2 = plan.area
 	var stood := 0
@@ -694,7 +779,11 @@ func _hall() -> void:
 		if not _room_for(at, 1.0):
 			continue    # hanging over a green it would only be a worry
 		var s := rng.randf_range(1.3, 2.0)
-		model(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * s), Vector3(at.x, high_ + 5.0 + 7.0 * s + rng.randf_range(0.0, 6.0), at.y)), "forge_ladle" if i % 3 != 2 else "forge_chain", Callable(), true)
+		var hung := Vector3(at.x, high_ + 5.0 + 7.0 * s + rng.randf_range(0.0, 6.0), at.y)
+		model(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3.ONE * s), hung), "forge_ladle" if i % 3 != 2 else "forge_chain", Callable(), true)
+		# Tapped at the bottom, well clear of any floor.
+		if i % 3 != 2 and _pours.size() < POURS and _room_for(at, 3.0):
+			_pours.append([hung - Vector3(0, 6.95 * s, 0), lake_y, 0.115 * s])
 	tint = Callable()
 
 

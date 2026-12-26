@@ -535,8 +535,8 @@ def pillar():
 
 
 def furnace():
-    """A hearth as tall as a house: battered walls, an arched mouth of dull
-    coals to -Z, a hood drawing in to a flue."""
+    """A hearth as tall as a house: battered walls, a mouth to -Z with a fire
+    burning in it, a hood drawing in to a flue."""
     p = Piece("forge_furnace")
     # base courses, left and right of the mouth and behind
     for row in range(4):
@@ -553,13 +553,20 @@ def furnace():
                 x += w
             slab(p, (min(sx * 1.5 * k, sx * 2.4 * k), y0, -0.75), (max(sx * 1.5 * k, sx * 2.4 * k), y1, 1.5 * k), "stone", rng.choice((1, 2, 3)), chip=0.04)
         slab(p, (-1.6, y0, 0.9), (1.6, y1, 1.5 * k), "stone", 2, chip=0.03)
-    # the mouth: dark cheeks, coals heaped on a grate, dull
+    # the mouth: a lining glowing low down, dark above, coals and a fire
     p.face([(-1.6, 0, 0.9), (1.6, 0, 0.9), (1.6, 2.5, 0.9), (-1.6, 2.5, 0.9)], "dark", 1, (0, 0, -1))
     for sx in (-1, 1):
-        p.face([(sx * 0.97, 0, -1.4), (sx * 0.97, 0, 0.9), (sx * 0.97, 2.5, 0.9), (sx * 0.97, 2.5, -1.4)], "dark", 2, (-sx, 0, 0))
+        p.face([(sx * 0.97, 1.5, -1.4), (sx * 0.97, 1.7, 0.9), (sx * 0.97, 2.5, 0.9), (sx * 0.97, 2.5, -1.4)], "dark", 2, (-sx, 0, 0))
+        p.face([(sx * 0.97, 0, -1.4), (sx * 0.97, 0, 0.9), (sx * 0.97, 1.7, 0.9), (sx * 0.97, 1.5, -1.4)], "clay", 3, (-sx, 0, 0))
+    p.face([(-0.97, 0.4, 0.88), (0.97, 0.4, 0.88), (0.97, 1.35, 0.88), (0.3, 1.75, 0.88), (-0.45, 1.6, 0.88), (-0.97, 1.3, 0.88)], "clay", 2, (0, 0, -1))
     slab(p, (-0.96, 0.0, -1.35), (0.96, 0.45, 0.9), "stone", 3)
     for _ in range(26):
-        hall.rock(p, (U(-0.8, 0.8), 0.48 + U(0, 0.16), U(-1.0, 0.7)), U(0.14, 0.24), 0.15, "ember" if U(0, 1) < 0.3 else "dark", 3 if U(0, 1) < 0.5 else 2)
+        hall.rock(p, (U(-0.8, 0.8), 0.48 + U(0, 0.16), U(-1.0, 0.7)), U(0.14, 0.24), 0.15, "ember" if U(0, 1) < 0.55 else "dark", rng.choice((1, 2, 2, 3)))
+    for x, z, h, r in ((-0.05, 0.1, 1.35, 0.4), (-0.52, -0.1, 0.8, 0.27), (0.5, 0.0, 0.95, 0.3), (0.2, -0.55, 0.6, 0.22), (-0.3, 0.45, 1.05, 0.28)):
+        lean, turn = U(-0.12, 0.12), U(0, 1)
+        def tongue(y, k, dx=0.0):
+            return [(x + dx + math.cos(turn + math.tau * j / 6) * r * k * U(0.9, 1.1), 0.5 + y, z + math.sin(turn + math.tau * j / 6) * r * k * 0.8) for j in range(6)]
+        p.loft([tongue(0, 0.75), tongue(h * 0.28, 1.0), tongue(h * 0.62, 0.55, lean * 0.6), tongue(h, 0.04, lean)], [("flame", 0), ("flame", 1), ("flame", 2)], caps=False)
     # lintel, hood, flue
     slab(p, (-1.7, 2.42, -1.62), (1.7, 3.0, -0.6), "stone", 1, chip=0.05)
     rings = []
@@ -569,6 +576,20 @@ def furnace():
     for x in (-0.9, 0.0, 0.9):
         stick(p, (x * 1.9, 3.4, -1.46), (x * 0.75, 5.6, -0.86), 0.14, 0.06, "iron", 2)
     return p.finish()
+
+
+def rubble(which):
+    """Broken basalt lying in a heap, 0.6 m across: slabs and chips."""
+    def build():
+        p = Piece("forge_rubble_" + which)
+        for i in range({"a": 6, "b": 4, "c": 8}[which]):
+            a = math.tau * i * 0.381966 + U(-0.4, 0.4)
+            r = 0.0 if i == 0 else U(0.14, 0.42)
+            s = (U(0.13, 0.2) if i < 2 else U(0.05, 0.11)) * (1.3 if which == "b" else 1.0)
+            x, z = math.cos(a) * r, math.sin(a) * r
+            hall.rock(p, (x, s * 0.35, z), s, s * U(0.6, 1.0), "stone", rng.choice((1, 2, 2, 3)))
+        return p.finish()
+    return build
 
 
 def ladle():
@@ -890,6 +911,7 @@ BUILDERS = {
     "forge_hammer_head": hammer_head, "forge_hammer_stem": hammer_stem, "forge_gantry_post": gantry_post, "forge_gantry_beam": gantry_beam,
     "forge_cam": cam, "forge_bellows_stand": bellows_stand, "forge_bellows_board": bellows_board, "forge_bellows_bag": bellows_bag,
     "forge_anvil": anvil, "forge_ingots": ingots, "forge_coal": coal, "forge_quench": quench, "forge_rack": rack, "forge_mould": mould, "forge_tongs": tongs,
+    "forge_rubble_a": rubble("a"), "forge_rubble_b": rubble("b"), "forge_rubble_c": rubble("c"),
     "forge_slag": slag, "forge_mask_plate": mask_plate, "forge_cart": cart, "forge_stamps": stamps, "forge_crane": crane, "forge_headframe": headframe,
     "forge_pillar": pillar, "forge_furnace": furnace, "forge_ladle": ladle, "forge_chain": chain, "forge_gear": gear, "forge_statue": statue,
     "forge_great_anvil": great_anvil, "forge_bridge": bridge,

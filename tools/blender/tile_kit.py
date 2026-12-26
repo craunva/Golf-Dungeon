@@ -28,6 +28,7 @@ ends and leaves edges and trims their size; round ones are scaled.
   tile_urn            radius 1 at the belly, 2.4 high.
   tile_candles        three candles, real size.
   tile_torch          a timber post with an iron basket and its flame, 1 m.
+  soot_rail_b, soot_rock_b   the mossy two with soot for moss (the forge).
 
 Barrow rules (Casey, 2026-12-14): subtle, stone, earth, wood and moss tones.
 """
@@ -77,16 +78,16 @@ def hewn(p, x0, x1, y0, y1, z0, z1, tone, contact, key="stone", lean=0.016, chip
     if mossy:
         first = rng.randrange(8)
         for k in range(5):
-            faces[8 + (first + k) % 8].material_index = p.mi("moss", 2)
-    p.face(rings[-1], "moss" if mossy else key, 1 if mossy else max(0, tone - 1), (0, 1, 0))
+            faces[8 + (first + k) % 8].material_index = p.mi(*(("moss", 2) if mossy != "soot" else ("stone", 3)))
+    p.face(rings[-1], *((key, max(0, tone - 1)) if not mossy else ("moss", 1) if mossy != "soot" else ("iron", 2)), (0, 1, 0))
 
 
-def rail(name, cuts, tones, tops, mossy=()):
+def rail(name, cuts, tones, tops, mossy=(), what=True):
     """cuts: where the run's stones part, in x from -0.325 to 0.325; mossy:
-    which of the stones carry moss."""
+    which of the stones carry moss (or `what`: "soot")."""
     p = Piece(name)
     for i in range(len(cuts) - 1):
-        hewn(p, cuts[i] + 0.005, cuts[i + 1] - 0.005, SINK, TOP + tops[i], -T, T, tones[i], CONTACT, mossy=i in mossy)
+        hewn(p, cuts[i] + 0.005, cuts[i + 1] - 0.005, SINK, TOP + tops[i], -T, T, tones[i], CONTACT, mossy=what if i in mossy else False)
     return p.finish()
 
 
@@ -230,8 +231,8 @@ def rock_piece(name, mossy):
             f.material_index = p.mi("stone", rng.choice([1, 2]))
     if mossy:
         for k in range(4):
-            faces[n * 2 + k].material_index = p.mi("moss", 2)
-    p.face(rings[-1], "moss" if mossy else "stone", 1 if mossy else 0, (0, 1, 0))
+            faces[n * 2 + k].material_index = p.mi(*(("moss", 2) if mossy != "soot" else ("stone", 3)))
+    p.face(rings[-1], *(("stone", 0) if not mossy else ("moss", 1) if mossy != "soot" else ("iron", 2)), (0, 1, 0))
     return p.finish()
 
 
@@ -352,6 +353,9 @@ MAKE = {
     "tile_urn": urn,
     "tile_candles": candles,
     "tile_torch": torch,
+    # The Club Forge's set ("soot_"): the two mossy pieces, sooty instead.
+    "soot_rail_b": lambda: rail("soot_rail_b", [-0.325, -0.12, 0.325], [2, 1], [0.016, 0.0], [0], "soot"),
+    "soot_rock_b": lambda: rock_piece("soot_rock_b", "soot"),
 }
 
 
@@ -362,7 +366,7 @@ def main():
         if name not in only:
             continue
         obj = make()
-        unit = 5.0 if name in ("tile_rock_a", "tile_rock_b", "tile_menhir", "tile_pillar", "tile_barrel", "tile_urn") else 1.0
+        unit = 5.0 if name in ("tile_rock_a", "tile_rock_b", "tile_menhir", "tile_pillar", "tile_barrel", "tile_urn", "soot_rock_b") else 1.0
         if "--noexport" not in args:
             ground = not name.startswith("tile_base")
             palette.export(obj, os.path.join(palette.ROOT, "assets", "blender", name + ".glb"),

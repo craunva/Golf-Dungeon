@@ -307,6 +307,7 @@ static func _forge() -> HoleTheme:
 		"env_key": Color("#FFEAD6"),
 		"env_haze": Vector2(16.0, 125.0),
 	}, true)
+	t.kit_set = "soot_"   # soot where the barrow's stones carry moss
 	return t
 
 
@@ -324,6 +325,7 @@ static func _forge_hall() -> HoleTheme:
 		"env_fog": Color("#2E1E16"),
 		"env_ambient": Color("#AFA29C"),
 		"env_haze": Vector2(30.0, 210.0),
+		"base_in": 0.09,   # the course's own piers stand round the greens
 	}, true)
 	return t
 

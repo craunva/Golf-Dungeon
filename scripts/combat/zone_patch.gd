@@ -283,7 +283,8 @@ static func make_strip(a: Vector3, b: Vector3, width: float, color: Color, arrow
 
 ## The boss's big zones ("wedge", "field", CombatRules.in_mark): a grid of
 ## floor-hugging cells over the arena, kept where the mark covers them and
-## there is floor (cells across a ledge are left out). The shader trims them
+## there is floor (cells across a ledge are left out, a cell over the floor's
+## edge is cut along it, `_to_edge`). The shader trims them
 ## to the wedge and round each cut-out (cover shadows, the tee). Runes lie
 ## strewn over it, or arrows where it pushes; a gold gather ring is drawn as
 ## its own gold patch.
@@ -317,21 +318,26 @@ static func make_area(m: Dictionary, color: Color, space: PhysicsDirectSpaceStat
 				draw[c + Vector2i(dx, dz)] = true
 	var st := _begin()
 	var cells := 0
+	var cuts_at := {}
 	for c: Vector2i in draw:
 		var q: Array[Vector3] = []
 		var lo := INF
 		var hi := -INF
 		for o in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]:
 			var y: float = ys.get(c + o, NAN)
-			if is_nan(y):
-				break
-			lo = minf(lo, y)
-			hi = maxf(hi, y)
+			if not is_nan(y):
+				lo = minf(lo, y)
+				hi = maxf(hi, y)
 			q.append(Vector3((c.x + o.x - 0.5) * AREA_CELL, y + LIFT, (c.y + o.y - 0.5) * AREA_CELL))
-		if q.size() < 4 or hi - lo > 0.2:
+		if hi == -INF or hi - lo > 0.2:
 			continue
-		for v in [q[0], q[2], q[1], q[0], q[3], q[2]]:
-			_ground(st, v, 1.0)
+		if q.any(func(v: Vector3) -> bool: return is_nan(v.y)):
+			if space == null:
+				continue
+			q = _to_edge(q, c, center, space, cuts_at)
+		for k in range(1, q.size() - 1):
+			for v in [q[0], q[k + 1], q[k]]:
+				_ground(st, v, 1.0)
 		if hit.has(c):
 			cells += 1
 	# The floor under a glyph, from the cells' own corners: no more rays.
@@ -394,6 +400,40 @@ static func make_area(m: Dictionary, color: Color, space: PhysicsDirectSpaceStat
 			root.add_child(ring)
 	root.set_meta("cells", cells)
 	return root
+
+
+## A cell of a boss's zone some of whose corners have no floor under them (y
+## NAN): its outline up to the floor's edge, found along each side by halving.
+## `known`: the edges found so far, shared with the cell next door.
+static func _to_edge(q: Array[Vector3], c: Vector2i, center: Vector3, space: PhysicsDirectSpaceState3D, known: Dictionary) -> Array[Vector3]:
+	const OF: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)]
+	var out: Array[Vector3] = []
+	for i in 4:
+		var j := (i + 1) % 4
+		if not is_nan(q[i].y):
+			out.append(q[i])
+		if is_nan(q[i].y) == is_nan(q[j].y):
+			continue
+		var on := q[i] if is_nan(q[j].y) else q[j]
+		var off := q[j] if is_nan(q[j].y) else q[i]
+		var key := [mini(c.x + OF[i].x, c.x + OF[j].x), mini(c.y + OF[i].y, c.y + OF[j].y), OF[i].x != OF[j].x]
+		if not known.has(key):
+			var way := Vector3(off.x - on.x, 0, off.z - on.z)
+			var last := on
+			var a := 0.0
+			var b := 1.0
+			for step in 5:
+				var mid := (a + b) / 2.0
+				var p := on + way * mid
+				var y := _floor_wide(space, center.x + p.x, center.z + p.z, center.y)
+				if is_nan(y) or absf(y - center.y + LIFT - on.y) > 0.2:
+					b = mid
+				else:
+					a = mid
+					last = Vector3(p.x, y - center.y + LIFT, p.z)
+			known[key] = last
+		out.append(known[key])
+	return out
 
 
 ## The way a boss's zone shoves a ball at `p` (from its middle); zero for one
