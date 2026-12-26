@@ -96,7 +96,19 @@ func _test_shield() -> void:
 	edge.slide_fn = func(from: Vector3, _dir: Vector3, dist: float) -> Dictionary:
 		return {"pos": from, "dist": 0.4 if dist > 0.8 else dist, "fell": dist > 0.8}
 	_round(edge, Vector3(0, 0, -2.6), Vector3(0, 0, -1))
-	_check(edge.player(1).hearts == 2 and is_equal_approx(edge.player(1).pos.z, -2.6), "shoved off an edge: a heart, and the ball stays where it rested")
+	_check(edge.player(1).hearts == 3 and edge.player(1).strokes == 2 and is_equal_approx(edge.player(1).pos.z, -2.6),
+			"shoved off an edge: a stroke and no heart, and the ball stays where it rested")
+	var pit := _rules([{"id": 3, "kind": CombatRules.SHIELD, "pos": Vector3(0, 0, -3), "r": 0}])
+	pit.slide_fn = func(from: Vector3, _dir: Vector3, dist: float) -> Dictionary:
+		return {"pos": from, "dist": 0.4 if dist > 0.8 else dist, "fell": dist > 0.8, "trap": dist > 0.8}
+	_round(pit, Vector3(0, 0, -2.6), Vector3(0, 0, -1))
+	_check(pit.player(1).hearts == 2 and pit.player(1).strokes == 2, "shoved into a trap: a stroke and a heart")
+	var last := _rules([{"id": 3, "kind": CombatRules.SHIELD, "pos": Vector3(0, 0, -3), "r": 0}])
+	last.slide_fn = edge.slide_fn
+	last.player(1).strokes = last.stroke_limit() - 2
+	_round(last, Vector3(0, 0, -2.6), Vector3(0, 0, -1))
+	_check(last.player(1).picked_up and last.player(1).strokes == last.stroke_limit() and last.player(1).hearts == 2,
+			"a shove that brings the last stroke picks the ball up at the stroke limit")
 
 
 func _test_bowler() -> void:

@@ -12,9 +12,9 @@ extends RefCounted
 ## Health: every golfer has hearts (3 on Normal). Damage only ever checks
 ## where a ball rests, never touches the golf itself. Lose a heart for: resting
 ## in a marked zone when it fires, falling into a trap (spikes; also +1 stroke
-## as any fall), being shoved off an edge by an enemy, reaching the stroke
-## limit (par + 3). A plain fall off the course costs only its stroke (Casey,
-## 2026-12-26). At 0 hearts a golfer is fallen: their
+## as any fall), reaching the stroke limit (par + 3). A plain fall off the
+## course costs only its stroke, and so does being shoved off it by an enemy
+## (Casey, 2026-12-26: a shove is not an attack, just a delay in strokes). At 0 hearts a golfer is fallen: their
 ## ball becomes a cairn with a white revive ring. Another golfer whose ball
 ## stops inside the ring brings them back with 1 heart.
 
@@ -191,12 +191,12 @@ var wiped := false
 ## the zone is drawn on. Not set (tests, plain data): zones are full circles.
 var reach_fn: Callable
 ## Set the same way: func(from: Vector3, dir: Vector3, dist: float) ->
-## {pos, dist, fell}: where something sliding along the floor that way stops
+## {pos, dist, fell, trap (it fell into one)}: where something sliding along the floor that way stops
 ## (short of a rail, at a ledge) or whether it goes off an edge. Pushes,
 ## the bowler's lane and the patroller's track use it. Not set: a straight
 ## free slide.
 var slide_fn: Callable
-## And this: func(pos: Vector3) -> {pos, fell}: where a ball left at `pos`
+## And this: func(pos: Vector3) -> {pos, fell, trap}: where a ball left at `pos`
 ## ends up when that is on a running conveyor belt. Not set: it stays.
 var carry_fn: Callable
 
@@ -329,10 +329,7 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 			p.holed = true
 			p.pos = cup
 		elif p.strokes >= stroke_limit():
-			p.picked_up = true
-			p.strokes = stroke_limit()
-			news.append("%s reached the stroke limit" % p.name)
-			_hurt(p, 1)
+			_pick_up(p)
 		else:
 			_revive_near(p)
 			_collect(p)
@@ -357,10 +354,7 @@ func shot_void(id: int, round_no: int, falls := 0, knocked: Array = [], trapped 
 			_hurt(p, 1)
 		if not p.fallen and p.strokes >= stroke_limit():
 			p.shot = true
-			p.picked_up = true
-			p.strokes = stroke_limit()
-			news.append("%s reached the stroke limit" % p.name)
-			_hurt(p, 1)
+			_pick_up(p)
 		elif p.fallen:
 			p.shot = true
 	news.append("%s's ball got stuck: stroke back" % p.name)
@@ -465,6 +459,7 @@ func enemy_phase() -> void:
 	for p in players:
 		start[p.id] = p.pos
 	var healed := {}
+	var shoved_off := {}   # one stroke a round, however many shoves
 	for m in marks:
 		var eff := String(m.get("effect", "damage"))
 		if eff == "raise":
@@ -488,7 +483,15 @@ func enemy_phase() -> void:
 			if eff == "push" or eff == "push_damage":
 				var sl := _carried(_push(m, p.pos))
 				if sl.fell:
-					dmg = 1   # shoved off an edge: a heart, and the ball is put back where it was
+					# Over an edge: a fall like any other, a stroke and the ball
+					# put back where it lay; a heart only for a trap.
+					if sl.get("trap", false):
+						dmg = 1
+					if not shoved_off.has(p.id):
+						shoved_off[p.id] = true
+						p.strokes += 1
+						hit["off"] = true
+						news.append("%s was shoved off: +1 stroke" % p.name)
 				elif float(sl.dist) > 0.02:
 					p.pos = sl.pos
 					hit["to"] = sl.pos
@@ -497,6 +500,8 @@ func enemy_phase() -> void:
 			if dmg > 0:
 				hit.damage = dmg
 				hit.fell = _hurt(p, dmg)
+			if hit.has("off") and not p.fallen and p.strokes >= stroke_limit():
+				_pick_up(p)
 			hits.append(hit)
 	for sp in spots:
 		if healed.has(int(sp.id)) and int(sp.charges) > 0:
@@ -641,6 +646,14 @@ func remove_player(id: int) -> bool:
 
 func is_finished() -> bool:
 	return phase == PHASE_FINISHED
+
+
+## `p` reached the stroke limit: out of this hole, for a heart.
+func _pick_up(p: Dictionary) -> void:
+	p.picked_up = true
+	p.strokes = stroke_limit()
+	news.append("%s reached the stroke limit" % p.name)
+	_hurt(p, 1)
 
 
 func _hurt(p: Dictionary, damage: int) -> bool:
@@ -896,7 +909,7 @@ func _carried(sl: Dictionary) -> Dictionary:
 		return sl
 	var c: Dictionary = carry_fn.call(sl.pos)
 	if c.fell:
-		return {"pos": sl.pos, "dist": sl.dist, "fell": true}
+		return {"pos": sl.pos, "dist": sl.dist, "fell": true, "trap": c.get("trap", false)}
 	var more := _flat(c.pos, sl.pos)
 	if more < 0.02:
 		return sl

@@ -185,7 +185,7 @@ func _test_dwarf_rules() -> void:
 	edge.slide_fn = func(from: Vector3, dir: Vector3, _d: float) -> Dictionary: return {"pos": from + dir * 0.3, "dist": 0.3, "fell": true}
 	edge.shot_done(1, edge.round, Vector3(0, 0, -4.5), false)
 	edge.enemy_phase()
-	_check(edge.player(1).hearts == CombatRules.DEFAULT_HEARTS - 1 and edge.player(1).pos == Vector3(0, 0, -4.5), "blown over an edge: a heart, and the ball is put back")
+	_check(edge.player(1).hearts == CombatRules.DEFAULT_HEARTS and edge.player(1).pos == Vector3(0, 0, -4.5), "blown over an edge: no heart, and the ball is put back")
 
 
 ## In the game: the puff rolls the ball onto a belt, which takes it to its end.

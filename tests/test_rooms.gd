@@ -92,5 +92,7 @@ func _test_pit() -> void:
 			break
 	_check(falls[0] == 1 and main.strokes == 1, "rolling into the pit costs a stroke and puts the ball back")
 	_check(main.ball.fell_in_trap, "a spike pit is a trap (it costs a heart)")
+	var shoved: Dictionary = main.combat.slide(Vector3(0, 0, -5.0), Vector3.FORWARD, 1.0)
+	_check(shoved.fell and shoved.trap, "a ball shoved into it falls into a trap too")
 	main.queue_free()
 	await process_frame

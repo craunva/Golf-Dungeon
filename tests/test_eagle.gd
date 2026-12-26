@@ -266,11 +266,12 @@ func _test_gust() -> void:
 	r.slide_fn = func(from: Vector3, dir: Vector3, _dist: float) -> Dictionary:
 		return {"pos": from + dir * 0.5, "dist": 0.5, "fell": true}
 	var rim := Vector3(-9, 0, -6)
+	var before := int(r.player(1).strokes)
 	r.shot_done(1, r.round, rim, false)
 	r.shot_done(2, r.round, up, false)
 	r.enemy_phase()
-	_check(r.player(1).hearts == 2 and r.player(1).pos == rim and r.player(2).hearts == 3,
-			"round 4: a ball the gust slides over the rim costs one heart and stays where it lay")
+	_check(r.player(1).hearts == 3 and r.player(1).pos == rim and r.player(1).strokes == before + 2 and r.player(2).hearts == 3,
+			"round 4: a ball the gust slides over the rim costs one more stroke, no heart, and stays where it lay")
 
 
 func _test_gale() -> void:
@@ -635,17 +636,18 @@ func _test_open_rim() -> void:
 	var off: Dictionary = cp.slide(open_at, Vector3(-1, 0, 0), EagleFight.GUST_PUSH)
 	var held: Dictionary = cp.slide(kerb_at, Vector3(-1, 0, 0), EagleFight.GUST_PUSH)
 	var across: Dictionary = cp.slide(eye + Vector3(radius - 3.0, 0, 4.0), Vector3(1, 0, 0), 1.0)
-	_check(off.fell and float(off.dist) < EagleFight.GUST_PUSH, "a slide towards the open rim runs out of floor (after %.2f m)" % float(off.dist))
+	_check(off.fell and not off.trap and float(off.dist) < EagleFight.GUST_PUSH, "a slide towards the open rim runs out of floor (after %.2f m)" % float(off.dist))
 	_check(not held.fell and float(held.dist) < EagleFight.GUST_PUSH and float(held.dist) > 0.5, "a kerb stops it (after %.2f m)" % float(held.dist))
 	_check(not across.fell and is_equal_approx(float(across.dist), 1.0), "and it crosses from the tiles onto the small floor without a catch")
 	var rr := cp.referee.rules as EagleFight
 	rr.enemy_phase()
 	rr.next_round()
 	var hearts := int(rr.player(1).hearts)
+	var strokes := int(rr.player(1).strokes)
 	rr.shot_done(1, rr.round, open_at, false)
 	var gust := not rr.boss_mark().is_empty() and rr.across_dir().x < 0.0
 	rr.enemy_phase()
-	_check(gust and int(rr.player(1).hearts) == hearts - 1 and (rr.player(1).pos as Vector3).is_equal_approx(open_at),
-			"his gust slides a ball resting there over the rim: one heart, and the ball is put back where it lay")
+	_check(gust and int(rr.player(1).hearts) == hearts and int(rr.player(1).strokes) == strokes + 2 and (rr.player(1).pos as Vector3).is_equal_approx(open_at),
+			"his gust slides a ball resting there over the rim: one more stroke, no heart, and the ball is put back where it lay")
 	game.queue_free()
 	await process_frame

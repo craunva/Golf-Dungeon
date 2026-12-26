@@ -1456,10 +1456,11 @@ static func zone_color(name: String) -> Color:
 
 
 ## Where something sliding `dist` along the floor from `from` towards `dir`
-## ends up (CombatRules.slide_fn): {pos (floor point), dist, fell}. Walks in
+## ends up (CombatRules.slide_fn): {pos (floor point), dist, fell, trap}. Walks in
 ## 5 cm steps; it stops a ball's width short of a rail, wall or other solid
 ## (cutouts and the ball left out), stops at a step up or down of more than
-## 6 cm (a ledge), and `fell` when the floor runs out under it.
+## 6 cm (a ledge), and `fell` when the floor runs out under it (`trap`: into
+## a spike pit or the like).
 func slide(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
 	var space := _space()
 	dir.y = 0
@@ -1479,7 +1480,8 @@ func slide(from: Vector3, dir: Vector3, dist: float) -> Dictionary:
 		var p := prev + dir * step
 		var y := floor_at(space, p.x, p.z, prev.y)
 		if is_nan(y):
-			return {"pos": prev, "dist": d, "fell": true}
+			var over := Vector3(p.x, prev.y - 0.05, p.z) + dir * 0.01
+			return {"pos": prev, "dist": d, "fell": true, "trap": game.ball.is_in_trap(over)}
 		if absf(y - prev.y) > 0.06:
 			break
 		p.y = y
@@ -1504,7 +1506,7 @@ func carry(pos: Vector3) -> Dictionary:
 			break
 		var sl := slide(pos, Vector3((b.dir as Vector2).x, 0, (b.dir as Vector2).y), 0.1)
 		if sl.fell:
-			return {"pos": pos, "fell": true}
+			return {"pos": pos, "fell": true, "trap": sl.get("trap", false)}
 		if float(sl.dist) < 0.02:
 			break
 		pos = sl.pos
@@ -1645,6 +1647,12 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 			_float_text(where + Vector3(0, 0.15, 0), "+1 " + HEART, Color(0.45, 1.0, 0.5))
 		elif int(h.damage) > 0:
 			_float_text(where + Vector3(0, 0.15, 0), "-1 " + HEART, Color(1, 0.3, 0.25))
+		if h.get("off", false):
+			_float_text(where + Vector3(0, 0.27, 0), "Shoved off! +1 stroke", Color(0.95, 0.9, 0.6))
+			if h.player == my_id():
+				GameSound.play_flat(game, "fall", -6.0, "SFX")
+				game.strokes = int(rules.player(my_id()).strokes)
+				game._refresh_hud()
 		if h.has("to") and h.player == my_id():
 			var was := game.ball.global_position as Vector3
 			game.ball.place(h.to)   # shoved by a shield wall or a patroller, blown by bellows
