@@ -303,7 +303,7 @@ func alive_enemies() -> int:
 
 
 ## A golfer's stroke is over. `falls` = times the ball fell off (each costs a
-## stroke), `trapped` = how many of those were into a trap (each a heart too),
+## stroke), `trapped` = how many of those were into a trap (a heart, one at most),
 ## `knocked` = enemy ids the ball tipped over on the way.
 ## Returns false (and changes nothing) unless that golfer may shoot this
 ## round and `round_no` is this round.
@@ -342,7 +342,7 @@ func shot_done(id: int, round_no: int, pos: Vector3, holed: bool, falls := 0, kn
 ## A golfer's stroke does not count: their ball got stuck and went back where
 ## it was hit from (ball.gd STUCK_TIME). They may shoot again this round.
 ## Enemies `knocked` on the way stay down; each fall still costs a stroke, and
-## each into a trap a heart. Returns false unless that golfer may shoot this round.
+## one into a trap a heart. Returns false unless that golfer may shoot this round.
 func shot_void(id: int, round_no: int, falls := 0, knocked: Array = [], trapped := 0) -> bool:
 	if not can_shoot(id) or round_no != round:
 		return false
@@ -499,8 +499,9 @@ func enemy_phase() -> void:
 					if sl.has("via"):
 						hit["via"] = sl.via
 			if dmg > 0:
-				hit.damage = dmg
+				var had: int = p.hearts
 				hit.fell = _hurt(p, dmg)
+				hit.damage = had - int(p.hearts)   # 0 when they lost one already this round
 			if hit.has("off") and not p.fallen and p.strokes >= stroke_limit():
 				_pick_up(p)
 			hits.append(hit)
@@ -671,9 +672,14 @@ func _pick_up(p: Dictionary) -> void:
 	_hurt(p, 1)
 
 
+## A golfer loses at most one heart a round, however many zones, traps and
+## limits catch them (Casey, 2026-12-26: a ball stuck in the middle of a
+## cluster lost most of its hearts at once). True when it felled them.
 func _hurt(p: Dictionary, damage: int) -> bool:
-	if p.fallen:
+	if p.fallen or int(p.get("hurt", 0)) == round:
 		return false
+	p["hurt"] = round
+	damage = mini(damage, 1)
 	var before: int = p.hearts
 	p.hearts = maxi(0, p.hearts - damage)
 	p.lost += before - p.hearts

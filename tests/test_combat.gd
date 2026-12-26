@@ -109,6 +109,26 @@ func _test_damage() -> void:
 	safe.shot_done(1, 2, Vector3(0, 0, -5.3), false)
 	safe.enemy_phase()
 	_check(safe.player(1).hearts == 2, "a stroke with no fall rests in the zone and loses a heart")
+	# Casey, 2026-12-26: one heart a turn at most.
+	var mid := _rules(1, [_slime(Vector3(0, 0, -5)), _slime(Vector3(0.4, 0, -5)), _slime(Vector3(0.2, 0, -5.4))])
+	mid.start()
+	mid.shot_done(1, 1, Vector3(0.2, 0, -5.1), false)
+	mid.enemy_phase()
+	_check(mid.player(1).hearts == 2 and mid.player(1).lost == 1 and mid.hits.size() == 3
+			and mid.hits.filter(func(h): return h.damage > 0).size() == 1, "in three zones at once: one heart, shown once")
+	mid.next_round()
+	mid.shot_done(1, 2, Vector3(0.2, 0, -5.1), false)
+	mid.enemy_phase()
+	_check(mid.player(1).hearts == 1, "staying there costs another the next round")
+	mid.next_round()
+	mid.player(1).hearts = 3
+	mid.shot_void(1, 3, 1, [], 1)
+	mid.shot_done(1, 3, Vector3(3, 0, -1), false, 2, [], 2)
+	_check(mid.player(1).hearts == 2, "falling into traps again and again in one turn costs one heart")
+	var both := _rules(1, [], 3)
+	both.start()
+	both.shot_done(1, 1, Vector3(0, 0, -1), false, 5, [], 1)
+	_check(both.player(1).picked_up and both.player(1).hearts == 2, "a trap and the stroke limit in one turn cost one heart")
 	var lim := _rules(1, [], 3)
 	lim.start()
 	for i in 5:

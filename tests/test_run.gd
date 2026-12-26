@@ -69,12 +69,12 @@ func _test_state() -> void:
 	_check(ramp == [1, 1, 2, 2, 3, 3, 4, 4, 5] and run.progress_for(0) == 0.0 and run.progress_for(8) == 1.0,
 			"9 holes ramp from difficulty 1 to 5 (%s)" % [ramp])
 
-	# Hole 1: A holes in one (glory, already full), B falls twice then holes.
+	# Hole 1: A holes in one (glory, already full), B falls into a trap in two rounds and holes.
 	var r := _hole_rules(run)
 	r.shot_done(1, 1, CUP, true)
-	r.shot_done(2, 1, TEE, false, 2, [], 2)
+	r.shot_done(2, 1, TEE, false, 1, [], 1)
 	_next_round(r)
-	r.shot_done(2, 2, CUP, true)
+	r.shot_done(2, 2, CUP, true, 1, [], 1)
 	_check(run.record_hole(r) and not run.record_hole(r), "a finished hole is recorded once")
 	_check(run.player(1).hearts == 3 and run.player(2).hearts == 1, "hearts carry: A full (glory capped), B down to 1")
 	_check(run.next() and run.entry(2, "B").hearts == 1 and run.index == 1, "the next hole starts B on 1 heart")
@@ -92,7 +92,8 @@ func _test_state() -> void:
 
 	# Hole 3: both fall: the run is over.
 	r = _hole_rules(run)
-	r.shot_done(1, 1, TEE, false, 3, [], 3)
+	r.player(1).hearts = 1   # a round takes one at most
+	r.shot_done(1, 1, TEE, false, 1, [], 1)
 	r.shot_done(2, 1, TEE, false, 1, [], 1)
 	_check(r.wiped and run.record_hole(r) and run.over and run.wiped and not run.next(), "a wipe ends the run")
 	var copy := RunState.from_dict(bytes_to_var(var_to_bytes(run.to_dict())))
