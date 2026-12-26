@@ -2,7 +2,7 @@ extends SceneTree
 ## Visual check of the ghost player bodies in game (needs a window):
 ##   godot --path . -s res://tools/ghost_shots.gd [-- --hole=res://holes/x.json --out=C:/tmp/ghost]
 ## Saves: our own ghost from the desktop aim camera, all four bodies on the
-## hole in player colours, each body close, the test hat, and a ghost
+## hole in player colours, each body close, a dressed one, and a ghost
 ## walking past and turning (the hem trailing, then swinging back).
 
 var out := "res://tools/blender/ghost_renders/ingame"
@@ -80,8 +80,8 @@ func _run() -> void:
 		cam.look_at_from_position(gp - g.global_basis.z * -2.0 + Vector3(0, 0.9, 0) + side * 0.4, gp + Vector3(0, 0.6, 0))
 		await _frames(6)
 		await _save("body_%s" % GhostLook.BODIES[i])
-	# The dev hat and argyle cloth on the shroud.
-	ghosts[0].set_look({"body": "shroud", "cloth": "argyle", "hat": "test_helm"})
+	# The horned helm and argyle sheet on the shroud.
+	ghosts[0].set_look({"body": "shroud", "cloth": "argyle", "hat": "horned"})
 	var g0 := ghosts[0]
 	cam.look_at_from_position(g0.global_position + g0.global_basis.z * 2.0 + Vector3(0, 1.0, 0) + side * 0.4, g0.global_position + Vector3(0, 0.7, 0))
 	await _frames(6)

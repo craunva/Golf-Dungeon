@@ -16,7 +16,7 @@ extends "res://scripts/main.gd"
 ##   Practice cup     sinking a putt opens Free play (the flat hole list)
 ##   Guest stone      the multiplayer lobby (its Back comes here)
 ##   Options          a panel: ball, trail, comfort (VR), flat menu, quit
-##   Cosmetics  your ghost body and ball, picked from live previews
+##   Cosmetics  your ghost, sheet, helmet, club and ball, from live previews
 ##   Hearth, challenge board: a line saying what they will be
 ## Runs started here come back here. Desktop: E uses the station you are at; a
 ## click on a sign or keys 1-8 walk there and use it. VR: A at a station.
@@ -87,7 +87,7 @@ const MESSAGE_TIME := 5.0
 const PROMPTS := {
 	"map": "open the campaign map",
 	"options": "open the options",
-	"cosmetics": "choose your ghost and ball",
+	"cosmetics": "choose your ghost, helmet, club and ball",
 	"guests": "open the multiplayer lobby",
 	"green": "go to the practice ball",
 }
@@ -117,7 +117,7 @@ var launch_hook: Callable
 ## The panel open now (a station's id), or "".
 var panel_id := ""
 ## The cosmetics panel's open tab (Cosmetics.TABS).
-var cosmetics_tab := "ghost"
+var cosmetics_tab := "body"
 var _panel_layer: CanvasLayer   # desktop
 var _vr_panel: VRPanel          # VR
 var _message := ""

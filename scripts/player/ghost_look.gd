@@ -1,9 +1,10 @@
 class_name GhostLook
 extends RefCounted
-## What a player's ghost looks like (Casey, 2026-12-18: bedsheet ghosts, four
-## bodies to pick from; later cosmetics swap the cloth texture and add hats).
-## A look is a plain Dictionary {body, cloth, hat} of ids, so it can be saved
-## in user://settings.cfg [look] and sent over the network as it is.
+## What a player looks like to the others (Casey, 2026-12-18: bedsheet ghosts,
+## four bodies to pick from; 2026-12-26: viking helmets, patterned sheets and
+## viking clubs). A look is a plain Dictionary {body, cloth, hat, club} of ids,
+## so it can be saved in user://settings.cfg [look] and sent over the network
+## as it is. The clubs themselves are PutterModel's (STYLES).
 ## Unknown ids (an older or newer copy of the game) fall back to the default.
 
 const SETTINGS_SECTION := "look"
@@ -12,17 +13,21 @@ const DIR := "res://assets/player/ghost/"
 ## Body ids in picker order, with their menu names.
 const BODIES := ["shroud", "wanderer", "little_one", "drifter"]
 const BODY_NAMES := {"shroud": "Shroud", "wanderer": "Wanderer", "little_one": "Little one", "drifter": "Drifter"}
-## Cloth textures by id. Only the listed ones are offered in the menus; the
-## rest are kept for dev testing until cosmetics unlock them.
-const CLOTHS := {"plain": "cloth_plain.png", "argyle": "cloth_argyle.png"}
-const LISTED_CLOTHS := ["plain"]
-## Hats by id ("" = no hat); each glb's origin sits on the body's hat_anchor.
-const HATS := {"none": "", "test_helm": "hat_test.glb"}
-const LISTED_HATS := ["none"]
+## Sheets by id, in picker order (drawn by tools/blender/ghost_cloths.py).
+const CLOTHS := {"plain": "cloth_plain.png", "argyle": "cloth_argyle.png", "sail": "cloth_sail.png", "knit": "cloth_knit.png"}
+const CLOTH_NAMES := {"plain": "Plain", "argyle": "Argyle", "sail": "Sail", "knit": "Norse knit"}
+## Helmets by id, in picker order ("" = none); each glb's origin sits on the
+## body's hat_anchor, and one fits all four bodies (tools/blender/helmets.py).
+const HATS := {"none": "", "horned": "hat_horned.glb", "spectacle": "hat_spectacle.glb", "jarl": "hat_jarl.glb"}
+const HAT_NAMES := {"none": "None", "horned": "Horned", "spectacle": "Spectacled", "jarl": "Jarl's"}
 
-const DEFAULT := {"body": "shroud", "cloth": "plain", "hat": "none"}
+## The parts of a look, as the menus call them.
+const PART_NAMES := {"body": "Ghost", "cloth": "Sheet", "hat": "Helmet", "club": "Club"}
 
-## Local players' ghosts join this group, so a new pick repaints them at once.
+const DEFAULT := {"body": "shroud", "cloth": "plain", "hat": "none", "club": "steel"}
+
+## The local player and their ghost join this group (set_look), so a new pick
+## repaints them at once.
 const GROUP := "ghost_look_local"
 
 ## Tests and shot tools point this at a scratch file. Kept in an Engine meta,
@@ -52,6 +57,8 @@ static func clean(d: Variant) -> Dictionary:
 			out.cloth = str(src.cloth)
 		if HATS.has(str(src.get("hat", ""))):
 			out.hat = str(src.hat)
+		if PutterModel.STYLES.has(str(src.get("club", ""))):
+			out.club = str(src.club)
 	return out
 
 
@@ -88,15 +95,42 @@ static func reload() -> void:
 	_current = {}
 
 
-static func next_body() -> void:
+## The ids to pick from for `part` (a key of DEFAULT), in picker order.
+static func choices(part: String) -> Array:
+	match part:
+		"cloth": return CLOTHS.keys()
+		"hat": return HATS.keys()
+		"club": return PutterModel.STYLES.keys()
+	return BODIES
+
+
+## The menu name of `id`, or of the current pick.
+static func part_name(part: String, id := "") -> String:
+	if id == "":
+		id = current()[part]
+	match part:
+		"cloth": return CLOTH_NAMES[id]
+		"hat": return HAT_NAMES[id]
+		"club": return PutterModel.STYLES[id].name
+	return BODY_NAMES[id]
+
+
+## "Helmet: Horned", for the buttons that cycle a part.
+static func part_label(part: String) -> String:
+	return "%s: %s" % [PART_NAMES[part], part_name(part)]
+
+
+## Pick `id` for one part of our look; the rest stays.
+static func pick(part: String, id: String) -> void:
 	var d := current()
-	d.body = BODIES[(BODIES.find(d.body) + 1) % BODIES.size()]
+	d[part] = id
 	set_current(d)
 
 
-static func body_name(d: Dictionary = {}) -> String:
-	var look := current() if d.is_empty() else clean(d)
-	return String(BODY_NAMES[look.body])
+## The next one round (the options and the VR menu cycle).
+static func next(part: String) -> void:
+	var all := choices(part)
+	pick(part, all[(all.find(current()[part]) + 1) % all.size()])
 
 
 static func body_path(body: String) -> String:
@@ -110,3 +144,13 @@ static func cloth_path(cloth: String) -> String:
 static func hat_path(hat: String) -> String:
 	var f := String(HATS.get(hat, ""))
 	return DIR + f if f != "" else ""
+
+
+## Helmets and clubs are painted in their vertex colours (tools/blender/
+## smithy.py), which the glb import leaves switched off on the material.
+static func show_colours(mesh: Mesh) -> void:
+	for i in mesh.get_surface_count():
+		var mat := mesh.surface_get_material(i) as BaseMaterial3D
+		if mat:
+			mat.vertex_color_use_as_albedo = true
+			mat.albedo_color = Color.WHITE

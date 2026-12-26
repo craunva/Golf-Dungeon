@@ -24,7 +24,7 @@
 - Every putt clicks: a soft tick for gentle putts up to a solid clack for hard ones. Hard hits give the camera a small nod.
 - Slopes carry light stripes across them; the steeper the slope, the closer the stripes. Same on desktop and in VR.
 - H or the "? Help" button (top right): shows the controls and the details the HUD leaves out (full scoreboard, enemies, news). The HUD card top left only shows hole, par, strokes, hearts, what clears the hole and whose turn it is.
-- O: putting options (stroke mode, swing sensitivity, tempo wobble, camera kick, camera after a putt: follow (default) / stay at the ball / overhead / walk after it, aim line, ball, ghost body). When the ball stops you walk as your ghost from where you putted (the mouse looks around; "walk after it" starts the walk right after the hit); Tab, Space or a click takes you back to the ball. L toggles the aim line (off by default).
+- O: putting options (stroke mode, swing sensitivity, tempo wobble, camera kick, camera after a putt: follow (default) / stay at the ball / overhead / walk after it, aim line, ball, club, ghost body, sheet, helmet). When the ball stops you walk as your ghost from where you putted (the mouse looks around; "walk after it" starts the walk right after the hit); Tab, Space or a click takes you back to the ball. L toggles the aim line (off by default).
 - Mouse wheel: zoom. R: reset the hole. M: back to the hole menu.
 - V: replay your last putt from another angle (side, from the cup, chase, overhead). V again: next view, Space: from the start, Up/Down: slow motion, Esc: back. The game waits while you watch (except in a multiplayer match).
 
@@ -104,7 +104,7 @@ Everything works with the putter hand alone:
 | `tools/screenshot.gd` | Renders a scene and saves a PNG (used for the docs screenshots) |
 | `scripts/ball.gd` | Real size and mass golf ball (42.7 mm, 45.9 g). Constant rolling resistance, rest detection, out of bounds reset |
 | `scripts/desktop_player.gd` | Orbit camera, mouse swing (or drag meter), crouch to read, follow cam, putting options |
-| `scripts/putter_model.gd` | The putter mesh. The club is the player's only visible body in both modes, so cosmetic putters swap this |
+| `scripts/putter_model.gd` | The putter mesh. The club is the player's only visible body in both modes, so the club looks (`STYLES`) are made here |
 | `scripts/vr_player.gd` | XR origin, controllers, putter model, swept hit test between putter head and ball |
 | `tests/test_game.gd` | Headless test of putting, cup detection, stroke counting, reset and a simulated VR swing |
 | `tests/test_lab.gd` | Physics Lab hole: grinding round curved rails, jumping off the kicker, pillar bounce |
@@ -165,7 +165,6 @@ Or one suite directly: `godot --headless --fixed-fps 90 --path . -s res://tests/
 ## Planned later
 
 - Desktop putting: gamepad swing and rumble, replays (milestones 2-4), see the "Desktop putting feel" doc.
-- Cosmetic putter customisation.
 
 ## Not tuned yet (needs a headset)
 

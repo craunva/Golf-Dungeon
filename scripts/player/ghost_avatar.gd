@@ -199,6 +199,10 @@ func _build_hat(id: String) -> void:
 	var anchor := body.get_node_or_null("hat_anchor") as Node3D
 	hat = (load(path) as PackedScene).instantiate() as Node3D
 	hat.name = "Hat"
+	for m: MeshInstance3D in hat.find_children("*", "MeshInstance3D", true, false):
+		GhostLook.show_colours(m.mesh)
+	if hat is MeshInstance3D:
+		GhostLook.show_colours((hat as MeshInstance3D).mesh)
 	(anchor if anchor else body).add_child(hat)
 	_apply_transparency(transparency)
 

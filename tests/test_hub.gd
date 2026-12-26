@@ -441,8 +441,22 @@ func _test_cosmetics(hub: Node, player: Node) -> void:
 	_check(GhostLook.current().body == "drifter" and cfg.get_value("look", "body", "") == "drifter", "picking the drifter saves it")
 	_check(hub.panel_id == "cosmetics" and hub.panel_button("Ghost_drifter").get_theme_stylebox("normal").border_width_top == 3,
 			"and marks it as picked")
-	player.next_ghost_body()
-	_check(player._opt_ghost.text.contains(GhostLook.body_name()), "the options picker carries on from it (%s)" % player._opt_ghost.text)
+	player.next_look("body")
+	_check(player._opt_look.body.text.contains(GhostLook.part_name("body")), "the options picker carries on from it (%s)" % player._opt_look.body.text)
+	# Casey (2026-12-26): sheets, helmets and clubs, a tab each.
+	for want in [["cloth", "Sheet", "knit"], ["hat", "Helmet", "horned"], ["club", "Club", "axe"]]:
+		hub.panel_button("Tab_" + want[0]).pressed.emit()
+		await process_frame
+		await process_frame
+		var all: Array = GhostLook.choices(want[0])
+		_check(all.size() == 4 and all.all(func(id): return hub.panel_button("%s_%s" % [want[1], id]) != null), "the %s tab shows all %d" % [want[1], all.size()])
+		hub.panel_button("%s_%s" % [want[1], want[2]]).pressed.emit()
+		await process_frame
+		await process_frame
+		cfg.load(LOOK_SETTINGS)
+		_check(cfg.get_value("look", want[0], "") == want[2] and player._opt_look[want[0]].text.ends_with(GhostLook.part_name(want[0], want[2])),
+				"picking one saves it, and the options show it (%s)" % player._opt_look[want[0]].text)
+	_check(PutterModel.style_of(player.club_node()) == "axe", "the club in your hands changes at once")
 	hub.panel_button("Tab_ball").pressed.emit()
 	await process_frame
 	await process_frame

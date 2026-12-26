@@ -1,19 +1,18 @@
 extends RefCounted
-## The mead hall's cosmetics station panel (Casey, 2026-12-18): tabs along
-## the top (Ghost, Ball; cloth and hats go here later), each a grid of small
-## live 3D previews to click. The pick is the same setting the desktop options
-## and the VR pause menu cycle (GhostLook, BallLook): saved, applied at once
-## and, for the ghost, sent to the other players.
+## The mead hall's cosmetics station panel (Casey, 2026-12-18; sheets, helmets
+## and clubs 2026-12-26): tabs along the top, each a grid of small live 3D
+## previews to click. The pick is the same setting the desktop options and the
+## VR pause menu cycle (GhostLook, BallLook): saved, applied at once and, for
+## the ghost and club, sent to the other players.
 ##
 ## Each preview is its own little world (a SubViewport) with a key light, so
 ## it looks the same in the desktop window and on the VR board. The ghosts
-## sway gently from side to side so their cloth moves; the balls turn.
+## sway gently from side to side so their cloth moves; helmets, clubs and balls
+## turn.
 
-const TABS := ["ghost", "ball"]
-const TAB_NAMES := {"ghost": "Ghost", "ball": "Ball"}
+const TABS := ["body", "cloth", "hat", "club", "ball"]
 const GHOST_CARD := Vector2i(200, 170)
 const BALL_CARD := Vector2i(96, 84)
-## A picked card's frame.
 
 
 ## Fills `col` with the tab row and the open tab's grid. `reopen` rebuilds the
@@ -21,9 +20,9 @@ const BALL_CARD := Vector2i(96, 84)
 static func build(col: VBoxContainer, tab: String, reopen: Callable, colour: Color) -> void:
 	col.add_child(UIStyle.heading("Cosmetics", 28))
 	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 6)
+	tabs.add_theme_constant_override("separation", 4)
 	for t in TABS:
-		var b := UIStyle.button(TAB_NAMES[t], 18, 38)
+		var b := UIStyle.button(GhostLook.PART_NAMES.get(t, "Ball"), 16, 38)
 		b.name = "Tab_" + t
 		b.toggle_mode = true
 		b.button_pressed = t == tab
@@ -43,14 +42,16 @@ static func build(col: VBoxContainer, tab: String, reopen: Callable, colour: Col
 	else:
 		grid.columns = 2
 		var cur := GhostLook.current()
-		for body in GhostLook.BODIES:
-			var b: String = body
+		var ids := GhostLook.choices(tab)
+		for i in ids.size():
+			var id: String = ids[i]
 			var pick := func():
-				var look := GhostLook.current()
-				look.body = b
-				GhostLook.set_current(look)
-				reopen.call("ghost")
-			grid.add_child(_card("Ghost_" + b, GhostLook.BODY_NAMES[b], ghost_preview(b, cur, colour), GHOST_CARD, b == cur.body, pick, 16))
+				GhostLook.pick(tab, id)
+				reopen.call(tab)
+			var look := cur.duplicate()
+			look[tab] = id
+			var world: Node3D = club_preview(id) if tab == "club" else ghost_preview(look, colour, tab == "hat", i * 1.3)
+			grid.add_child(_card("%s_%s" % [GhostLook.PART_NAMES[tab], id], GhostLook.part_name(tab, id), world, GHOST_CARD, id == cur[tab], pick, 16))
 
 
 ## A clickable card: the preview with its name under it, framed gold when
@@ -119,16 +120,39 @@ static func _stage(cam_pos: Vector3, look_at: Vector3, fov: float) -> Node3D:
 	return root
 
 
-static func ghost_preview(body: String, look: Dictionary, colour: Color) -> Node3D:
-	var root := _stage(Vector3(0, 0.95, 2.7), Vector3(0, 0.62, 0), 34.0)
-	var l := look.duplicate()
-	l.body = body
-	var g := GhostAvatar.make(l, colour)
+## A ghost wearing `look`, whole, or its head close up for the helmets.
+static func ghost_preview(look: Dictionary, colour: Color, close := false, t := 0.0) -> Node3D:
+	var g := GhostAvatar.make(look, colour)
 	g.name = "Ghost"
+	var root: Node3D
+	if close:
+		var top := g.body.mesh.get_aabb().end.y
+		root = _stage(Vector3(0, top + 0.12, 1.25), Vector3(0, top - 0.07, 0), 26.0)
+	else:
+		root = _stage(Vector3(0, 1.05, 2.7), Vector3(0, 0.76, 0), 38.0)   # the Wanderer in horns fits
 	root.add_child(g)
 	var spin := Sway.new()
 	spin.ghost = g
-	spin.t = float(GhostLook.BODIES.find(body)) * 1.3
+	spin.t = t
+	spin.turn = 0.9 if close else 0.5
+	spin.slide = 0.0 if close else 0.12
+	root.add_child(spin)
+	return root
+
+
+## The head end of a club, standing as it does at the ball.
+static func club_preview(style: String) -> Node3D:
+	var root := _stage(Vector3(0, 0.13, 0.62), Vector3(0, 0.055, 0), 24.0)
+	var turn := Node3D.new()
+	turn.name = "Club"
+	root.add_child(turn)
+	var club := PutterModel.build(style)
+	# Head space (z up, the face along y) stood upright, toe to the right.
+	var up := Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3(0, PutterModel.HEAD_SIZE.z / 2, 0))
+	club.transform = up * (club.get_node("Head") as Node3D).transform.affine_inverse()
+	turn.add_child(club)
+	var spin := Rock.new()
+	spin.what = turn
 	root.add_child(spin)
 	return root
 
@@ -154,11 +178,23 @@ static func ball_preview(i: int) -> Node3D:
 class Sway extends Node:
 	var ghost: GhostAvatar
 	var t := 0.0
+	var turn := 0.5     # how far it looks to each side (radians)
+	var slide := 0.12   # and drifts (m)
 	func _process(delta: float) -> void:
 		t += delta
 		if ghost and is_instance_valid(ghost):
 			# The bodies face +z; set_target adds PI, so -PI faces the camera.
-			ghost.set_target(Vector3(sin(t * 0.8) * 0.12, 0, 0), -PI + sin(t * 0.6) * 0.5, false)
+			ghost.set_target(Vector3(sin(t * 0.8) * slide, 0, 0), -PI + sin(t * 0.6) * turn, false)
+
+
+## Turns a preview club to and fro, its face mostly to the front.
+class Rock extends Node:
+	var what: Node3D
+	var t := 0.0
+	func _process(delta: float) -> void:
+		t += delta
+		if what and is_instance_valid(what):
+			what.rotation.y = -0.35 + sin(t * 0.7) * 0.6
 
 
 ## Turns a preview ball slowly.

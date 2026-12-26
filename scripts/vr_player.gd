@@ -189,7 +189,7 @@ var pointer: VRPointer
 var _menu_score: Label
 var _menu_vignette: Button
 var _menu_trail: Button
-var _menu_ghost: Button
+var _menu_look := {}   # part of GhostLook -> Button
 var _menu_ball: Button
 var _menu_volume: Button
 var _menu_effects: Button
@@ -208,7 +208,8 @@ func _ready() -> void:
 	right = _make_controller("right_hand", "RightHand")
 	left.button_pressed.connect(_on_button.bind(left))
 	right.button_pressed.connect(_on_button.bind(right))
-	putter = PutterModel.build()
+	putter = PutterModel.build(GhostLook.current().club)
+	add_to_group(GhostLook.GROUP)   # set_look
 	head = putter.get_node("Head")
 	_build_shaft_hearts()
 	pointer = VRPointer.new()
@@ -550,9 +551,15 @@ func next_ball_style() -> void:
 	_refresh_menu()
 
 
-## Cycles this player's ghost body (others see it; GhostLook).
-func next_ghost_body() -> void:
-	GhostLook.next_body()
+## Cycles one part of this player's look (GhostLook: body, cloth, hat, club);
+## the others see it, and we see the club.
+func next_look(part: String) -> void:
+	GhostLook.next(part)
+
+
+## A new look was picked, here or at the cosmetics station (GhostLook.GROUP).
+func set_look(look: Dictionary) -> void:
+	PutterModel.set_style(putter, look.club)
 	_refresh_menu()
 
 
@@ -1005,25 +1012,32 @@ func _build_menu() -> void:
 		["Comfort vignette", toggle_vignette],
 		["Ball trail", toggle_ball_trail],
 		["Ball", next_ball_style],
-		["Ghost", next_ghost_body],
+		["Club", next_look.bind("club")],
+		["Ghost", next_look.bind("body")],
+		["Sheet", next_look.bind("cloth")],
+		["Helmet", next_look.bind("hat")],
 		["Volume", func(): GameSound.step_volume("Master"); _refresh_menu()],
 		["Effects", func(): GameSound.step_volume("SFX"); _refresh_menu()],
 		["Music", func(): GameSound.step_volume("Music"); _refresh_menu()],
 		["Swap putter hand", swap_putter_hand],
 		["Leave", func(): close_menu(); game.back_to_menu()],
 	]
-	var levels := HBoxContainer.new()
-	levels.add_theme_constant_override("separation", 8)
+	# Two side by side where the panel has no room for a row each.
+	var pairs := [["Ball trail", "Ball"], ["Club", "Ghost"], ["Sheet", "Helmet"], ["Effects", "Music"]]
+	var row: HBoxContainer = null
 	for item in items:
-		var b := UIStyle.button(item[0])
+		var paired := pairs.any(func(p): return item[0] in p)
+		var b := UIStyle.button(item[0], 15 if paired else 20)
 		# Deferred: the press arrives while the pointer is still feeding the panel.
 		b.pressed.connect(item[1], CONNECT_DEFERRED)
-		if item[0] in ["Effects", "Music"]:
-			# Side by side: the panel has no room for another row.
+		if paired:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			levels.add_child(b)
-			if levels.get_parent() == null:
-				col.add_child(levels)
+			b.clip_text = true   # both halves stay equal
+			if pairs.any(func(p): return p[0] == item[0]):
+				row = HBoxContainer.new()
+				row.add_theme_constant_override("separation", 8)
+				col.add_child(row)
+			row.add_child(b)
 		else:
 			col.add_child(b)
 		match item[0]:
@@ -1033,7 +1047,10 @@ func _build_menu() -> void:
 			"Comfort vignette": _menu_vignette = b
 			"Ball trail": _menu_trail = b
 			"Ball": _menu_ball = b
-			"Ghost": _menu_ghost = b
+			"Ghost": _menu_look.body = b
+			"Sheet": _menu_look.cloth = b
+			"Helmet": _menu_look.hat = b
+			"Club": _menu_look.club = b
 			"Volume": _menu_volume = b
 			"Effects": _menu_effects = b
 			"Music": _menu_music = b
@@ -1049,7 +1066,8 @@ func _refresh_menu() -> void:
 	_menu_vignette.text = "Comfort vignette: %s" % ("on" if vignette_enabled else "off")
 	_menu_trail.text = "Ball trail: %s" % ("on" if BallTrail.enabled else "off")
 	_menu_ball.text = "Ball: %s" % BallLook.style_name()
-	_menu_ghost.text = "Ghost: %s" % GhostLook.body_name()
+	for part in _menu_look:
+		(_menu_look[part] as Button).text = GhostLook.part_label(part)
 	GameSound.ensure_buses()
 	_menu_volume.text = "Volume: %d%%" % roundi(GameSound.volume("Master") * 100.0)
 	_menu_effects.text = "Effects: %d%%" % roundi(GameSound.volume("SFX") * 100.0)

@@ -1032,7 +1032,7 @@ func _on_club(id: int, xf: Transform3D, shown: bool, length: float = PutterModel
 	if id == my_id() or rules == null or rules.player(id).is_empty():
 		return
 	if not _clubs.has(id):
-		var n := PutterModel.build()
+		var n := PutterModel.build(session.player_look(id).club)
 		n.name = "Club_%d" % id
 		game.add_child(n)
 		n.global_transform = xf
@@ -1062,12 +1062,14 @@ func remote_avatar(id: int) -> GhostAvatar:
 	return _avatars.get(id)
 
 
-## A golfer picked another look: repaint their ghost.
+## A golfer picked another look: repaint their ghost and club.
 func _on_players_changed() -> void:
 	for id in _avatars:
 		var g: GhostAvatar = _avatars[id]
 		if is_instance_valid(g):
 			g.set_look(session.player_look(id))
+	for id in _clubs:
+		PutterModel.set_style(_clubs[id].node, session.player_look(id).club)
 
 
 # ---------------------------------------------------------------- state

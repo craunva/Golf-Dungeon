@@ -77,7 +77,7 @@ func _test_putter_model() -> void:
 
 
 func _test_ghost_fade() -> void:
-	var g := GhostAvatar.make({"body": "shroud", "cloth": "plain", "hat": "test_helm"}, Color.RED)
+	var g := GhostAvatar.make({"body": "shroud", "cloth": "plain", "hat": "horned"}, Color.RED)
 	root.add_child(g)
 	g.set_target(Vector3(50, 0, 50), 0.0, true)
 	await process_frame
@@ -87,13 +87,13 @@ func _test_ghost_fade() -> void:
 	_check(absf(g.transparency - GhostAvatar.SEE_THROUGH) < 0.001 and _all_at(g, GhostAvatar.SEE_THROUGH),
 			"a ghost fades very see-through: sheet, eyes, ring and hat")
 	_check(g.body.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "and casts no shadow then")
-	var twin := GhostAvatar.make({"body": "shroud", "cloth": "plain", "hat": "test_helm"}, Color.RED)
+	var twin := GhostAvatar.make({"body": "shroud", "cloth": "plain", "hat": "horned"}, Color.RED)
 	root.add_child(twin)
 	_check(_all_at(twin, 0.0), "another ghost of the same body stays solid (the glb's materials are not shared)")
 	twin.queue_free()
 	g.set_color(Color.GREEN)
 	_check(_all_at(g, GhostAvatar.SEE_THROUGH), "a new colour keeps the ring see-through")
-	g.set_look({"body": "wanderer", "cloth": "plain", "hat": "test_helm"})
+	g.set_look({"body": "wanderer", "cloth": "plain", "hat": "horned"})
 	_check(_all_at(g, GhostAvatar.SEE_THROUGH), "a new look keeps it see-through")
 	g.see_through = false
 	for i in 40:

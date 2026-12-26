@@ -2,7 +2,7 @@
 
 Read this first in every session and update it before you finish (what changed, new decisions, new known issues). **Keep it short**: a few bullets per system, the current state only, no dated change logs, no measurements past the one number you need. Detail, history and the reasons behind numbers live in `HANDOVER_HISTORY.md` (two frozen snapshots: 2026-12-11 and 2026-12-23, about 470 KB): Grep it for a system or constant name, don't read it whole. `README.md` is the player-facing guide, `CAPTURE.md` the capture kit's keys.
 
-Last updated: 2026-12-25 (random holes start in four ways, see Generator; 2026-12-24: chapter 5, the Club Forge, built whole, see its section; bug hunt over whole runs and co-op, see Runs and chapters, Multiplayer and `play_through` under Tools; Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
+Last updated: 2026-12-25 (viking helmets, sheets and clubs, see Ghost bodies and Club looks; random holes start in four ways, see Generator; 2026-12-24: chapter 5, the Club Forge, built whole, see its section; bug hunt over whole runs and co-op, see Runs and chapters, Multiplayer and `play_through` under Tools; Steam page draft and `store_shots`, see Tools; 2026-12-23: tech-debt pass: handover condensed again from 228 KB, the old text is the history file's second snapshot; same day: all nine random holes stay standing, see Kept holes; quality check before marketing, see Look and quality check).
 
 ## State of the game
 
@@ -12,7 +12,7 @@ A playable prototype for desktop and PC VR (Casey tests on Quest 3 over Virtual 
 - chapter 1 "The Barrow" (barrow chain, back nine round the barrow valley course, the Mound-King boss), chapter 2 "The Ascent" (preview: Wreck Reef random nine, fleet back nine, Wind-Eagle boss), chapter 5 "The Club Forge" (preview, built before 3 and 4: cavern random nine, great hall back nine, the Forge-Master), bonus "The Drowned Hall" (sea) and bonus "The Longest Night" (Christmas, snow, Pile of Prank Presents boss);
 - combat built into holes, co-op over LAN or online (EOS; PC to Quest cross-play works), VR and desktop together;
 - build holes in the workshop (VR tabletop and full desktop mouse and keyboard) and arrange a chapter in the chapter map;
-- putt replay, capture kit for trailer footage, ball and ghost cosmetics.
+- putt replay, capture kit for trailer footage, ball, ghost, sheet, helmet and club cosmetics.
 
 Not built yet: Steam sign-in and invites, saving a run in progress, cosmetic unlocks, rolling sound.
 
@@ -58,7 +58,7 @@ Engine: Godot 4.7.2 standard (GDScript, not .NET), Jolt physics at 90 ticks/s, m
 - Multiplayer: the host owns the rules, each shooter simulates their own ball (Jolt is not deterministic across machines). Online is Epic Online Services for everyone (lobbies, P2P, relays; PC and Quest), Steam only as a sign-in later; ENet LAN stays as the fallback (Casey, 2026-12-13). The whole campaign must be playable in co-op.
 - Runs are one connected space: holes placed by shifting or turning their data. All of a chapter's random holes stand and stay (Casey, 2026-12-23); the handcrafted half builds only nearby ones. You walk to the next hole over the scenery's own ground; a stone walkway only where no scenery stands round both holes (Casey, 2026-12-19).
 - Art: style A palette low-poly (Casey, 2026-12-11), props modelled in Blender in the palette (Casey prefers that to generated models). Barrow props stay subtle: stone, earth, wood and moss, corruption glow only where a design calls for it (Casey: the first runestone "looked like a casino").
-- Avatars: bedsheet ghosts (four bodies, no arms, the club floats beside), never shown in your own first-person view. Cosmetics later = cloth textures, hats, ball styles, trails, unlocked by achievements.
+- Avatars: bedsheet ghosts (four bodies, no arms, the club floats beside), never shown in your own first-person view. Cosmetics = sheets, helmets, clubs, ball styles (all built, all free to pick), trails later; to be unlocked by achievements.
 - Hand-built holes get par by hand; bot and suggested par are for the generator. The validator is lax for custom holes.
 - No bright or glowy scenery (Casey, 2026-12-23).
 - HUD is minimal: no text over the flag, no hole names in the game; details behind H / the pause menu (Casey, 2026-12-01 and 12-20).
@@ -212,7 +212,7 @@ Each section says where the code lives and what you need to know before changing
 - Casey's calls: no bone piles in the barrows (skeletons lie only in the wall niches), no glowing mushrooms (plain brown), only flames glow. The "roots" barrow has warm light now, not green. `test_polish` checks every named prop has a model and none but candles is emissive.
 
 ### Hub mead hall (`scripts/hub/*`, `hub.tscn`, `tools/make_hub.gd`)
-- The main menu (Casey, 2026-12-14): Continue, campaign map table, practice green (sinking a putt opens Free play), guest stone, options, cosmetics (ghost and ball pickers with live previews), hearth and challenge board (placeholders). Desktop E at a station, VR A. Restoration steps 0-3 by cleared chapters (`set_restore`).
+- The main menu (Casey, 2026-12-14): Continue, campaign map table, practice green (sinking a putt opens Free play), guest stone, options, cosmetics (Ghost, Sheet, Helmet, Club and Ball tabs with live previews, `cosmetics_panel.gd`), hearth and challenge board (placeholders). Desktop E at a station, VR A. Restoration steps 0-3 by cleared chapters (`set_restore`).
 - **Stations are moved in the editor**; `make_hub.gd` keeps their places, `--reset` puts them back (never without asking). The shell and furniture are Blender (`tools/blender/hall.py`, `hub_props.py`).
 - No floating text (Casey, 2026-12-24): `HubStation` cuts its title into wooden boards at run time (`BOARDS`: place, turn, post, letter height per station id; `sign_props.py` for the wood, `CarvedText` for the letters, A to Z only). `sign_height` is unused. In VR the blurb shows only at the station you stand at; on the desktop the HUD names the station you look at. The free play words show only at the green.
 - `make_hub.gd` rewrites every `assets/hub/*.res` and `hub.tscn` even when nothing changed: commit only the files you meant to change.
@@ -240,7 +240,13 @@ Each section says where the code lives and what you need to know before changing
 - Pictures of every menu: `tools/ui_shots.gd -- --desktop --out=<prefix> [--only=hub,menu,lobby,game,score,edit,vr]`, in two or more runs (one process with every group runs out of D3D12 descriptors). `test_ui` checks that panels fit the screen and the VR boards. Not yet seen in a headset.
 
 ### Ghost bodies (`scripts/player/ghost_*.gd`, `see_through.gd`, `tools/blender/ghosts.py`)
-- Four Blender bodies with a cloth-sway vertex shader; looks in `GhostLook` (only `LISTED_*` are offered). Other golfers' ghosts follow their avatar pose; your own desktop ghost shows only from far cameras. `SeeThrough.apply` fades through materials (the Mobile renderer ignores `transparency`).
+- Four Blender bodies with a cloth-sway vertex shader; a look is `{body, cloth, hat, club}` in `GhostLook` (`pick`, `next`, `choices`), saved under `[look]` and sent to other players; an unknown id falls back to the default, so new ones need no `PROTOCOL` bump. Other golfers' ghosts follow their avatar pose; your own desktop ghost shows only from far cameras. `SeeThrough.apply` fades through materials (the Mobile renderer ignores `transparency`).
+- Sheets: plain, argyle, sail, Norse knit (`tools/blender/ghost_cloths.py` draws the PNGs). Helmets: horned, spectacled, jarl's (`tools/blender/helmets.py`, fitted to all four bodies; `test_ghost` fails if one covers an eye). A new one = its picture or glb plus a line in `CLOTHS` or `HATS`.
+
+### Club looks (`putter_model.gd`, `tools/blender/clubs.py`)
+- `PutterModel.STYLES`: steel, bearded axe, war hammer, longship. Looks only: hit box, length and lie are the same for all, and `test_ghost` checks that the drawn face is within 3 mm of the hit box.
+- Helmets and clubs are painted in vertex colours by `tools/blender/smithy.py`. The glb import leaves those switched off, so `GhostLook.show_colours` turns them on; without it they are white.
+- Not yet seen in a headset.
 
 ### Sound (`scripts/game_sound.gd`, `putt_sound.gd`, `combat/combat_sound.gd`, `audio/`)
 - Recorded effects from the Sonniss bundles (`tools/make_sfx.py`, `audio/CREDITS.md`), Casey's own cup recordings. Combat cues (`CombatSound`, `combat_*.wav`): twelve are library recordings Casey picked by ear (2026-12-25: mark, hit, knock, clack, bell, snowball, door, pop, wingbeat, veer, heal, screech); horn stays code-made by Casey's choice; turn (the knock twice) and gust (the veer wind, shorter and stronger) reuse two of those, on trial since 2026-12-25. Choose sounds by Casey's ear only. No sound at 10 s left (ticking clock removed), only the banner or toast. `make_sfx.py --only <prefix>` recuts some; extras `speed`, `lowcut`, `drive`, `again`. Buses made in code; volumes saved. No rolling sound yet.
@@ -276,7 +282,7 @@ powershell -ExecutionPolicy Bypass -File tools/run_tests.ps1
 - Running the suite while another session runs it in the same folder fails suites with "file in use"; rerun them.
 
 ## Tools (`tools/`)
-- Pictures (most need a window, take `--out=<prefix>`): `hole_render`, `screenshot`, `vr_screenshot`, and per system `*_shots.gd` (chapter, run, combat, desktop, hud, course, forest, reef, mound, barrow_chain, ghost, replay, hub, tile_kit, flag, capture ...); `qa_shots` for a chapter as played (see Look and quality check).
+- Pictures (most need a window, take `--out=<prefix>`): `hole_render`, `screenshot`, `vr_screenshot`, and per system `*_shots.gd` (chapter, run, combat, desktop, hud, course, forest, reef, mound, barrow_chain, ghost, cosmetic, replay, hub, tile_kit, flag, capture ...); `qa_shots` for a chapter as played (see Look and quality check).
 - Steam page (2026-12-24, draft, nothing posted): text, tags, AI disclosure and trailer shot list are in https://claude.ai/artifact/EEvgqLp8WfJUUrnfQmppyV. `tools/store_shots.gd -- --desktop --out=<prefix> [--only=a,b] [--size=1920x1080]` retakes the screenshot set from `tools/store_shots.json` (chapter, hole, camera, staged friends, optional putt frozen mid-roll). The friends are staged through the referee, not a second machine.
 - Content writers (overwrite hand edits): `make_chapter1` / `make_chapter1_back9` / `make_golfhalla`, `make_longest_night`, `make_chapter2_back9` / `make_eagles_field` / `make_sky_fleet`, `make_bonus_deep` / `make_aegir_reef`, `make_hub`, `make_barrow`, `make_ball_look`, test-hole writers (`make_*_test`, `make_*_sampler`, `make_wind_lab`, `make_combat_puzzle`).
 - Checks: `perf_probe`, `kept_holes_probe`, `piece_bot`, `profile_bot`, `walk_ground_probe`, `fit_course`, `eos_smoke`, timing tools.

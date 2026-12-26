@@ -234,7 +234,7 @@ var _opt_wobble: Button
 var _opt_aim: Button
 var _opt_kick: Button
 var _opt_ball: Button
-var _opt_ghost: Button
+var _opt_look := {}   # part of GhostLook -> Button
 ## Volume sliders by bus (GameSound): label shown beside each.
 const VOLUME_BUSES := {"Master": "Volume", "SFX": "Effects", "Music": "Music"}
 var _opt_volumes := {}
@@ -267,7 +267,8 @@ func _ready() -> void:
 	_aim.top_level = true
 
 	# The club is the player's only visible body.
-	_putter = PutterModel.build()
+	_putter = PutterModel.build(GhostLook.current().club)
+	add_to_group(GhostLook.GROUP)   # set_look
 	_putter.top_level = true
 	add_child(_putter)
 
@@ -1250,9 +1251,15 @@ func set_ball_trail(on: bool) -> void:
 	_refresh_options()
 
 
-## Cycles this player's ghost body (GhostLook.BODIES); saved, synced, repainted.
-func next_ghost_body() -> void:
-	GhostLook.next_body()
+## Cycles one part of this player's look (GhostLook: body, cloth, hat, club);
+## saved, synced, repainted.
+func next_look(part: String) -> void:
+	GhostLook.next(part)
+
+
+## A new look was picked, here or at the cosmetics station (GhostLook.GROUP).
+func set_look(look: Dictionary) -> void:
+	PutterModel.set_style(_putter, look.club)
 	_refresh_options()
 
 
@@ -1317,31 +1324,38 @@ func _build_options(layer: CanvasLayer) -> void:
 	_opt_cam = UIStyle.button("")
 	_opt_cam.pressed.connect(func(): set_cam_mode(((cam_mode + 1) % CamMode.size()) as CamMode))
 	box.add_child(_opt_cam)
-	_opt_kick = UIStyle.button("")
+	_opt_kick = UIStyle.button("", 15)
 	_opt_kick.pressed.connect(func(): set_camera_kick(not camera_kick))
-	box.add_child(_opt_kick)
-	_opt_aim = UIStyle.button("")
+	_opt_aim = UIStyle.button("", 15)
 	_opt_aim.pressed.connect(func(): set_aim_line(not show_aim_line))
 	var line_row := HBoxContainer.new()
-	line_row.add_theme_constant_override("separation", 8)
+	line_row.add_theme_constant_override("separation", 4)
 	box.add_child(line_row)
+	_opt_kick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line_row.add_child(_opt_kick)
 	_opt_aim.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line_row.add_child(_opt_aim)
-	_opt_trail = UIStyle.button("")
+	_opt_trail = UIStyle.button("", 15)
 	_opt_trail.pressed.connect(func(): set_ball_trail(not BallTrail.enabled))
 	_opt_trail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line_row.add_child(_opt_trail)
 	var look_row := HBoxContainer.new()
 	look_row.add_theme_constant_override("separation", 8)
 	box.add_child(look_row)
-	_opt_ball = UIStyle.button("")
+	_opt_ball = UIStyle.button("", 15)
 	_opt_ball.pressed.connect(func(): set_ball_style(BallLook.style + 1))
 	_opt_ball.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	look_row.add_child(_opt_ball)
-	_opt_ghost = UIStyle.button("")
-	_opt_ghost.pressed.connect(next_ghost_body)
-	_opt_ghost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	look_row.add_child(_opt_ghost)
+	for part in ["club", "body", "cloth", "hat"]:
+		if part == "body":   # the ball and club, then what your ghost wears
+			look_row = HBoxContainer.new()
+			look_row.add_theme_constant_override("separation", 4)
+			box.add_child(look_row)
+		var b := UIStyle.button("", 15)
+		b.pressed.connect(next_look.bind(part))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		look_row.add_child(b)
+		_opt_look[part] = b
 	# Sound: overall, effects and music volume on one row (saved in [audio]).
 	var vol_row := HBoxContainer.new()
 	vol_row.add_theme_constant_override("separation", 8)
@@ -1377,10 +1391,11 @@ func _refresh_options() -> void:
 	_opt_wobble.visible = stroke_mode == Stroke.SWING
 	_opt_cam.text = "Camera after a putt: " + CAM_NAMES[cam_mode]
 	_opt_aim.text = "Aim line: " + ("on" if show_aim_line else "off")
-	_opt_kick.text = "Camera kick on hard hits: " + ("on" if camera_kick else "off")
+	_opt_kick.text = "Camera kick: " + ("on" if camera_kick else "off")
 	_opt_trail.text = "Ball trail: " + ("on" if BallTrail.enabled else "off")
 	_opt_ball.text = "Ball: %s" % BallLook.style_name()
-	_opt_ghost.text = "Ghost: %s" % GhostLook.body_name()
+	for part in _opt_look:
+		(_opt_look[part] as Button).text = GhostLook.part_label(part)
 	GameSound.ensure_buses()
 	for bus in _opt_volumes:
 		(_opt_volumes[bus] as HSlider).set_value_no_signal(GameSound.volume(bus))

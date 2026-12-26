@@ -2,11 +2,10 @@
 
   C:\\games\\Blender\\blender.exe -b -P tools/blender/ghosts.py -- [--only=A,B] [--renders] [--blend] [--quick]
 
-Writes assets/player/ghost/ghost_<name>.glb for each body, the test hat
-assets/player/ghost/hat_test.glb, the test cloth textures
-assets/player/ghost/cloth_plain.png and cloth_argyle.png, and with --renders
+Writes assets/player/ghost/ghost_<name>.glb for each body, and with --renders
 preview PNGs in tools/blender/ghost_renders/; --blend saves
-tools/blender/ghosts.blend.
+tools/blender/ghosts.blend. The sheets are drawn by ghost_cloths.py, the
+helmets modelled by helmets.py (run both again if a body changes).
 
 Design (Casey picked it from photos of real bedsheet-ghost costumes,
 2026-12-18): a plain off-white sheet over a head. Round head dome, no neck
@@ -484,141 +483,6 @@ def make_anchors(body, b):
     return hat, club
 
 
-# ---------------------------------------------------------------- textures and hat
-
-def make_textures():
-    os.makedirs(OUT, exist_ok=True)
-    import numpy as np
-    rs = np.random.RandomState(5)
-    n = 512
-    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
-    # plain: off-white with a faint weave and wrinkle mottling (tiles)
-    weave = 0.012 * np.sin(xx * math.pi * 2 / 4) * np.sin(yy * math.pi * 2 / 4)
-    mott = np.zeros((n, n), np.float32)
-    for k in (8, 16, 32):
-        g = rs.rand(k, k).astype(np.float32)
-        g = np.kron(g, np.ones((n // k, n // k), np.float32))
-        mott += (g - 0.5) * (0.02 * 8 / k)
-    base = np.array([0.93, 0.92, 0.88], np.float32)
-    plain = np.clip(base[None, None, :] * (1 + weave + mott)[..., None], 0, 1)
-    save_png("cloth_plain", plain)
-    # argyle: whole-sheet texture, diamonds about 0.3 m across on the 3 m sheet
-    m = 1024
-    yy, xx = np.mgrid[0:m, 0:m].astype(np.float32) / m
-    xx = xx * 10.0                     # 10 diamonds across the sheet
-    yy = yy * 6.0                      # and 6 down: tall argyle diamonds
-    u = xx - np.floor(xx) - 0.5
-    v = yy - np.floor(yy) - 0.5
-    diamond = (np.abs(u) + np.abs(v)) < 0.5
-    cell = (np.floor(xx) + np.floor(yy)) % 2
-    c1 = np.array([0.55, 0.12, 0.14], np.float32)     # deep red
-    c2 = np.array([0.16, 0.22, 0.40], np.float32)     # navy
-    bg = np.array([0.90, 0.87, 0.78], np.float32)     # cream
-    img = np.where(diamond[..., None], np.where(cell[..., None] > 0, c1, c2), bg)
-    # thin cream overcheck lines along the diagonals
-    a = xx + yy
-    b2 = xx - yy
-    line = (np.abs(a - np.round(a)) < 0.018) | (np.abs(b2 - np.round(b2)) < 0.018)
-    img = np.where(line[..., None], np.array([0.97, 0.95, 0.88], np.float32), img)
-    save_png("cloth_argyle", img.astype(np.float32))
-
-
-def save_png(name, arr):
-    h, w, _ = arr.shape
-    img = bpy.data.images.get(name) or bpy.data.images.new(name, w, h, alpha=False)
-    if img.size[0] != w:
-        img.scale(w, h)
-    import numpy as np
-    rgba = np.ones((h, w, 4), np.float32)
-    rgba[..., :3] = arr
-    img.pixels.foreach_set(rgba.ravel())
-    img.filepath_raw = os.path.join(OUT, name + ".png")
-    img.file_format = "PNG"
-    img.save()
-    img.colorspace_settings.name = "sRGB"
-    return img
-
-
-def make_hat():
-    """Simple Viking nasal helm: iron dome, bronze brow band and cross bands,
-    nasal guard. Origin = the hat_anchor (top of the head)."""
-    iron = material("hat_iron", (0.32, 0.33, 0.35, 1), double=False)
-    bronze = material("hat_bronze", (0.62, 0.42, 0.18, 1), double=False)
-    bm = bmesh.new()
-    R = HEAD_R + 0.014
-    zc = -HEAD_R + 0.004        # dome centre relative to the head top
-    seg, rings = 16, 5
-    # dome (iron), from the top down to the brow
-    top = bm.verts.new((0, 0, zc + R))
-    prev = [top]
-    rows = []
-    for k in range(1, rings + 1):
-        a = math.radians(70) * k / rings
-        ring = [bm.verts.new((R * math.sin(a) * math.cos(2 * math.pi * i / seg),
-                              R * math.sin(a) * math.sin(2 * math.pi * i / seg),
-                              zc + R * math.cos(a))) for i in range(seg)]
-        rows.append(ring)
-        for i in range(seg):
-            j = (i + 1) % seg
-            if len(prev) == 1:
-                f = bm.faces.new((prev[0], ring[i], ring[j]))
-            else:
-                f = bm.faces.new((prev[i], ring[i], ring[j], prev[j]))
-            f.material_index = 0
-        prev = ring
-    # brow band: a short bronze cylinder slightly proud of the rim
-    zr = prev[0].co.z
-    rb = R * math.sin(math.radians(70)) + 0.006
-    up = [bm.verts.new((rb * math.cos(2 * math.pi * i / seg), rb * math.sin(2 * math.pi * i / seg), zr + 0.012)) for i in range(seg)]
-    dn = [bm.verts.new((rb * math.cos(2 * math.pi * i / seg), rb * math.sin(2 * math.pi * i / seg), zr - 0.016)) for i in range(seg)]
-    for i in range(seg):
-        j = (i + 1) % seg
-        bm.faces.new((dn[i], dn[j], up[j], up[i])).material_index = 1
-        bm.faces.new((prev[i], prev[j], up[j], up[i])).material_index = 1
-    # cross bands: two raised strips over the dome
-    def strip(axis):
-        n = 10
-        pts_l, pts_r = [], []
-        for k in range(n + 1):
-            a = -math.radians(68) + math.radians(136) * k / n
-            rr = R + 0.004
-            c = Vector((rr * math.sin(a), 0, zc + rr * math.cos(a)))
-            side = Vector((0, 0.011, 0))
-            if axis == "y":
-                c = Vector((0, c.x, c.z))
-                side = Vector((0.011, 0, 0))
-            pts_l.append(bm.verts.new(c - side))
-            pts_r.append(bm.verts.new(c + side))
-        for k in range(n):
-            bm.faces.new((pts_l[k], pts_r[k], pts_r[k + 1], pts_l[k + 1])).material_index = 1
-    strip("x")
-    strip("y")
-    # nasal guard at the front (-Y)
-    yb = -(rb + 0.002)
-    q = [bm.verts.new(p) for p in ((-0.011, yb, zr - 0.01), (0.011, yb, zr - 0.01),
-                                    (0.008, yb - 0.004, zr - 0.075), (-0.008, yb - 0.004, zr - 0.075))]
-    bm.faces.new(q).material_index = 0
-    bm.normal_update()
-    me = bpy.data.meshes.new("hat_test")
-    bm.to_mesh(me)
-    bm.free()
-    for p in me.polygons:
-        p.use_smooth = False
-    me.materials.append(iron)
-    me.materials.append(bronze)
-    hat = link(bpy.data.objects.new("hat_test", me))
-    # everything must face out of the dome centre
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    for f in bm.faces:
-        c = f.calc_center_median() - Vector((0, 0, zc))
-        if f.normal.dot(c) < 0:
-            f.normal_flip()
-    bm.to_mesh(me)
-    bm.free()
-    return hat
-
-
 # ---------------------------------------------------------------- export
 
 def export_body(b, objs):
@@ -637,17 +501,6 @@ def export_body(b, objs):
                               export_animations=False, export_extras=False)
     for o, n in old.items():
         o.name = n
-    return path
-
-
-def export_hat(hat):
-    bpy.ops.object.select_all(action="DESELECT")
-    hat.select_set(True)
-    path = os.path.join(OUT, "hat_test.glb")
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True,
-                              export_apply=True, export_normals=True, export_texcoords=True,
-                              export_materials="EXPORT", export_image_format="NONE",
-                              export_animations=False)
     return path
 
 
@@ -712,15 +565,14 @@ def render(path):
     print("rendered", path)
 
 
-def do_renders(sets, hat_src):
+def do_renders(sets):
     os.makedirs(RENDERS, exist_ok=True)
     cam = setup_render()
     spacing = 1.15
     xs = [(i - (len(sets) - 1) / 2) * spacing for i in range(len(sets))]
     cloth = bpy.data.materials["cloth"]
     bsdf = next(n for n in cloth.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    plain = bpy.data.images.get("cloth_plain")
-    argyle = bpy.data.images.get("cloth_argyle")
+    plain, argyle = (bpy.data.images.load(os.path.join(OUT, "cloth_%s.png" % c)) for c in ("plain", "argyle"))
 
     def set_cloth(img):
         nt = cloth.node_tree
@@ -754,20 +606,6 @@ def do_renders(sets, hat_src):
     set_cloth(argyle)
     aim(cam, lineup_tgt, lineup_eye, 50)
     render(os.path.join(RENDERS, "lineup_argyle.png"))
-    set_cloth(plain)
-    hats = []
-    for (b, objs), x in zip(sets, xs):
-        h = bpy.data.objects.new("hat_on_" + b["name"], hat_src.data)
-        link(h)
-        h.parent = objs[2]            # the hat anchor
-        hats.append(h)
-    bpy.context.view_layer.update()
-    render(os.path.join(RENDERS, "lineup_hat.png"))
-    # a closer hat check
-    aim(cam, (0.0, 0.0, 1.0), (0.0, -3.4, 1.25), 32)
-    render(os.path.join(RENDERS, "hat_close.png"))
-    for h in hats:
-        bpy.data.objects.remove(h, do_unlink=True)
     for (b, objs) in sets:
         objs[0].location = (0, 0, 0)
     set_cloth(None)
@@ -778,7 +616,6 @@ def do_renders(sets, hat_src):
 def main():
     clear_scene()
     os.makedirs(OUT, exist_ok=True)
-    make_textures()
     material("cloth", (0.93, 0.92, 0.88, 1), double=True)
     material("eyes", (0.02, 0.018, 0.02, 1), double=False)
     sets = []
@@ -794,15 +631,10 @@ def main():
         etri = len(eyes.data.polygons)
         report.append("%s %s: sim %d tris -> %d tris, eyes %d, hat_anchor z %.3f"
                       % (b["key"], b["name"], t0, tris, etri, hat.location.z))
-    hat_obj = make_hat()
-    hat_obj.location = (0, 0, -5)        # out of the way; exported at its origin
     for b, objs in sets:
         print("exported", export_body(b, objs))
-    hat_obj.location = (0, 0, 0)
-    print("exported", export_hat(hat_obj), len(hat_obj.data.polygons), "faces")
-    hat_obj.location = (0, 0, -5)
     if DO_RENDERS:
-        do_renders(sets, hat_obj)
+        do_renders(sets)
     if DO_BLEND:
         p = os.path.join(ROOT, "tools", "blender", "ghosts.blend")
         bpy.ops.wm.save_as_mainfile(filepath=p)

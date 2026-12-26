@@ -46,6 +46,9 @@ func _panels() -> void:
 		var room := Vector2(460, 600) if vr else Vector2(1152, 648)
 		for id in ["map", "options", "cosmetics"]:
 			await _fits(hub._panel_ui(id), room, "%s panel %s" % ["VR" if vr else "desktop", id])
+		for tab in hub.Cosmetics.TABS:
+			hub.cosmetics_tab = tab
+			await _fits(hub._panel_ui("cosmetics"), room, "%s cosmetics tab %s" % ["VR" if vr else "desktop", tab])
 	hub.free()
 
 	for vr in [false, true]:

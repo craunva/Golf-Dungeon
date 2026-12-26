@@ -287,7 +287,7 @@ func _test_combat_match() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(seen_path))
 	GhostLook.settings_path = "user://test_net_ghost_settings.cfg"
 	GhostLook.reload()
-	GhostLook.set_current({"body": "wanderer"})
+	GhostLook.set_current({"body": "wanderer", "cloth": "knit", "hat": "jarl", "club": "axe"})
 	_check(session.host(port, "Host") == "", "hosting a combat match")
 	# The guest plays as the VR player (cross-play: VR guest, desktop host).
 	var pid := _spawn_peer(port, ["--name=Host", "--result=" + result_path, "--vr", "--body=drifter"])
@@ -432,6 +432,7 @@ func _test_combat_match() -> void:
 		_check(int(r.cutouts) == 2 and int(r.get("holes", 0)) == 2, "guest saw both cutouts and played both holes")
 		_check(r.get("host_body", "") == "wanderer" and r.get("host_ghost_body", "") == "wanderer",
 				"the guest sees the host's ghost body (%s, ghost %s)" % [r.get("host_body", ""), r.get("host_ghost_body", "")])
+		_check(r.get("host_club", "") == "axe" and r.get("host_wears", "") == "knit jarl", "and the host's club, sheet and helmet (%s, %s)" % [r.get("host_club", ""), r.get("host_wears", "")])
 		_check(r.get("stuck_refunded", false), "the guest's stuck ball went back, the host took the stroke back and the guest putted again that round")
 		var same := true
 		var guest_run: Dictionary = r.get("run", {})

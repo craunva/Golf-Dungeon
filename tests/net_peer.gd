@@ -152,6 +152,9 @@ func _combat_step(game: Node) -> bool:
 	var host_ghost := cp.remote_avatar(1)
 	if host_ghost and is_instance_valid(host_ghost):
 		result.host_ghost_body = host_ghost.look.body
+		result.host_wears = "%s %s" % [host_ghost.look.cloth, host_ghost.look.hat]
+	if cp._clubs.has(1):
+		result.host_club = PutterModel.style_of(cp._clubs[1].node)
 	if int(result.get("holes", 0)) >= 2 and _arg("body", "") != "" and not result.has("switched_body"):
 		result.switched_body = true
 		GhostLook.set_current({"body": "little_one"})

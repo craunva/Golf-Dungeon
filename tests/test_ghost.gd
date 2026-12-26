@@ -23,6 +23,8 @@ func _run() -> void:
 	GhostLook.reload()
 	_check(GhostLook.settings_path == TEST_SETTINGS, "the scratch settings path holds after the first static call")
 	_test_look()
+	_test_helmets()
+	_test_clubs()
 	await _test_own_ghost()
 	await _test_no_collision()
 	await _test_sway()
@@ -47,16 +49,90 @@ func _frames(n: int) -> void:
 
 func _test_look() -> void:
 	_check(GhostLook.current() == GhostLook.DEFAULT and GhostLook.DEFAULT.body == "shroud", "the default ghost is the plain shroud with no hat")
-	GhostLook.next_body()
+	GhostLook.next("body")
 	GhostLook.reload()
 	_check(GhostLook.current().body == "wanderer", "the next body is saved and read back (%s)" % GhostLook.current().body)
-	GhostLook.set_current({"body": "drifter", "cloth": "argyle", "hat": "test_helm"})
+	GhostLook.set_current({"body": "drifter", "cloth": "argyle", "hat": "horned", "club": "ship"})
 	GhostLook.reload()
 	var d := GhostLook.current()
-	_check(d.body == "drifter" and d.cloth == "argyle" and d.hat == "test_helm", "cloth and hat ids are saved with the body")
-	var c := GhostLook.clean({"body": "dragon", "cloth": 7, "hat": "crown"})
+	_check(d.body == "drifter" and d.cloth == "argyle" and d.hat == "horned" and d.club == "ship", "sheet, helmet and club are saved with the body")
+	_check(GhostLook.clean({"body": "drifter"}).club == "steel", "a look from before the clubs gets the steel putter")
+	for part in GhostLook.DEFAULT:
+		var seen := {}
+		for i in GhostLook.choices(part).size():
+			seen[GhostLook.current()[part]] = GhostLook.part_name(part)
+			GhostLook.next(part)
+		_check(seen.size() == 4 and seen.values().all(func(n): return n != "") and GhostLook.current()[part] == d[part],
+				"%s: cycling goes round all four (%s)" % [GhostLook.PART_NAMES[part], ", ".join(seen.values())])
+	var c := GhostLook.clean({"body": "dragon", "cloth": 7, "hat": "crown", "club": "wand"})
 	_check(c == GhostLook.DEFAULT, "unknown ids from another version fall back to the default")
 	GhostLook.set_current(GhostLook.DEFAULT)
+
+
+## One helmet fits all four heads and never hides the eyes.
+func _test_helmets() -> void:
+	for id in GhostLook.HATS:
+		if id == "none":
+			continue
+		var covered := 0
+		var high := true
+		for b in GhostLook.BODIES:
+			var g := GhostAvatar.make({"body": b, "hat": id}, Color.RED)
+			root.add_child(g)
+			var mi := g.hat.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+			var tris := mi.mesh.generate_triangle_mesh()
+			var eyes := g.body.get_node("eyes") as MeshInstance3D
+			var to_hat := mi.global_transform.affine_inverse()
+			for f in eyes.mesh.get_faces():
+				# The bodies face +z.
+				if not tris.intersect_ray(to_hat * (eyes.global_transform * f + Vector3(0, 0, 0.001)), to_hat.basis * Vector3.BACK).is_empty():
+					covered += 1
+			# Below here the sheet sways and the helmet doesn't.
+			high = high and mi.mesh.get_aabb().position.y > -GhostAvatar.RIGID_BELOW_TOP
+			g.free()
+		var worn := GhostAvatar.make({"hat": id}, Color.RED)
+		_check(_painted((worn.hat.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh), "%s: its painted colours show" % GhostLook.part_name("hat", id))
+		worn.free()
+		_check(covered == 0 and high, "%s: no eye covered on any body, nothing down on the swaying cloth (%d)" % [GhostLook.part_name("hat", id), covered])
+
+
+## The colours are in the mesh, not all white, and the material uses them.
+func _painted(mesh: Mesh) -> bool:
+	var colours: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var dark := 0
+	for c in colours:
+		dark += int(c.get_luminance() < 0.5)
+	return dark > colours.size() / 2 and (mesh.surface_get_material(0) as BaseMaterial3D).vertex_color_use_as_albedo
+
+
+## Casey: a club look never changes how it plays. The hit box is a constant,
+## so the drawn face has to be where that box says it is.
+func _test_clubs() -> void:
+	var half := PutterModel.HEAD_SIZE / 2.0
+	var p := PutterModel.build()
+	PutterModel.set_length(p, 0.97)
+	var head := (p.get_node("Head") as Node3D).transform
+	for id in PutterModel.STYLES:
+		PutterModel.set_style(p, id)
+		var mesh := (p.get_node("Head/Blade") as MeshInstance3D).mesh
+		var tris := mesh.generate_triangle_mesh()
+		var worst := 0.0
+		for side in [1.0, -1.0]:
+			for i in 21:
+				var from := Vector3(lerpf(-half.x + 0.004, half.x - 0.004, i / 20.0), side * 0.1, GolfBall.RADIUS - half.z)
+				var hit := tris.intersect_ray(from, Vector3(0, -side, 0))
+				worst = maxf(worst, 1.0 if hit.is_empty() else absf(absf(hit.position.y) - half.y))
+		_check(worst < 0.003 and absf(mesh.get_aabb().position.z + half.z) < 0.001,
+				"%s: the face you see is the face that hits (within %.1f mm), and the sole is on the floor" % [PutterModel.STYLES[id].name, worst * 1000.0])
+		_check(PutterModel.style_of(p) == id and absf(PutterModel.length_of(p) - 0.97) < 0.0001 and (p.get_node("Head") as Node3D).transform == head,
+				"and its length and lie stay the same")
+		_check(id == "steel" or _painted(mesh) and _painted((p.get_node("Grip") as MeshInstance3D).mesh), "and its painted colours show")
+	PutterModel.set_transparency(p, 0.5)
+	PutterModel.set_style(p, "axe")
+	var blade := p.get_node("Head/Blade") as MeshInstance3D
+	_check(PutterModel.transparency_of(p) == 0.5 and absf((blade.get_surface_override_material(0) as BaseMaterial3D).albedo_color.a - 0.5) < 0.01,
+			"a see-through club stays see-through in its new look")
+	p.free()
 
 
 func _test_own_ghost() -> void:
@@ -102,7 +178,7 @@ func _test_own_ghost() -> void:
 	await _frames(3)
 	_check(not g.model.visible and main.player.avatar_pose().first_person, "walking in first person hides our own ghost")
 	main.player.end_walk()
-	GhostLook.next_body()
+	GhostLook.next("body")
 	await _frames(2)
 	_check(g.look.body == "wanderer" and g.model.get_node("body") != null, "a new pick repaints our own ghost at once")
 	GhostLook.set_current(GhostLook.DEFAULT)
@@ -123,7 +199,7 @@ func _test_no_collision() -> void:
 	var bodies := 0
 	var layered := 0
 	for b in GhostLook.BODIES:
-		var g := GhostAvatar.make({"body": b, "hat": "test_helm"}, Color.RED)
+		var g := GhostAvatar.make({"body": b, "hat": "jarl"}, Color.RED)
 		holder.add_child(g)
 		for n in g.find_children("*", "", true, false):
 			if n is CollisionObject3D or n is CollisionShape3D or n is CSGShape3D:

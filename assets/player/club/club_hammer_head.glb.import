@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bvugyrb1d8hxg"
-path="res://.godot/imported/hat_test.glb-673389626fe23d8e113c9cf829eb52cd.scn"
+uid="uid://5jjcwcong77b"
+path="res://.godot/imported/club_hammer_head.glb-3297bc0bac367f16e368360fbb9d53ab.scn"
 
 [deps]
 
-source_file="res://assets/player/ghost/hat_test.glb"
-dest_files=["res://.godot/imported/hat_test.glb-673389626fe23d8e113c9cf829eb52cd.scn"]
+source_file="res://assets/player/club/club_hammer_head.glb"
+dest_files=["res://.godot/imported/club_hammer_head.glb-3297bc0bac367f16e368360fbb9d53ab.scn"]
 
 [params]
 
