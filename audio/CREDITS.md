@@ -41,6 +41,8 @@ them by ear on 2026-12-17 from the audition folders in `C:\Games\Sounds\Audition
 | combat_veer | GDC 2026 | Epic Stock Media - Synthesized Nature Loops and Sounds / WINDInt_Loop Weather Wind Whipping Constricted Flow Turbulent 01_ESM_SNLS.wav |
 | combat_heal | GDC 2024 | Eiravaein Works - Flask / OBJCont_Flask,glass,figuredbottle,realcork,liquid,remove,squeak,slosh,alt4_EWKR.wav |
 | combat_screech | GDC 2026 | InMotionAudio - The Death Whistle / CREAEthr_Aztec Death Whistle DryPitch12_IMA_Death Whistle Samples.wav |
+| combat_turn | GDC 2026 | same file as combat_knock, twice |
+| combat_gust | GDC 2026 | same file as combat_veer |
 
 `cup_1`, `cup_2`, `cup_3` are Casey's own recordings of a ball dropping into a cup (2026-12-18, phone
 m4a decoded with Windows' transcoder), cleaned with
@@ -48,6 +50,6 @@ m4a decoded with Windows' transcoder), cleaned with
 3 kHz low-pass to soften the clicks; Casey picked these "warm" versions). Originals are kept on his PC
 in `C:\Games\Sounds\Recordings`.
 
-The `combat_*` sounds in the table were picked by Casey by ear (2026-12-24 and 25). `combat_turn` and `combat_gust` are our own code-made sounds until Casey likes a recording for them, and `combat_horn` stays ours by Casey's choice.
+The `combat_*` sounds in the table were picked by Casey by ear (2026-12-24 and 25). `combat_turn` and `combat_gust` reuse two of those recordings, and `combat_horn` is our own code-made sound by Casey's choice.
 
 The `boss_*` sounds (the Mound-King, 2026-12-18) were picked by Claude by name and level, not yet by Casey's ear: alternates are in `C:\Games\Sounds\Audition\i_boss_*` (`1_` is the one in the game).

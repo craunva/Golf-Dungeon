@@ -16,7 +16,8 @@ B26 = "Sonniss.com-GDC2026-GameAudioBundle"
 # name: (bundle, path in bundle, start s, end s, fade-out s, peak dBFS[, extras])
 # extras: speed (under 1 plays it slower and lower), lowcut (Hz: takes out rumble
 # small speakers can't play), drive (dB pushed into a soft limit: evens out spikes),
-# fade_in (s, 0.002 if left out)
+# fade_in (s, 0.002 if left out), again (s: the same cut once more this much later,
+# a touch softer and lower: two knocks on a door)
 CUTS = {
     # Putter: wooden chess pieces knocking, three separate knocks.
     "putt_1": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Chess, Contact, King Takes_UberDuo_Game.wav", 0.080, 0.330, 0.12, -1.0),
@@ -64,6 +65,9 @@ CUTS = {
     "combat_veer": (B26, "Epic Stock Media - Synthesized Nature Loops and Sounds/WINDInt_Loop Weather Wind Whipping Constricted Flow Turbulent 01_ESM_SNLS.wav", 6.50, 8.10, 0.5, -6.0, {"drive": 3, "fade_in": 0.04}),
     "combat_heal": (B24, "Eiravaein Works - Flask/OBJCont_Flask,glass,figuredbottle,realcork,liquid,remove,squeak,slosh,alt4_EWKR.wav", 0.22, 1.58, 0.5, -1.0, {"drive": 3}),
     "combat_screech": (B26, "InMotionAudio - The Death Whistle/CREAEthr_Aztec Death Whistle DryPitch12_IMA_Death Whistle Samples.wav", 0.74, 1.61, 0.35, -1.0, {"drive": 3, "fade_in": 0.04}),
+    # Casey's knock twice, and Casey's turning wind shorter and stronger (2026-12-25).
+    "combat_turn": (B26, "Epic Stock Media - Tower Defense Game/WOODImpt_Hit Blood Spill Splat Wood Impact Light Hit Squelch Small Thump 03_ESM_TDG.wav", 0.00, 0.60, 0.3, -1.0, {"drive": 3, "again": 0.26}),
+    "combat_gust": (B26, "Epic Stock Media - Synthesized Nature Loops and Sounds/WINDInt_Loop Weather Wind Whipping Constricted Flow Turbulent 01_ESM_SNLS.wav", 6.75, 7.45, 0.35, -3.0, {"drive": 6, "fade_in": 0.05}),
 }
 
 RATE = 48000
@@ -142,6 +146,15 @@ def tone(s, x):
     return s
 
 
+def again(s, gap):
+    late = [v * 0.8 for v in resample(s, int(RATE * 0.95))]
+    n = int(gap * RATE)
+    out = s + [0.0] * max(0, n + len(late) - len(s))
+    for i, v in enumerate(late):
+        out[n + i] += v
+    return out
+
+
 def shape(s, fade_out, peak_db, fade_in=0.002):
     n = len(s)
     fi = int(fade_in * RATE)
@@ -177,7 +190,10 @@ def main():
         fmt, raw = read_wav(os.path.join(args.src, bundle, rel))
         s, sr = mono(fmt, raw, a, b)
         x = extra[0] if extra else {}
-        s = shape(tone(resample(s, int(sr * x.get("speed", 1.0))), x), fo, pk, x.get("fade_in", 0.002))
+        s = tone(resample(s, int(sr * x.get("speed", 1.0))), x)
+        if "again" in x:
+            s = again(s, x["again"])
+        s = shape(s, fo, pk, x.get("fade_in", 0.002))
         path = os.path.join(args.out, name + ".wav")
         write(path, s)
         total += os.path.getsize(path)

@@ -3,12 +3,12 @@ extends RefCounted
 ## Combat sound cues, all WAVs in audio/sfx. Library recordings
 ## (tools/make_sfx.py, audio/CREDITS.md), picked by Casey's ear (2026-12-25)
 ## but for the Mound-King's and the Forge-Master's. Still code-made: `horn`
-## (Casey's choice) and `turn` and `gust`, until Casey finds one for each:
+## (Casey's choice). `turn` and `gust` reuse the knock and the turning wind:
 ##   mark:  a low rush of fire when enemies mark their zones
 ##   hit:   a body blow when a zone takes a heart
 ##   knock: a wooden thump when a cutout tips over
 ##   heal:  a cork out of a bottle and a slosh, when a heal spot or item heals
-##   turn:  a chime: you are the last to putt (timer on)
+##   turn:  two wooden knocks, as on a door: you are the last to putt (timer on)
 ## The Mound-King (boss step 6, 2026-12-18), heavier and lower than the rest:
 ##   sweep:   his sword sweep fires
 ##   gale:    the grave-gale: a long breathy wind
@@ -25,7 +25,7 @@ extends RefCounted
 ##   pop:      a present bursts open, with debris
 ## The Wind-Eagle (chapter 2's boss; his gale and the dark lifting off him
 ## reuse the Mound-King's `gale` and `lift`):
-##   gust:     his gust fires: a rush of air
+##   gust:     his gust fires: a short strong burst of whistling wind
 ##   wingbeat: his wingbeat fires: a slow heavy flap
 ##   screech:  a death whistle: a hit lands and he reels
 ##   veer:     the wind turns: it whistles

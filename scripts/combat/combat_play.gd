@@ -1098,7 +1098,7 @@ func _turn_cues() -> void:
 				game.player.toast("%d s left to putt" % ceili(timer_left), 2.5)
 		elif _cue_stage == 0:
 			_cue_stage = 1
-			CombatSound.play_flat(game, "turn")
+			CombatSound.play_flat(game, "turn", 0.0)
 			if toast:
 				game.player.toast(("Walk to your ball: %d s" if timer_walk else "Your stroke: %d s") % ceili(timer_left), 3.0)
 		return
@@ -1109,7 +1109,7 @@ func _turn_cues() -> void:
 		_cue_stage = 2
 	elif _cue_stage == 0:
 		_cue_stage = 1
-		CombatSound.play_flat(game, "turn")
+		CombatSound.play_flat(game, "turn", 0.0)
 		game.player.show_alert("%s: %d s%s" % [what, ceili(timer_left), back], TURN_BANNER_TIME, false)
 	if _cue_stage == 2:
 		# Stays up, ticking, to the end.
