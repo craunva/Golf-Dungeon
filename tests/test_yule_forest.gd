@@ -493,7 +493,7 @@ func _test_stage(lay: ChapterLayout) -> void:
 	_check(not lid0.visible and lid1.visible, "snow covers the spot of hole 3, which is not built yet, and not hole 2, which is")
 	var casts := func(k: int) -> int:
 		return (st.built[k].holder as Node).find_children("*", "GeometryInstance3D", true, false).filter(
-				func(g): return (g as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF).size()
+				func(g): return (g as GeometryInstance3D).visible and (g as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF).size()
 	_check(casts.call(0) > 0 and casts.call(1) == 0, "only the green being played casts shadows")
 	_check(is_equal_approx(st.scenery_floor_y(0), lay.hole(0).min_floor_y() - HoleBuilder.BASE_THICKNESS), "a ball that drops off the green is out at the bottom of its base")
 	_check(st.get_node_or_null("VillageGlimpse") == null, "the village is not in sight yet")

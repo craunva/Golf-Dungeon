@@ -156,17 +156,38 @@ func _in_view(game: Node) -> Array[String]:
 		if n is MeshInstance3D:
 			surfaces = (n as MeshInstance3D).mesh.get_surface_count() if (n as MeshInstance3D).mesh != null else 0
 		var path := String(game.get_path_to(n))
+		var mats: PackedStringArray = []
+		if n is MeshInstance3D:
+			for s in surfaces:
+				mats.append(_mat_name((n as MeshInstance3D).get_active_material(s)))
 		var key := ""
 		for part in path.split("/"):
 			key += "/" + (part.rstrip("0123456789") if not part.begins_with("@") else part.get_slice("@", 1))
-		key += " (%s%s)" % [n.get_class(), ", casts" if n.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF else ""]
+		key += " (%s%s)" % [n.get_class(), ", casts" if n.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF else ""] + " [%s]" % ", ".join(mats)
 		by[key] = int(by.get(key, 0)) + surfaces
 	var keys := by.keys()
 	keys.sort_custom(func(a, b): return by[a] > by[b])
 	var lines_out: Array[String] = []
+	var passes := []
+	for type in [Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_TYPE_SHADOW]:
+		passes.append(root.get_render_info(type, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME))
+		passes.append(root.get_render_info(type, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME) / 1000)
+	lines_out.append("    seen %d draws %dk triangles, shadows %d draws %dk" % passes)
 	for k in keys:
 		lines_out.append("    %dx %s" % [by[k], k])
 	return lines_out
+
+
+## Which material, for --list: its file, shader or colour.
+static func _mat_name(m: Material) -> String:
+	if m == null:
+		return "none"
+	if m.resource_path.get_file() != "":
+		return m.resource_path.get_file()
+	if m is ShaderMaterial:
+		return (m as ShaderMaterial).shader.resource_path.get_file() if (m as ShaderMaterial).shader else "shader"
+	var b := m as BaseMaterial3D
+	return "%s%s%s%s" % [b.albedo_color.to_html(false), " textured" if b.albedo_texture else "", " vertex" if b.vertex_color_use_as_albedo else "", " glows" if b.emission_enabled else ""]
 
 
 func _shot(name: String) -> void:

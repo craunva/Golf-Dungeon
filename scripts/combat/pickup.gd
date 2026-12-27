@@ -24,6 +24,8 @@ const KINDS := ["mead_horn", "brazier", "heal_spot", "lantern"]
 const LANTERN_HEIGHT := 1.0
 const LANTERN_ARM := 0.3
 const LANTERN_WARM := Color(1.0, 0.74, 0.34)
+## A heal spot with nothing left in it.
+const SPENT := Color(0.4, 0.4, 0.4)
 
 var kind := "mead_horn"
 var item_id := 0
@@ -95,6 +97,10 @@ func _mat(c: Color, emit := 0.0) -> StandardMaterial3D:
 
 
 func _build_horn() -> void:
+	# Merged into one mesh (HoleBuilder.merge_static): it sways as one.
+	var whole := Node3D.new()
+	whole.rotation = Vector3(deg_to_rad(10), deg_to_rad(-45), deg_to_rad(75))
+	_model.add_child(whole)
 	var horn := MeshInstance3D.new()
 	horn.name = "Horn"
 	var cm := CylinderMesh.new()
@@ -103,8 +109,7 @@ func _build_horn() -> void:
 	cm.height = 0.24
 	horn.mesh = cm
 	horn.material_override = _mat(Color(0.93, 0.86, 0.68))
-	horn.rotation = Vector3(deg_to_rad(10), deg_to_rad(-45), deg_to_rad(75))
-	_model.add_child(horn)
+	whole.add_child(horn)
 	var band := MeshInstance3D.new()
 	var tm := TorusMesh.new()
 	tm.inner_radius = 0.046
@@ -112,7 +117,7 @@ func _build_horn() -> void:
 	band.mesh = tm
 	band.material_override = _mat(Color(0.95, 0.75, 0.3), 0.4)
 	band.position = Vector3(0, -0.09, 0)
-	horn.add_child(band)
+	whole.add_child(band)
 	var mead := MeshInstance3D.new()
 	var dm := CylinderMesh.new()
 	dm.top_radius = 0.044
@@ -121,7 +126,8 @@ func _build_horn() -> void:
 	mead.mesh = dm
 	mead.material_override = _mat(Color(0.95, 0.6, 0.15), 0.6)
 	mead.position = Vector3(0, -0.119, 0)
-	horn.add_child(mead)
+	whole.add_child(mead)
+	HoleBuilder.merge_static(_model)
 	_model.position.y = 0.16
 
 
@@ -173,7 +179,8 @@ func _build_brazier() -> void:
 	flame.add_child(core)
 
 
-func _build_rune() -> void:
+## `grey`: used up. The stone and its rune are one mesh.
+func _build_rune(grey := false) -> void:
 	var stone := MeshInstance3D.new()
 	stone.name = "Stone"
 	var cm := CylinderMesh.new()
@@ -182,7 +189,7 @@ func _build_rune() -> void:
 	cm.height = 0.012
 	cm.radial_segments = 8
 	stone.mesh = cm
-	stone.material_override = _mat(Color(0.45, 0.47, 0.44))
+	stone.material_override = _mat(SPENT if grey else Color(0.45, 0.47, 0.44))
 	stone.position.y = 0.006
 	_model.add_child(stone)
 	# A leaf-like rune: two crossed glowing bars.
@@ -191,10 +198,11 @@ func _build_rune() -> void:
 		var bm := BoxMesh.new()
 		bm.size = Vector3(0.16, 0.004, 0.03)
 		bar.mesh = bm
-		bar.material_override = _mat(Color(0.35, 0.95, 0.45), 1.5)
+		bar.material_override = _mat(SPENT) if grey else _mat(Color(0.35, 0.95, 0.45), 1.5)
 		bar.position.y = 0.013
 		bar.rotation.y = deg_to_rad(a + 45.0)
 		_model.add_child(bar)
+	HoleBuilder.merge_static(_model)
 
 
 ## A lamp post with a curled arm and a hanging lamp: iron, a peaked cap, four
@@ -371,7 +379,12 @@ func spend() -> void:
 	used = true
 	for m in _mats:
 		m.emission_enabled = false
-		m.albedo_color = Color(0.4, 0.4, 0.4)
+		m.albedo_color = SPENT
+	if kind == "heal_spot" and _model:
+		for c in _model.get_children():
+			_model.remove_child(c)
+			c.queue_free()
+		_build_rune(true)
 
 
 ## Back as new (the hole restarted).

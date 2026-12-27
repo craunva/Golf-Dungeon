@@ -229,55 +229,96 @@ static func _picture_material(enemy_kind: String, side: int, tex: Texture2D) -> 
 	return _materials[key]
 
 
-static func _wood_material() -> StandardMaterial3D:
-	if not _materials.has("wood"):
-		var wood := StandardMaterial3D.new()
-		wood.albedo_color = Color(0.45, 0.3, 0.18)
-		wood.roughness = 0.85
-		_materials["wood"] = wood
-	return _materials["wood"]
+## Picture, back and stand as one mesh and one draw (2026-12-26; they were
+## three, and a forge hole has five enemies), shared by every cutout with the
+## same look. UV2.x says which is which (cutout.gdshader).
+const SHADER := preload("res://scripts/themes/cutout.gdshader")
+static var _meshes := {}   # look -> [the cutout, what casts its shadow]
 
 
-func _build_visual() -> void:
-	var tex: Array = textures(look)
-	var front: ImageTexture = tex[0]
-	var size := picture_size(look)
-	var lift := LIFT
+static func _look_material(enemy_look: String) -> ShaderMaterial:
+	var key := enemy_look + ":all"
+	if not _materials.has(key):
+		var tex: Array = textures(enemy_look)
+		var mat := ShaderMaterial.new()
+		mat.shader = SHADER
+		mat.set_shader_parameter("front", tex[0])
+		mat.set_shader_parameter("back", tex[1])
+		_materials[key] = mat
+	return _materials[key]
+
+
+static func _look_meshes(enemy_look: String) -> Array:
+	if _meshes.has(enemy_look):
+		return _meshes[enemy_look]
+	var size := picture_size(enemy_look)
+	var mid := LIFT + size.y / 2
+	var pos := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
 	for side in 2:
-		var q := MeshInstance3D.new()
-		q.name = "Front" if side == 0 else "Back"
-		var mesh := QuadMesh.new()
-		mesh.size = size
-		q.mesh = mesh
-		q.material_override = _picture_material(look, side, tex[side])
-		q.position = Vector3(0, lift + size.y / 2, -0.004 if side == 1 else 0.004)
-		if side == 1:
-			q.rotation.y = PI
-			# The front casts for both (double sided, same outline): one shadow draw.
-			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		else:
-			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
-		_tipper.add_child(q)
-	# The stand: a small wooden foot and a strut behind the picture, one mesh
-	# (one draw; Quest pass 3, 2026-12-10).
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var w := size.x / 2 * (1.0 if side == 0 else -1.0)
+		var z := 0.004 if side == 0 else -0.004
+		for c: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+			pos.append(Vector3((c.x * 2.0 - 1.0) * w, mid + (0.5 - c.y) * size.y, z))
+			nrm.append(Vector3(0, 0, signf(z)))
+			uv.append(c)
+			uv2.append(Vector2(side, 0))
+	# What casts: the picture alone, from both sides (the stand's shadow is
+	# lost in it).
+	var shade := []
+	shade.resize(Mesh.ARRAY_MAX)
+	shade[Mesh.ARRAY_VERTEX] = pos.slice(0, 6)
+	shade[Mesh.ARRAY_NORMAL] = nrm.slice(0, 6)
+	shade[Mesh.ARRAY_TEX_UV] = uv.slice(0, 6)
+	# The stand: a small wooden foot and a strut behind the picture.
 	var foot_xf := Transform3D(Basis(), Vector3(0, FOOT_HEIGHT / 2, 0))
-	var strut_xf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12)), Vector3(0, lift + size.y * 0.27, -0.05))
-	for part in [[Vector3(body_width(kind), FOOT_HEIGHT, THICKNESS), foot_xf], [Vector3(0.03, size.y * 0.55, 0.02), strut_xf]]:
+	var strut_xf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12)), Vector3(0, LIFT + size.y * 0.27, -0.05))
+	for part in [[Vector3(body_width(enemy_look), FOOT_HEIGHT, THICKNESS), foot_xf], [Vector3(0.03, size.y * 0.55, 0.02), strut_xf]]:
 		var a: Array = HoleBuilder._box_arrays(part[0])
 		var xf: Transform3D = part[1]
 		var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
 		for i in a[Mesh.ARRAY_INDEX]:
-			st.set_normal(xf.basis * normals[i])
-			st.add_vertex(xf * verts[i])
-	var stand := MeshInstance3D.new()
-	stand.name = "Stand"
-	stand.mesh = st.commit()
-	stand.material_override = _wood_material()
-	stand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # lost in the picture's own shadow
-	_tipper.add_child(stand)
+			pos.append(xf * verts[i])
+			nrm.append(xf.basis * normals[i])
+			uv.append(Vector2.ZERO)
+			uv2.append(Vector2(2, 0))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pos
+	arrays[Mesh.ARRAY_NORMAL] = nrm
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	var out := []
+	for a in [arrays, shade]:
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		out.append(m)
+	_meshes[enemy_look] = out
+	return out
+
+
+func _build_visual() -> void:
+	var meshes := _look_meshes(look)
+	var board := MeshInstance3D.new()
+	board.name = "Picture"
+	board.mesh = meshes[0]
+	board.material_override = _look_material(look)
+	board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tipper.add_child(board)
+	var key := look + ":shadow"
+	if not _materials.has(key):
+		var mat := _picture_material(look, 0, textures(look)[0]).duplicate() as StandardMaterial3D
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_materials[key] = mat
+	var shadow := MeshInstance3D.new()
+	shadow.name = "Shadow"
+	shadow.mesh = meshes[1]
+	shadow.material_override = _materials[key]
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	_tipper.add_child(shadow)
 
 
 func _on_body(body: Node) -> void:

@@ -11,8 +11,8 @@ extends SceneTree
 var failures := 0
 
 ## Most mesh surfaces a hole may draw after the merge (the busiest hand-made
-## and generated holes are about 30-45). Raising it costs Quest 2 frame time.
-const MAX_SURFACES := 70
+## and generated holes were about 30-45 until 2026-12-26, 18 since). Raising it costs Quest 2 frame time.
+const MAX_SURFACES := 30
 
 
 func _initialize() -> void:
@@ -109,9 +109,11 @@ func _build(h: HoleData, merge: bool) -> Node3D:
 	return holder
 
 
-## {material id + shadow: triangles} over every plain mesh (not the CSG floor).
+## {material id: triangles drawn} over every plain mesh (not the CSG floor),
+## and `casts`: how many triangles cast a shadow (twice for a sheet that does
+## from both sides).
 func _census(holder: Node3D) -> Dictionary:
-	var out := {"meshes": 0, "surfaces": 0, "tris": {}, "shapes": 0, "transparent_merged": 0, "box": AABB()}
+	var out := {"meshes": 0, "surfaces": 0, "tris": {}, "casts": 0, "shapes": 0, "transparent_merged": 0, "box": AABB()}
 	var first := true
 	var corners := {}
 	for n in holder.find_children("*", "MeshInstance3D", true, false):
@@ -125,14 +127,19 @@ func _census(holder: Node3D) -> Dictionary:
 			var a: Array = mi.mesh.surface_get_arrays(i)
 			var idx = a[Mesh.ARRAY_INDEX]
 			var count: int = (idx as PackedInt32Array).size() if idx != null and (idx as PackedInt32Array).size() > 0 else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				var both := mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED or HoleBuilder._two_sided(mat)
+				out.casts += count / 3 * (2 if both else 1)
+			if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+				continue
 			if mat == HoleBuilder.plain_material():
 				# Plain colours share one mesh, each part's colour in its corners.
 				var cols: PackedColorArray = a[Mesh.ARRAY_COLOR]
 				for k in count:
-					var ck := "plain %s:%d" % [cols[idx[k] if count != cols.size() else k].to_html(false), mi.cast_shadow]
+					var ck := "plain " + cols[idx[k] if count != cols.size() else k].to_html(false)
 					corners[ck] = corners.get(ck, 0) + 1
 			else:
-				var key := "%s:%d" % ["plain " + _stored((mat as StandardMaterial3D).albedo_color) if HoleBuilder._plain_colour(mat) else _mat_key(mat), mi.cast_shadow]
+				var key := "plain " + _stored((mat as StandardMaterial3D).albedo_color) if HoleBuilder._plain_colour(mat) else _mat_key(mat)
 				out.tris[key] = out.tris.get(key, 0) + count / 3
 			if mi.name.begins_with("Merged") and mat is BaseMaterial3D and (mat as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 				out.transparent_merged += 1
@@ -167,7 +174,10 @@ func _test_merge_keeps_everything(h: HoleData) -> void:
 	var a := _census(plain)
 	var b := _census(merged)
 	_check(b.meshes * 2 < a.meshes, "%s: merging cuts the mesh nodes (%d -> %d)" % [h.hole_name, a.meshes, b.meshes])
-	_check(a.tris == b.tris, "%s: every triangle is kept, per material and shadow setting" % h.hole_name)
+	_check(a.tris == b.tris, "%s: every triangle is kept, per material" % h.hole_name)
+	_check(a.casts == b.casts and a.casts > 0, "%s: and every one that casts a shadow (%d, %d)" % [h.hole_name, a.casts, b.casts])
+	var shades := merged.find_children("Merged*", "MeshInstance3D", true, false).filter(func(m): return m.get_parent().find_child("Shadow", false, false) != null and m.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	_check(shades.is_empty(), "%s: the shadows are one mesh of their own" % h.hole_name)
 	if a.tris != b.tris:
 		print("    plain ", a.tris, "
     merged ", b.tris)
@@ -342,8 +352,23 @@ func _test_zone_reuse() -> void:
 	root.add_child(game)
 	var cp: CombatPlay = game.combat
 	var cuts: Array = cp.cutouts.values()
-	var woods := cuts.map(func(c): return (c.find_child("Tipper", true, false).get_child(2) as MeshInstance3D).material_override)
+	var woods := cuts.map(func(c): return (c.find_child("Picture", true, false) as MeshInstance3D).material_override.shader)
 	_check(cuts.size() == 2 and woods[0] == woods[1], "cutouts share their materials (nothing new to set up per cutout)")
+	_check(cuts.all(func(c): return c.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY).size() == 1),
+			"a cutout is one draw: picture, back and stand (and its shadow)")
+	for kind in ["heal_spot", "mead_horn"]:
+		var pk := Pickup.make(0, kind)
+		root.add_child(pk)
+		var model: Node = pk.get_node("Model")
+		var one := func() -> bool: return model.get_children().filter(func(n): return not n.is_queued_for_deletion() and n is MeshInstance3D).size() == 1
+		_check(one.call(), "a %s is one draw" % kind)
+		if kind == "heal_spot":
+			pk.spend()
+			var cols: PackedColorArray = model.get_children().filter(func(n): return n is MeshInstance3D)[0].mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+			_check(one.call() and cols.count(cols[0]) == cols.size(), "and goes grey all over once used up")
+			pk.restore()
+			_check(one.call(), "and is itself again when the hole restarts")
+		pk.free()
 	var t0 := Time.get_ticks_msec()
 	while (cp.rules == null or cp.rules.marks.is_empty()) and Time.get_ticks_msec() - t0 < 5000:
 		await process_frame

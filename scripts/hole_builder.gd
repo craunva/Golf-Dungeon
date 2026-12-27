@@ -756,19 +756,60 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 ## Left alone: anything that animates or is looked up later (cutouts,
 ## pickups, areas, the CSG floor, nodes with meta "no_merge"),
 ## hidden nodes, and transparent materials (they need sorting).
+## What casts a shadow and what doesn't share the drawn mesh; the shadows of
+## all of it come from one mesh more, "Shadow", that only lights see
+## (2026-12-26, the forge's caverns on Quest: a hole drew 5 to 8 meshes and 4
+## or 5 again in every shadow split).
 ## Returns how many mesh nodes were merged away.
 static func merge_static(root: Node3D) -> int:
-	var groups := {}   # "material id:shadow" -> {mat, shadow, parts: [[mesh, surface, xf]]}
+	var groups := {}   # "material id" or "material id:shadow" -> {mat, shadow, parts: [[mesh, surface, xf, of the flag, plain material]]}
 	var taken: Array[MeshInstance3D] = []
 	_collect_static(root, Transform3D.IDENTITY, groups, taken)
 	if taken.size() < 2:
 		return 0
 	var keys := groups.keys()
 	keys.sort()
-	for k in keys.size():
-		var g: Dictionary = groups[keys[k]]
+	var off := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# A mesh of its own for the shadows, unless one draw makes them already.
+	var drawn := {}      # material id -> the groups of it that are drawn
+	var casting := []    # the groups that cast
+	for k in keys:
+		var g: Dictionary = groups[k]
+		if g.shadow != off:
+			casting.append(k)
+		if g.shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			var id: int = g.mat.get_instance_id() if g.mat else 0
+			if not drawn.has(id):
+				drawn[id] = []
+			drawn[id].append(k)
+	if casting.size() > 1 or (casting.size() == 1 and drawn.values().any(func(l): return l.size() > 1)):
+		var shade: Array = []
+		for k in casting:
+			if _casts_plainly(groups[k].mat):
+				shade.append_array(groups[k].parts)
+		if not shade.is_empty():
+			var sh := _shadow_mesh(shade)
+			sh.name = "Shadow"
+			root.add_child(sh)
+			for id in drawn:
+				if (drawn[id] as Array).is_empty() or not _casts_plainly(groups[drawn[id][0]].mat):
+					continue
+				var all: Dictionary = groups[drawn[id][0]]
+				all.shadow = off
+				for k in (drawn[id] as Array).slice(1):
+					(all.parts as Array).append_array(groups[k].parts)
+					groups.erase(k)
+			for k in casting:
+				if groups.has(k) and groups[k].shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and _casts_plainly(groups[k].mat):
+					groups.erase(k)
+	var n := 0
+	for k in keys:
+		if not groups.has(k):
+			continue
+		var g: Dictionary = groups[k]
 		var mi := MeshInstance3D.new()
-		mi.name = "Merged%d" % k
+		mi.name = "Merged%d" % n
+		n += 1
 		mi.mesh = _merge_parts(g.parts)
 		_note_flag(mi, g.parts)
 		mi.material_override = g.mat
@@ -778,6 +819,80 @@ static func merge_static(root: Node3D) -> int:
 		m.get_parent().remove_child(m)
 		m.free()
 	return taken.size()
+
+
+## Is this material's shadow just its triangles' (nothing cut out or moved by
+## a shader), so that any opaque material can cast it?
+static func _casts_plainly(mat: Material) -> bool:
+	if mat == null:
+		return true
+	if mat is BaseMaterial3D:
+		var b := mat as BaseMaterial3D
+		return b.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and b.billboard_mode == BaseMaterial3D.BILLBOARD_DISABLED and not b.grow
+	var sh := (mat as ShaderMaterial).shader if mat is ShaderMaterial else null
+	if sh == null:
+		return false
+	if not _plain_casters.has(sh):
+		var moves := RegEx.create_from_string("\\b(discard|ALPHA\\w*|(VERTEX|POSITION)(\\.\\w+)?\\s*[-+*/]?=[^=])")
+		_plain_casters[sh] = moves.search(sh.code) == null
+	return _plain_casters[sh]
+
+static var _plain_casters := {}   # Shader -> bool
+
+
+## The shadows of `parts` as one mesh that is never drawn: points and
+## triangles only. Sheets that cast from both sides (the flag's cloth) go in
+## with both.
+static func _shadow_mesh(parts: Array) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var standing := PackedInt32Array()   # without the flag
+	var has_flag := false
+	for p in parts:
+		var a := _surface_arrays(p[0], p[1])
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var base := verts.size()
+		verts.append_array((p[2] as Transform3D) * v)
+		var ix := PackedInt32Array()
+		if a[Mesh.ARRAY_INDEX] != null and (a[Mesh.ARRAY_INDEX] as PackedInt32Array).size() > 0:
+			ix.append_array(a[Mesh.ARRAY_INDEX])
+		else:
+			ix = PackedInt32Array(range(v.size()))
+		for k in ix.size():
+			ix[k] += base
+		if p[5]:
+			var other := ix.duplicate()
+			other.reverse()
+			ix.append_array(other)
+		idx.append_array(ix)
+		if p[3]:
+			has_flag = true
+		else:
+			standing.append_array(ix)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = _shadow_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	if has_flag:
+		var rest := arrays.duplicate()
+		rest[Mesh.ARRAY_INDEX] = standing
+		mi.set_meta(FLAG_META, rest)
+	return mi
+
+
+static var _shadow_mat: StandardMaterial3D
+
+static func _shadow_material() -> StandardMaterial3D:
+	if _shadow_mat == null:
+		_shadow_mat = StandardMaterial3D.new()
+		_shadow_mat.resource_name = "shadow only"
+	return _shadow_mat
 
 
 ## Meta on a merged mesh node holding (part of) a hole's flag: its arrays
@@ -828,9 +943,9 @@ static func lower_flag(root: Node3D, data: HoleData, theme: HoleTheme) -> void:
 			continue   # no level floor beside the cup: it is just gone
 		var flag := build_flag(Vector3.ZERO, theme)
 		flag.name = "FlagDown"
-		merge_static(flag)
 		for c in flag.get_children():
 			(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		merge_static(flag)
 		flag.transform = spot
 		root.add_child(flag)
 
@@ -873,32 +988,39 @@ static func _collect_static(n: Node, xf: Transform3D, groups: Dictionary, taken:
 				var key := "plain:%d" % mi.cast_shadow if plain else "%d:%d" % [mat.get_instance_id() if mat else 0, mi.cast_shadow]
 				if not groups.has(key):
 					groups[key] = {"mat": plain_material() if plain else mat, "shadow": mi.cast_shadow, "parts": []}
-				(groups[key].parts as Array).append([mi.mesh, i, cxf, flag_part, (mat as BaseMaterial3D).albedo_color if plain else null])
+				var both_sides: bool = mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED or _two_sided(mat)
+				(groups[key].parts as Array).append([mi.mesh, i, cxf, flag_part, mat if plain else null, both_sides])
 			taken.append(mi)
 		_collect_static(c, cxf, groups, taken, flag_part)
 
 
-## A material that is nothing but a dull colour: every such part of a hole
-## goes into one mesh, its colour in the vertices (2026-12-24; the timber
-## holes of chapter 2 had ten of them, so ten draws, and ten more in every
-## shadow pass). Their roughness is 0.7 to 1, which nobody can tell apart.
+static func _two_sided(mat: Material) -> bool:
+	if mat is ShaderMaterial:
+		return (mat as ShaderMaterial).shader != null and (mat as ShaderMaterial).shader.code.contains("cull_disabled")
+	return mat is BaseMaterial3D and (mat as BaseMaterial3D).cull_mode != BaseMaterial3D.CULL_BACK
+
+
+## A material that is nothing but a colour, dull, shiny or glowing in that
+## colour: every such part of a hole goes into one mesh, what the material
+## said in its corners (2026-12-24; the timber holes of chapter 2 had ten of
+## them, so ten draws, and ten more in every shadow pass).
 static func _plain_colour(mat: Material) -> bool:
 	var m := mat as StandardMaterial3D
-	return m != null and m.albedo_texture == null and not m.vertex_color_use_as_albedo and not m.emission_enabled \
-			and m.metallic == 0.0 and m.roughness >= 0.7 and m.cull_mode == BaseMaterial3D.CULL_BACK \
+	return m != null and m.albedo_texture == null and not m.vertex_color_use_as_albedo \
+			and (not m.emission_enabled or (m.emission_texture == null and m.emission.is_equal_approx(Color(m.albedo_color, m.emission.a)))) \
+			and is_equal_approx(m.metallic_specular, 0.5) and m.cull_mode == BaseMaterial3D.CULL_BACK \
 			and m.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED \
 			and not m.normal_enabled and not m.rim_enabled and not m.clearcoat_enabled and m.next_pass == null and not m.no_depth_test
 
 
-static var _plain_mat: StandardMaterial3D
+const PLAIN_SHADER := preload("res://scripts/themes/plain.gdshader")
+static var _plain_mat: ShaderMaterial
 
 
-static func plain_material() -> StandardMaterial3D:
+static func plain_material() -> ShaderMaterial:
 	if _plain_mat == null:
-		_plain_mat = StandardMaterial3D.new()
-		_plain_mat.vertex_color_use_as_albedo = true
-		_plain_mat.vertex_color_is_srgb = true
-		_plain_mat.roughness = 0.8
+		_plain_mat = ShaderMaterial.new()
+		_plain_mat.shader = PLAIN_SHADER
 	return _plain_mat
 
 
@@ -1012,8 +1134,8 @@ static func _primitive_key(m: PrimitiveMesh) -> String:
 	return "|".join(parts)
 
 
-## The colour a part's vertices get (a plain-coloured part), or null.
-static func _part_colour(p: Array) -> Variant:
+## The material a plain-coloured part's corners get (PLAIN_SHADER), or null.
+static func _part_plain(p: Array) -> StandardMaterial3D:
 	return p[4] if p.size() > 4 else null
 
 
@@ -1033,8 +1155,8 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 	for p in parts:
 		var a := _surface_arrays(p[0], p[1])
 		all_arrays.append(a)
-		any_color = any_color or _part_colour(p) != null or (a[Mesh.ARRAY_COLOR] != null and (a[Mesh.ARRAY_COLOR] as PackedColorArray).size() > 0)
-		any_uv2 = any_uv2 or (a[Mesh.ARRAY_TEX_UV2] != null and (a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array).size() > 0)
+		any_color = any_color or _part_plain(p) != null or (a[Mesh.ARRAY_COLOR] != null and (a[Mesh.ARRAY_COLOR] as PackedColorArray).size() > 0)
+		any_uv2 = any_uv2 or _part_plain(p) != null or (a[Mesh.ARRAY_TEX_UV2] != null and (a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array).size() > 0)
 	for i in parts.size():
 		var a: Array = all_arrays[i]
 		var xf: Transform3D = parts[i][2]
@@ -1055,17 +1177,23 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 			up.resize(n)
 			up.fill(Vector3.UP)
 			normals.append_array(up)
+		var one := _part_plain(parts[i])
 		var uv = a[Mesh.ARRAY_TEX_UV]
-		if uv != null and (uv as PackedVector2Array).size() == n:
+		if one:
+			var glow := PackedVector2Array()
+			glow.resize(n)
+			glow.fill(Vector2(one.emission_energy_multiplier if one.emission_enabled else 0.0, 0.0))
+			uvs.append_array(glow)
+		elif uv != null and (uv as PackedVector2Array).size() == n:
 			uvs.append_array(uv)
 		else:
 			uvs.resize(base + n)   # zeros
 		if any_color:
 			var col = a[Mesh.ARRAY_COLOR]
-			if _part_colour(parts[i]) != null:
+			if one:
 				var flat := PackedColorArray()
 				flat.resize(n)
-				flat.fill(_part_colour(parts[i]))
+				flat.fill(one.albedo_color)
 				colors.append_array(flat)
 			elif col != null and (col as PackedColorArray).size() == n:
 				colors.append_array(col)
@@ -1076,7 +1204,12 @@ static func _merge_parts(parts: Array) -> ArrayMesh:
 				colors.append_array(white)
 		if any_uv2:
 			var uv2 = a[Mesh.ARRAY_TEX_UV2]
-			if uv2 != null and (uv2 as PackedVector2Array).size() == n:
+			if one:
+				var surface := PackedVector2Array()
+				surface.resize(n)
+				surface.fill(Vector2(one.metallic, one.roughness))
+				uv2s.append_array(surface)
+			elif uv2 != null and (uv2 as PackedVector2Array).size() == n:
 				uv2s.append_array(uv2)
 			else:
 				uv2s.resize(base + n)

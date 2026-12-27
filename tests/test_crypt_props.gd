@@ -72,9 +72,9 @@ func _test_hole() -> void:
 		stack.append_array(n.get_children())
 		if n is MeshInstance3D and (n as MeshInstance3D).mesh:
 			for i in (n as MeshInstance3D).mesh.get_surface_count():
-				# (The rails' stones, which cast no shadow, and their shadow boxes
-				# are palette meshes of their own: TileKit.)
-				if (n as MeshInstance3D).get_active_material(i) == mat and (n as MeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+				# (The rails' stones are in it too; the shadow of it all is a mesh
+				# of its own: HoleBuilder.merge_static.)
+				if (n as MeshInstance3D).get_active_material(i) == mat and (n as MeshInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 					palette.append(n)
 	_check(palette.size() == 1, "all four props share one merged palette mesh (%d)" % palette.size())
 	if palette.size() == 1:
