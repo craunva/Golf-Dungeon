@@ -120,7 +120,7 @@ static func make() -> HoleData:
 			e.params["min_players"] = g[4]
 		h.objects.append(e)
 	for s in STONES:
-		_put(h, "rock", s, 0, {"radius": 0.32, "cover": 0.4})
+		_put(h, "rock", s, 0, {"radius": 0.32, "height": 1.1, "cover": 0.4})
 	for r in RINGS:
 		_put(h, "gather_ring", r, 0, {})
 	# Recovery: a Mead Horn for phase 2, a Brazier that lights in phase 3.

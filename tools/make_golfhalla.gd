@@ -134,10 +134,10 @@ static func make() -> HoleData:
 		h.objects.append(e)
 	var k := 0
 	for p in HUMPS:
-		_put(h, "rock", at(p), (k * 67) % 360, {"radius": 0.55, "cover": 0.6})
+		_put(h, "rock", at(p), (k * 67) % 360, {"radius": 0.65, "cover": 0.7})
 		k += 1
 	for p in STONES:
-		_put(h, "rock", at(p), (k * 41) % 360, {"radius": 0.3, "height": 1.15, "cover": 0.35})
+		_put(h, "rock", at(p), (k * 41) % 360, {"radius": 0.38, "height": 1.25, "cover": 0.45})
 		k += 1
 	for p in RINGS:
 		_put(h, "gather_ring", at(p), 0, {})

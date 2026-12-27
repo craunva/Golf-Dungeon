@@ -432,6 +432,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 	var eagle: WindEagle = null
 	var forge: ForgeMaster = null
 	var wind := WindField.from_hole(data)   # the hole's wind lanes (`wind` objects), or null
+	var covers := BossFight.cover_stands(data)   # {object index: {width, way}}
 	var held: Array = []      # gates shut until the boss falls (MovingPart.is_held)
 	var beacons: Array = []   # Beacon
 	for oi in data.objects.size():
@@ -481,7 +482,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				# A low lumpy boulder. Collision is a short cylinder so the ball
 				# bounces off it sideways rather than riding up a sphere.
 				# params.height: a tall standing stone instead (boss field, 2026-12-18).
-				_add_rock(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.18)), o.r, theme, float(params.get("height", 0.0)))
+				_add_rock(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.18)), o.r, theme, float(params.get("height", 0.0)), covers.get(oi, {}))
 			"pillar":
 				# Round post to bounce off or roll round.
 				_add_pillar(walls, Vector3(xz.x, base_y, xz.y), float(params.get("radius", 0.15)), float(params.get("height", WALL_HEIGHT + 0.05)), theme)
@@ -676,7 +677,7 @@ static func build(data: HoleData, parent: Node3D, theme: HoleTheme = null, opts 
 				root.add_child(pk)
 				pickups[oi] = pk
 			"plank", "barrel", "crate", "anvil", "urn", "coffin", "candles", "skull", "bones", "skeleton", "crypt_niche", "bridge":
-				_add_prop(o.type, walls, root, Vector3(xz.x, base_y, xz.y), o.r, params, theme, floor_phys)
+				_add_prop(o.type, walls, root, Vector3(xz.x, base_y, xz.y), o.r, params, theme, floor_phys, covers.get(oi, {}))
 			"torch":
 				var lit: bool = params.get("light", true) and lights < MAX_TORCH_LIGHTS
 				if lit:
@@ -2685,7 +2686,7 @@ static func _add_pit_dressing(root: Node3D, tile: Dictionary, rect: Rect2, theme
 	root.add_child(bed)
 
 
-static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, theme: HoleTheme, height := 0.0) -> void:
+static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, theme: HoleTheme, height := 0.0, stand := {}) -> void:
 	var cs := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
 	shape.radius = radius * 0.9
@@ -2693,6 +2694,12 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 	cs.shape = shape
 	cs.position = pos + Vector3.UP * 0.08
 	body.add_child(cs)
+	if theme.tile_kit and not stand.is_empty():
+		# A boss fight's cover: as wide as its shelter, on the same foot.
+		var wide := float(stand.width)
+		body.add_child(TileKit.cover(height <= 0.0, wide, height if height > 0.0 else wide * 0.62, shape.radius,
+				Basis.looking_at(stand.way), pos))
+		return
 	if theme.tile_kit:
 		var foot := Transform3D(Basis(Vector3.UP, deg_to_rad(r) + float(absi(hash(Vector3i((pos * 100.0).round()))) % 7)), pos)
 		if height > 0.0:
@@ -2755,7 +2762,7 @@ static func _add_rock(body: StaticBody3D, pos: Vector3, radius: float, r: int, t
 ## friction, so the ball rolls up over its edge and along it; candles, skull, bones and
 ## the sleeping skeleton are decoration only; the crypt niche is a solid wall block.
 const PLANK_SINK := 0.025   # a plank on the floor sits this far into it (1.5 cm proud)
-static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vector3, r: int, params: Dictionary, theme: HoleTheme, floor_phys: PhysicsMaterial) -> void:
+static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vector3, r: int, params: Dictionary, theme: HoleTheme, floor_phys: PhysicsMaterial, stand := {}) -> void:
 	var turn := Basis(Vector3.UP, deg_to_rad(r))
 	var mesh_at := func(parent: Node3D, mesh: Mesh, xf: Transform3D, role: String, shade := 0) -> void:
 		var mi := MeshInstance3D.new()
@@ -2845,6 +2852,14 @@ static func _add_prop(type: String, walls: StaticBody3D, root: Node3D, pos: Vect
 			acs.transform = Transform3D(turn, pos + Vector3.UP * asize.y / 2)
 			walls.add_child(acs)
 			TileKit.use(theme)
+			if not stand.is_empty():
+				# A boss fight's cover: a broad anvil across the attack, as wide
+				# as its shelter, on a block that is the box a ball hits.
+				const PLINTH := 0.09
+				walls.add_child(TileKit.block(Vector3(asize.x, PLINTH, asize.z), Transform3D(turn, pos)))
+				var k := float(stand.width)
+				walls.add_child(TileKit.scaled("cover_anvil", Vector3(k, 1.0, 1.0), Transform3D(Basis.looking_at(stand.way), pos + Vector3.UP * (PLINTH - 0.01))))
+				return
 			walls.add_child(TileKit.scaled("forge_anvil", asize / Vector3(0.62, 0.767, 0.56), Transform3D(turn, pos)))
 		"crate":
 			var sz: Array = params.get("size", [0.3, 0.3, 0.3])

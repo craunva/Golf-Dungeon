@@ -565,6 +565,26 @@ static func scaled(model: String, scale: Vector3, xf: Transform3D) -> MeshInstan
 	return bag.node(model.to_pascal_case(), GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 
 
+## The stones of a boss fight's cover (tools/blender/boss_cover.py): `width`
+## across, `height` up, turned by `turn` across the attack. The foot, lower than
+## COVER_FOOT, is the round of radius `foot` a ball bounces off; above a
+## ball's height the stone swells out to the width of the shelter it casts.
+const COVER_FOOT := 0.07
+const COVER_FOOT_R := 0.36   # as modelled
+
+static func cover(low: bool, width: float, height: float, foot: float, turn: Basis, pos: Vector3) -> MeshInstance3D:
+	var bag := Bag.new()
+	var s := _seed(pos)
+	var deep := maxf(foot * 2.2, width * (0.85 if low else 0.6))
+	var k := foot / COVER_FOOT_R
+	var xf := Transform3D(turn, pos)
+	bag.add(("cover_boulder_" if low else "cover_slab_") + ("a" if s % 2 else "b"), func(p: Vector3) -> Vector3:
+		if p.y < COVER_FOOT + 0.01:
+			return xf * Vector3(p.x * k, p.y, p.z * k)
+		return xf * Vector3(p.x * width, maxf(p.y * height, COVER_FOOT + 0.02), p.z * deep), s % 4 > 1)
+	return bag.node("Cover", GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+
+
 ## The jump ramp: planks up the slope between stone cheeks. `pts` are its
 ## collision wedge's corners (HoleBuilder._add_kicker), which it fills.
 static func kicker(pts: PackedVector3Array, xf: Transform3D) -> MeshInstance3D:

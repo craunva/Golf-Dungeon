@@ -155,7 +155,7 @@ static func plan_from_hole(h: HoleData) -> Dictionary:
 				p.item_stage[i] = st
 		if params.has("cover"):
 			var cv: Variant = params.cover
-			p.blockers.append({"pos": at, "radius": float(cv) if (cv is float or cv is int) else COVER_RADIUS})
+			p.blockers.append({"id": i, "pos": at, "radius": float(cv) if (cv is float or cv is int) else COVER_RADIUS})
 	for s in range(1, STAGES + 1):
 		if not p.cups.has(s):
 			p.warnings.append("No rune cup for phase %d" % s)
@@ -453,6 +453,29 @@ func cover_shadows() -> Array:
 		u = u.normalized()
 		var w := float(b.radius) * 2
 		out.append({"kind": "strip", "a": pos, "b": pos + u * SHADOW_LEN, "width": w, "center": pos + u * SHADOW_LEN / 2})
+	return out
+
+
+## How each `cover` object of a boss hole stands: {object index: {width: its
+## safe strip's width (m), way: Vector3, the way the attack blows past it}}.
+## HoleBuilder makes the stone or anvil that wide, across that way (Casey,
+## 2026-12-26: cover as big as the shelter it casts).
+static func cover_stands(h: HoleData) -> Dictionary:
+	var out := {}
+	if h == null or h.clear != "boss":
+		return out
+	var eagle := EagleFight.is_eagle(h)
+	var p := EagleFight.eagle_plan(h) if eagle else plan_from_hole(h)
+	var from: Vector3 = p.at
+	if eagle:   # his gale blows round the eye, not away from him
+		var eye: Vector2 = p.eagle.eye
+		from = Vector3(eye.x, 0, eye.y)
+	for b in p.blockers:
+		var u := Vector3(b.pos.x - from.x, 0, b.pos.z - from.z)
+		if u.length() < 0.01:
+			continue
+		u = u.normalized()
+		out[int(b.id)] = {"width": float(b.radius) * 2, "way": Vector3(-u.z, 0, u.x) if eagle else u}
 	return out
 
 

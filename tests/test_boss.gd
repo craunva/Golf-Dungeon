@@ -34,6 +34,7 @@ func _run() -> void:
 	_test_slam_ring()
 	_test_plan_and_copy()
 	_test_hole18()
+	_test_cover_fits()
 	await _test_king()
 	await _test_live()
 	await _test_slope_guard()
@@ -279,6 +280,54 @@ func _test_plan_and_copy() -> void:
 	var back := CombatRules.from_dict(r.to_dict())
 	_check(back is BossFight and (back as BossFight).stage == 2 and back.cup == C2 and (back as BossFight).plan.cups.size() == 3,
 			"the co-op copy is a BossFight with the phase and plan")
+
+
+## Cover as big as the shelter it casts (Casey, 2026-12-26), in every fight that has it.
+func _test_cover_fits() -> void:
+	for f in [["dungeon/c1_18_golfhalla", "dungeon", 7], ["fleet/c2_18_eagles_field", "fleet", 4], ["forge/c5_18_forge_masters_floor", "forge", 6]]:
+		var h := HoleData.load_json("res://holes/%s.json" % f[0])
+		var theme := HoleTheme.get_theme(f[1])
+		TileKit.use(theme)
+		var stands := BossFight.cover_stands(h)
+		var strips := {}
+		if EagleFight.is_eagle(h):
+			var e := EagleFight.new()
+			e.plan = EagleFight.eagle_plan(h)
+			for c in e.lee_strips():
+				strips[(c.a as Vector3).snapped(Vector3.ONE * 0.01)] = c
+		else:
+			var b := BossFight.new()
+			b.plan = BossFight.plan_from_hole(h)
+			for c in b.cover_shadows():
+				strips[(c.a as Vector3).snapped(Vector3.ONE * 0.01)] = c
+		var worst := 0.0
+		var foot_out := 0.0
+		for i in stands:
+			var o: Dictionary = h.objects[i]
+			var at := HoleBuilder.object_point(o)
+			var strip: Dictionary = strips[at.snapped(Vector3.ONE * 0.01)]
+			var u: Vector3 = (strip.b - strip.a).normalized()
+			var side := Vector3(-u.z, 0, u.x)
+			var body := StaticBody3D.new()
+			if o.type == "rock":
+				HoleBuilder._add_rock(body, at, float(o.params.radius), o.r, theme, float(o.params.get("height", 0.0)), stands[i])
+			else:
+				HoleBuilder._add_prop(o.type, body, body, at, o.r, o.params, theme, null, stands[i])
+			var lo := INF
+			var hi := -INF
+			for mi: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+				for v in mi.mesh.get_faces():
+					var q := mi.transform * v - at
+					lo = minf(lo, q.dot(side))
+					hi = maxf(hi, q.dot(side))
+					# What a ball can reach is no wider than what it bounces off.
+					if o.type == "rock" and q.y < HoleBuilder.BALL_RADIUS * 2:
+						foot_out = maxf(foot_out, Vector2(q.x, q.z).length() - float(o.params.radius) * 0.9)
+			var half := float(strip.width) / 2
+			worst = maxf(worst, maxf(absf(hi - half), absf(lo + half)))
+			body.free()
+		_check(stands.size() == f[2] and strips.size() == f[2] and worst < 0.03 and foot_out < 0.02,
+				"%s: %d pieces of cover, each as wide as its safe strip (%.0f mm off at most), its foot where the ball bounces" % [h.hole_name, stands.size(), worst * 1000])
 
 
 func _test_king() -> void:
