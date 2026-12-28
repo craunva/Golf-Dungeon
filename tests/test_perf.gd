@@ -52,17 +52,15 @@ func _test_pictures_ahead() -> void:
 	var t := Thread.new()
 	t.start(func(): Cutout.prepare([kind]))
 	t.wait_to_finish()
-	Cutout._images_lock.lock()
-	var ready: bool = Cutout._images.has(kind)
-	Cutout._images_lock.unlock()
-	_check(ready, "a kind's pictures can be painted on a thread")
+	_check(Cutout.ready_ahead(kind), "a kind's pictures can be made ready on a thread")
 	Cutout._textures.erase(kind)
 	var t0 := Time.get_ticks_usec()
 	var tex: Array = Cutout.textures(kind)
 	var ms := (Time.get_ticks_usec() - t0) / 1000.0
-	var img: Image = Cutout._images[kind][0]
-	_check(tex.size() == 2 and (tex[0] as Texture2D).get_size() == Vector2(img.get_size()) and ms < 10.0,
-			"textures() uses the painted pictures (%.1f ms)" % ms)
+	var want := Cutout.picture_size(kind)
+	var got := (tex[0] as Texture2D).get_size()
+	_check(tex.size() == 2 and absf(got.x / got.y - want.x / want.y) < 0.01 and ms < 10.0,
+			"textures() uses the pictures made ahead (%.1f ms)" % ms)
 
 
 ## Quest pass 3 (2026-12-10): the key light uses 4 shadow splits on PC and

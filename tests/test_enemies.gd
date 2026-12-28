@@ -223,7 +223,7 @@ func _test_generator() -> void:
 
 func _test_pictures() -> void:
 	for kind in [CombatRules.PATROLLER, CombatRules.SHIELD, CombatRules.BOWLER]:
-		var img: Image = (Cutout.textures(kind)[0] as ImageTexture).get_image()
+		var img: Image = (Cutout.textures(kind)[0] as Texture2D).get_image()
 		var foot := 0
 		for x in img.get_width():
 			if img.get_pixel(x, img.get_height() - 4).a > 0.9:

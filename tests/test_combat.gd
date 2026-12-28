@@ -412,14 +412,14 @@ func _test_combat_plan() -> void:
 func _test_pictures() -> void:
 	for kind in [CombatRules.SLIME, CombatRules.CASTER]:
 		var tex: Array = Cutout.textures(kind)
-		var img: Image = (tex[0] as ImageTexture).get_image()
-		var back: Image = (tex[1] as ImageTexture).get_image()
+		var img: Image = (tex[0] as Texture2D).get_image()
+		var back: Image = (tex[1] as Texture2D).get_image()
 		var w := img.get_width()
 		var hgt := img.get_height()
 		_check(img.get_pixel(0, 0).a < 0.1 and img.get_pixel(w / 2, hgt / 2).a > 0.9, "%s picture: clear corner, painted middle" % kind)
 		_check(back.get_pixel(w / 2, hgt / 2).a > 0.9 and back.get_pixel(w / 2, hgt / 2).r > back.get_pixel(w / 2, hgt / 2).b,
-				"%s back: plain cardboard" % kind)
-	_check(Cutout.textures(CombatRules.SLIME) == Cutout.textures(CombatRules.SLIME), "pictures are painted once and kept")
+				"%s back: plain card or wood" % kind)
+	_check(Cutout.textures(CombatRules.SLIME) == Cutout.textures(CombatRules.SLIME), "pictures are made once and kept")
 
 
 # ---------------------------------------------------------------- real play

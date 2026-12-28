@@ -123,6 +123,8 @@ static var _outlines_lock := Mutex.new()
 ## Worked out once per kind from the same paint (any thread).
 static func outline(enemy_kind: String) -> PackedVector2Array:
 	_outlines_lock.lock()
+	if not _carved_read:
+		_read_carved()
 	var have: bool = _outlines.has(enemy_kind)
 	var out: PackedVector2Array = _outlines.get(enemy_kind, PackedVector2Array())
 	_outlines_lock.unlock()
@@ -169,6 +171,56 @@ static func outline(enemy_kind: String) -> PackedVector2Array:
 		out.remove_at(out.size() - 1)   # convex_hull closes the loop
 	_outlines_lock.lock()
 	_outlines[enemy_kind] = out
+	_outlines_lock.unlock()
+	return out
+
+
+## Carved boards (2026-12-27; Casey found the pictures painted here from
+## ovals and boxes "very AI drawn"): a kind or look with pictures in
+## `assets/enemies/` wears those, a plank carved in low relief and painted,
+## baked by `tools/enemy_art/make.py` as <look>_front.png, _back.png and
+## _normal.png (the carving, so the hole's own lights rake across it). Its
+## outline comes from `outlines.json` beside them, written by the same tool,
+## so nothing has to read the pictures' pixels. A kind without them is still
+## painted in code as before.
+const ART_DIR := "res://assets/enemies/"
+static var _carved_read := false
+static var _carved := {}   # look -> the sawn edge: rings of points, wood on the left
+
+
+## Reads outlines.json into `_outlines` (call with `_outlines_lock` held).
+static func _read_carved() -> void:
+	_carved_read = true
+	if OS.get_environment("GOLF_OLD_ENEMIES") == "1":   # tools: the painted ones, to compare
+		return
+	var path := ART_DIR + "outlines.json"
+	if not FileAccess.file_exists(path):
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not data is Dictionary:
+		return
+	for key in data:
+		if not ResourceLoader.exists(ART_DIR + String(key) + "_front.png"):
+			continue
+		var pts := PackedVector2Array()
+		for p in data[key].outline:
+			pts.append(Vector2(float(p[0]), float(p[1])))
+		_outlines[String(key)] = pts
+		var rings := []
+		for ring in data[key].edge:
+			var line := PackedVector2Array()
+			for p in ring:
+				line.append(Vector2(float(p[0]), float(p[1])))
+			rings.append(line)
+		_carved[String(key)] = rings
+
+
+## Whether this kind or look wears a carved board.
+static func is_carved(key: String) -> bool:
+	_outlines_lock.lock()
+	if not _carved_read:
+		_read_carved()
+	var out: bool = _carved.has(key)
 	_outlines_lock.unlock()
 	return out
 
@@ -244,6 +296,8 @@ static func _look_material(enemy_look: String) -> ShaderMaterial:
 		mat.shader = SHADER
 		mat.set_shader_parameter("front", tex[0])
 		mat.set_shader_parameter("back", tex[1])
+		if is_carved(enemy_look):
+			mat.set_shader_parameter("relief", _carved_picture(enemy_look, "normal"))
 		_materials[key] = mat
 	return _materials[key]
 
@@ -257,14 +311,20 @@ static func _look_meshes(enemy_look: String) -> Array:
 	var nrm := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var uv2 := PackedVector2Array()
+	var tan := PackedFloat32Array()
+	# A carved board is a plank as thick as what the ball hits; a painted one
+	# is card.
+	var carved := is_carved(enemy_look)
+	var face := THICKNESS / 2 if carved else 0.004
 	for side in 2:
 		var w := size.x / 2 * (1.0 if side == 0 else -1.0)
-		var z := 0.004 if side == 0 else -0.004
+		var z := face if side == 0 else -face
 		for c: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
 			pos.append(Vector3((c.x * 2.0 - 1.0) * w, mid + (0.5 - c.y) * size.y, z))
 			nrm.append(Vector3(0, 0, signf(z)))
 			uv.append(c)
 			uv2.append(Vector2(side, 0))
+			tan.append_array([1.0 if side == 0 else -1.0, 0.0, 0.0, 1.0])
 	# What casts: the picture alone, from both sides (the stand's shadow is
 	# lost in it).
 	var shade := []
@@ -272,9 +332,23 @@ static func _look_meshes(enemy_look: String) -> Array:
 	shade[Mesh.ARRAY_VERTEX] = pos.slice(0, 6)
 	shade[Mesh.ARRAY_NORMAL] = nrm.slice(0, 6)
 	shade[Mesh.ARRAY_TEX_UV] = uv.slice(0, 6)
+	# The plank's sawn edge, all the way round.
+	if carved:
+		for ring: PackedVector2Array in _carved[enemy_look]:
+			for i in ring.size():
+				var a := ring[i]
+				var b := ring[(i + 1) % ring.size()]
+				var n := Vector3(b.y - a.y, a.x - b.x, 0).normalized()
+				for c: Vector2 in [Vector2(0, 0), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), Vector2(0, 1), Vector2(1, 1)]:
+					var p := a.lerp(b, c.x)
+					pos.append(Vector3(p.x, p.y, face if c.y > 0.5 else -face))
+					nrm.append(n)
+					uv.append(Vector2.ZERO)
+					uv2.append(Vector2(2, 1))
+					tan.append_array([0.0, 0.0, 1.0, 1.0])
 	# The stand: a small wooden foot and a strut behind the picture.
 	var foot_xf := Transform3D(Basis(), Vector3(0, FOOT_HEIGHT / 2, 0))
-	var strut_xf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12)), Vector3(0, LIFT + size.y * 0.27, -0.05))
+	var strut_xf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12)), Vector3(0, LIFT + size.y * 0.27, -0.05 - (face - 0.004)))
 	for part in [[Vector3(body_width(enemy_look), FOOT_HEIGHT, THICKNESS), foot_xf], [Vector3(0.03, size.y * 0.55, 0.02), strut_xf]]:
 		var a: Array = HoleBuilder._box_arrays(part[0])
 		var xf: Transform3D = part[1]
@@ -285,12 +359,14 @@ static func _look_meshes(enemy_look: String) -> Array:
 			nrm.append(xf.basis * normals[i])
 			uv.append(Vector2.ZERO)
 			uv2.append(Vector2(2, 0))
+			tan.append_array([1.0, 0.0, 0.0, 1.0])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = pos
 	arrays[Mesh.ARRAY_NORMAL] = nrm
 	arrays[Mesh.ARRAY_TEX_UV] = uv
 	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	arrays[Mesh.ARRAY_TANGENT] = tan
 	var out := []
 	for a in [arrays, shade]:
 		var m := ArrayMesh.new()
@@ -441,7 +517,7 @@ func attack() -> void:
 	tw.tween_property(_tipper, "position:y", 0.0, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 
-## A one-shot burst of cardboard scraps.
+## A one-shot burst of scraps: cardboard, or chips of wood off a carved board.
 func _puff() -> void:
 	var p := CPUParticles3D.new()
 	p.name = "Scraps"
@@ -481,6 +557,9 @@ const CARD_DARK := Color(0.6, 0.46, 0.3)
 static func textures(enemy_kind: String) -> Array:
 	if _textures.has(enemy_kind):
 		return _textures[enemy_kind]
+	if is_carved(enemy_kind):
+		_textures[enemy_kind] = [_carved_picture(enemy_kind, "front"), _carved_picture(enemy_kind, "back")]
+		return _textures[enemy_kind]
 	_images_lock.lock()
 	var images: Array = _images.get(enemy_kind, [])
 	_images_lock.unlock()
@@ -503,6 +582,10 @@ static var _images_lock := Mutex.new()
 ## cutout of a kind costs nothing extra on the main thread.
 static func prepare(kinds: Array) -> void:
 	for k in kinds:
+		if is_carved(k):
+			for part in ["front", "back", "normal"]:
+				_carved_picture(k, part)
+			continue
 		_images_lock.lock()
 		var have: bool = _images.has(k)
 		_images_lock.unlock()
@@ -513,6 +596,33 @@ static func prepare(kinds: Array) -> void:
 		_images[k] = images
 		_images_lock.unlock()
 		outline(k)   # the board's collision outline, from the same paint
+
+
+## Whether `prepare` has this kind's pictures ready (tests).
+static func ready_ahead(enemy_kind: String) -> bool:
+	_images_lock.lock()
+	var out: bool = _loaded.has(enemy_kind + ":front") if is_carved(enemy_kind) else _images.has(enemy_kind)
+	_images_lock.unlock()
+	return out
+
+
+## A carved board's picture ("front", "back" or "normal"), read from disk
+## once (any thread: `prepare` reads them ahead, so the first board of a
+## kind does not wait for the disk on the main thread).
+static var _loaded := {}
+
+
+static func _carved_picture(enemy_look: String, part: String) -> Texture2D:
+	var key := enemy_look + ":" + part
+	_images_lock.lock()
+	var tex: Texture2D = _loaded.get(key)
+	_images_lock.unlock()
+	if tex == null:
+		tex = load("%s%s_%s.png" % [ART_DIR, enemy_look, part])
+		_images_lock.lock()
+		_loaded[key] = tex
+		_images_lock.unlock()
+	return tex
 
 
 ## The front picture and the cardboard back of a kind (pure image work,
