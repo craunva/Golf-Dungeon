@@ -989,6 +989,18 @@ func merge_dict(d: Dictionary) -> void:
 	scenery.clear()
 	for e in MoundPlan.from_plain(d.get("scenery", [])):
 		scenery.append(e)
+	for i in placements.size():
+		_know_cells(i)
+
+
+## A guest's placements arrive as offset and turn only. What looks at a
+## placement's `cells` on every machine (the forge's far cavern, which forest
+## stays in sight) gets them from the hole once it is here: without, the
+## Club Forge's cavern threw an error at every hole on a guest and its lake
+## never moved (found 2026-12-28).
+func _know_cells(i: int) -> void:
+	if i < placements.size() and holes.has(i) and not placements[i].has("cells"):
+		placements[i].cells = footprint(holes[i])
 
 
 ## Client: a hole's own JSON arrived; place it with its offset.
@@ -1003,6 +1015,7 @@ func add_source(i: int, json: String) -> bool:
 	w.id = h.id
 	holes[i] = w
 	sources[i] = json
+	_know_cells(i)
 	return true
 
 

@@ -164,7 +164,7 @@ func show_round(p: Vector3, layout: ChapterLayout) -> void:
 			lowest = minf(lowest, h.min_floor_y())
 			if not is_finite(felt):
 				felt = h.min_floor_y()
-		_keep(taken, layout.placements[i].cells)
+		_keep(taken, layout.placements[i].get("cells", []))   # a guest who has not got the hole yet
 	for con in layout.connectors:
 		_keep(taken, con.cells)
 	if not is_finite(lowest):

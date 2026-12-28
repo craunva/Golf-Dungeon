@@ -443,8 +443,10 @@ static func lowest_in_cell(lay: HoleLayout, c: Vector2i) -> float:
 
 ## Cells of a green its floor only half covers (cut corners, curves): the
 ## ground goes on under those, unless the floor dips below `ground_y` there or
-## a cup or pipe mouth is in the cell (the ground would cap it).
-static func half_covered(h: HoleData, cells: Array, ground_y: float) -> Array:
+## a cup or pipe mouth is in the cell (the ground would cap it). With
+## `cut_mouths` those cells are in too: the caller lays their ground with
+## `PaletteMesher.cut_quad` round `HoleBuilder._cut_spots`.
+static func half_covered(h: HoleData, cells: Array, ground_y: float, cut_mouths := false) -> Array:
 	var lay := HoleLayout.new(h)
 	var mouths := lay.cup_objects()
 	for p in lay.pipes():
@@ -464,7 +466,7 @@ static func half_covered(h: HoleData, cells: Array, ground_y: float) -> Array:
 			open = open or String(def.get("curve", "")) != "" or def.has("cut")
 		if not open or lowest_in_cell(lay, c) < ground_y:
 			continue
-		if mouths.any(func(m: Vector3) -> bool: return absf(m.x - c.x * TileCatalog.CELL) < 1.2 and absf(m.z - c.y * TileCatalog.CELL) < 1.2 and m.y < ground_y + 0.3):
+		if not cut_mouths and mouths.any(func(m: Vector3) -> bool: return absf(m.x - c.x * TileCatalog.CELL) < 1.2 and absf(m.z - c.y * TileCatalog.CELL) < 1.2 and m.y < ground_y + 0.3):
 			continue
 		fill.append(c)
 	return fill

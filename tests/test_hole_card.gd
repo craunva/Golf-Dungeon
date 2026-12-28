@@ -15,6 +15,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_card()
+	await _test_card_height()
 	await _test_desktop()
 	await _test_clear_lines()
 	_test_wrist_maths()
@@ -54,6 +55,35 @@ func _test_card() -> void:
 	c.free()
 
 
+## The card grows by one line for one line, also the first time the status
+## lines show (found 2026-12-28: the first "Enemy phase!" on a hole tripled it).
+func _test_card_height() -> void:
+	var layer := CanvasLayer.new()
+	root.add_child(layer)
+	var c := HoleCard.new()
+	layer.add_child(c)
+	var info := {"hole": "6", "hole_sub": "of 18", "par": 4, "strokes": 2, "hearts": "♥♥♥",
+			"clear": "Defeat all enemies or hole out (4 left)", "clear_kind": "either", "lines": []}
+	c.show_info(info)
+	await process_frame
+	await process_frame
+	var bare := c.size.y
+	info.lines = ["Enemy phase!"]
+	c.show_info(info)
+	var tallest := 0.0
+	for i in 4:
+		await process_frame
+		tallest = maxf(tallest, c.size.y)
+	_check(tallest > bare and tallest < bare + 40.0, "the first status line makes the card one line taller, not more (%d to %d px)" % [bare, tallest])
+	info.lines = []
+	c.show_info(info)
+	await process_frame
+	await process_frame
+	_check(is_equal_approx(c.size.y, bare), "and it shrinks back when the line goes")
+	layer.queue_free()
+	await process_frame
+
+
 func _test_desktop() -> void:
 	var h := HoleData.load_json("res://holes/test_hole.json")
 	var game: Node = await _game(h)
@@ -65,6 +95,11 @@ func _test_desktop() -> void:
 	_check(not game.glance_text().contains(h.hole_name), "the glance text has no hole name either")
 	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(0.3))
 	_check(game.hud_card.plain_text().contains("Strokes 1"), "a putt counts on the card")
+	game.is_holed = true
+	_check(game._plain_glance().contains("1 stroke (par"), "a hole in one is one stroke, not \"1 strokes\" (%s)" % game._plain_glance())
+	game.strokes = 2
+	_check(game._plain_glance().contains("2 strokes (par"), "and two are strokes")
+	game.is_holed = false
 	await _free(game)
 
 

@@ -75,6 +75,14 @@ func show_info(info: Dictionary) -> void:
 	var lines: Array = info.get("lines", [])
 	_lines.text = "\n".join(PackedStringArray(lines))
 	_lines.visible = not _lines.text.is_empty()
+	# A wrapped label is as tall as its text is at the width it has now, and
+	# one that was hidden has none yet: the first "Enemy phase!" wrapped at
+	# every letter and the card ran down most of the screen until the line
+	# went (found 2026-12-28). So give them the card's width first.
+	var panel := get_theme_stylebox("panel")
+	var inner := maxf(size.x, custom_minimum_size.x) - (panel.get_minimum_size().x if panel else 0.0)
+	for l: Label in [_clear, _lines]:
+		l.size.x = inner
 	# Shrink to the new text (wrapped labels settle a frame later).
 	reset_size()
 	reset_size.call_deferred()

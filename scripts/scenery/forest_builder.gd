@@ -121,7 +121,8 @@ func _snow() -> void:
 	for c in plan.get("fill", []):
 		var q: Vector2i = c
 		var a := Vector3(q.x * 2.0, ground_y, q.y * 2.0)
-		face([a + Vector3(-1, 0, -1), a + Vector3(1, 0, -1), a + Vector3(1, 0, 1), a + Vector3(-1, 0, 1)], Vector3.UP, "snow", 1)
+		for part: Array in cut_quad([a + Vector3(-1, 0, -1), a + Vector3(1, 0, -1), a + Vector3(1, 0, 1), a + Vector3(-1, 0, 1)], plan.get("cuts", [])):
+			face(part, Vector3.UP, "snow", 1)
 		flat.append(q)   # and floor to step off the green onto
 	_row_boxes(flat, ground_y)
 

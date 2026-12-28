@@ -11,6 +11,11 @@ extends RefCounted
 ## (tests) get none, and the palette shows text instead.
 
 const SIZE := 96
+## Icons rendered at once. Each viewport takes about 14 of Direct3D 12's 1024
+## sampler slots while it stands: all 79 of the palette at once ran out, and
+## the last six pictures (the Christmas enemies and presents) stayed empty for
+## the session (found 2026-12-28).
+const BATCH := 24
 ## Keys: a TileCatalog id, a HoleEdit.OBJECTS type, or "fine" / "deck".
 static var cache := {}
 static var _busy := false
@@ -36,7 +41,18 @@ static func request(host: Node, keys: Array, done: Callable) -> void:
 		_queue.append([host, todo, done])
 		return
 	_busy = true
-	_render.call_deferred(host, todo, done)
+	var parts := batches(todo)
+	for i in range(parts.size() - 1, 0, -1):
+		_queue.push_front([host, parts[i], done])
+	_render.call_deferred(host, parts[0], done)
+
+
+## `keys` in runs of at most BATCH, in order.
+static func batches(keys: Array) -> Array:
+	var out := []
+	for i in range(0, keys.size(), BATCH):
+		out.append(keys.slice(i, i + BATCH))
+	return out
 
 
 static func _render(host: Node, keys: Array, done: Callable) -> void:
@@ -104,6 +120,8 @@ static func _render(host: Node, keys: Array, done: Callable) -> void:
 			if done.is_valid():
 				done.call(keys[i], tex)
 	holder.queue_free()
+	# The next batch's viewports only once these are gone.
+	await host.get_tree().process_frame
 	_next()
 
 

@@ -517,12 +517,12 @@ func glance_text() -> String:
 
 func _plain_glance() -> String:
 	if is_holed and hole.clear == "boss":
-		return "In the cup  %d strokes" % strokes
+		return "In the cup  %d %s" % [strokes, "stroke" if strokes == 1 else "strokes"]
 	if is_holed:
 		var diff := strokes - hole.par
 		var names := {-2: "Eagle", -1: "Birdie", 0: "Par", 1: "Bogey", 2: "Double bogey"}
 		var name: String = "Hole in one!" if strokes == 1 else names.get(diff, "+%d" % diff)
-		return "%s  %d strokes (par %d)" % [name, strokes, hole.par]
+		return "%s  %d %s (par %d)" % [name, strokes, "stroke" if strokes == 1 else "strokes", hole.par]
 	var run := run_state()
 	# A boss hole has no par (Casey): strokes only, as on the scorecard.
 	var par := "" if hole.clear == "boss" else "  Par %d" % hole.par

@@ -112,6 +112,22 @@ func _test_layout() -> ChapterLayout:
 	for i in layout.size():
 		same = same and copy.add_source(i, layout.sources[i]) and copy.hole(i).to_json() == layout.hole(i).to_json()
 	_check(same and copy.walk_points(2) == layout.walk_points(2), "a client's copy (plan + holes' own JSON) matches the host's world holes")
+	# A guest hears only where a hole stands; what it covers comes from the hole.
+	var cells_same := true
+	for i in layout.size():
+		var mine: Array = copy.placements[i].get("cells", [])
+		var theirs: Array = layout.placements[i].cells
+		cells_same = cells_same and mine.size() == theirs.size() and theirs.all(func(c): return mine.has(c))
+	_check(cells_same, "and knows which cells each hole covers")
+	var again := ChapterLayout.from_dict(layout.to_dict())
+	again.add_source(0, layout.sources[0])
+	again.merge_dict(layout.to_dict())
+	_check(again.placements[0].has("cells") and not again.placements[1].has("cells"), "also after the plan arrives again, and only for holes it has")
+	var far := ForgeFar.make(7)
+	root.add_child(far)
+	far.show_round(again.hole(0).tee, again)
+	_check(is_equal_approx(far.lake_y, again.hole(0).min_floor_y() - MoltenLake.BELOW), "the forge's far cavern draws on a guest who has only one hole yet")
+	far.free()
 	return layout
 
 

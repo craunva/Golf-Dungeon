@@ -61,6 +61,30 @@ func _test_half_covered() -> void:
 	var fill := MoundPlan.half_covered(h, cells, h.min_floor_y() - MoundPlan.SINK)
 	_check(fill.has(Vector2i(0, -1)), "the ground goes on under a curved tile")
 	_check(not fill.has(Vector2i(0, 0)) and not fill.has(Vector2i(0, -2)), "not under whole tiles, never over the cup")
+	# A free-shaped green with the cup near its edge: the cup's cell is only
+	# half covered. A barrow leaves it bare; the snowy forest lays ground there
+	# and cuts it open round the cup (found 2026-12-28: the sky showed as a
+	# dark patch beside the Longest Night's rounded greens).
+	var ed := HoleEdit.new()
+	var round := PackedVector2Array()
+	for i in 32:
+		round.append(Vector2(0.6, -4.0) + Vector2.from_angle(TAU * i / 32) * 1.2)
+	ed.fill_shape(round, 0.0)
+	ed.place_object("cup", Vector2(0.3, -4.0), 0.0, false)
+	ed.hole.refresh()
+	var green: Array = [Vector2i(0, -2), Vector2i(1, -2)]
+	var ground := ed.hole.min_floor_y() - MoundPlan.SINK
+	_check(not MoundPlan.half_covered(ed.hole, green, ground).has(Vector2i(0, -2)), "a free-shaped green: no ground in the cup's own cell by default")
+	var snow := MoundPlan.half_covered(ed.hole, green, ground, true)
+	_check(snow.has(Vector2i(0, -2)) and snow.has(Vector2i(1, -2)), "the forest takes the cup's cell too")
+	var spots := HoleBuilder._cut_spots(ed.hole, HoleLayout.new(ed.hole))
+	var parts := PaletteMesher.cut_quad([Vector3(-1, ground, -5), Vector3(1, ground, -5), Vector3(1, ground, -3), Vector3(-1, ground, -3)], spots)
+	var area := 0.0
+	var capped := false
+	for q: Array in parts:
+		area += absf((q[2] as Vector3).x - (q[0] as Vector3).x) * absf((q[2] as Vector3).z - (q[0] as Vector3).z)
+		capped = capped or (minf(q[0].x, q[2].x) < 0.3 and maxf(q[0].x, q[2].x) > 0.3 and minf(q[0].z, q[2].z) < -4.0 and maxf(q[0].z, q[2].z) > -4.0)
+	_check(parts.size() > 1 and not capped and absf(area - (4.0 - pow(PaletteMesher.CUP_GAP * 2.0, 2))) < 0.001, "and its snow there is laid in %d pieces that leave the cup open" % parts.size())
 
 
 ## Attack warnings (ZonePatch): one mesh each, runes round the edge, arrows the

@@ -22,6 +22,7 @@ func _run() -> void:
 	_test_rotate_clip()
 	_test_mirror()
 	_test_folders()
+	_test_icon_batches()
 	_test_save_load()
 	await _test_bench()
 	await _test_small_floor()
@@ -1302,6 +1303,23 @@ func _test_mirror() -> void:
 	_check(t1 >= 0 and t2 >= 0 and ed.hole.tiles[t1].t == "plaza" and ed.hole.tiles[t2].t in ["hill_w", "hill_e"], "it stays in its box, left and right swapped")
 	ed.undo()
 	_check(ed.hole.tiles[ed.tile_at(Vector2i(1, 0))].t == "hill_e", "one undo step")
+
+
+## Palette pictures are rendered a few at a time (2026-12-28): all at once ran
+## out of Direct3D 12 sampler slots and the last ones stayed empty.
+func _test_icon_batches() -> void:
+	var keys := HoleEdit.OBJECTS.keys()
+	for t in TileCatalog.ids():
+		keys.append(t)
+	var parts := PaletteIcons.batches(keys)
+	var seen := []
+	var biggest := 0
+	for part: Array in parts:
+		biggest = maxi(biggest, part.size())
+		seen.append_array(part)
+	_check(seen == keys, "every palette picture is rendered once, in order")
+	_check(biggest <= PaletteIcons.BATCH and PaletteIcons.BATCH * 14 < 512, "at most %d at once, well inside the sampler slots" % PaletteIcons.BATCH)
+	_check(PaletteIcons.batches([]).is_empty(), "nothing to render, no batch")
 
 
 ## Folders (2026-12-03): new holes go in the dungeon or neutral folder, a hole

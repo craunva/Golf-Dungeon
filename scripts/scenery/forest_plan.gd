@@ -176,14 +176,21 @@ static func plan(layout: ChapterLayout, k: int, seed_value: int) -> Dictionary:
 					pick = c
 			if score > 0.5:
 				houses.append({"cell": pick, "turn": _turn_to(pick, cells), "kind": i})
-	# Snow lies under the cells the green only half covers.
+	# Snow lies under the cells the green only half covers, the cup's too
+	# (cut open round the cup): left bare, the night sky showed as a dark
+	# patch beside the green on the free-shaped holes (found 2026-12-28).
 	var ground_y := ChapterLayout.level_y(layout.forest_level) - MoundPlan.SINK
-	var fill := MoundPlan.half_covered(h, cells, ground_y)
+	var fill := MoundPlan.half_covered(h, cells, ground_y, true)
+	var hl := HoleLayout.new(h)
+	var cuts: Array = HoleBuilder._cut_spots(h, hl)
+	for p in hl.pipes():
+		cuts.append(p.exit)
 	return {
 		"kind": "forest", "id": "forest%d" % k, "holes": [k, k + 1] if has_next else [k], "index": k, "seed": seed_value,
 		"ground_y": ChapterLayout.level_y(layout.forest_level) - MoundPlan.SINK,
 		"rows": _rows(owned), "raised": raised, "spots": spots, "village": village, "house": house, "houses": houses,
 		"hole_cells": MoundPlan._sorted(cells), "next_cells": MoundPlan._sorted(next_cells), "fill": fill,
+		"cuts": cuts,
 		"walks": walks, "walk_in": in_cells.duplicate(),
 		"tee": h.tee, "cup": h.cup, "mid": Vector3(sum.x / cells.size(), 0.0, sum.z / cells.size()),
 		"lo": lo, "hi": hi,
