@@ -1,8 +1,7 @@
 class_name Scenery
 extends RefCounted
-## Backdrops: hand-assembled rooms of kit pieces (KayKit Dungeon Remastered,
-## CC0, in res://assets/kaykit_dungeon) that stand around a hole. Looks and
-## walking only: the ball never touches scenery (it is not on the ball's
+## Backdrops: rooms that stand around a hole (the barrow, the style test rooms).
+## Looks and walking only: the ball never touches scenery (it is not on the ball's
 ## SOLID_MASK), holes are still built by HoleBuilder from JSON.
 ##
 ## A backdrop is a scene `res://scenery/<id>.tscn` made in the Godot editor:
@@ -69,7 +68,7 @@ static func list() -> PackedStringArray:
 	return out
 
 
-## "crypt_hall" -> "Crypt hall"; "" -> "None".
+## "style_a_palette" -> "Style a palette"; "" -> "None".
 static func display_name(id: String) -> String:
 	if id.is_empty():
 		return "None"

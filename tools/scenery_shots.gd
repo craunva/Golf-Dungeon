@@ -2,7 +2,7 @@ extends SceneTree
 ## Pictures of a hole with its backdrop room (Scenery), for checking by eye:
 ## the desktop putting view, an eye-level look from the tee, a high overview
 ## and the far corner looking back.
-##   godot --path . -s res://tools/scenery_shots.gd -- [--hole=res://holes/crypt_hall.json] --out=<path prefix>
+##   godot --path . -s res://tools/scenery_shots.gd -- [--hole=res://holes/barrow.json] --out=<path prefix>
 ## Needs a window (not --headless).
 
 const DP := preload("res://scripts/desktop_player.gd")
@@ -14,7 +14,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var out := "user://scenery_"
-	var hole := "res://holes/crypt_hall.json"
+	var hole := "res://holes/barrow.json"
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.trim_prefix("--out=")

@@ -5,8 +5,7 @@ extends SceneTree
 ## merged into a few draws with no shadows and at most two lights, walkable
 ## floor on the walkway layer only, walls that stop walking, and a kill height
 ## at the room floor so a falling ball never sinks through the stone.
-## Uses the sample kit room (crypt_hall); kit pieces have no tests of their own.
-## The barrow (built from generated shapes, not kit pieces) checks the marked
+## Uses the barrow (built from generated shapes), which also checks the marked
 ## collision boxes and the room's mood settings.
 
 const DP := preload("res://scripts/desktop_player.gd")
@@ -35,20 +34,20 @@ func _check(ok: bool, what: String) -> void:
 func _test_data() -> void:
 	var h := HoleData.load_json("res://holes/test_hole.json")
 	_check(h.scenery == "" and not h.to_json().contains("scenery"), "no backdrop: nothing saved")
-	h.scenery = "crypt_hall"
+	h.scenery = "barrow"
 	var back := HoleData.from_dict(JSON.parse_string(h.to_json()))
-	_check(back.scenery == "crypt_hall", "the backdrop id survives save and load")
+	_check(back.scenery == "barrow", "the backdrop id survives save and load")
 	var d := h.to_dict()
 	d["scenery"] = "../holes/x"
 	var bad := HoleData.from_dict(d)
 	_check(bad.scenery == "" and bad.load_warnings.size() > 0, "a bad id is dropped with a warning")
-	_check(Scenery.list().has("crypt_hall"), "crypt_hall is listed")
+	_check(Scenery.list().has("barrow"), "barrow is listed")
 	_check(Scenery.next_id("") == Scenery.list()[0] and Scenery.next_id(Scenery.list()[-1]) == "", "the picker cycles none -> rooms -> none")
-	_check(Scenery.display_name("crypt_hall") == "Crypt hall" and Scenery.display_name("") == "None", "display names")
+	_check(Scenery.display_name("barrow") == "Barrow" and Scenery.display_name("") == "None", "display names")
 
 	var edit := HoleEdit.new(HoleData.load_json("res://holes/test_hole.json"))
-	edit.set_scenery("crypt_hall")
-	_check(edit.hole.scenery == "crypt_hall", "the builder sets a backdrop")
+	edit.set_scenery("barrow")
+	_check(edit.hole.scenery == "barrow", "the builder sets a backdrop")
 	edit.undo()
 	_check(edit.hole.scenery == "", "and undo takes it off")
 
@@ -65,7 +64,7 @@ func _test_data() -> void:
 func _test_room() -> void:
 	DP.settings_path = "user://test_scenery_settings.cfg"
 	var main: Node = load("res://main.tscn").instantiate()
-	main.hole_path = "res://holes/crypt_hall.json"
+	main.hole_path = "res://holes/barrow.json"
 	root.add_child(main)
 	current_scene = main
 	for i in 10:
@@ -96,7 +95,7 @@ func _test_room() -> void:
 	_check(is_equal_approx(main.ball.out_of_bounds_y, fy + HoleBuilder.BALL_RADIUS), "a fallen ball is out at the room floor")
 
 	# Walls stop walking: head for the east wall from the middle of the room.
-	var inner := c.x + 10.5   # inside face of the east wall (7 tiles x 3 m / 2)
+	var inner := c.x + 10.5   # just past the inside face of the east wall
 	_check(Scenery.blocked(space, Vector3(inner - 0.2, fy, c.z + 1), Vector3(inner - 0.1, fy, c.z + 1)), "a step into the wall is blocked")
 	_check(not Scenery.blocked(space, Vector3(c.x + 7, fy, c.z + 1), Vector3(c.x + 7.1, fy, c.z + 1)), "open floor is not")
 	var player = main.player
