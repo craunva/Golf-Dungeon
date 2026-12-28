@@ -15,9 +15,11 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import carve
 import figures
+import bosses
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "enemies")
+BOSSES = os.path.join(ROOT, "assets", "bosses")
 
 
 def _gap(new, old):
@@ -49,6 +51,33 @@ def _draw_ring(img, b, ring, col):
 			r = int((b.hc - y) * carve.PX)
 			if 0 <= r < b.h and 0 <= c < b.w:
 				img[r, c] = col
+
+
+def _sheet(shots, preview):
+	"""Every preview on one sheet, standing on shared ground lines."""
+	import numpy as np
+	gap = 24
+	h = max(s.shape[0] for s in shots)
+	rows = []
+	per = 5
+	for r in range(0, len(shots), per):
+		row = shots[r:r + per]
+		w = sum(s.shape[1] for s in row) + gap * (len(row) + 1)
+		strip = np.zeros((h + gap * 2, w, 3))
+		strip[:] = (0.25, 0.42, 0.24)
+		x = gap
+		for s in row:
+			strip[gap + h - s.shape[0]:gap + h, x:x + s.shape[1]] = s
+			x += s.shape[1] + gap
+		rows.append(strip)
+	wide = max(r.shape[1] for r in rows)
+	sheet = np.zeros((sum(r.shape[0] for r in rows), wide, 3))
+	sheet[:] = (0.25, 0.42, 0.24)
+	y = 0
+	for r in rows:
+		sheet[y:y + r.shape[0], :r.shape[1]] = r
+		y += r.shape[0]
+	carve.save_png(os.path.join(preview, "sheet.png"), sheet)
 
 
 def main():
@@ -104,30 +133,27 @@ def main():
 			shots.append(b.preview())
 			if behind is not None:
 				shots.append(behind.preview())
+	# The bosses' boards and the forest's animals: a front and its relief, no
+	# collision outline (nothing touches them) and no plank back.
+	os.makedirs(BOSSES, exist_ok=True)
+	for name, fn in bosses.BOARDS.items():
+		if only and not any(name == o or name.startswith(o + "_") for o in only):
+			continue
+		t = time.time()
+		b = fn()
+		for part, img in (("front", b.front), ("normal", b.normal)):
+			carve.save_png(os.path.join(BOSSES, "%s_%s.png" % (name, part)), img)
+			imp = os.path.join(BOSSES, "%s_%s.png.import" % (name, part))
+			if not os.path.exists(imp):
+				with open(imp, "w", newline="\n") as f:
+					f.write('[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n\ncompress/mode=2\ncompress/normal_map=%d\n'
+							'mipmaps/generate=true\ndetect_3d/compress_to=0\n' % (1 if part == "normal" else 2))
+		print("%s  %dx%d  %.1fs" % (name, b.w, b.h, time.time() - t))
+		if preview:
+			carve.save_png(os.path.join(preview, name + "_lit.png"), b.preview())
+			shots.append(b.preview())
 	if preview and shots:
-		import numpy as np
-		gap = 24
-		h = max(s.shape[0] for s in shots)
-		rows = []
-		per = 5
-		for r in range(0, len(shots), per):
-			row = shots[r:r + per]
-			w = sum(s.shape[1] for s in row) + gap * (len(row) + 1)
-			strip = np.zeros((h + gap * 2, w, 3))
-			strip[:] = (0.25, 0.42, 0.24)
-			x = gap
-			for s in row:
-				strip[gap + h - s.shape[0]:gap + h, x:x + s.shape[1]] = s
-				x += s.shape[1] + gap
-			rows.append(strip)
-		wide = max(r.shape[1] for r in rows)
-		sheet = np.zeros((sum(r.shape[0] for r in rows), wide, 3))
-		sheet[:] = (0.25, 0.42, 0.24)
-		y = 0
-		for r in rows:
-			sheet[y:y + r.shape[0], :r.shape[1]] = r
-			y += r.shape[0]
-		carve.save_png(os.path.join(preview, "sheet.png"), sheet)
+		_sheet(shots, preview)
 	with open(path, "w") as f:
 		f.write("{\n" + ",\n".join('\t"%s": %s' % (k, json.dumps(v, separators=(",", ":"))) for k, v in sorted(outlines.items())) + "\n}\n")
 

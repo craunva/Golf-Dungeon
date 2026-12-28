@@ -2,8 +2,9 @@ extends SceneTree
 ## Pictures of enemy boards standing on a green, to judge their art by eye: a
 ## row from where a golfer stands, each one close, from the side and behind.
 ##   godot --path . -s res://tools/enemy_shots.gd -- --desktop --out=<prefix> [--kinds=slime,patroller] [--theme=dungeon]
-## GOLF_OLD_ENEMIES=1 in the environment shows the old pictures painted in
-## code, to compare. Needs a window.
+## --boards=yule_fox@0.8,prank_lad_peek@0.95 stands the big carved boards
+## (CarvedArt: bosses' pictures, the forest's animals) in a row instead, each
+## as wide as given (m), and pictures the row. Needs a window.
 
 var cam: Camera3D
 
@@ -16,6 +17,7 @@ func _run() -> void:
 	var out := "user://enemy_"
 	var kinds := ["slime", "patroller"]
 	var theme := "dungeon"
+	var boards := []
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
 			out = a.trim_prefix("--out=")
@@ -23,6 +25,9 @@ func _run() -> void:
 			kinds = Array(a.trim_prefix("--kinds=").split(","))
 		elif a.begins_with("--theme="):
 			theme = a.trim_prefix("--theme=")
+		elif a.begins_with("--boards="):
+			boards = Array(a.trim_prefix("--boards=").split(","))
+			kinds = []
 	var gap := 0.9
 	var half := int(ceil((kinds.size() * gap / 2.0 + 1.0) / 2.0))
 	var tiles := [{"t": "tee", "x": 0, "y": 0, "z": 0, "r": 0}]
@@ -50,6 +55,28 @@ func _run() -> void:
 	cam = Camera3D.new()
 	cam.fov = 50
 	main.add_child(cam)
+	if not boards.is_empty():
+		var x := 0.0
+		var stood := []
+		for entry in boards:
+			var parts := String(entry).split("@")
+			var w := float(parts[1]) if parts.size() > 1 else 1.0
+			var q := CarvedArt.quad(parts[0], parts[0], w)
+			q.position = Vector3(x + w / 2.0, 0, -2.6)
+			x += w + 0.15
+			main.add_child(q)
+			stood.append(q)
+		var tall := 0.0
+		for q in stood:
+			q.position.x -= (x - 0.15) / 2.0
+			tall = maxf(tall, ((q as MeshInstance3D).mesh as QuadMesh).size.y)
+		var back := maxf(x * 0.75, tall * 1.5) + 0.4
+		_look(Vector3(0.2, tall * 0.6, -2.6 + back), Vector3(0, tall * 0.48, -2.6))
+		await _shot(out + "boards.png")
+		_look(Vector3(back * 0.6, tall * 0.7, -2.6 + back * 0.75), Vector3(0, tall * 0.48, -2.6))
+		await _shot(out + "boards_turned.png")
+		quit(0)
+		return
 	var mid := Vector3(0, 0.3, -2.6)
 	_look(Vector3(0.3, 1.5, -0.2), mid)
 	await _shot(out + "row.png")

@@ -140,9 +140,6 @@ func _shots(h: HoleData, out: String) -> void:
 			"throne", "crown_0", "crown_1", "crown_2", "crown_3"]:
 		MoundKing.texture(key)
 	print("boss boards ready in %d ms" % (Time.get_ticks_msec() - t0))
-	t0 = Time.get_ticks_msec()
-	MoundKing.paint("standing_raised")
-	print("one standing board paints in %d ms" % (Time.get_ticks_msec() - t0))
 	cam.look_at_from_position(THRONE + Vector3(0, 2.2, 7.5), THRONE + Vector3(0, 1.9, 0), Vector3.UP)
 	var n := 0
 	for st in [false, true]:

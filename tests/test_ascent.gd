@@ -361,8 +361,8 @@ func _test_looks() -> void:
 			"on the reef the shield wall, caster, troll bowler and rune stone wear other pictures; the barrow's wear their own")
 	for kind: String in reef.enemy_looks:
 		var look := String(reef.enemy_looks[kind])
-		var own: Image = Cutout.paint_images(kind)[0]
-		var img: Image = Cutout.paint_images(look)[0]
+		var own: Image = Cutout.pixels(Cutout.textures(kind)[0])
+		var img: Image = Cutout.pixels(Cutout.textures(look)[0])
 		var differ := 0
 		var foot := 0
 		for y in range(0, img.get_height(), 4):
@@ -372,7 +372,7 @@ func _test_looks() -> void:
 			foot += 1 if img.get_pixel(x, img.get_height() - 4).a > 0.9 else 0
 		_check(Cutout.base_of(look) == kind and img.get_size() == own.get_size() and differ > 400
 				and img.get_pixel(0, 0).a < 0.1 and foot > img.get_width() / 8,
-				"%s: its own picture on the %s's board size, painted down to its foot" % [look, kind])
+				"%s: its own picture on the %s's board size, carved down to its foot" % [look, kind])
 		_check(Cutout.picture_size(look) == Cutout.picture_size(kind) and Cutout.body_width(look) == Cutout.body_width(kind)
 				and absf(Cutout.height_of(look) - Cutout.height_of(kind)) < 0.05,
 				"%s stands %.2f m, within 5 cm of the %s the planner goes by (%.2f m)" % [look, Cutout.height_of(look), kind, Cutout.height_of(kind)])

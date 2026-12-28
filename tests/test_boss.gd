@@ -35,6 +35,7 @@ func _run() -> void:
 	_test_plan_and_copy()
 	_test_hole18()
 	_test_cover_fits()
+	_test_carved_boards()
 	await _test_king()
 	await _test_live()
 	await _test_slope_guard()
@@ -328,6 +329,58 @@ func _test_cover_fits() -> void:
 			body.free()
 		_check(stands.size() == f[2] and strips.size() == f[2] and worst < 0.03 and foot_out < 0.02,
 				"%s: %d pieces of cover, each as wide as its safe strip (%.0f mm off at most), its foot where the ball bounces" % [h.hole_name, stands.size(), worst * 1000])
+
+
+## Every board a boss (or the forest) can show is a carved picture with its
+## relief, the shape its grid says: a missing or misnamed one would only show
+## up as a blank board halfway through a fight.
+func _test_carved_boards() -> void:
+	var boards := {"mound_king_throne": MoundKing.THRONE_GRID}
+	for pose in MoundKing.POSES:
+		boards["mound_king_seated_" + pose] = MoundKing.SEATED_GRID
+		boards["mound_king_standing_" + pose] = MoundKing.STANDING_GRID
+	for n in 4:
+		boards["mound_king_crown_%d" % n] = MoundKing.CROWN_GRID
+	for pose in WindEagle.POSES:
+		boards["wind_eagle_dark_" + pose] = WindEagle.GRID
+		boards["wind_eagle_gold_" + pose] = WindEagle.GRID
+	for pose in ForgeMaster.POSES:
+		boards["forge_master_dark_" + pose] = ForgeMaster.GRID
+		boards["forge_master_warm_" + pose] = ForgeMaster.GRID
+	for n in [1, 2, 3]:
+		boards["wind_eagle_tail_%d" % n] = WindEagle.TAIL_GRID
+		boards["forge_master_mask_%d" % n] = ForgeMaster.MASK_GRID
+	for pose in [PrankPile.PEEK, PrankPile.THROW, PrankPile.DISMAY]:
+		boards["prank_lad_" + pose] = Vector2i(128, 128)
+	for kind in YuleAnimals.KINDS:
+		boards["yule_" + kind] = Vector2i(128, int(YuleAnimals.KINDS[kind][0]))
+	var bad := []
+	for key in MoundKing.KEYS:
+		if not boards.has("mound_king_" + key):
+			bad.append("mound_king_" + key)
+	for key in WindEagle.KEYS:
+		if not boards.has("wind_eagle_" + key):
+			bad.append("wind_eagle_" + key)
+	for key in ForgeMaster.KEYS:
+		if not boards.has("forge_master_" + key):
+			bad.append("forge_master_" + key)
+	for board: String in boards:
+		var grid: Vector2i = boards[board]
+		if not (ResourceLoader.exists(CarvedArt.DIR + board + "_front.png") and ResourceLoader.exists(CarvedArt.DIR + board + "_normal.png")):
+			bad.append(board)
+			continue
+		var front := CarvedArt.picture(board)
+		var relief := CarvedArt.picture(board, "normal")
+		if front.get_size() != relief.get_size() or absf(front.get_width() / float(front.get_height()) - grid.x / float(grid.y)) > 0.02:
+			bad.append(board)
+	_check(bad.is_empty(), "all %d boss and forest boards are carved pictures with a relief, shaped like their grids %s" % [boards.size(), bad])
+	var mat := CarvedArt.material("mound_king_seated_idle")
+	CarvedArt.wear(mat, "mound_king_standing_raised")
+	_check(mat.normal_enabled and mat.albedo_texture == CarvedArt.picture("mound_king_standing_raised")
+			and mat.normal_texture == CarvedArt.picture("mound_king_standing_raised", "normal"), "a pose change swaps picture and relief together")
+	var seen := CarvedArt.pixels(CarvedArt.picture("mound_king_seated_idle"))
+	_check(seen.get_pixel(2, 2).a < 0.1 and seen.get_pixel(seen.get_width() / 2, seen.get_height() / 2).a > 0.9,
+			"a board is sawn away round the figure")
 
 
 func _test_king() -> void:

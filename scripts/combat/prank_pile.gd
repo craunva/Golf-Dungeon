@@ -15,7 +15,8 @@ extends Node3D
 ##            the green. The strings run from the top of the
 ##            tree down to them and are dark until the fight is won.
 ##
-## The Lads are three painted boards with three pictures each. PEEK: over the
+## The Lads are three carved boards (CarvedArt, tools/enemy_art/bosses.py)
+## with three pictures each. PEEK: over the
 ## top of a box, watching. THROW: a present held up (a wave is on its way, or
 ## a snowball is). DISMAY: hands to their cheeks (the cup is found). When the
 ## fight is won they tumble off the heap and run for the forest, the star on
@@ -40,8 +41,6 @@ const BULB_COLORS := [Color(1.0, 0.78, 0.35), Color(0.95, 0.3, 0.25), Color(0.4,
 ## Where the Lads perch, from the heap's middle (x across, z towards its
 ## front, which is -Z): their height is the heap's own there.
 const PERCHES := [Vector2(-1.15, -0.5), Vector2(0.35, 0.2), Vector2(1.45, -0.85)]
-
-static var _textures := {}
 
 var mood := PEEK
 var won := false
@@ -112,14 +111,7 @@ func _build(ground: float, poles: Array) -> void:
 		qm.size = size
 		qm.center_offset = Vector3(0, size.y / 2, 0)
 		lad.mesh = qm
-		var mat := StandardMaterial3D.new()
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		mat.alpha_scissor_threshold = 0.5
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.roughness = 0.9
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		mat.albedo_texture = texture(PEEK)
-		lad.material_override = mat
+		lad.material_override = CarvedArt.material("prank_lad_" + PEEK)
 		lad.position = home
 		lad.rotation.y = PI   # the picture faces the heap's front
 		lad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -221,7 +213,7 @@ func set_mood(m: String) -> void:
 	mood = m
 	for k in _lads.size():
 		var lad := _lads[k]
-		(lad.material_override as StandardMaterial3D).albedo_texture = texture(m)
+		CarvedArt.wear(lad.material_override, "prank_lad_" + m)
 		if not is_inside_tree():
 			continue
 		# A hop as the picture changes.
@@ -304,71 +296,4 @@ func reset() -> void:
 # ---------------------------------------------------------------- the pictures
 
 static func texture(pose: String) -> Texture2D:
-	if not _textures.has(pose):
-		_textures[pose] = ImageTexture.create_from_image(paint(pose))
-	return _textures[pose]
-
-
-## A Lad's picture for a pose, painted like the cutouts (pure image work).
-static func paint(pose: String) -> Image:
-	var k := Cutout.PAINT_SCALE
-	var img := Image.create(128 * k, 128 * k, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var shapes := _shapes(pose)
-	for s in shapes:
-		if s.get("body", false):
-			Cutout._paint(img, s, 6.0, Cutout.CARD)
-	for s in shapes:
-		if s.get("body", false):
-			Cutout._paint(img, s, 2.0, Color(0.1, 0.08, 0.1))
-	for s in shapes:
-		Cutout._paint(img, s, 0.0, s.col)
-	img.generate_mipmaps()
-	return img
-
-
-static func _shapes(pose: String) -> Array:
-	var skin := Color(0.93, 0.74, 0.6)
-	var tunic := Color(0.2, 0.46, 0.27)
-	var dark := Color(0.07, 0.05, 0.08)
-	var out: Array = []
-	match pose:
-		THROW:
-			# Head and shoulders, both arms up holding a small present.
-			out = [
-				{"t": "trap", "y0": 104.0, "y1": 128.0, "cx": 64.0, "w0": 26.0, "w1": 32.0, "col": tunic, "body": true},
-				{"t": "line", "a": Vector2(42, 110), "b": Vector2(30, 46), "w": 11.0, "col": tunic, "body": true},
-				{"t": "line", "a": Vector2(86, 110), "b": Vector2(98, 46), "w": 11.0, "col": tunic, "body": true},
-				{"t": "rect", "a": Vector2(34, 6), "b": Vector2(94, 40), "col": Color(0.72, 0.14, 0.14), "body": true},
-				{"t": "rect", "a": Vector2(59, 6), "b": Vector2(69, 40), "col": Color(0.95, 0.8, 0.35)},
-				{"t": "rect", "a": Vector2(34, 19), "b": Vector2(94, 27), "col": Color(0.95, 0.8, 0.35)},
-				{"t": "ellipse", "c": Vector2(30, 42), "r": Vector2(8, 8), "col": skin, "body": true},
-				{"t": "ellipse", "c": Vector2(98, 42), "r": Vector2(8, 8), "col": skin, "body": true},
-			]
-			out.append_array(Cutout._lad_head(32.0))
-		DISMAY:
-			# Hands to his cheeks, mouth a round O.
-			out = [
-				{"t": "trap", "y0": 104.0, "y1": 128.0, "cx": 64.0, "w0": 26.0, "w1": 32.0, "col": tunic, "body": true},
-				{"t": "line", "a": Vector2(40, 122), "b": Vector2(30, 92), "w": 11.0, "col": tunic, "body": true},
-				{"t": "line", "a": Vector2(88, 122), "b": Vector2(98, 92), "w": 11.0, "col": tunic, "body": true},
-			]
-			out.append_array(Cutout._lad_head(24.0))
-			out.append_array([
-				{"t": "ellipse", "c": Vector2(32, 90), "r": Vector2(9, 10), "col": skin, "body": true},
-				{"t": "ellipse", "c": Vector2(96, 90), "r": Vector2(9, 10), "col": skin, "body": true},
-				{"t": "ellipse", "c": Vector2(64, 101), "r": Vector2(13, 9), "col": Color(0.72, 0.72, 0.74)},
-				{"t": "ellipse", "c": Vector2(64, 101), "r": Vector2(6, 7), "col": dark},
-				{"t": "line", "a": Vector2(47, 72), "b": Vector2(58, 76), "w": 5.0, "col": skin},
-				{"t": "line", "a": Vector2(81, 72), "b": Vector2(70, 76), "w": 5.0, "col": skin},
-				{"t": "line", "a": Vector2(48, 76), "b": Vector2(58, 72), "w": 3.0, "col": dark},
-				{"t": "line", "a": Vector2(80, 76), "b": Vector2(70, 72), "w": 3.0, "col": dark},
-			])
-		_:
-			# Peeking: his head and two hands on the edge he looks over.
-			out = Cutout._lad_head(40.0)
-			out.append_array([
-				{"t": "ellipse", "c": Vector2(26, 120), "r": Vector2(9, 8), "col": skin, "body": true},
-				{"t": "ellipse", "c": Vector2(102, 120), "r": Vector2(9, 8), "col": skin, "body": true},
-			])
-	return out
+	return CarvedArt.picture("prank_lad_" + pose)

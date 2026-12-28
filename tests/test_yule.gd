@@ -173,17 +173,24 @@ func _test_hole_objects() -> void:
 	_check(planner.obstacles.size() >= 8, "the planner sees the cutouts, the door frame and the presents (%d obstacles)" % planner.obstacles.size())
 	holder.free()
 	for kind in [CombatRules.SNOWMAN, CombatRules.NUTCRACKER, CombatRules.DOOR_SLAMMER, CombatRules.PRESENT_LAD]:
-		var images: Array = Cutout.paint_images(kind)
-		_check(images.size() == 2 and (images[0] as Image).get_used_rect().size.x > 60, "%s has a painted picture" % kind)
-	var nut: Array = Cutout.paint_images(CombatRules.NUTCRACKER)
-	var gold := 0
-	var img: Image = nut[1]
-	for y in range(160, 230, 2):
-		for x in range(80, 180, 2):
-			var c := img.get_pixel(x, y)
-			if c.r > 0.8 and c.g > 0.6 and c.b < 0.5:
-				gold += 1
-	_check(gold > 80, "the nutcracker's back is painted, with his wind-up key (%d gold samples)" % gold)
+		var pictures: Array = Cutout.textures(kind)
+		_check(Cutout.is_carved(kind) and pictures.size() == 2 and Cutout.pixels(pictures[0]).get_used_rect().size.x > 60,
+				"%s has a carved picture of its own" % kind)
+	# His back is carved and painted too: the gilt of his wind-up key is there
+	# and not on a plain plank (the snowman's back).
+	var gold := {}
+	for kind in [CombatRules.NUTCRACKER, CombatRules.SNOWMAN]:
+		var img := Cutout.pixels(Cutout.textures(kind)[1])
+		var n := 0
+		for y in range(0, img.get_height(), 2):
+			for x in range(0, img.get_width(), 2):
+				var c := img.get_pixel(x, y)
+				if c.a > 0.5 and c.r > 0.6 and c.g > 0.42 and c.b < 0.3 and c.r - c.b > 0.38:
+					n += 1
+		gold[kind] = n
+	_check(Cutout.carved_behind(CombatRules.NUTCRACKER) and not Cutout.carved_behind(CombatRules.SNOWMAN)
+			and gold[CombatRules.NUTCRACKER] > 80 and gold[CombatRules.SNOWMAN] < 10,
+			"the nutcracker's back is carved, with his wind-up key (%d gilt samples, a bare plank %d)" % [gold[CombatRules.NUTCRACKER], gold[CombatRules.SNOWMAN]])
 
 
 func door_id(h: HoleData) -> int:

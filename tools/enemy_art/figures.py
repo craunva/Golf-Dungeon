@@ -881,9 +881,10 @@ def nutcracker_behind():
 	return _nutcracker(True)
 
 
-def _lad_head(b, cx, cy, r, top, z=1.2):
-	"""A Yule Lad's head: grey beard, pink nose, a scowl, a red cap with a
-	fur brim and a bobble up at `top`."""
+def _lad_head(b, cx, cy, r, top, z=1.2, dismay=False):
+	"""A Yule Lad's head: grey beard, pink nose, a scowl (or with `dismay` a
+	round mouth and worried brows), a red cap with a fur brim and a bobble up
+	at `top`."""
 	grey = (0.68, 0.68, 0.66)
 	pr = r * 0.4
 	for sx in (-1, 1):
@@ -894,13 +895,17 @@ def _lad_head(b, cx, cy, r, top, z=1.2):
 			(cx - r * 0.4, cy - r * 0.34)]), h=1.5, on=True, col=grey, facet=(0.5, 90, 7, 1.0))
 	for k in (-0.6, -0.3, 0.3, 0.6):
 		b.cut(Stroke([(cx + r * k, cy - r * 0.62), (cx + r * k * 0.8, cy - r * (1.22 - abs(k) * 0.3))], 0.4), 0.3, col=None)
-	b.cut(Stroke([(cx - r * 0.26, cy - r * 0.66), (cx, cy - r * 0.6), (cx + r * 0.26, cy - r * 0.66)], r * 0.14), 0.4, col=SOOT, stain=1.0)
+	if dismay:
+		b.cut(oval(cx, cy - r * 0.7, r * 0.2, r * 0.25, n=16), 0.6, col=SOOT, bevel=0.4)
+	else:
+		b.cut(Stroke([(cx - r * 0.26, cy - r * 0.66), (cx, cy - r * 0.6), (cx + r * 0.26, cy - r * 0.66)], r * 0.14), 0.4, col=SOOT, stain=1.0)
 	for sx in (-1, 1):
 		b.dab(Stroke([(cx + sx * r * 0.1, cy - r * 0.38), (cx + sx * r * 0.7, cy - r * 0.5)], [r * 0.28, r * 0.13]), (0.80, 0.80, 0.78), h=0.6, bevel=0.6)
 		b.dab(oval(cx + sx * r * 0.42, cy + r * 0.26, r * 0.18, r * 0.13, n=14), CHALK, h=0.3, bevel=0.4)
 		b.dab(oval(cx + sx * r * 0.40, cy + r * 0.25, r * 0.07, r * 0.07, n=10), SOOT)
-		b.dab(Stroke([(cx + sx * r * 0.78, cy + r * 0.58), (cx + sx * r * 0.16, cy + r * 0.36)], [r * 0.16, r * 0.24]), (0.46, 0.46, 0.45), h=0.55,
-				bevel=0.6)
+		brow = [(cx + sx * r * 0.78, cy + r * 0.42), (cx + sx * r * 0.18, cy + r * 0.62)] if dismay else \
+				[(cx + sx * r * 0.78, cy + r * 0.58), (cx + sx * r * 0.16, cy + r * 0.36)]
+		b.dab(Stroke(brow, [r * 0.16, r * 0.24]), (0.46, 0.46, 0.45), h=0.55, bevel=0.6)
 	b.dab(oval(cx, cy - r * 0.1, r * 0.3, r * 0.33, n=16), (0.82, 0.50, 0.44), h=1.0, bevel=1.6)
 	base = cy + r * 0.62
 	b.add(poly(curve([(cx - r * 1.0, base), (cx - r * 1.0, base), (cx - r * 0.62, base + (top - base) * 0.45), (cx - 1.4, top - pr * 1.2),

@@ -1,8 +1,9 @@
 class_name WindEagle
 extends Node3D
 ## Hræsvelgr, the Wind-Eagle (Chapter 2 boss, design doc build step 4): a
-## huge, vain, ruffled bird on the lintel of the harbour gate, a cardboard
-## cutout painted in code like the Mound-King (Cutout._paint). Not a horror.
+## huge, vain, ruffled bird on the lintel of the harbour gate, a carved and
+## painted board like the Mound-King (CarvedArt; carved by
+## tools/enemy_art/bosses.py on the grids below). Not a horror.
 ##
 ## One figure board whose picture is swapped by pose:
 ##   TUCKED   wings folded (the calm)
@@ -32,8 +33,6 @@ const SPREAD := "spread"
 const RAISED := "raised"
 const FORWARD := "forward"
 const POSES := [TUCKED, OUT_L, OUT_R, SPREAD, RAISED, FORWARD]
-## Painted at this many pixels per grid unit.
-const SCALE := 2.0
 const GRID := Vector2i(320, 256)
 const TAIL_GRID := Vector2i(128, 96)
 ## Board widths (m); heights follow the grids' aspect.
@@ -60,11 +59,7 @@ var _tail_mat: StandardMaterial3D
 var _tween: Tween
 var _task := -1
 
-## "dark_<pose>", "gold_<pose>", "tail_<n>" -> ImageTexture.
-static var _textures := {}
-static var _images := {}
-static var _images_lock := Mutex.new()
-## Painted ahead on a worker (the rest are painted when first shown).
+## Read ahead on a worker (the rest are read when first shown).
 const KEYS := ["dark_out_l", "dark_out_r", "tail_3", "dark_raised", "dark_forward", "dark_spread", "tail_2", "tail_1",
 		"gold_spread", "gold_tucked"]
 
@@ -121,10 +116,10 @@ func _ready() -> void:
 	_rocker = Node3D.new()
 	_rocker.name = "Rocker"
 	add_child(_rocker)
-	_figure = _board("Figure", texture(_figure_key()), WIDTH, GRID)
+	_figure = _board("Figure", "wind_eagle_" + _figure_key(), WIDTH, GRID)
 	_figure_mat = _figure.material_override
 	_rocker.add_child(_figure)
-	_tail = _board("Tail", texture("tail_%d" % feathers), TAIL_W, TAIL_GRID)
+	_tail = _board("Tail", "wind_eagle_tail_%d" % feathers, TAIL_W, TAIL_GRID)
 	_tail_mat = _tail.material_override
 	_tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_tail)
@@ -140,7 +135,7 @@ func _exit_tree() -> void:
 
 
 ## A picture quad standing on its bottom edge.
-func _board(n: String, tex: Texture2D, width: float, grid: Vector2i) -> MeshInstance3D:
+func _board(n: String, key: String, width: float, grid: Vector2i) -> MeshInstance3D:
 	var q := MeshInstance3D.new()
 	q.name = n
 	var mesh := QuadMesh.new()
@@ -148,14 +143,7 @@ func _board(n: String, tex: Texture2D, width: float, grid: Vector2i) -> MeshInst
 	mesh.size = size
 	mesh.center_offset = Vector3(0, size.y / 2, 0)
 	q.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mat.alpha_scissor_threshold = 0.5
-	mat.roughness = 0.9
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	q.material_override = mat
+	q.material_override = CarvedArt.material(key)
 	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	return q
 
@@ -215,10 +203,10 @@ func show_state(new_pose: String, on_ground: bool, feathers_left: int, is_freed 
 
 
 func _apply() -> void:
-	_figure_mat.albedo_texture = texture(_figure_key())
+	CarvedArt.wear(_figure_mat, "wind_eagle_" + _figure_key())
 	_tail.visible = feathers > 0 and not grounded
 	if feathers > 0:
-		_tail_mat.albedo_texture = texture("tail_%d" % feathers)
+		CarvedArt.wear(_tail_mat, "wind_eagle_tail_%d" % feathers)
 	# The tail hangs from under him, down the lintel's face.
 	var tall := TAIL_W * TAIL_GRID.y / TAIL_GRID.x
 	_tail.position = Vector3(0, PERCH + 0.12 - tall, POST / 2 + 0.13)
@@ -313,185 +301,10 @@ func draws() -> int:
 
 # ---------------------------------------------------------------- pictures
 
-static func texture(key: String) -> ImageTexture:
-	if not _textures.has(key):
-		_images_lock.lock()
-		var img: Image = _images.get(key)
-		_images_lock.unlock()
-		if img == null:
-			img = paint(key)
-		_textures[key] = ImageTexture.create_from_image(img)
-	return _textures[key]
+## A board's picture: "dark_<pose>", "gold_<pose>" or "tail_<n>".
+static func texture(key: String) -> Texture2D:
+	return CarvedArt.picture("wind_eagle_" + key)
 
 
-## Paints the pictures a fight is sure to need (any thread): _ready starts
-## this on a worker so a pose change mid-fight doesn't stall a frame.
 static func prepare() -> void:
-	for key in KEYS:
-		_images_lock.lock()
-		var have := _images.has(key)
-		_images_lock.unlock()
-		if have:
-			continue
-		var img := paint(key)
-		_images_lock.lock()
-		_images[key] = img
-		_images_lock.unlock()
-
-
-## Paints one picture: "dark_<pose>", "gold_<pose>" or "tail_<n>".
-static func paint(key: String) -> Image:
-	var grid := GRID
-	var shapes: Array = []
-	if key.begins_with("tail_"):
-		grid = TAIL_GRID
-		shapes = _tail_shapes(int(key.trim_prefix("tail_")))
-	else:
-		shapes = _eagle_shapes(key.substr(5), key.begins_with("gold"))
-	var img := Image.create(int(grid.x * SCALE), int(grid.y * SCALE), false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	for s in shapes:
-		if s.get("body", false):
-			Cutout._paint(img, s, 3.0, Cutout.CARD, SCALE)
-	for s in shapes:
-		if s.get("body", false):
-			Cutout._paint(img, s, 1.5, Color(0.08, 0.07, 0.1), SCALE)
-	for s in shapes:
-		Cutout._paint(img, s, 0.0, s.col, SCALE)
-	img.generate_mipmaps()
-	return img
-
-
-## His colours: {plume, wing, sheen, ruff, head, eye, beak}.
-static func _palette(gold: bool) -> Dictionary:
-	if gold:
-		return {"plume": Color(0.58, 0.39, 0.19), "wing": Color(0.47, 0.3, 0.15), "sheen": Color(0.78, 0.58, 0.3),
-				"ruff": Color(0.9, 0.82, 0.62), "head": Color(0.93, 0.88, 0.74), "eye": Color(1.0, 0.74, 0.25),
-				"beak": Color(0.95, 0.76, 0.26)}
-	return {"plume": Color(0.16, 0.17, 0.26), "wing": Color(0.12, 0.13, 0.2), "sheen": Color(0.29, 0.32, 0.47),
-			"ruff": Color(0.36, 0.36, 0.5), "head": Color(0.2, 0.21, 0.31), "eye": Color(0.78, 0.52, 0.95),
-			"beak": Color(0.6, 0.57, 0.5)}
-
-
-# Wing tips on the picture's left (mirrored for the right), fanned from the shoulder.
-const TIPS_OUT := [Vector2(8, 98), Vector2(12, 130), Vector2(28, 158), Vector2(52, 180), Vector2(80, 194), Vector2(104, 200)]
-const TIPS_RAISED := [Vector2(20, 88), Vector2(22, 54), Vector2(40, 26), Vector2(68, 10), Vector2(98, 8)]
-const TIPS_FORWARD := [Vector2(12, 148), Vector2(18, 188), Vector2(38, 222), Vector2(66, 240), Vector2(96, 246)]
-
-
-## One wing as a fan of feathers from the shoulder. `side`: -1 the picture's
-## left, +1 its right.
-static func _fan(side: int, tips: Array, c: Dictionary) -> Array:
-	var out := []
-	var shoulder := Vector2(160 + side * 38, 112)
-	# The feathers, and one between each pair so the wing is whole with a
-	# scalloped edge.
-	var all: Array[Vector2] = []
-	for i in tips.size():
-		var t: Vector2 = tips[i]
-		if side > 0:
-			t.x = 320.0 - t.x
-		if i > 0:
-			var mid := (all[all.size() - 1] + t) / 2.0
-			all.append(shoulder + (mid - shoulder) * 0.94)
-		all.append(t)
-	for i in all.size():
-		out.append({"t": "line", "a": shoulder, "b": all[i], "w": 27.0 if i == 0 else 23.0, "col": c.wing, "body": true})
-	for i in all.size():
-		var t := all[i]
-		out.append({"t": "line", "a": shoulder.lerp(t, 0.55), "b": shoulder.lerp(t, 0.97), "w": 3.0, "col": c.sheen})
-	# The covert feathers over the wing's root.
-	var first := all[0]
-	var last := all[all.size() - 1]
-	out.append({"t": "line", "a": shoulder, "b": shoulder.lerp((first + last) / 2.0, 0.42), "w": 34.0, "col": c.plume})
-	return out
-
-
-## A wing folded along his side.
-static func _folded(side: int, c: Dictionary) -> Array:
-	var cx := 160.0 + side * 50.0
-	return [
-		{"t": "ellipse", "c": Vector2(cx, 158), "r": Vector2(23, 62), "col": c.wing, "body": true},
-		{"t": "line", "a": Vector2(cx, 196), "b": Vector2(cx + side * 5, 234), "w": 13.0, "col": c.wing, "body": true},
-		{"t": "line", "a": Vector2(cx + side * 4, 118), "b": Vector2(cx + side * 7, 196), "w": 4.5, "col": c.sheen},
-		{"t": "line", "a": Vector2(cx - side * 6, 132), "b": Vector2(cx - side * 2, 206), "w": 4.0, "col": c.sheen},
-	]
-
-
-static func _eagle_shapes(p: String, gold: bool) -> Array:
-	var c := _palette(gold)
-	var dark := Color(0.08, 0.07, 0.1)
-	var out: Array = []
-	# Wings, behind everything.
-	for side: int in [-1, 1]:
-		var tips: Array = []
-		match p:
-			OUT_L:
-				tips = TIPS_OUT if side < 0 else []
-			OUT_R:
-				tips = TIPS_OUT if side > 0 else []
-			SPREAD:
-				tips = TIPS_OUT
-			RAISED:
-				tips = TIPS_RAISED
-			FORWARD:
-				tips = TIPS_FORWARD
-		out.append_array(_folded(side, c) if tips.is_empty() else _fan(side, tips, c))
-	# Feathered legs and talons.
-	for side: int in [-1, 1]:
-		var lx := 160.0 + side * 19.0
-		out.append({"t": "ellipse", "c": Vector2(lx, 214), "r": Vector2(17, 24), "col": c.plume, "body": true})
-		for toe: float in [-12.0, 0.0, 12.0]:
-			out.append({"t": "line", "a": Vector2(lx, 236), "b": Vector2(lx + toe, 249), "w": 6.0, "col": c.beak, "body": true})
-	# Body and the ruffled chest.
-	out.append({"t": "ellipse", "c": Vector2(160, 152), "r": Vector2(47, 70), "col": c.plume, "body": true})
-	out.append({"t": "ellipse", "c": Vector2(160, 146), "r": Vector2(33, 50), "col": c.ruff})
-	for row in 4:
-		var y := 112.0 + row * 20.0
-		for k in range(-2 + row / 2, 3 - row / 2):
-			var x := 160.0 + k * 13.0 + (6.5 if row % 2 == 1 else 0.0)
-			if absf(x - 160.0) > 27.0:
-				continue
-			out.append({"t": "line", "a": Vector2(x - 5, y), "b": Vector2(x, y + 7), "w": 2.5, "col": (c.ruff as Color).darkened(0.25)})
-			out.append({"t": "line", "a": Vector2(x + 5, y), "b": Vector2(x, y + 7), "w": 2.5, "col": (c.ruff as Color).darkened(0.25)})
-	# Neck ruff: a collar of points, like a vain bird's.
-	for k in range(-3, 4):
-		out.append({"t": "line", "a": Vector2(160 + k * 9, 92), "b": Vector2(160 + k * 13, 112), "w": 9.0, "col": c.head, "body": true})
-	# Head and crest.
-	for tuft: Array in [[-12.0, -24.0], [0.0, -2.0], [12.0, 22.0]]:
-		out.append({"t": "line", "a": Vector2(160 + float(tuft[0]), 46), "b": Vector2(160 + float(tuft[1]), 18), "w": 8.0, "col": c.head, "body": true})
-	out.append({"t": "ellipse", "c": Vector2(160, 68), "r": Vector2(31, 29), "col": c.head, "body": true})
-	out.append({"t": "ellipse", "c": Vector2(150, 54), "r": Vector2(9, 5), "col": (c.head as Color).lightened(0.14)})
-	# Eyes under a heavy brow (level once he is freed).
-	for side: int in [-1, 1]:
-		out.append({"t": "ellipse", "c": Vector2(160 + side * 14, 66), "r": Vector2(7.5, 6.5), "col": c.eye})
-		if gold:
-			out.append({"t": "ellipse", "c": Vector2(160 + side * 14, 66), "r": Vector2(3, 3.5), "col": dark})
-		else:
-			var lift := 3.0 if p == RAISED or p == FORWARD else 0.0
-			out.append({"t": "line", "a": Vector2(160 + side * 25, 54 - lift), "b": Vector2(160 + side * 6, 61), "w": 5.0, "col": dark})
-	# The hooked beak, open when his attack fires.
-	if p == FORWARD:
-		out.append({"t": "ellipse", "c": Vector2(160, 94), "r": Vector2(8, 12), "col": Color(0.42, 0.14, 0.14), "body": true})
-		out.append({"t": "line", "a": Vector2(160, 102), "b": Vector2(160, 110), "w": 8.0, "col": (c.beak as Color).darkened(0.2), "body": true})
-	out.append({"t": "line", "a": Vector2(160, 72), "b": Vector2(160, 88), "w": 15.0, "col": c.beak, "body": true})
-	out.append({"t": "ellipse", "c": Vector2(160, 93), "r": Vector2(5.5, 6.5), "col": (c.beak as Color).darkened(0.25), "body": true})
-	out.append({"t": "line", "a": Vector2(156, 74), "b": Vector2(156, 84), "w": 2.5, "col": (c.beak as Color).lightened(0.3)})
-	return out
-
-
-## The tail board: `n` feathers hanging from its top edge. The outer ones go
-## first.
-static func _tail_shapes(n: int) -> Array:
-	var c := _palette(false)
-	var out: Array = []
-	var root := Vector2(64, 8)
-	var tips := [Vector2(64, 88), Vector2(28, 80), Vector2(100, 80)]
-	for i in clampi(n, 0, tips.size()):
-		var t: Vector2 = tips[i]
-		out.append({"t": "line", "a": root, "b": t, "w": 18.0, "col": c.plume, "body": true})
-	for i in clampi(n, 0, tips.size()):
-		var t: Vector2 = tips[i]
-		out.append({"t": "line", "a": root.lerp(t, 0.15), "b": root.lerp(t, 0.95), "w": 3.0, "col": c.sheen})
-		out.append({"t": "ellipse", "c": t, "r": Vector2(8, 6), "col": c.ruff})
-	return out
+	CarvedArt.prepare(KEYS.map(func(k): return "wind_eagle_" + k))

@@ -45,8 +45,8 @@ func _check(ok: bool, what: String) -> void:
 		failures += 1
 
 
-## Enemy pictures are painted ahead on a thread (the run director does it
-## for the next hole), and the main thread then only uploads them.
+## Enemy pictures are read ahead on a thread (the run director does it for
+## the next hole), so the main thread does not wait for the disk.
 func _test_pictures_ahead() -> void:
 	var kind := CombatRules.BOWLER
 	var t := Thread.new()
