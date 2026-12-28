@@ -73,12 +73,22 @@ def main():
 		b = fn()
 		carve.save_png(os.path.join(OUT, name + "_front.png"), b.front)
 		carve.save_png(os.path.join(OUT, name + "_normal.png"), b.normal)
-		carve.save_png(os.path.join(OUT, name + "_back.png"), b.back)
-		for part in ("front", "normal", "back"):         # mipmaps on, before Godot first imports it
+		parts = ["front", "normal", "back"]
+		behind = figures.BACKS[name]() if name in figures.BACKS else None
+		if behind is None:      # a bare plank needs no more than half the size
+			carve.save_png(os.path.join(OUT, name + "_back.png"), (b.back[0::2, 0::2] + b.back[1::2, 0::2] + b.back[0::2, 1::2] + b.back[1::2, 1::2]) / 4)
+		else:           # carved on the back too, sawn to the same line as the front
+			back = behind.front.copy()
+			back[..., 3] = b.back[..., 3]
+			carve.save_png(os.path.join(OUT, name + "_back.png"), back)
+			carve.save_png(os.path.join(OUT, name + "_back_normal.png"), behind.normal)
+			parts.append("back_normal")
+		for part in parts:         # mipmaps on, before Godot first imports it
 			imp = os.path.join(OUT, "%s_%s.png.import" % (name, part))
-			if not os.path.exists(imp):
+			if not os.path.exists(imp):     # compressed for the graphics card (a Quest has little memory), with mipmaps
 				with open(imp, "w", newline="\n") as f:
-					f.write('[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n\nmipmaps/generate=true\ndetect_3d/compress_to=0\n')
+					f.write('[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n\ncompress/mode=2\ncompress/normal_map=%d\n'
+							'mipmaps/generate=true\ndetect_3d/compress_to=0\n' % (1 if part.endswith("normal") else 2))
 		ring = b.outline(foot)
 		outlines[name] = {"outline": [list(p) for p in ring], "edge": [[list(p) for p in r] for r in b.rings()]}
 		note = ""
@@ -92,6 +102,8 @@ def main():
 				_draw_ring(lit, b, [tuple(p) for p in old[name]["outline"]], (1.0, 1.0, 1.0))
 			carve.save_png(os.path.join(preview, name + "_lit.png"), lit)
 			shots.append(b.preview())
+			if behind is not None:
+				shots.append(behind.preview())
 	if preview and shots:
 		import numpy as np
 		gap = 24

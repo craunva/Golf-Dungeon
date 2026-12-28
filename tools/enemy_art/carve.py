@@ -34,6 +34,7 @@ STEEL = (0.47, 0.49, 0.50)
 BRONZE = (0.60, 0.45, 0.22)
 OCHRE = (0.74, 0.56, 0.24)
 OXIDE = (0.54, 0.20, 0.15)
+EMBER = (0.78, 0.40, 0.14)     # coals and hot slag: paint, never a glow
 WOAD = (0.22, 0.32, 0.43)
 MOSS = (0.36, 0.47, 0.27)
 VERDIGRIS = (0.34, 0.50, 0.42)
@@ -198,7 +199,8 @@ class Board:
 	def __init__(self, name, w_cm, h_cm, seed=1, wood=OAK):
 		self.name = name
 		self.wc, self.hc = float(w_cm), float(h_cm)
-		self.w, self.h = int(round(w_cm * PX)), int(round(h_cm * PX))
+		# Whole blocks of four pixels, as texture compression wants them.
+		self.w, self.h = int(round(w_cm * PX / 4)) * 4, int(round(h_cm * PX / 4)) * 4
 		ys, xs = np.mgrid[0:self.h, 0:self.w]
 		self.X = (xs + 0.5) / PX - w_cm / 2
 		self.Y = h_cm - (ys + 0.5) / PX

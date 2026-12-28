@@ -298,6 +298,8 @@ static func _look_material(enemy_look: String) -> ShaderMaterial:
 		mat.set_shader_parameter("back", tex[1])
 		if is_carved(enemy_look):
 			mat.set_shader_parameter("relief", _carved_picture(enemy_look, "normal"))
+			if carved_behind(enemy_look):
+				mat.set_shader_parameter("relief_back", _carved_picture(enemy_look, "back_normal"))
 		_materials[key] = mat
 	return _materials[key]
 
@@ -585,6 +587,8 @@ static func prepare(kinds: Array) -> void:
 		if is_carved(k):
 			for part in ["front", "back", "normal"]:
 				_carved_picture(k, part)
+			if carved_behind(k):
+				_carved_picture(k, "back_normal")
 			continue
 		_images_lock.lock()
 		var have: bool = _images.has(k)
@@ -596,6 +600,20 @@ static func prepare(kinds: Array) -> void:
 		_images[k] = images
 		_images_lock.unlock()
 		outline(k)   # the board's collision outline, from the same paint
+
+
+## A board carved and painted on its back too (the nutcracker, who falls
+## only to a ball in the back: `tools/enemy_art` bakes a relief for it).
+static func carved_behind(enemy_look: String) -> bool:
+	return is_carved(enemy_look) and ResourceLoader.exists("%s%s_back_normal.png" % [ART_DIR, enemy_look])
+
+
+## A picture's pixels, readable (carved pictures are stored compressed).
+static func pixels(tex: Texture2D) -> Image:
+	var img := tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	return img
 
 
 ## Whether `prepare` has this kind's pictures ready (tests).

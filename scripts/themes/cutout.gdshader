@@ -8,6 +8,8 @@ uniform sampler2D front : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D back : source_color, filter_linear_mipmap, repeat_enable;
 // A carved board's relief (tools/enemy_art); flat when a look has none.
 uniform sampler2D relief : hint_normal, filter_linear_mipmap, repeat_enable;
+// The same for a board carved on its back too (the nutcracker and his key).
+uniform sampler2D relief_back : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform vec4 wood : source_color = vec4(0.45, 0.3, 0.18, 1.0);
 
 varying flat float side;
@@ -28,5 +30,5 @@ void fragment() {
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ROUGHNESS = stand ? 0.85 : 0.9;
-	NORMAL_MAP = side < 0.5 ? texture(relief, UV).rgb : vec3(0.5, 0.5, 1.0);
+	NORMAL_MAP = stand ? vec3(0.5, 0.5, 1.0) : (side > 0.5 ? texture(relief_back, UV).rgb : texture(relief, UV).rgb);
 }

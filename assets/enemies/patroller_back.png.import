@@ -2,26 +2,28 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://lkv4an1c3nie"
-path="res://.godot/imported/patroller_back.png-e690a98b8447ed3c894b58bf8da4250d.ctex"
+uid="uid://rttktr84sy2v"
+path.s3tc="res://.godot/imported/patroller_back.png-e690a98b8447ed3c894b58bf8da4250d.s3tc.ctex"
+path.etc2="res://.godot/imported/patroller_back.png-e690a98b8447ed3c894b58bf8da4250d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/enemies/patroller_back.png"
-dest_files=["res://.godot/imported/patroller_back.png-e690a98b8447ed3c894b58bf8da4250d.ctex"]
+dest_files=["res://.godot/imported/patroller_back.png-e690a98b8447ed3c894b58bf8da4250d.s3tc.ctex", "res://.godot/imported/patroller_back.png-e690a98b8447ed3c894b58bf8da4250d.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

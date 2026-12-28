@@ -2,26 +2,28 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://1ohfatt14k7h"
-path="res://.godot/imported/slime_back.png-580fc283336e974a8cee3a09d924b981.ctex"
+uid="uid://v4nsgue3jjjj"
+path.s3tc="res://.godot/imported/slime_back.png-580fc283336e974a8cee3a09d924b981.s3tc.ctex"
+path.etc2="res://.godot/imported/slime_back.png-580fc283336e974a8cee3a09d924b981.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/enemies/slime_back.png"
-dest_files=["res://.godot/imported/slime_back.png-580fc283336e974a8cee3a09d924b981.ctex"]
+dest_files=["res://.godot/imported/slime_back.png-580fc283336e974a8cee3a09d924b981.s3tc.ctex", "res://.godot/imported/slime_back.png-580fc283336e974a8cee3a09d924b981.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
