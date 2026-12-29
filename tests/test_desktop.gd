@@ -821,11 +821,11 @@ func _test_milestone2() -> void:
 	_check(hard.pitch < soft.pitch, "harder hits are lower")
 	var mid := PuttSound.params(2.0)
 	_check(mid.tick_db > -40.0 and mid.clack_db > -40.0, "a medium putt blends both")
-	# Recorded wooden knocks Casey picked (GameSound "putt"), short.
+	# Wooden knocks (GameSound "putt_soft" and "putt_hard"), short.
 	var tick := PuttSound.tick_stream()
 	var clack := PuttSound.clack_stream()
 	_check(tick != null and clack != null and tick != clack and clack.get_length() < 0.4 and tick.get_length() > 0.05,
-			"tick and clack are two short recorded knocks (%.2f s, %.2f s)" % [tick.get_length() if tick else 0.0, clack.get_length() if clack else 0.0])
+			"tick and clack are two short knocks (%.2f s, %.2f s)" % [tick.get_length() if tick else 0.0, clack.get_length() if clack else 0.0])
 	main = await _fresh_main()
 	main.take_putt(Vector3.FORWARD, 0.5)
 	_check(main.last_putt_sound.get("tick_db", -99.0) > main.last_putt_sound.get("clack_db", -99.0), "every putt plays its sound (soft: tick)")

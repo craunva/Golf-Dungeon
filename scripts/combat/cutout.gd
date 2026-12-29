@@ -106,6 +106,12 @@ static func picture_size(enemy_kind: String) -> Vector2:
 	return Vector2(wide, wide * float(GRID_HEIGHT.get(base, 128)) / 128.0)
 
 
+## A bigger board sounds lower: the pitch of its knocks (1 for most of them).
+static func voice(enemy_kind: String) -> float:
+	var s := picture_size(enemy_kind)
+	return clampf(pow(0.33 / (s.x * s.y), 0.3), 0.8, 1.15)
+
+
 ## How tall the cutout stands (m): the top of its silhouette.
 static func height_of(enemy_kind: String) -> float:
 	var top := 0.0
@@ -397,14 +403,16 @@ func knock_down(from := Vector3.INF, toward := Vector3.ZERO) -> void:
 	get_tree().create_timer(SOLID_AFTER_HIT, true, true).timeout.connect(func():
 		if is_instance_valid(self) and knocked:
 			collision_layer = 0)
-	CombatSound.play(self, global_position + Vector3(0, 0.15, 0), "knock")
+	CombatSound.play(self, global_position + Vector3(0, 0.15, 0), "knock", -4.0, voice(look))
 	# Tip about the foot: the axis is horizontal, across the fall direction.
 	var axis := Vector3.UP.cross(away).normalized()
 	var local_axis := (_pivot.global_transform.basis.inverse() * axis).normalized()
 	_tween = create_tween()
 	_tween.tween_method(func(a: float): _tipper.transform.basis = Basis(local_axis, a), 0.0, PI / 2, TIP_TIME) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tween.tween_callback(_puff)
+	_tween.tween_callback(func():
+		CombatSound.play(self, global_position + away * 0.25, "topple", -7.0, voice(look))
+		_puff())
 	_tween.tween_property(_tipper, "scale", Vector3(0.01, 0.01, 0.01), CRUMBLE_TIME)
 	_tween.tween_callback(func(): _tipper.visible = false)
 

@@ -3,12 +3,10 @@ extends RefCounted
 ## The sound of the putter meeting the ball (design doc "Desktop putting feel",
 ## feel cues). A soft tick for gentle putts blends into a solid clack for hard
 ## ones, louder and a little lower the harder the hit. Woody, not metallic.
-## Both are recorded wooden knocks (GameSound "putt", audio/CREDITS.md).
+## Both are GameSound's (putt_soft, putt_hard; tools/make_sounds.py).
 ## Desktop and VR use the same one through main.take_putt, so it never tells
 ## the platforms apart.
 
-## The tick plays the knock this much higher.
-const TICK_PITCH := 1.25
 ## Ball speeds (m/s): all tick at or under SOFT, all clack from HARD.
 const SOFT := 0.6
 const HARD := 4.0
@@ -31,17 +29,15 @@ static func play(parent: Node, pos: Vector3, speed: float) -> Dictionary:
 	var p := params(speed)
 	var jitter := randf_range(1.0 - GameSound.PITCH_JITTER, 1.0 + GameSound.PITCH_JITTER)   # no two hits sound exactly alike
 	GameSound.ensure_buses()
-	# Two different knocks so the blend never phases against itself.
-	var knock := randi() % 3
 	for which in ["tick", "clack"]:
 		var db: float = p[which + "_db"]
 		if db < -40.0:
 			continue
 		var player := AudioStreamPlayer3D.new()
-		player.stream = tick_stream(knock) if which == "tick" else clack_stream(knock + 1)
+		player.stream = tick_stream(GameSound.take("putt_soft", GameSound.SOUNDS.putt_soft)) if which == "tick" \
+				else clack_stream(GameSound.take("putt_hard", GameSound.SOUNDS.putt_hard))
 		player.volume_db = db
-		# The tick is the same wood knock, smaller: higher and shorter.
-		player.pitch_scale = p.pitch * jitter * (TICK_PITCH if which == "tick" else 1.0)
+		player.pitch_scale = p.pitch * jitter
 		player.unit_size = 3.0
 		player.bus = "SFX"
 		parent.add_child(player)
@@ -51,13 +47,13 @@ static func play(parent: Node, pos: Vector3, speed: float) -> Dictionary:
 	return p
 
 
-## The soft putt: a recorded wooden knock (GameSound "putt", played higher).
-## (Casey, 2026-12-01: the first, code-made version was metallic and glassy;
-## 2026-12-17 the code-made tick and clack gave way to recordings he picked.)
-static func tick_stream(variant := 0) -> AudioStream:
-	return GameSound.stream("putt", variant)
+## The soft putt: the club stays on the ball longer, so it is duller.
+## (Casey, 2026-12-01: the first code-made version was metallic and glassy, so
+## it was recordings from 2026-12-17 to 12-29. Keep it woody and low.)
+static func tick_stream(take := 0) -> AudioStream:
+	return GameSound.stream("putt_soft", take)
 
 
-## The hard putt: a recorded wooden knock at its own pitch.
-static func clack_stream(variant := 2) -> AudioStream:
-	return GameSound.stream("putt", variant)
+## The hard putt: a short, brighter tock.
+static func clack_stream(take := 0) -> AudioStream:
+	return GameSound.stream("putt_hard", take)

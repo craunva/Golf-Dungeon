@@ -312,6 +312,23 @@ func set_puppet(on: bool) -> void:
 	collision_mask = SOLID_MASK
 
 
+## On the floor and on its way, by itself or shoved along it (RollSound).
+func is_rolling() -> bool:
+	if _roll_tween and _roll_tween.is_running():
+		return true
+	return not at_rest and _was_grounded and _cup_mode == CupMode.NONE and _pipe.is_empty()
+
+
+## Where the ball is seen: while it is shoved the picture is still on its way.
+func shown_position() -> Vector3:
+	return _look.global_position
+
+
+## How much of what lies ahead of the ball is fresh snow (0 to 1).
+func snow_ahead() -> float:
+	return _snow_fresh if snow else 0.0
+
+
 ## How fast the ball is going, for cameras (a frozen puppet stands still).
 func travel_velocity() -> Vector3:
 	return Vector3.ZERO if puppet else linear_velocity

@@ -581,7 +581,8 @@ func _test_knockdown() -> void:
 	game.take_putt(Vector3.FORWARD, BallPhysics.speed_for_distance(2.79))
 	var hit := await _wait(game, func(): return c.knocked, 5.0)
 	_check(hit, "the putt tipped the slime over")
-	_check(CombatSound.last_played == "knock", "with a cardboard knock sound")
+	_check(CombatSound.last_played == "knock", "with a wooden knock")
+	_check(await _wait(game, func(): return CombatSound.played.has("topple"), 1.0), "and a clatter as it lands")
 	await _wait(game, func(): return game.ball.at_rest and cp.rules.player(1).strokes == 1, 10.0)
 	var p: Vector3 = game.ball.global_position
 	_check(p.z > -1.3 and absf(p.x) < 0.1, "square on, the ball bounced straight back (rests at %s)" % p)
@@ -745,13 +746,15 @@ func _test_builder() -> void:
 	_check(edit.hole.clear == "hole_out", "and undo")
 
 
-## Every cue is a recorded sound, short enough not to run into the next.
+## Every take of every cue is there, short enough not to run into the next.
 func _test_sounds() -> void:
 	for which in CombatSound.NAMES:
-		var st := CombatSound.stream(which)
 		var most := 7.0 if which in CombatSound.BOSS else 2.7
-		_check(st != null and st.resource_path.ends_with("_%s.wav" % which) and st.get_length() > 0.2 and st.get_length() < most,
-				"%s cue: a recorded sound (%.1f s)" % [which, st.get_length() if st else 0.0])
+		for i in int(CombatSound.TAKES.get(which, 1)):
+			var st := CombatSound.stream(which, i)
+			var file := "_%s.wav" % which if not CombatSound.TAKES.has(which) else "_%s_%d.wav" % [which, i + 1]
+			_check(st != null and st.resource_path.ends_with(file) and st.get_length() > 0.2 and st.get_length() < most,
+					"%s cue, take %d (%.1f s)" % [which, i + 1, st.get_length() if st else 0.0])
 	_check(CombatSound.stream("hit") == CombatSound.stream("hit"), "cues are loaded once and kept")
 
 

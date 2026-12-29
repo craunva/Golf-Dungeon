@@ -655,7 +655,7 @@ func _sync_forge(b: ForgeFight, prev: CombatRules) -> void:
 	var was := prev as ForgeFight
 	var left := ForgeMaster.PLATES - b.hits_landed
 	if not b.defeated and left < forge_board.plates:
-		CombatSound.play(game, at, "crumble", -4.0)
+		CombatSound.play(game, at, "plate", -1.0)   # one off his mask
 	elif was != null and not b.defeated and not was.defeated and was.belt_turn() != b.belt_turn():
 		var eye := b.eye_pos()
 		CombatSound.play(game, Vector3(eye.x, at.y - 2.0, eye.z), "clack", -4.0)   # the levers are thrown
@@ -1271,6 +1271,7 @@ func _sync_remote() -> void:
 			var trail := BallTrail.new()
 			trail.style = TrailStyle.default_style().tinted(_color(p.id).lerp(Color.WHITE, 0.3))
 			node.add_child(trail)
+			node.add_child(RollSound.make())
 			game.add_child(node)
 			node.global_position = p.pos + Vector3(0, GolfBall.RADIUS, 0)
 			_remote[p.id] = {"node": node, "samples": [], "offset": 0.0, "streaming": false}

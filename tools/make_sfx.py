@@ -19,50 +19,24 @@ B26 = "Sonniss.com-GDC2026-GameAudioBundle"
 # fade_in (s, 0.002 if left out), again (s: the same cut once more this much later,
 # a touch softer and lower: two knocks on a door)
 CUTS = {
-    # Putter: wooden chess pieces knocking, three separate knocks.
-    "putt_1": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Chess, Contact, King Takes_UberDuo_Game.wav", 0.080, 0.330, 0.12, -1.0),
-    "putt_2": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Chess, Contact, King Takes_UberDuo_Game.wav", 0.900, 1.130, 0.10, -1.0),
-    "putt_3": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Chess, Contact, King Takes_UberDuo_Game.wav", 1.985, 2.230, 0.12, -1.0),
-    # Wall / rail: single stone knocks.
-    "wall_1": (B24, "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_015.wav", 0.000, 0.105, 0.05, -1.0),
-    "wall_2": (B24, "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_015.wav", 0.262, 0.335, 0.035, -1.0),
-    "wall_3": (B24, "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_041.wav", 0.326, 0.388, 0.03, -1.0),
-    "wall_4": (B24, "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_041.wav", 0.000, 0.105, 0.05, -1.0),
-    # Landing after a hop: a wood drop and a small rock tick.
-    "land_1": (B24, "InMotionAudio - Wood/WOODImpt_Drops20_InMotionAudio_Wood.wav", 0.040, 0.200, 0.08, -1.0),
-    "land_2": (B24, "Sonic Bat - Videogame Foley Essentials Vol. II/SBvfe2_Medium Rock Dropping 011.wav", 0.000, 0.180, 0.10, -1.0),
+    # What is struck, rolls, falls or breaks is made by tools/make_sounds.py since 2026-12-29.
     # Cup: cup_1..3 are Casey's own recordings (tools/clean_recording.py), not made here.
-    # Lip-out: quick rattles.
-    "lip_1": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Dice, Contact, Die, Roll, On Table_UberDuo_Game.wav", 0.125, 0.420, 0.12, -1.0),
-    "lip_2": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Scrabble, Shotgun, Tiles, Drop_UberDuo_Game.wav", 0.180, 0.560, 0.15, -1.0),
-    # Ball off the course (Casey picked this one).
-    "fall": (B26, "Cinematic Sound Design - Ultra Transitions & Impacts/Woosh Sweep Slide Infographics Basic.wav", 0.0, 0.50, 0.12, -1.0),
     # The Mound-King (boss step 6, 2026-12-18; picked by me, Casey to audition:
     # alternates in C:/Games/Sounds/Audition/i_boss_*). CombatSound plays these
     # in place of its code-made cues when the file is there.
-    "boss_sweep": (B26, "David Dumais Audio - Melee Weapons Sound Effects Pack 2/SWSH_SWING IMPACTS Quick Heavy Weapon Swing To Thud Impact Var 01_DDUMAIS_MWP2.wav", 0.0, 0.75, 0.25, -2.0),
     "boss_gale": (B24, "Rescopic Sound - Distinct Whooshes/WHSH_Airy-Whoosh Wind Gust 11_RSCPC_DW.wav", 0.2, 4.3, 1.2, -2.0),
-    "boss_slam": (B24, "BluezoneCorp - Modern Cinematic Impact/Bluezone_BC0294_modern_cinematic_impact_boom_003.wav", 0.0, 3.0, 1.2, -1.0),
-    "boss_crumble": (B24, "BluezoneCorp - Alien Tripod/Bluezone_BC0292_alien_tripod_debris_rock_collapse_earthquake_rumble_large_005.wav", 0.2, 3.2, 1.2, -2.0),
     "boss_lift": (B24, "Orbital Emitter - Cinematic Transitions for Editors Volume 2/112,StringsSectionRiser.wav", 3.0, 8.8, 1.6, -4.0),
-    "boss_grind": (B26, "344 Audio - Extreme Winds Vol. 1/METLFric_Large Metal Box, Drag, Geofon_344 Audio_Extreme Winds Vol 1.wav", 2.0, 4.6, 0.6, -2.0),
     "boss_catch": (B26, "Epic Stock Media - Elemental Mutation Whooshes and Impacts/FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav", 0.0, 2.0, 0.7, -3.0),
     # Combat, picked by Casey by ear (2026-12-24, Combat sound picker). heal, turn,
     # gust and screech are still the old code-made sounds, horn by Casey's choice.
     "combat_mark": (B26, "Epic Stock Media - Elemental Mutation Whooshes and Impacts/FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav", 0.08, 1.30, 0.7, -3.0, {"speed": 0.95, "lowcut": 260, "drive": 5}),
     "combat_hit": (B26, "344 Audio - Cinematic Fight Vol. 1/FGHTImpt_4 x Punch, Body 02_344 Audio_Cinematic Fight Vol 1.wav", 0.12, 0.55, 0.2, -1.5, {"drive": 4}),
-    "combat_knock": (B26, "Epic Stock Media - Tower Defense Game/WOODImpt_Hit Blood Spill Splat Wood Impact Light Hit Squelch Small Thump 03_ESM_TDG.wav", 0.00, 0.90, 0.36, -6.0, {"drive": 3, "fade_in": 0.04}),
-    "combat_clack": (B26, "Epic Stock Media - HD Lock And Mechanism Sound Design Kit/MECHLtch_Click Deep Mechanism Latch Button Nearfield Thunk 02_ESM_HDLM.wav", 0.00, 0.40, 0.16, -1.0, {"drive": 3, "fade_in": 0.04}),
     "combat_bell": (B24, "UberDuo - The Wood Stove Audio Prop Set/FIREMisc_Fire Crackling In A Woodstove_UberDuo_WOOD.wav", 2.32, 3.72, 0.5, -1.0, {"drive": 3}),
-    "combat_snowball": (B26, "InMotionAudio - Washing Basket Foley/FOLYMisc_WashingBasket_Pats&Movement43_InMotionAudio_WashingBasketFoley.wav", 1.10, 1.60, 0.2, -6.0, {"drive": 3}),
-    "combat_door": (B24, "Rogue Waves - Creaking Door/DOORCreak_Wooden Door, Door Slams, Impacts, 3_RogueWaves_CreakingDoor.wav", 2.24, 3.44, 0.48, -1.0, {"drive": 3}),
-    "combat_pop": (B26, "Cinematic Sound Design - Colossal Impacts/Woosh Debris.wav", 0.18, 1.58, 0.5, -1.0, {"drive": 3}),
     "combat_wingbeat": (B26, "Epic Stock Media - Fantasy Game 2 - Sound Kit for Enchanted Realms/CLOTHFlp_Action Inventory Open Flip Cloth Canvas Bag Slide Light 02_ESM_FG2.wav", 0.04, 0.64, 0.4, -5.0, {"speed": 0.6, "drive": 3}),
     "combat_veer": (B26, "Epic Stock Media - Synthesized Nature Loops and Sounds/WINDInt_Loop Weather Wind Whipping Constricted Flow Turbulent 01_ESM_SNLS.wav", 6.50, 8.10, 0.5, -6.0, {"drive": 3, "fade_in": 0.04}),
     "combat_heal": (B24, "Eiravaein Works - Flask/OBJCont_Flask,glass,figuredbottle,realcork,liquid,remove,squeak,slosh,alt4_EWKR.wav", 0.22, 1.58, 0.5, -1.0, {"drive": 3}),
     "combat_screech": (B26, "InMotionAudio - The Death Whistle/CREAEthr_Aztec Death Whistle DryPitch12_IMA_Death Whistle Samples.wav", 0.74, 1.61, 0.35, -1.0, {"drive": 3, "fade_in": 0.04}),
-    # Casey's knock twice, and Casey's turning wind shorter and stronger (2026-12-25).
-    "combat_turn": (B26, "Epic Stock Media - Tower Defense Game/WOODImpt_Hit Blood Spill Splat Wood Impact Light Hit Squelch Small Thump 03_ESM_TDG.wav", 0.00, 0.60, 0.3, -1.0, {"drive": 3, "again": 0.26}),
+    # Casey's turning wind shorter and stronger (2026-12-25).
     "combat_gust": (B26, "Epic Stock Media - Synthesized Nature Loops and Sounds/WINDInt_Loop Weather Wind Whipping Constricted Flow Turbulent 01_ESM_SNLS.wav", 6.75, 7.45, 0.35, -3.0, {"drive": 6, "fade_in": 0.05}),
 }
 

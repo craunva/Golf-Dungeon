@@ -21,6 +21,8 @@ var kit_set := ""
 ## Enemy kind -> the look its cutouts wear in this theme (Cutout.LOOK_BASE);
 ## kinds not listed wear their own picture.
 var enemy_looks := {}
+## What a ball sounds like off its rails: "stone" or "wood" (GameSound).
+var wall_sound := "stone"
 ## For tools and tests: every theme in the old grey-box boxes, to compare.
 static var grey_box := false
 
@@ -168,6 +170,7 @@ static func _deep() -> HoleTheme:
 static func _yule() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "yule"
+	t.wall_sound = "wood"
 	t.tile_kit = false   # its own timber rails and candy-cane posts
 	t.palette.merge({
 		"felt": Color("#4C8A46"),
@@ -249,6 +252,7 @@ static func _reef() -> HoleTheme:
 static func _fleet() -> HoleTheme:
 	var t := _dungeon()
 	t.id = "fleet"
+	t.wall_sound = "wood"
 	t.kit_set = "ship_"   # rails, posts and blocks in ship's timber, not stonework
 	t.enemy_looks = {CombatRules.SHIELD: "oarsmen", CombatRules.CASTER: "raven", CombatRules.BOWLER: "barrel_roller",
 			CombatRules.RUNE_STONE: "great_horn"}

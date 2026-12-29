@@ -1,5 +1,5 @@
 extends SceneTree
-## Recorded sounds and volume (scripts/game_sound.gd):
+## The ball's sounds and volume (scripts/game_sound.gd, roll_sound.gd):
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_sound.gd
 ## Every sound loads, a ball hitting a wall knocks (and rubbing or rattling
 ## along it doesn't machine-gun), a landing after a drop thuds, the cup rattles
@@ -22,6 +22,7 @@ func _run() -> void:
 	root.add_child(main)
 	await _frames(20)
 	await _test_wall(main)
+	await _test_roll(main)
 	await _test_landing(main)
 	await _test_fall(main)
 	await _test_cup(main)
@@ -62,6 +63,40 @@ func _test_files() -> void:
 	_check(GameSound.land_db(4.0) > GameSound.land_db(1.0) + 6.0, "landings: harder is louder")
 
 
+	var last := -1
+	var twice := 0
+	for i in 60:
+		var t := GameSound.take("wall_stone", 5)
+		twice += 1 if t == last or t < 0 or t > 4 else 0
+		last = t
+	_check(twice == 0, "no take is played twice running")
+	for id in ["dungeon", "fleet", "yule"]:
+		var kind := HoleTheme.get_theme(id).wall_sound
+		_check(kind == ("stone" if id == "dungeon" else "wood") and GameSound.SOUNDS.has("wall_" + kind), "%s rails sound of %s" % [id, kind])
+
+
+## A putt is heard rolling, quieter as it slows, and not once it lies still.
+func _test_roll(main: Node) -> void:
+	var ball: GolfBall = main.ball
+	var roll := ball.get_node("RollSound") as RollSound
+	_check(RollSound.roll_db(0.0) < -60.0 and RollSound.roll_db(4.0) > RollSound.roll_db(0.4) + 8.0, "rolling: still is silent, faster is louder")
+	for which in ["roll_felt", "roll_snow"]:
+		var st := GameSound.loop(which) as AudioStreamWAV
+		_check(st.loop_mode == AudioStreamWAV.LOOP_FORWARD and st.loop_end > 3 * st.mix_rate, "%s goes round" % which)
+	ball.place(main.start_point())
+	await _frames(12)
+	_check(not roll.is_sounding(), "a ball lying still makes no sound")
+	ball.putt(Vector3.FORWARD, 1.5, 12.0)
+	await _frames(25)
+	var early := roll.speed
+	_check(roll.is_sounding() and early > 0.7 and early < 2.0, "a putt is heard rolling (%.2f m/s)" % early)
+	await _frames(45)
+	_check(roll.speed < early, "slower and softer (%.2f m/s)" % roll.speed)
+	await _wait_rest(ball)
+	await _frames(40)
+	_check(not roll.is_sounding(), "and silent again at rest")
+
+
 func _test_volume() -> void:
 	GameSound.ensure_buses()
 	var ok := true
@@ -92,18 +127,18 @@ func _test_wall(main: Node) -> void:
 	ball.putt(dir, 4.0, 12.0)
 	await _frames(240)
 	ball.bounced.disconnect(on_bounce)
-	var walls := _count("wall")
+	var walls := _count("wall_stone")
 	_check(hits[0] >= 1 and walls >= 1, "a hard putt into a rail knocks (%d bounces, %d knocks)" % [hits[0], walls])
 	_check(walls <= 12, "no machine-gun knocks in 2.7 s (%d)" % walls)
 	# Two bounces close together (rattling along a rail) make one knock.
 	GameSound.played.clear()
 	ball.bounced.emit(2.0)
 	ball.bounced.emit(2.0)
-	_check(_count("wall") == 1, "bounces within the cooldown knock once")
+	_check(_count("wall_stone") == 1, "bounces within the cooldown knock once")
 	ball.bounced.emit(0.05)
 	await _frames(ceili((GameSound.WALL_COOLDOWN + 0.05) * Engine.physics_ticks_per_second))
 	ball.bounced.emit(0.05)
-	_check(_count("wall") == 1, "a ball barely touching a wall is silent")
+	_check(_count("wall_stone") == 1, "a ball barely touching a wall is silent")
 	await _wait_rest(ball)
 
 
@@ -120,7 +155,7 @@ func _test_landing(main: Node) -> void:
 	await _frames(120)
 	ball.landed.disconnect(on_land)
 	_check(got[0] > 2.0 and _count("land") >= 1, "a ball dropped 1 m lands with a thud (%.1f m/s)" % got[0])
-	_check(_count("wall") == 0, "a landing is not a wall knock")
+	_check(_count("wall_stone") == 0, "a landing is not a wall knock")
 	await _wait_rest(ball)
 
 
