@@ -38,7 +38,6 @@ CUTS = {
     # Ball off the course (Casey picked this one).
     "fall": (B26, "Cinematic Sound Design - Ultra Transitions & Impacts/Woosh Sweep Slide Infographics Basic.wav", 0.0, 0.50, 0.12, -1.0),
     # Hole finished.
-    "stinger_under": (B26, "CB_Sounddesign - Applicable Sounds - Organic UI and Building Games SFX/UIMisc_Kalimba 3 Up_CB Sounddesign_APPlicable Sounds.wav", 0.0, 0.55, 0.15, -1.0),
     "stinger_par": (B26, "Cinematic Sound Design - Interface & Infographics/Interface Pop High Short.wav", 0.0, 0.65, 0.2, -1.0),
     "stinger_over": (B26, "Cinematic Sound Design - System & UI Feedback Elements/Interface Deny Low Fat Dark.wav", 0.0, 0.74, 0.2, -1.0),
     # The Mound-King (boss step 6, 2026-12-18; picked by me, Casey to audition:

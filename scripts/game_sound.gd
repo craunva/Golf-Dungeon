@@ -8,7 +8,7 @@ extends RefCounted
 ##   wall_*: stone knocks, for walls and rails
 ##   land_*: a wood drop and a small rock tick, landing after a hop
 ##   cup_*: Casey's own recordings of a ball dropping into a cup (tools/clean_recording.py --lp 3000); lip_*: quick rattles
-##   fall: a short whoosh; stinger_under / _par / _over: the hole is done
+##   fall: a short whoosh; stinger_par / _over: the hole is done (under par: only the cup)
 ## Every play gets a small random pitch change. Combat cues stay CombatSound's
 ## code-made sounds (on the SFX bus). No rolling sound yet: Casey will record one.
 
@@ -16,7 +16,7 @@ const DIR := "res://audio/sfx/"
 ## Variations per sound (files name_1.wav .. name_N.wav; 1 means name.wav).
 const SOUNDS := {
 	"putt": 3, "wall": 4, "land": 2, "cup": 3, "lip": 2, "fall": 1,
-	"stinger_under": 1, "stinger_par": 1, "stinger_over": 1,
+	"stinger_par": 1, "stinger_over": 1,
 }
 ## Buses under Master. SFX: everything in the world; UI: menus and the
 ## hole-finished stinger; Ambience and Music are for later.
@@ -107,10 +107,11 @@ static func land_db(speed: float) -> float:
 	return lerpf(-16.0, -2.0, clampf((speed - BallPhysics.LANDING_MIN_SPEED) / (LAND_LOUD - BallPhysics.LANDING_MIN_SPEED), 0.0, 1.0))
 
 
-## Which stinger a finished hole gets.
+## Which stinger a finished hole gets, or "" for none: under par the sound
+## of the cup is enough (Casey, 2026-12-29).
 static func stinger_for(strokes: int, par: int) -> String:
 	if strokes < par:
-		return "stinger_under"
+		return ""
 	return "stinger_par" if strokes == par else "stinger_over"
 
 

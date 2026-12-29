@@ -57,8 +57,8 @@ func _test_files() -> void:
 			if st == null or st.get_length() <= 0.03 or st.get_length() > 1.5:
 				bad.append("%s %d" % [which, v])
 	_check(bad.is_empty(), "every sound loads and is short (%s)" % [bad])
-	_check(GameSound.stinger_for(2, 3) == "stinger_under" and GameSound.stinger_for(3, 3) == "stinger_par" and GameSound.stinger_for(5, 3) == "stinger_over",
-			"stinger by score: under, par, over")
+	_check(GameSound.stinger_for(2, 3) == "" and GameSound.stinger_for(3, 3) == "stinger_par" and GameSound.stinger_for(5, 3) == "stinger_over",
+			"stinger by score: none under par, then par, over")
 	_check(GameSound.wall_db(0.05) < -60.0 and GameSound.wall_db(4.0) > GameSound.wall_db(0.5) + 10.0,
 			"wall knocks: a touch is silent, harder is louder")
 	_check(GameSound.land_db(4.0) > GameSound.land_db(1.0) + 6.0, "landings: harder is louder")
@@ -143,6 +143,11 @@ func _test_cup(main: Node) -> void:
 	_check(_count("cup") == 1, "the cup rattles once")
 	await create_timer(main.HOLED_STINGER_DELAY + 0.1).timeout
 	_check(GameSound.played.has("stinger_par") and _count("stinger_par") == 1, "then the par stinger (%s)" % [GameSound.played])
+	GameSound.played.clear()
+	main.strokes = main.hole.par - 1
+	main._holed_sounds()
+	await create_timer(main.HOLED_STINGER_DELAY + 0.1).timeout
+	_check(GameSound.played == ["cup"], "under par only the cup is heard (%s)" % [GameSound.played])
 	GameSound.played.clear()
 	main.ball.lipped_out.emit()
 	_check(GameSound.last_played == "lip", "a lip-out rattles")

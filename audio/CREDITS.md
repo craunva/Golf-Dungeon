@@ -19,7 +19,6 @@ them by ear on 2026-12-17 from the audition folders in `C:\Games\Sounds\Audition
 | lip_1 | GDC 2024 | UberDuo - Game Night Audio Props / GAMEBoard_Dice, Contact, Die, Roll, On Table_UberDuo_Game.wav |
 | lip_2 | GDC 2024 | UberDuo - Game Night Audio Props / GAMEBoard_Scrabble, Shotgun, Tiles, Drop_UberDuo_Game.wav |
 | fall | GDC 2026 | Cinematic Sound Design - Ultra Transitions & Impacts / Woosh Sweep Slide Infographics Basic.wav |
-| stinger_under | GDC 2026 | CB_Sounddesign - Applicable Sounds - Organic UI and Building Games SFX / UIMisc_Kalimba 3 Up_CB Sounddesign_APPlicable Sounds.wav |
 | stinger_par | GDC 2026 | Cinematic Sound Design - Interface & Infographics / Interface Pop High Short.wav |
 | stinger_over | GDC 2026 | Cinematic Sound Design - System & UI Feedback Elements / Interface Deny Low Fat Dark.wav |
 | boss_sweep | GDC 2026 | David Dumais Audio - Melee Weapons Sound Effects Pack 2 / SWSH_SWING IMPACTS Quick Heavy Weapon Swing To Thud Impact Var 01_DDUMAIS_MWP2.wav |

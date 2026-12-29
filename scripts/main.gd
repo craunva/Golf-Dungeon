@@ -464,12 +464,14 @@ func _on_cup_body_entered(body: Node, index := 0) -> void:
 
 
 ## The ball rattles into the cup, then a short stinger by the score
-## (practice holes in the hub get no stinger).
+## (none under par, nor on practice holes in the hub).
 func _holed_sounds() -> void:
 	GameSound.play(self, ball.global_position, "cup", -3.0)
 	if hole == null or practice or hole.clear == "boss":
 		return   # no par on a boss hole: no score stinger
 	var which := GameSound.stinger_for(strokes, hole.par)
+	if which == "":
+		return
 	get_tree().create_timer(HOLED_STINGER_DELAY).timeout.connect(func():
 		if is_inside_tree():
 			GameSound.play_flat(self, which, -4.0))
