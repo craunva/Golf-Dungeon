@@ -37,9 +37,6 @@ CUTS = {
     "lip_2": (B24, "UberDuo - Game Night Audio Props/GAMEBoard_Scrabble, Shotgun, Tiles, Drop_UberDuo_Game.wav", 0.180, 0.560, 0.15, -1.0),
     # Ball off the course (Casey picked this one).
     "fall": (B26, "Cinematic Sound Design - Ultra Transitions & Impacts/Woosh Sweep Slide Infographics Basic.wav", 0.0, 0.50, 0.12, -1.0),
-    # Hole finished.
-    "stinger_par": (B26, "Cinematic Sound Design - Interface & Infographics/Interface Pop High Short.wav", 0.0, 0.65, 0.2, -1.0),
-    "stinger_over": (B26, "Cinematic Sound Design - System & UI Feedback Elements/Interface Deny Low Fat Dark.wav", 0.0, 0.74, 0.2, -1.0),
     # The Mound-King (boss step 6, 2026-12-18; picked by me, Casey to audition:
     # alternates in C:/Games/Sounds/Audition/i_boss_*). CombatSound plays these
     # in place of its code-made cues when the file is there.

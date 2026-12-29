@@ -3,7 +3,7 @@ extends SceneTree
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_sound.gd
 ## Every sound loads, a ball hitting a wall knocks (and rubbing or rattling
 ## along it doesn't machine-gun), a landing after a drop thuds, the cup rattles
-## once then the right stinger plays, a fall whooshes, and the volumes set
+## once and nothing follows it, a fall whooshes, and the volumes set
 ## the buses and are saved.
 
 var failures := 0
@@ -57,8 +57,6 @@ func _test_files() -> void:
 			if st == null or st.get_length() <= 0.03 or st.get_length() > 1.5:
 				bad.append("%s %d" % [which, v])
 	_check(bad.is_empty(), "every sound loads and is short (%s)" % [bad])
-	_check(GameSound.stinger_for(2, 3) == "" and GameSound.stinger_for(3, 3) == "stinger_par" and GameSound.stinger_for(5, 3) == "stinger_over",
-			"stinger by score: none under par, then par, over")
 	_check(GameSound.wall_db(0.05) < -60.0 and GameSound.wall_db(4.0) > GameSound.wall_db(0.5) + 10.0,
 			"wall knocks: a touch is silent, harder is louder")
 	_check(GameSound.land_db(4.0) > GameSound.land_db(1.0) + 6.0, "landings: harder is louder")
@@ -136,18 +134,14 @@ func _test_fall(main: Node) -> void:
 
 
 func _test_cup(main: Node) -> void:
-	GameSound.played.clear()
-	main.strokes = main.hole.par
-	main._on_cup_body_entered(main.ball)
-	main._on_cup_body_entered(main.ball)
-	_check(_count("cup") == 1, "the cup rattles once")
-	await create_timer(main.HOLED_STINGER_DELAY + 0.1).timeout
-	_check(GameSound.played.has("stinger_par") and _count("stinger_par") == 1, "then the par stinger (%s)" % [GameSound.played])
-	GameSound.played.clear()
-	main.strokes = main.hole.par - 1
-	main._holed_sounds()
-	await create_timer(main.HOLED_STINGER_DELAY + 0.1).timeout
-	_check(GameSound.played == ["cup"], "under par only the cup is heard (%s)" % [GameSound.played])
+	for over in [-1, 0, 1]:   # under par, par, over par
+		GameSound.played.clear()
+		main.is_holed = false
+		main.strokes = main.hole.par + over
+		main._on_cup_body_entered(main.ball)
+		main._on_cup_body_entered(main.ball)
+		await create_timer(0.8).timeout
+		_check(GameSound.played == ["cup"], "%+d to par: the cup once and nothing after it (%s)" % [over, GameSound.played])
 	GameSound.played.clear()
 	main.ball.lipped_out.emit()
 	_check(GameSound.last_played == "lip", "a lip-out rattles")

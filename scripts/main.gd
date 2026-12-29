@@ -38,8 +38,6 @@ var own_ghost: GhostAvatar
 ## Our own ghost only shows to cameras at least this far away (overhead,
 ## replays, the photo camera), so it never crowds the aim view. GUESS.
 const OWN_GHOST_MIN_VIEW := 2.5
-## Seconds from the cup rattle to the hole-finished stinger.
-const HOLED_STINGER_DELAY := 0.55
 ## What the last hit sounded like (PuttSound.params), for tests.
 var last_putt_sound := {}
 ## The hole's rules: hearts, rounds and its enemies (CombatPlay). Every hole
@@ -458,23 +456,10 @@ func _on_cup_body_entered(body: Node, index := 0) -> void:
 	if combat:
 		combat.on_holed()
 	is_holed = true
-	_holed_sounds()
+	# Whatever the score, the cup is the only sound (Casey, 2026-12-29).
+	GameSound.play(self, ball.global_position, "cup", -3.0)
 	holed.emit(strokes)
 	_refresh_hud()
-
-
-## The ball rattles into the cup, then a short stinger by the score
-## (none under par, nor on practice holes in the hub).
-func _holed_sounds() -> void:
-	GameSound.play(self, ball.global_position, "cup", -3.0)
-	if hole == null or practice or hole.clear == "boss":
-		return   # no par on a boss hole: no score stinger
-	var which := GameSound.stinger_for(strokes, hole.par)
-	if which == "":
-		return
-	get_tree().create_timer(HOLED_STINGER_DELAY).timeout.connect(func():
-		if is_inside_tree():
-			GameSound.play_flat(self, which, -4.0))
 
 
 func _on_ball_fell_out() -> void:

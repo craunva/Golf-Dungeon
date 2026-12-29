@@ -8,7 +8,7 @@ extends RefCounted
 ##   wall_*: stone knocks, for walls and rails
 ##   land_*: a wood drop and a small rock tick, landing after a hop
 ##   cup_*: Casey's own recordings of a ball dropping into a cup (tools/clean_recording.py --lp 3000); lip_*: quick rattles
-##   fall: a short whoosh; stinger_par / _over: the hole is done (under par: only the cup)
+##   fall: a short whoosh. A finished hole has no sound but the cup's (Casey, 2026-12-29)
 ## Every play gets a small random pitch change. Combat cues stay CombatSound's
 ## code-made sounds (on the SFX bus). No rolling sound yet: Casey will record one.
 
@@ -16,10 +16,8 @@ const DIR := "res://audio/sfx/"
 ## Variations per sound (files name_1.wav .. name_N.wav; 1 means name.wav).
 const SOUNDS := {
 	"putt": 3, "wall": 4, "land": 2, "cup": 3, "lip": 2, "fall": 1,
-	"stinger_par": 1, "stinger_over": 1,
 }
-## Buses under Master. SFX: everything in the world; UI: menus and the
-## hole-finished stinger; Ambience and Music are for later.
+## Buses under Master. SFX: everything in the world; UI: menus; Ambience and Music are for later.
 const BUSES := ["SFX", "UI", "Ambience", "Music"]
 const SETTINGS_SECTION := "audio"
 
@@ -71,7 +69,7 @@ static func play(parent: Node, pos: Vector3, which: String, volume_db := 0.0, pi
 	return p
 
 
-## Plays `which` with no position (the stinger) on `bus`.
+## Plays `which` with no position on `bus`.
 static func play_flat(parent: Node, which: String, volume_db := 0.0, bus := "UI") -> AudioStreamPlayer:
 	if parent == null or not parent.is_inside_tree():
 		return null
@@ -105,14 +103,6 @@ static func wall_db(speed: float) -> float:
 ## Volume (dB) for a landing at this speed (landings start at 1 m/s).
 static func land_db(speed: float) -> float:
 	return lerpf(-16.0, -2.0, clampf((speed - BallPhysics.LANDING_MIN_SPEED) / (LAND_LOUD - BallPhysics.LANDING_MIN_SPEED), 0.0, 1.0))
-
-
-## Which stinger a finished hole gets, or "" for none: under par the sound
-## of the cup is enough (Casey, 2026-12-29).
-static func stinger_for(strokes: int, par: int) -> String:
-	if strokes < par:
-		return ""
-	return "stinger_par" if strokes == par else "stinger_over"
 
 
 # --- Buses and volume -----------------------------------------------------------
