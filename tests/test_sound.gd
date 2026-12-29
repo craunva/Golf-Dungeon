@@ -3,7 +3,7 @@ extends SceneTree
 ##   godot --headless --fixed-fps 90 --path . -s res://tests/test_sound.gd
 ## Every sound loads, a ball hitting a wall knocks (and rubbing or rattling
 ## along it doesn't machine-gun), a landing after a drop thuds, the cup rattles
-## once and nothing follows it, a fall whooshes, and the volumes set
+## once and nothing follows it, a fall is silent, and the volumes set
 ## the buses and are saved.
 
 var failures := 0
@@ -165,7 +165,7 @@ func _test_fall(main: Node) -> void:
 	ball.putt(Vector3.FORWARD, 0.05, 12.0)
 	ball.global_position = Vector3(ball.global_position.x, ball.out_of_bounds_y - 1.0, ball.global_position.z)
 	await _frames(4)
-	_check(_count("fall") == 1, "falling off the course whooshes once")
+	_check(GameSound.played.is_empty(), "falling off the course makes no sound (%s)" % [GameSound.played])
 
 
 func _test_cup(main: Node) -> void:

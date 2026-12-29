@@ -24,6 +24,7 @@ CUTS = {
     # The Mound-King (boss step 6, 2026-12-18; picked by me, Casey to audition:
     # alternates in C:/Games/Sounds/Audition/i_boss_*). CombatSound plays these
     # in place of its code-made cues when the file is there.
+    "boss_sweep": (B26, "David Dumais Audio - Melee Weapons Sound Effects Pack 2/SWSH_SWING IMPACTS Quick Heavy Weapon Swing To Thud Impact Var 01_DDUMAIS_MWP2.wav", 0.0, 0.75, 0.25, -2.0),
     "boss_gale": (B24, "Rescopic Sound - Distinct Whooshes/WHSH_Airy-Whoosh Wind Gust 11_RSCPC_DW.wav", 0.2, 4.3, 1.2, -2.0),
     "boss_lift": (B24, "Orbital Emitter - Cinematic Transitions for Editors Volume 2/112,StringsSectionRiser.wav", 3.0, 8.8, 1.6, -4.0),
     "boss_catch": (B26, "Epic Stock Media - Elemental Mutation Whooshes and Impacts/FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav", 0.0, 2.0, 0.7, -3.0),

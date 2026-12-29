@@ -272,9 +272,9 @@ def wall_wood(i):
 
 
 def land(i):
-    """Down on felt over stone: mostly a soft pat, the stone only just there."""
-    x = strike(lump(.1, (near(300, .1), 1, .012), (near(640, .1), .5, .008), (near(1250, .1), .2, .004)), .0011)
-    return around(mix(.22, (0, unit(x), .8), (0, thump(.12, 165, 92, .022), .5), (0, scuff(.06, 260, 1500, .009, .001), .42), (.003, scuff(.09, 900, 3200, .016, .004), .05)), .05, .035)
+    """Down on felt over stone: a tock like the walls', muffled by the felt."""
+    x = strike(lump(.12, (near(410, .07), .7, .011), (near(760, .07), 1, .009), (near(1240, .07), .6, .006), (near(2050, .08), .22, .0035)), near(.00038, .15))
+    return around(mix(.25, (0, unit(x), 1), (0, thump(.12, 200, 125, .016), .22), (0, scuff(.02, 600, 2600, .0018), .2)), .09, .04)
 
 
 CUP = ((750, 1, .017), (690, .55, .014), (817, .38, .012), (2130, .95, .011), (2495, .5, .008), (2623, .5, .007))
@@ -291,11 +291,6 @@ def lip(i):
         at += near(.036 + .011 * k, .2)
     out.append((.0, unit(band(white(at + .05), 250, 1400) * np.sin(np.linspace(0, np.pi, int((at + .05) * SR)))), .05))   # the ball running on the rim
     return around(mix(at + .15, *out), .06, .035)
-
-
-def off(i):
-    """Over the edge: air rushing up past a small ball, and gone."""
-    return swish(.62, lambda u: 1250 * (.26 ** u), .5, lambda u: min(u / .16, 1) ** 1.5 * (1 - u) ** 1.6)
 
 
 def roll_loop(name, seconds, turns, make, loud):
@@ -322,26 +317,42 @@ def grains(n, count, short, long, lo, hi):
     return band(x, lo, hi, loop=True)
 
 
+def patter(n, rate, taps, tail, turns, deep):
+    """Rolling as many small knocks, never a hiss (Casey turned down the hush
+    of noise it was first): `rate` a second, each one of `taps`, a few much
+    harder than the rest, and harder once a turn by `deep`."""
+    f = 0
+    count = int(n / SR * rate)
+    at = rng.uniform(0, 1, count)
+    hard = np.minimum(rng.pareto(tail, count) + .12, 3.5) * (1 + deep * np.sin(2 * np.pi * turns * at)) * rng.choice([-1, 1], count)
+    which = rng.integers(len(taps), size=count)
+    for k, x in enumerate(taps):
+        train = np.zeros(n)
+        np.add.at(train, (at[which == k] * n).astype(int) % n, hard[which == k])
+        f = f + np.fft.rfft(train) * np.fft.rfft(x, n)
+    return np.fft.irfft(f, n)
+
+
+def rms(x): return x / np.sqrt(np.mean(x ** 2))
+
+
 def roll_felt(n, turns):
-    """A hard little ball on short felt: a hush, the fibres giving way under
-    it, and a faint beat from each turn of the ball."""
+    """A hard little ball knocking lightly over the stone through short felt."""
     q = np.arange(n) / n
-    hush = band(rng.normal(0, 1, n), 140, 620, 3, True)
-    fibres = grains(n, int(n / SR * 420), .001, .006, 350, 2100)
-    low = band(rng.normal(0, 1, n), 60, 170, loop=True)
-    beat = 1 + .16 * np.sin(2 * np.pi * turns * q + .7 * np.sin(2 * np.pi * 3 * q)) + .08 * np.sin(2 * np.pi * 2 * turns * q + 1)
-    slow = 1 + .10 * np.sin(2 * np.pi * 2 * q) + .08 * np.sin(2 * np.pi * 5 * q + 2)
-    rms = lambda x: x / np.sqrt(np.mean(x ** 2))
-    return (rms(hush) + .55 * rms(fibres) + .45 * rms(low)) * beat * slow
+    taps = [unit(strike(lump(.07, (near(330, .15), .8, .011), (near(600, .15), 1, .008), (near(1050, .15), .6, .005), (near(1750, .15), .25, .003)), near(.0005, .3))) for _ in range(14)]
+    x = rms(patter(n, 95, taps, 2.4, turns, .35)) + .5 * rms(patter(n, 420, taps, 3, turns, .2))
+    return x * (1 + .1 * np.sin(2 * np.pi * 2 * q) + .08 * np.sin(2 * np.pi * 5 * q + 2))
 
 
 def roll_snow(n, turns):
-    """The same ball pushing through fresh snow: the snowman game's crunch."""
+    """The snowman game's own rolling (its `crunch`, low and close), a size smaller."""
     q = np.arange(n) / n
-    rms = lambda x: x / np.sqrt(np.mean(x ** 2))
-    pack = grains(n, int(n / SR * 150), .002, .013, 420, 3000)
-    bed = band(rng.normal(0, 1, n), 250, 1500, 3, True)
-    return (rms(pack) + .5 * rms(bed)) * (1 + .22 * np.sin(2 * np.pi * turns * q)) * (1 + .12 * np.sin(2 * np.pi * 3 * q))
+    x = np.zeros(n)
+    for _ in range(int(n / SR * 230)):
+        ln = int(rng.uniform(.0012, .013) * SR)
+        x[(int(rng.integers(n)) + np.arange(ln)) % n] += rng.normal(0, 1, ln) * np.exp(-np.arange(ln) / (ln * .3)) * rng.uniform(.2, 1.2) ** 1.5
+    x = rms(band(x, 150, 1900, loop=True)) + .28 * rms(band(rng.normal(0, 1, n), 120, 900, loop=True))
+    return x * (1 + .14 * np.sin(2 * np.pi * 2 * q) + .1 * np.sin(2 * np.pi * 5 * q + 1))
 
 
 # --- Carved boards ----------------------------------------------------------
@@ -428,13 +439,6 @@ def slam(i):
         (.12, chips(1.3, 42, 500, 2400, .007, .3), .36), (.05, scuff(1.4, 200, 900, .3, .05), .09)), .16, .13, 1800)
 
 
-def sweep(i):
-    """His sword: a wide slow blade through the air, heavy in the middle."""
-    low = swish(.62, lambda u: 150 + 330 * np.sin(np.pi * min(1, u * 1.15)) ** 2, .5, lambda u: np.sin(np.pi * u ** .8) ** 2)
-    edge = swish(.62, lambda u: 700 + 1100 * np.sin(np.pi * min(1, u * 1.15)) ** 2, .35, lambda u: np.sin(np.pi * u ** .8) ** 5)
-    return mix(.7, (0, low, 1), (0, edge, .3))
-
-
 def crumble(i):
     """The great board groans over (.9 s, MoundKing.topple), comes down flat
     and breaks up across the floor."""
@@ -509,9 +513,8 @@ takes("wall_stone", 5, wall_stone, -17, top=6500)
 takes("wall_wood", 5, wall_wood, -17, top=5500)
 takes("land", 4, land, -18, top=4500)
 takes("lip", 3, lip, -16.5, top=5500)
-takes("fall", 2, off, -15, top=4500)
-roll_loop("roll_felt", 4.2, 48, roll_felt, -17)
-roll_loop("roll_snow", 4.2, 30, roll_snow, -17)
+roll_loop("roll_felt", 4.2, 48, roll_felt, -22)
+roll_loop("roll_snow", 4.2, 30, roll_snow, -22)
 
 takes("combat_knock", 4, knock, -16.5, top=6000)
 takes("combat_topple", 4, topple, -16.5, top=6000)
@@ -522,7 +525,6 @@ takes("combat_pop", 3, pop, -16.5, top=6500)
 takes("combat_snowball", 3, snowball, -18, top=5500)
 
 takes("boss_slam", 1, slam, -13.5, top=5000, low=35)
-takes("boss_sweep", 1, sweep, -15.5, top=5000)
 takes("boss_crumble", 1, crumble, -13, top=5000, low=35)
 takes("boss_grind", 1, grind, -18, top=4500)
 

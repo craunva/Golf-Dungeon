@@ -12,7 +12,7 @@ extends RefCounted
 ##   heal:  a cork out of a bottle and a slosh, when a heal spot or item heals
 ##   turn:  two wooden knocks, as on a door: you are the last to putt (timer on)
 ## The Mound-King (boss step 6, 2026-12-18), heavier and lower than the rest:
-##   sweep:   his sword sweep fires
+##   sweep:   his sword sweep fires (a recording: Casey chose it over the code-made one)
 ##   gale:    the grave-gale: a long breathy wind
 ##   slam:    the staff slam: a deep boom
 ##   crumble: his great board groans over, comes down (0.9 s in) and breaks up

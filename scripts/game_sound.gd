@@ -8,7 +8,7 @@ extends RefCounted
 ##   land_*: down on the felt after a hop
 ##   lip_*: quick taps round the rim, tuned to the cup in Casey's recordings
 ##   cup_*: Casey's own recordings of a ball dropping into a cup (tools/clean_recording.py --lp 3000)
-##   fall: air rushing past, off the course. A finished hole has no sound but the cup's (Casey, 2026-12-29)
+## A finished hole has no sound but the cup's, and a ball off the course none at all (Casey, 2026-12-29).
 ##   roll_felt, roll_snow: loops, see RollSound
 ## Every sound has several takes, never the same one twice running, and every
 ## play gets a small random pitch change. Combat cues are CombatSound's.
@@ -16,7 +16,7 @@ extends RefCounted
 const DIR := "res://audio/sfx/"
 ## Variations per sound (files name_1.wav .. name_N.wav; 1 means name.wav).
 const SOUNDS := {
-	"putt_soft": 4, "putt_hard": 4, "wall_stone": 5, "wall_wood": 5, "land": 4, "cup": 3, "lip": 3, "fall": 2,
+	"putt_soft": 4, "putt_hard": 4, "wall_stone": 5, "wall_wood": 5, "land": 4, "cup": 3, "lip": 3,
 }
 ## Buses under Master. SFX: everything in the world; UI: menus; Ambience and Music are for later.
 const BUSES := ["SFX", "UI", "Ambience", "Music"]
@@ -208,7 +208,7 @@ static func struck(ball: GolfBall, game: Node) -> Dictionary:
 	return {"sound": "wall_" + (theme.wall_sound if theme else "stone"), "db": 0.0}
 
 
-## Plays the ball's rolling, bounce, landing, lip-out and fall sounds. `game` hosts
+## Plays the ball's rolling, bounce, landing and lip-out sounds. `game` hosts
 ## the players. Only for a ball this machine simulates (puppets emit nothing).
 static func attach(ball: GolfBall, game: Node) -> void:
 	ball.add_child(RollSound.make())
@@ -225,4 +225,3 @@ static func attach(ball: GolfBall, game: Node) -> void:
 	ball.landed.connect(func(speed: float):
 		play(game, ball.global_position, "land", land_db(speed)))
 	ball.lipped_out.connect(func(): play(game, ball.global_position, "lip", -4.0))
-	ball.fell_out.connect(func(): play_flat(game, "fall", -6.0, "SFX"))

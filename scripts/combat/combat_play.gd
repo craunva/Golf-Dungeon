@@ -1651,7 +1651,6 @@ func _play_enemy_phase(prev: CombatRules) -> void:
 		if h.get("off", false):
 			_float_text(where + Vector3(0, 0.27, 0), "Shoved off! +1 stroke", Color(0.95, 0.9, 0.6))
 			if h.player == my_id():
-				GameSound.play_flat(game, "fall", -6.0, "SFX")
 				game.strokes = int(rules.player(my_id()).strokes)
 				game._refresh_hud()
 		if h.has("to") and h.player == my_id():

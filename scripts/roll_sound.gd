@@ -1,6 +1,6 @@
 class_name RollSound
 extends Node3D
-## The ball rolling (Casey, 2026-12-29): a soft hush over the felt, louder and
+## The ball rolling (Casey, 2026-12-29): many light knocks over the felt, louder and
 ## higher the faster it goes, and the crunch of fresh snow where it ploughs
 ## through some. Two seamless loops made by tools/make_sounds.py.
 ##
@@ -11,8 +11,8 @@ extends Node3D
 ## Slower than this (m/s) is silent.
 const QUIET := 0.06
 ## Volume (dB) of a ball barely moving, and of one at FAST m/s.
-const SOFT_DB := -36.0
-const LOUD_DB := -14.0
+const SOFT_DB := -31.0
+const LOUD_DB := -9.0
 const FAST := 5.0
 ## Seconds the loudness takes to follow the ball.
 const EASE := 0.05
