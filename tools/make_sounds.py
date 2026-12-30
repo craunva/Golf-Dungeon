@@ -272,9 +272,9 @@ def wall_wood(i):
 
 
 def land(i):
-    """Down on felt over stone: a tock like the walls', muffled by the felt."""
-    x = strike(lump(.12, (near(410, .07), .7, .011), (near(760, .07), 1, .009), (near(1240, .07), .6, .006), (near(2050, .08), .22, .0035)), near(.00038, .15))
-    return around(mix(.25, (0, unit(x), 1), (0, thump(.12, 200, 125, .016), .22), (0, scuff(.02, 600, 2600, .0018), .2)), .09, .04)
+    """Down on felt: a dull pat with no note in it (the snowball's thud, a size smaller)."""
+    pat = lambda s, lo, hi, tau, rise: unit(band(white(s), lo, hi) * fall(s, tau, rise))
+    return mix(.26, (0, pat(.2, 80, 480, near(.017, .1), .0022), 1), (0, thump(.14, 150, 85, .022), .5), (.002, pat(.1, 400, 1300, .012, .004), .12))
 
 
 CUP = ((750, 1, .017), (690, .55, .014), (817, .38, .012), (2130, .95, .011), (2495, .5, .008), (2623, .5, .007))
@@ -317,31 +317,40 @@ def grains(n, count, short, long, lo, hi):
     return band(x, lo, hi, loop=True)
 
 
-def patter(n, rate, taps, tail, turns, deep):
-    """Rolling as many small knocks, never a hiss (Casey turned down the hush
-    of noise it was first): `rate` a second, each one of `taps`, a few much
-    harder than the rest, and harder once a turn by `deep`."""
-    f = 0
-    count = int(n / SR * rate)
-    at = rng.uniform(0, 1, count)
-    hard = np.minimum(rng.pareto(tail, count) + .12, 3.5) * (1 + deep * np.sin(2 * np.pi * turns * at)) * rng.choice([-1, 1], count)
-    which = rng.integers(len(taps), size=count)
-    for k, x in enumerate(taps):
-        train = np.zeros(n)
-        np.add.at(train, (at[which == k] * n).astype(int) % n, hard[which == k])
-        f = f + np.fft.rfft(train) * np.fft.rfft(x, n)
-    return np.fft.irfft(f, n)
-
+# Felt has no notes of its own: Casey heard a ball on wood as soon as anything
+# rang, so rolling is long soft touches and brushed fibres.
 
 def rms(x): return x / np.sqrt(np.mean(x ** 2))
 
 
+def press(n, rate, short, long, lo=90, hi=2500):
+    """The ball sinking into felt again and again: `rate` smooth pushes a
+    second, each `short` to `long` seconds, so soft that nothing rings."""
+    x = np.zeros(n)
+    for _ in range(int(n / SR * rate)):
+        ln = int(np.exp(rng.uniform(np.log(short), np.log(long))) * SR)
+        x[(int(rng.integers(n)) + np.arange(ln)) % n] += np.hanning(ln) * rng.normal() * rng.uniform(.4, 1)
+    return rms(band(x, lo, hi, loop=True))
+
+
+def brush(n, rate, lo, hi):
+    """Fibres bending under it and springing up: breaths, no clicks."""
+    x = np.zeros(n)
+    for _ in range(int(n / SR * rate)):
+        ln = int(rng.uniform(.006, .028) * SR)
+        x[(int(rng.integers(n)) + np.arange(ln)) % n] += rng.normal(0, 1, ln) * np.hanning(ln) * rng.uniform(.3, 1)
+    return rms(band(x, lo, hi, 3, True))
+
+
+def nap(n, deep):
+    """Felt is never even: a slow wander, on no beat."""
+    w = band(rng.normal(0, 1, n), .8, 7, 2, True)
+    return np.maximum(1 + deep * w / np.std(w), .25)
+
+
 def roll_felt(n, turns):
-    """A hard little ball knocking lightly over the stone through short felt."""
-    q = np.arange(n) / n
-    taps = [unit(strike(lump(.07, (near(330, .15), .8, .011), (near(600, .15), 1, .008), (near(1050, .15), .6, .005), (near(1750, .15), .25, .003)), near(.0005, .3))) for _ in range(14)]
-    x = rms(patter(n, 95, taps, 2.4, turns, .35)) + .5 * rms(patter(n, 420, taps, 3, turns, .2))
-    return x * (1 + .1 * np.sin(2 * np.pi * 2 * q) + .08 * np.sin(2 * np.pi * 5 * q + 2))
+    """The ball sinking softly into short felt as it goes."""
+    return (press(n, 520, .0022, .0075) + .30 * brush(n, 240, 420, 1300)) * nap(n, .16)
 
 
 def roll_snow(n, turns):
@@ -511,9 +520,9 @@ takes("putt_soft", 4, putt(False), -17.5, top=5000)
 takes("putt_hard", 4, putt(True), -16.5, top=6500)
 takes("wall_stone", 5, wall_stone, -17, top=6500)
 takes("wall_wood", 5, wall_wood, -17, top=5500)
-takes("land", 4, land, -18, top=4500)
+takes("land", 4, land, -20, top=2600)
 takes("lip", 3, lip, -16.5, top=5500)
-roll_loop("roll_felt", 4.2, 48, roll_felt, -22)
+roll_loop("roll_felt", 5.6, 48, roll_felt, -24)
 roll_loop("roll_snow", 4.2, 30, roll_snow, -22)
 
 takes("combat_knock", 4, knock, -16.5, top=6000)

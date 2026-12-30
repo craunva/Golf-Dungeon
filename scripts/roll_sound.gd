@@ -1,6 +1,6 @@
 class_name RollSound
 extends Node3D
-## The ball rolling (Casey, 2026-12-29): many light knocks over the felt, louder and
+## The ball rolling (Casey, 2026-12-29): a soft low brushing over the felt, louder and
 ## higher the faster it goes, and the crunch of fresh snow where it ploughs
 ## through some. Two seamless loops made by tools/make_sounds.py.
 ##
